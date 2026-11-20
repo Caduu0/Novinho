@@ -52,6 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/voice/state", put(set_voice_state))
         .route("/voice/move", post(voice_move))
         .route("/channels/{id}/move", put(move_channel))
+        .route("/roles/base", get(base_roles))
         .route("/categories/{id}", axum::routing::delete(delete_category))
         .route("/categories/{id}/move", put(move_category))
         .route("/guilds/{id}/categories", get(list_categories).post(create_category))
@@ -92,8 +93,23 @@ async fn require_member(state: &AppState, guild_id: Id, user_id: Id) -> AppResul
 
 /// Permissões efetivas: as do cargo base mais as dos cargos personalizados. É sempre o servidor
 /// quem decide; o app só esconde botões.
+/// Permissões do cargo base (o dono pode ter editado as do admin e do membro).
+async fn base_perm_set(st: &AppState, role: Role) -> AppResult<HashSet<Perm>> {
+    if role == Role::Owner {
+        return Ok(Perm::ALL.into_iter().collect());
+    }
+    let r: Option<(Option<Vec<String>>,)> = sqlx::query_as("SELECT perms FROM base_roles WHERE role = $1")
+        .bind(role.as_str())
+        .fetch_optional(&st.db)
+        .await?;
+    Ok(match r {
+        Some((Some(list),)) => list.iter().filter_map(|p| Perm::parse(p)).collect(),
+        _ => Perm::base(role).into_iter().collect(),
+    })
+}
+
 async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
-    let mut set: HashSet<Perm> = Perm::base(u.role).into_iter().collect();
+    let mut set: HashSet<Perm> = base_perm_set(st, u.role).await?;
     let rows: Vec<(Vec<String>,)> = sqlx::query_as(
         "SELECT r.perms FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1",
     )
@@ -861,6 +877,12 @@ async fn set_role(
         return Err(AppError::Forbidden);
     }
     let mut target = find_user(&st, &username).await?;
+    if req.role == Role::Admin {
+        let hidden: Option<(bool,)> = sqlx::query_as("SELECT hidden FROM base_roles WHERE role = 'admin'").fetch_optional(&st.db).await?;
+        if hidden.map(|h| h.0).unwrap_or(false) {
+            return Err(AppError::BadRequest("o cargo Admin foi excluído"));
+        }
+    }
     if target.role == Role::Owner && req.role != Role::Owner {
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner'")
             .fetch_one(&st.db)
@@ -1358,7 +1380,7 @@ fn valid_color(c: &str) -> bool {
 }
 
 fn role_def(id: Id, name: String, color: String, perms: Vec<String>) -> RoleDef {
-    RoleDef { id, name, color, perms, members: 0 }
+    RoleDef { id, name, color, perms, members: 0, base: String::new() }
 }
 
 async fn load_role(st: &AppState, id: Id) -> AppResult<RoleDef> {
@@ -1379,11 +1401,47 @@ async fn list_roles(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
     )
     .fetch_all(&st.db)
     .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(id, n, c, p, m)| RoleDef { members: m, ..role_def(id, n, c, p) })
-            .collect(),
-    ))
+    let mut out = base_role_defs(&st, true).await?;
+    out.extend(rows.into_iter().map(|(id, n, c, p, m)| RoleDef { members: m, ..role_def(id, n, c, p) }));
+    Ok(Json(out))
+}
+
+fn base_key(id: Id) -> Option<&'static str> {
+    match id {
+        1 => Some("owner"),
+        2 => Some("admin"),
+        3 => Some("member"),
+        _ => None,
+    }
+}
+
+/// Os cargos base (ids 1, 2, 3) com nome, cor e permissões efetivas. Excluídos ficam de fora.
+async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleDef>> {
+    let rows: Vec<(String, String, String, bool)> =
+        sqlx::query_as("SELECT role, name, color, hidden FROM base_roles").fetch_all(&st.db).await?;
+    let mut out = Vec::new();
+    for (idx, key) in ["owner", "admin", "member"].into_iter().enumerate() {
+        let Some((_, name, color, hidden)) = rows.iter().find(|r| r.0 == key).cloned() else { continue };
+        if hidden {
+            continue;
+        }
+        let mut perms: Vec<String> =
+            base_perm_set(st, Role::parse(key)).await?.into_iter().map(|p| p.as_str().to_string()).collect();
+        perms.sort();
+        let members = if with_counts {
+            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = $1").bind(key).fetch_one(&st.db).await?;
+            n
+        } else {
+            0
+        };
+        out.push(RoleDef { id: idx as i64 + 1, name, color, perms, members, base: key.to_string() });
+    }
+    Ok(out)
+}
+
+/// Nome e cor dos cargos base, para qualquer pessoa logada (aparecem na lista de membros e no perfil).
+async fn base_roles(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<Vec<RoleDef>>> {
+    Ok(Json(base_role_defs(&st, false).await?))
 }
 
 async fn create_role(
@@ -1434,6 +1492,9 @@ async fn update_role(
     if !mine.contains(&Perm::ManageRoles) {
         return Err(AppError::Forbidden);
     }
+    if let Some(key) = base_key(id) {
+        return update_base_role(&st, &u, &mine, key, req).await;
+    }
     let old = load_role(&st, id).await?;
     within(&mine, &old.perms)?;
     within(&mine, &req.perms)?;
@@ -1463,6 +1524,51 @@ async fn update_role(
     Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
 }
 
+/// Edita nome, cor e permissões de um cargo base. As do dono ficam sempre completas (sem trancar ninguém).
+async fn update_base_role(
+    st: &AppState,
+    u: &User,
+    mine: &HashSet<Perm>,
+    key: &'static str,
+    req: RoleReq,
+) -> AppResult<Json<RoleDef>> {
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let color = req.color.clone().ok_or(AppError::BadRequest("cor inválida (use #rrggbb)"))?;
+    if !valid_color(&color) {
+        return Err(AppError::BadRequest("cor inválida (use #rrggbb)"));
+    }
+    let clash: Option<(i64,)> = sqlx::query_as(
+        "SELECT 1 FROM (SELECT lower(name) AS n FROM roles UNION ALL SELECT lower(name) FROM base_roles WHERE role <> $2 AND NOT hidden) x WHERE n = lower($1)",
+    )
+    .bind(req.name.trim())
+    .bind(key)
+    .fetch_optional(&st.db)
+    .await?;
+    if clash.is_some() {
+        return Err(AppError::Conflict("já existe um cargo com esse nome"));
+    }
+    let perms: Option<Vec<String>> = if key == "owner" {
+        None
+    } else {
+        within(mine, &req.perms)?;
+        let mut p: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
+        p.sort();
+        Some(p)
+    };
+    sqlx::query("UPDATE base_roles SET name = $2, color = $3, perms = $4 WHERE role = $1")
+        .bind(key)
+        .bind(req.name.trim())
+        .bind(&color)
+        .bind(&perms)
+        .execute(&st.db)
+        .await?;
+    audit::record(st, Some(u), "role_update", req.name.trim(), key).await;
+    let all = base_role_defs(st, true).await?;
+    all.into_iter().find(|r| r.base == key).map(Json).ok_or(AppError::NotFound)
+}
+
 async fn delete_role(
     State(st): State<AppState>,
     Auth(u): Auth,
@@ -1471,6 +1577,18 @@ async fn delete_role(
     let mine = perms_of(&st, &u).await?;
     if !mine.contains(&Perm::ManageRoles) {
         return Err(AppError::Forbidden);
+    }
+    match base_key(id) {
+        Some("owner") => return Err(AppError::BadRequest("o cargo Dono não pode ser excluído")),
+        Some("member") => return Err(AppError::BadRequest("Membro é o cargo padrão e não pode ser excluído")),
+        Some(_) => {
+            // Excluir o Admin: quem era admin vira membro e o cargo some das listas.
+            sqlx::query("UPDATE users SET role = 'member' WHERE role = 'admin'").execute(&st.db).await?;
+            sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
+            audit::record(&st, Some(&u), "role_delete", "Admin", "").await;
+            return Ok(Json(Health { status: "ok".into(), version: String::new() }));
+        }
+        None => {}
     }
     let old = load_role(&st, id).await?;
     within(&mine, &old.perms)?;

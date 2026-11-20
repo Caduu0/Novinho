@@ -34,8 +34,28 @@ Expect-Fail 400 { Call POST /admin/roles @{ name = "X"; perms = @("inventada") }
 Expect-Fail 400 { Call POST /admin/roles @{ name = "X"; color = "vermelho"; perms = @() } $ed }
 $amigo = Call POST /admin/roles @{ name = "Amigo"; color = "#10b981"; perms = @("admin_panel", "create_invites") } $ed
 Expect-Fail 409 { Call POST /admin/roles @{ name = "amigo"; perms = @() } $ed }
-if ((Call GET /admin/roles $null $ed).Count -ne 1) { throw "lista de cargos" }
+if ((Call GET /admin/roles $null $ed).Count -ne 4) { throw "lista de cargos (3 base + Amigo)" }
 "cargo Amigo criado (e duplicado/validações barrados)"
+
+# --- cargos base: editar nome/cor/permissões; dono não é excluível ---
+$bases = Call GET /admin/roles $null $ed
+$adm = $bases | Where-Object { $_.base -eq "admin" }
+$mem = $bases | Where-Object { $_.base -eq "member" }
+$own = $bases | Where-Object { $_.base -eq "owner" }
+Expect-Fail 403 { Call PATCH "/admin/roles/$($adm.id)" @{ name = "X"; color = "#112233"; perms = @() } $bia }
+Expect-Fail 400 { Call DELETE "/admin/roles/$($own.id)" $null $ed }
+Expect-Fail 400 { Call DELETE "/admin/roles/$($mem.id)" $null $ed }
+Call PATCH "/admin/roles/$($own.id)" @{ name = "Chefe"; color = "#ffaa00"; perms = @() } $ed | Out-Null
+if ((Call GET /me/permissions $null $ed).perms.Count -ne 11) { throw "dono mantém todas as permissões" }
+Call PATCH "/admin/roles/$($own.id)" @{ name = "Dono"; color = "#f0b232"; perms = @() } $ed | Out-Null
+Call PATCH "/admin/roles/$($mem.id)" @{ name = "Membro"; color = "#94a3b8"; perms = @("create_invites") } $ed | Out-Null
+if ((Call GET /me/permissions $null $dan).perms -notcontains "create_invites") { throw "membro deveria poder convidar" }
+Call PATCH "/admin/roles/$($mem.id)" @{ name = "Membro"; color = "#94a3b8"; perms = @() } $ed | Out-Null
+if ((Call GET /me/permissions $null $dan).perms.Count -ne 0) { throw "membro volta sem permissões" }
+Call PATCH "/admin/roles/$($adm.id)" @{ name = "Moderador"; color = "#112233"; perms = @("view_logs") } $ed | Out-Null
+if ((Call GET /me/permissions $null $bia).perms.Count -ne 1) { throw "admin editado: só view_logs" }
+Call PATCH "/admin/roles/$($adm.id)" @{ name = "Admin"; color = "#8b5cf6"; perms = @("admin_panel","manage_server","manage_channels","create_invites","revoke_invites","edit_users","disable_users","delete_users","view_logs","move_members") } $ed | Out-Null
+"cargos base: editáveis (dono sempre completo); Dono e Membro não excluem"
 
 # --- carlos ainda sem cargo: nada de admin ---
 Expect-Fail 403 { Call GET /admin/overview $null $car }
@@ -103,4 +123,5 @@ foreach ($need in "role_create", "role_assign", "user_disable", "channel_delete"
 }
 "remover/excluir cargo tira as permissões; auditoria registrou"
 "TUDO OK"
+
 

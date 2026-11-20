@@ -151,6 +151,9 @@ pub struct RoleDef {
     /// Quantas contas têm o cargo.
     #[serde(default)]
     pub members: i64,
+    /// "" = cargo personalizado; "owner" / "admin" / "member" = cargo base (ids 1, 2 e 3).
+    #[serde(default)]
+    pub base: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
