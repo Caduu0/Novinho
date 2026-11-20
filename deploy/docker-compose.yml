@@ -60,6 +60,10 @@ services:
           port_range_start: 50000
           port_range_end: 50100
           use_external_ip: true
+    labels:
+      # o Coolify nao grava a porta HTTP nas rotas deste servico; sem ela o Traefik escolhe
+      # uma porta qualquer exposta pelo LiveKit (502). Fixa a 7880 aqui.
+      - traefik.http.services.livekit-http.loadbalancer.server.port=7880
     ports:
       # só a mídia UDP é publicada. Se houvesse outra porta TCP aqui, o Coolify a usaria
       # no lugar da 7880 ao montar a rota HTTPS do rtc (causava 502).
