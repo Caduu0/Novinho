@@ -10,23 +10,23 @@ export component MemberRow inherits Rectangle {
     in property <bool> compact: false;
     in property <bool> speaking: false;
     in property <bool> show-status: true;
-    height: root.compact ? 28px : 42px;
+    height: root.compact ? Theme.chan-row-h - (4px * Theme.ui-scale) : Theme.member-row-h;
     Rectangle {
-        x: root.compact ? 32px : 8px;
-        width: parent.width - (root.compact ? 40px : 16px);
-        border-radius: 4px;
+        x: root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale);
+        width: parent.width - (root.compact ? (40px * Theme.ui-scale) : (16px * Theme.ui-scale));
+        border-radius: (4px * Theme.ui-scale);
         background: ta.has-hover ? Theme.bg-hover : transparent;
         Rectangle {
-            x: 8px;
+            x: (8px * Theme.ui-scale);
             y: (parent.height - self.height) / 2;
-            width: root.compact ? 22px : 34px;
+            width: root.compact ? (22px * Theme.ui-scale) : (34px * Theme.ui-scale);
             height: self.width;
             border-radius: self.width / 2;
             background: root.speaking ? Theme.green : transparent;
             Avatar {
-                x: 2px;
-                y: 2px;
-                width: parent.width - 4px;
+                x: (2px * Theme.ui-scale);
+                y: (2px * Theme.ui-scale);
+                width: parent.width - (4px * Theme.ui-scale);
                 height: self.width;
                 initials: root.initials;
                 tint: root.tint;
@@ -36,15 +36,22 @@ export component MemberRow inherits Rectangle {
             }
         }
         Text {
-            x: root.compact ? 38px : 50px;
-            width: parent.width - self.x - 8px;
+            x: root.compact ? (38px * Theme.ui-scale) : (50px * Theme.ui-scale);
+            width: parent.width - self.x - (8px * Theme.ui-scale);
             height: parent.height;
             text: root.name;
-            font-size: root.compact ? 14px : 15px;
+            font-size: (root.compact ? (14px * Theme.ui-scale) : (15px * Theme.ui-scale)) * Theme.font-scale;
             color: root.online || root.compact ? Theme.text-normal : Theme.offline;
             vertical-alignment: center;
             overflow: elide;
         }
     }
-    ta := TouchArea { }
+    callback context(length, length);
+    ta := TouchArea {
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
 }

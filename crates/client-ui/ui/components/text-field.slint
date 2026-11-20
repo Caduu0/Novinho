@@ -7,32 +7,33 @@ export component TextField inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> read-only: false;
     callback accepted();
+    callback edited();
     public function focus-input() { ti.focus(); }
-    height: 40px;
-    border-radius: 4px;
+    height: (40px * Theme.ui-scale);
+    border-radius: (4px * Theme.ui-scale);
     background: Theme.bg-darkest;
-    border-width: 1px;
+    border-width: (1px * Theme.ui-scale);
     border-color: ti.has-focus ? Theme.accent : transparent;
     TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { ti.focus(); }
     }
     if ti.text == "" : Text {
-        x: 12px;
-        width: parent.width - 24px;
+        x: (12px * Theme.ui-scale);
+        width: parent.width - (24px * Theme.ui-scale);
         height: parent.height;
         text: root.placeholder;
         color: Theme.text-muted;
-        font-size: 14px;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         vertical-alignment: center;
         overflow: elide;
     }
     ti := TextInput {
-        x: 12px;
-        width: parent.width - 24px;
+        x: (12px * Theme.ui-scale);
+        width: parent.width - (24px * Theme.ui-scale);
         height: parent.height;
         color: Theme.text-normal;
-        font-size: 14px;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         vertical-alignment: center;
         single-line: true;
         enabled: root.enabled;
@@ -40,5 +41,6 @@ export component TextField inherits Rectangle {
         input-type: root.password ? InputType.password : InputType.text;
         selection-background-color: Theme.accent;
         accepted => { root.accepted(); }
+        edited => { root.edited(); }
     }
 }

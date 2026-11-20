@@ -3,14 +3,14 @@ import { Theme } from "../theme.slint";
 // Linha de tabela: filhos viram celulas lado a lado.
 export component DataRow inherits Rectangle {
     in property <bool> header: false;
-    height: 46px;
+    height: Theme.table-row-h;
     background: !root.header && ta.has-hover ? Theme.bg-hover : transparent;
     ta := TouchArea { }
-    Rectangle { y: parent.height - 1px; height: 1px; background: root.header ? Theme.bg-active : Theme.bg-secondary; }
+    Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: root.header ? Theme.bg-active : Theme.bg-secondary; }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 12px;
+        padding-left: (12px * Theme.ui-scale);
+        padding-right: (12px * Theme.ui-scale);
+        spacing: (12px * Theme.ui-scale);
         @children
     }
 }
@@ -18,7 +18,7 @@ export component DataRow inherits Rectangle {
 export component Cell inherits Text {
     in property <bool> muted: false;
     in property <bool> head: false;
-    font-size: head ? 12px : 14px;
+    font-size: (head ? (12px * Theme.ui-scale) : (14px * Theme.ui-scale)) * Theme.font-scale;
     font-weight: head ? 700 : 400;
     color: head || muted ? Theme.text-muted : Theme.text-normal;
     vertical-alignment: center;

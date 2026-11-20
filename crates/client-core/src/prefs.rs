@@ -47,6 +47,71 @@ pub fn save_prefs(p: &Prefs) {
     }
 }
 
+/// Aparência de UM usuário (guardada por nome de usuário, neste computador).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Look {
+    /// 0 escuro, 1 claro, 2 automático.
+    #[serde(default)]
+    pub theme: i32,
+    /// 0 compacta, 1 normal, 2 confortável.
+    #[serde(default = "one")]
+    pub density: i32,
+    /// Escala do texto (0.9 a 1.3).
+    #[serde(default = "onef")]
+    pub font: f32,
+    /// Escala da interface em % (90 a 150).
+    #[serde(default = "hundred")]
+    pub scale: i32,
+    /// Cor principal "#rrggbb".
+    #[serde(default = "accent")]
+    pub accent: String,
+}
+
+fn one() -> i32 {
+    1
+}
+fn onef() -> f32 {
+    1.0
+}
+fn hundred() -> i32 {
+    100
+}
+fn accent() -> String {
+    "#5865f2".into()
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self { theme: 0, density: 1, font: 1.0, scale: 100, accent: accent() }
+    }
+}
+
+fn looks_path() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Novinho").join("appearance.json"))
+}
+
+fn read_looks() -> std::collections::BTreeMap<String, Look> {
+    looks_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+        .unwrap_or_default()
+}
+
+pub fn load_look(username: &str) -> Look {
+    read_looks().remove(&username.to_lowercase()).unwrap_or_default()
+}
+
+pub fn save_look(username: &str, look: &Look) {
+    let mut all = read_looks();
+    all.insert(username.to_lowercase(), look.clone());
+    if let Some(f) = looks_path() {
+        if let Some(dir) = f.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(f, serde_json::to_string(&all).unwrap_or_default());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

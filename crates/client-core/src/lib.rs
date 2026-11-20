@@ -240,6 +240,50 @@ impl Api {
             &CreateChannelReq { name: name.into(), kind, category_id },
         )
     }
+    pub fn rename_channel(&self, channel: Id, name: &str) -> Result<Channel, String> {
+        let r = self
+            .req("PATCH", &format!("/channels/{channel}"))
+            .send_json(serde_json::to_value(UpdateChannelReq { name: name.into() }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn delete_channel(&self, channel: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/channels/{channel}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Permissões efetivas de quem está logado.
+    pub fn my_perms(&self) -> Result<Vec<String>, String> {
+        Ok(self.get::<MyPerms>("/me/permissions")?.perms)
+    }
+    pub fn list_roles(&self) -> Result<Vec<RoleDef>, String> {
+        self.get("/admin/roles")
+    }
+    pub fn create_role(&self, name: &str, color: &str, perms: Vec<String>) -> Result<RoleDef, String> {
+        self.post("/admin/roles", &RoleReq { name: name.into(), color: Some(color.into()), perms })
+    }
+    pub fn update_role(&self, id: Id, name: &str, color: &str, perms: Vec<String>) -> Result<RoleDef, String> {
+        let r = self
+            .req("PATCH", &format!("/admin/roles/{id}"))
+            .send_json(serde_json::to_value(RoleReq { name: name.into(), color: Some(color.into()), perms }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn delete_role(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/roles/{id}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn assign_role(&self, username: &str, role: Id, add: bool) -> Result<AdminUser, String> {
+        let path = format!("/admin/users/{username}/roles/{role}");
+        let r = self.req(if add { "PUT" } else { "DELETE" }, &path).call().map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn set_disabled(&self, username: &str, disabled: bool) -> Result<AdminUser, String> {
+        let r = self
+            .req("PUT", &format!("/admin/users/{username}/disabled"))
+            .send_json(serde_json::to_value(SetDisabledReq { disabled }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
 }
 
 /// Eventos para a UI, vindos do gateway.

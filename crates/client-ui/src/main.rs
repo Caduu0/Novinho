@@ -15,15 +15,15 @@ use novinho_client_core::{
     clear_session,
     invite::{invite_link, parse_invite_link},
     load_session,
-    prefs::{load_prefs, save_prefs, Prefs},
+    prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
     save_session, spawn_gateway,
     view::{avatar_color, group_members, initials},
     Api, GatewayMsg, SavedSession,
 };
 use novinho_client_voice::{keys, VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
-    AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Role, User,
-    VoiceState,
+    AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
+    User, VoiceState,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
@@ -50,6 +50,10 @@ struct State {
     messages: Vec<Message>,
     /// Logs já carregados no painel admin (mais novo primeiro).
     admin_logs: Vec<AuditEntry>,
+    /// Permissões efetivas de quem está logado (o servidor valida de novo).
+    perms: HashSet<String>,
+    /// Cargos carregados na aba Cargos (para a busca local).
+    roles: Vec<RoleDef>,
     cur_guild: Id,
     cur_channel: Id,
 }
@@ -83,6 +87,72 @@ fn hhmm(ms: i64) -> String {
         .single()
         .map(|t| t.format("%H:%M").to_string())
         .unwrap_or_default()
+}
+
+fn parse_hex(s: &str) -> Option<slint::Color> {
+    let t = s.trim().trim_start_matches('#');
+    if t.len() != 6 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(t, 16).ok().map(rgb)
+}
+
+fn color_hex(c: slint::Color) -> String {
+    format!("#{:02x}{:02x}{:02x}", c.red(), c.green(), c.blue())
+}
+
+/// O Windows está no tema escuro? (erro ou ausência = escuro)
+fn system_is_dark() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let key: Vec<u16> = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\0".encode_utf16().collect();
+    let val: Vec<u16> = "AppsUseLightTheme\0".encode_utf16().collect();
+    let mut data: u32 = 1;
+    let mut size: u32 = 4;
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            val.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            &mut data as *mut u32 as *mut _,
+            &mut size,
+        )
+    };
+    r != 0 || data == 0
+}
+
+/// Escala da interface (a janela inteira é redesenhada ampliada/reduzida pelo Slint).
+fn apply_scale(w: &MainWindow, pct: i32) {
+    w.global::<Theme>().set_ui_scale(pct.clamp(75, 200) as f32 / 100.0);
+}
+
+/// Aplica uma aparência inteira (na thread da UI).
+fn apply_look(w: &MainWindow, look: &Look) {
+    let t = w.global::<Theme>();
+    t.set_mode(look.theme);
+    t.set_density(look.density);
+    t.set_font_scale(look.font);
+    if let Some(c) = parse_hex(&look.accent) {
+        t.set_accent_base(c);
+    }
+    t.set_system_dark(system_is_dark());
+    let s = w.global::<Settings>();
+    s.set_ui_scale(look.scale);
+    s.set_accent_hex(look.accent.clone().into());
+    apply_scale(w, look.scale);
+}
+
+fn collect_look(w: &MainWindow) -> Look {
+    let t = w.global::<Theme>();
+    let s = w.global::<Settings>();
+    Look {
+        theme: t.get_mode(),
+        density: t.get_density(),
+        font: t.get_font_scale(),
+        scale: s.get_ui_scale(),
+        accent: color_hex(t.get_accent_base()),
+    }
 }
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -231,8 +301,6 @@ impl Ctx {
             let cname = channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default();
             if let Some(u) = &user {
                 let s = w.global::<Settings>();
-                // Dono e admin podem gerar convite de conta.
-                s.set_is_staff(u.role.can_invite_accounts());
                 s.set_username(u.username.clone().into());
                 s.set_display_name(u.display_name.clone().into());
                 s.set_initials(initials(&u.display_name).into());
@@ -318,6 +386,7 @@ impl Ctx {
             for g in group_members(members) {
                 items.push(MemberItem {
                     header: format!("{} — {}", g.title, g.members.len()).into(),
+                    username: SharedString::new(),
                     name: SharedString::new(),
                     initials: SharedString::new(),
                     tint: rgb(0),
@@ -326,6 +395,7 @@ impl Ctx {
                 for m in g.members {
                     items.push(MemberItem {
                         header: SharedString::new(),
+                        username: m.user.username.clone().into(),
                         name: m.user.display_name.clone().into(),
                         initials: initials(&m.user.display_name).into(),
                         tint: rgb(avatar_color(m.user.id)),
@@ -431,6 +501,39 @@ impl Ctx {
 
     /// Entra no app: UI principal + gateway + bomba de eventos.
     /// Busca o e-mail da conta para a página Minha conta.
+    /// Busca as permissões efetivas e liga/desliga os botões administrativos.
+    fn refresh_perms(&self) {
+        let Some(api) = self.api() else { return };
+        let list = api.my_perms().unwrap_or_default();
+        self.st.lock().unwrap().perms = list.iter().cloned().collect();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let has = |k: &str| list.iter().any(|p| p == k);
+            let p = w.global::<Perms>();
+            p.set_panel(has("admin_panel"));
+            p.set_server(has("manage_server"));
+            p.set_channels(has("manage_channels"));
+            p.set_invites(has("create_invites"));
+            p.set_revoke(has("revoke_invites"));
+            p.set_edit_users(has("edit_users"));
+            p.set_disable_users(has("disable_users"));
+            p.set_delete_users(has("delete_users"));
+            p.set_roles(has("manage_roles"));
+            p.set_logs(has("view_logs"));
+            w.global::<Settings>().set_is_staff(has("admin_panel"));
+        });
+    }
+
+    fn close_modal(&self) {
+        let _ = self.ui.upgrade_in_event_loop(|w| w.set_modal(0));
+    }
+
+    /// Aviso de ação administrativa: no painel (Admin.msg) e na linha de status da janela.
+    fn notify(&self, ok: bool, msg: impl Into<String>) {
+        let msg = msg.into();
+        self.admin_msg(ok, msg.clone());
+        self.set_status(msg);
+    }
+
     fn refresh_my_email(&self) {
         let Some(api) = self.api() else { return };
         let email = api.my_email().ok().flatten().unwrap_or_default();
@@ -439,6 +542,8 @@ impl Ctx {
 
     fn enter(&self, api: Api, user: User) {
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let look = load_look(&user.username);
+        let _ = self.ui.upgrade_in_event_loop(move |w| apply_look(&w, &look));
         {
             let mut s = self.st.lock().unwrap();
             *s = State::default();
@@ -456,6 +561,7 @@ impl Ctx {
         let ctx = self.clone();
         thread::spawn(move || {
             ctx.refresh_my_email();
+            ctx.refresh_perms();
             ctx.reload_all();
             loop {
                 if ctx.generation.load(Ordering::SeqCst) != gen {
@@ -476,7 +582,10 @@ impl Ctx {
     fn on_event(&self, ev: Event) {
         match ev {
             // Ready chega a cada (re)conexão: ressincroniza o que pode ter se perdido.
-            Event::Ready { .. } => self.reload_all(),
+            Event::Ready { .. } => {
+                self.refresh_perms();
+                self.reload_all();
+            }
             Event::MessageCreate(m) => {
                 let show = {
                     let mut s = self.st.lock().unwrap();
@@ -503,6 +612,51 @@ impl Ctx {
                 };
                 if changed {
                     self.push_channels();
+                }
+            }
+            Event::ChannelUpdate(c) => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    match s.channels.iter_mut().find(|x| x.id == c.id) {
+                        Some(x) => {
+                            *x = c;
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if changed {
+                    self.push_channels();
+                    self.push_sidebar();
+                }
+            }
+            Event::ChannelDelete { guild_id, channel_id } => {
+                let (changed, was_current, next_text) = {
+                    let mut s = self.st.lock().unwrap();
+                    if guild_id != s.cur_guild {
+                        (false, false, None)
+                    } else {
+                        let before = s.channels.len();
+                        s.channels.retain(|x| x.id != channel_id);
+                        s.voice_states.retain(|v| v.channel_id != channel_id);
+                        let was = s.cur_channel == channel_id;
+                        if was {
+                            s.cur_channel = 0;
+                            s.messages.clear();
+                        }
+                        let next = s.channels.iter().find(|c| c.kind == ChannelKind::Text).map(|c| c.id);
+                        (s.channels.len() != before, was, next)
+                    }
+                };
+                if changed {
+                    self.push_channels();
+                    self.push_sidebar();
+                    if was_current {
+                        self.push_messages();
+                        if let Some(c) = next_text {
+                            self.load_channel(c);
+                        }
+                    }
                 }
             }
             Event::CategoryCreate(c) => {
@@ -821,7 +975,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 match api.create_category(guild, &name) {
                     Ok(cat) => {
                         c.on_event(Event::CategoryCreate(cat));
-                        c.server_msg(true, "Categoria criada.");
+                        c.close_modal();
                     }
                     Err(e) => c.server_msg(false, e),
                 }
@@ -842,13 +996,35 @@ fn main() -> Result<(), slint::PlatformError> {
                 match api.create_channel(guild, &name, kind, category) {
                     Ok(ch) => {
                         c.on_event(Event::ChannelCreate(ch));
-                        c.server_msg(true, "Canal criado.");
+                        c.close_modal();
                     }
                     Err(e) => c.server_msg(false, e),
                 }
             });
         });
     }
+    {
+        let c = ctx.clone();
+        window.on_rename_channel(move |id, name| {
+            let (Ok(id), name) = (id.parse::<Id>(), name.trim().to_string()) else { return };
+            if name.is_empty() {
+                return;
+            }
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.rename_channel(id, &name) {
+                    Ok(ch) => {
+                        c.on_event(Event::ChannelUpdate(ch));
+                        c.close_modal();
+                    }
+                    Err(e) => c.server_msg(false, e),
+                }
+            });
+        });
+    }
+    wire_menus(&window, &ctx);
+    wire_look(&window, &ctx);
     wire_settings(&window, &ctx);
     wire_admin(&window, &ctx);
     {
@@ -864,6 +1040,20 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let c = ctx.clone();
         window.on_logout(move || c.logout());
+    }
+
+    // Tema "automático": reavalia o tema do Windows de vez em quando (leitura barata do registro).
+    let timer = slint::Timer::default();
+    {
+        let w = window.as_weak();
+        timer.start(slint::TimerMode::Repeated, Duration::from_secs(30), move || {
+            if let Some(w) = w.upgrade() {
+                let t = w.global::<Theme>();
+                if t.get_mode() == 2 {
+                    t.set_system_dark(system_is_dark());
+                }
+            }
+        });
     }
 
     window.run()
@@ -884,6 +1074,7 @@ impl Ctx {
             s.set_open(false);
             s.set_msg("".into());
             s.set_page(0);
+            apply_look(&w, &Look::default());
         }
     }
 
@@ -1026,6 +1217,20 @@ fn expires_in(ms: i64) -> String {
     }
 }
 
+fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
+    roles
+        .iter()
+        .filter(|r| q.is_empty() || r.name.to_lowercase().contains(q))
+        .map(|r| RoleRow {
+            id: r.id.to_string().into(),
+            name: r.name.clone().into(),
+            color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
+            members: r.members.to_string().into(),
+            perms: format!("{} permissões", r.perms.len()).into(),
+        })
+        .collect()
+}
+
 fn role_label(r: Role) -> &'static str {
     match r {
         Role::Owner => "Dono",
@@ -1084,12 +1289,16 @@ impl Ctx {
                             s.user.as_ref().map(|u| u.id),
                         )
                     };
+                    let my_perms = self.st.lock().unwrap().perms.clone();
+                    let has = |k: &str| my_perms.contains(k);
                     let rows: Vec<AdminMember> = users
                         .into_iter()
                         .map(|au| {
                             let email = au.email.unwrap_or_default();
+                            let disabled = au.disabled;
                             let u = au.user;
                             let other = Some(u.id) != my_id && u.role != Role::Owner;
+                            let manageable = me == Role::Owner || u.role == Role::Member;
                             AdminMember {
                                 username: u.username.clone().into(),
                                 initials: initials(&u.display_name).into(),
@@ -1099,10 +1308,11 @@ impl Ctx {
                                 role_key: u.role.as_str().into(),
                                 // Só o dono muda cargos (inclusive de outros donos).
                                 can_edit_role: me == Role::Owner,
-                                can_remove: other && me.can_manage(u.role),
+                                can_remove: other && has("delete_users") && manageable,
                                 email: email.into(),
-                                // Nome/e-mail: dono edita qualquer conta; admin, membros e a si mesmo.
-                                can_edit: Some(u.id) == my_id || me.can_manage(u.role),
+                                can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
+                                can_disable: other && has("disable_users") && manageable,
+                                disabled,
                             }
                         })
                         .collect();
@@ -1130,6 +1340,15 @@ impl Ctx {
                         let a = w.global::<Admin>();
                         a.set_smtp(smtp);
                         a.set_invites(model(rows));
+                    });
+                }
+                3 => {
+                    let roles = api.list_roles()?;
+                    self.st.lock().unwrap().roles = roles.clone();
+                    let _ = self.ui.upgrade_in_event_loop(move |w| {
+                        let a = w.global::<Admin>();
+                        let q = a.get_role_search().to_lowercase();
+                        a.set_roles(model(role_rows(&roles, &q)));
                     });
                 }
                 _ => return self.admin_load_logs(api, "", "", false),
@@ -1176,11 +1395,107 @@ impl Ctx {
     }
 }
 
+/// Menu de contexto de usuário: consulta contas e cargos e liga só o que a pessoa pode fazer.
+fn wire_menus(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<Menus>().on_open_user(move |username, x, y| {
+        let username = username.to_string();
+        let c = c.clone();
+        thread::spawn(move || {
+            let Some(api) = c.api() else { return };
+            let (Ok(users), Ok(roles)) = (api.list_users(), api.list_roles()) else { return };
+            let Some(t) = users.into_iter().find(|u| u.user.username == username) else { return };
+            let (me, perms) = {
+                let s = c.st.lock().unwrap();
+                (s.user.clone(), s.perms.clone())
+            };
+            let Some(me) = me else { return };
+            let has = |k: &str| perms.contains(k);
+            let is_self = t.user.id == me.id;
+            let manageable = me.role == Role::Owner || t.user.role == Role::Member;
+            let can_edit = has("edit_users") && (is_self || manageable);
+            let can_disable = has("disable_users") && !is_self && manageable;
+            let can_delete = has("delete_users") && !is_self && manageable;
+            let can_roles = has("manage_roles") && manageable && (!is_self || me.role == Role::Owner);
+            if !(can_edit || can_disable || can_delete || can_roles) {
+                return;
+            }
+            // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
+            let opts: Vec<RoleOpt> = roles
+                .iter()
+                .filter(|r| me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p)))
+                .map(|r| RoleOpt {
+                    id: r.id.to_string().into(),
+                    name: r.name.clone().into(),
+                    color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
+                    has: t.roles.contains(&r.id),
+                })
+                .collect();
+            let _ = c.ui.upgrade_in_event_loop(move |w| {
+                let m = w.global::<Menus>();
+                m.set_target(t.user.username.clone().into());
+                m.set_target_name(t.user.display_name.clone().into());
+                m.set_target_email(t.email.clone().unwrap_or_default().into());
+                m.set_target_disabled(t.disabled);
+                m.set_can_edit(can_edit);
+                m.set_can_disable(can_disable);
+                m.set_can_delete(can_delete);
+                m.set_can_roles(can_roles);
+                m.set_roles(model(opts));
+                m.set_x(x);
+                m.set_y(y);
+                m.set_kind(3);
+            });
+        });
+    });
+}
+
+/// Aparência: salva por usuário e aplica na hora.
+fn wire_look(window: &MainWindow, ctx: &Ctx) {
+    let s = window.global::<Settings>();
+    {
+        let c = ctx.clone();
+        s.on_appearance_changed(move || {
+            let Some(w) = c.ui.upgrade() else { return };
+            let look = collect_look(&w);
+            if let Some(u) = c.st.lock().unwrap().user.as_ref() {
+                save_look(&u.username, &look);
+            }
+            w.global::<Theme>().set_system_dark(system_is_dark());
+            w.global::<Settings>().set_accent_hex(look.accent.clone().into());
+            apply_scale(&w, look.scale);
+        });
+        let c = ctx.clone();
+        s.on_set_accent_hex(move |hex| {
+            let Some(w) = c.ui.upgrade() else { return };
+            match parse_hex(&hex) {
+                Some(col) => {
+                    w.global::<Theme>().set_accent_base(col);
+                    w.global::<Settings>().set_msg("".into());
+                    let look = collect_look(&w);
+                    if let Some(u) = c.st.lock().unwrap().user.as_ref() {
+                        save_look(&u.username, &look);
+                    }
+                    w.global::<Settings>().set_accent_hex(look.accent.into());
+                }
+                None => {
+                    let st = w.global::<Settings>();
+                    st.set_msg_ok(false);
+                    st.set_msg("Cor inválida: use o formato #rrggbb.".into());
+                }
+            }
+        });
+    }
+}
+
 fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     let a = window.global::<Admin>();
     {
         let c = ctx.clone();
-        a.on_load(move |tab| c.admin_task(move |c, api| c.admin_load(&api, tab)));
+        a.on_load(move |tab| c.admin_task(move |c, api| {
+            c.refresh_perms();
+            c.admin_load(&api, tab)
+        }));
     }
     {
         let c = ctx.clone();
@@ -1202,7 +1517,8 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     };
                     if mine {
                         c.push_sidebar();
-                        if !u.role.can_invite_accounts() {
+                        c.refresh_perms();
+                        if !c.st.lock().unwrap().perms.contains("admin_panel") {
                             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_page(0));
                             return;
                         }
@@ -1211,6 +1527,147 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     c.admin_msg(true, "Cargo atualizado.");
                 }
                 Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário.
+        let c = ctx.clone();
+        a.on_confirm_run(move |kind, arg| {
+            let arg = arg.to_string();
+            c.admin_task(move |c, api| match kind {
+                1 => match api.delete_user(&arg) {
+                    Ok(()) => {
+                        c.admin_load(&api, 1);
+                        c.reload_members();
+                        c.notify(true, "Conta removida.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
+                2 => {
+                    let Ok(cid) = arg.parse::<Id>() else { return };
+                    match api.delete_channel(cid) {
+                        Ok(()) => {
+                            let guild = c.st.lock().unwrap().cur_guild;
+                            c.on_event(Event::ChannelDelete { guild_id: guild, channel_id: cid });
+                            c.notify(true, "Canal excluído.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                3 => {
+                    let Ok(rid) = arg.parse::<Id>() else { return };
+                    match api.delete_role(rid) {
+                        Ok(()) => {
+                            c.admin_load(&api, 3);
+                            c.notify(true, "Cargo excluído.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                4 => match api.set_disabled(&arg, true) {
+                    Ok(_) => {
+                        c.admin_load(&api, 1);
+                        c.notify(true, "Usuário desativado.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
+                _ => {}
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_disabled(move |username, disabled| {
+            let username = username.to_string();
+            c.admin_task(move |c, api| match api.set_disabled(&username, disabled) {
+                Ok(_) => {
+                    c.admin_load(&api, 1);
+                    c.notify(true, if disabled { "Usuário desativado." } else { "Usuário reativado." });
+                }
+                Err(e) => c.notify(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_toggle_role(move |username, role_id, add| {
+            let (username, Ok(rid)) = (username.to_string(), role_id.parse::<Id>()) else { return };
+            c.admin_task(move |c, api| match api.assign_role(&username, rid, add) {
+                Ok(u) => {
+                    let mine = c.st.lock().unwrap().user.as_ref().map(|m| m.id) == Some(u.user.id);
+                    if mine {
+                        c.refresh_perms();
+                    }
+                    c.admin_load(&api, 1);
+                    c.notify(true, if add { "Cargo adicionado." } else { "Cargo removido." });
+                }
+                Err(e) => c.notify(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_search_roles(move |q| {
+            let q = q.to_lowercase();
+            let rows = role_rows(&c.st.lock().unwrap().roles, &q);
+            if let Some(w) = c.ui.upgrade() {
+                w.global::<Admin>().set_roles(model(rows));
+            }
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_open_role_editor(move |id| {
+            let role = c.st.lock().unwrap().roles.iter().find(|r| r.id.to_string() == id.as_str()).cloned();
+            let Some(w) = c.ui.upgrade() else { return };
+            let rows: Vec<PermRow> = Perm::ALL
+                .iter()
+                .map(|p| PermRow {
+                    key: p.as_str().into(),
+                    label: p.label().into(),
+                    on: role.as_ref().map(|r| r.perms.iter().any(|x| x == p.as_str())).unwrap_or(false),
+                })
+                .collect();
+            let a = w.global::<Admin>();
+            a.set_perm_rows(model(rows));
+            a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
+            a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
+            a.set_role_edit(id);
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_save_role(move |id, name, color| {
+            let (id, name, color) = (id.to_string(), name.trim().to_string(), color.trim().to_string());
+            if name.is_empty() {
+                c.admin_msg(false, "Dê um nome ao cargo.");
+                return;
+            }
+            let perms: Vec<String> = match c.ui.upgrade() {
+                Some(w) => {
+                    use slint::Model;
+                    w.global::<Admin>().get_perm_rows().iter().filter(|r| r.on).map(|r| r.key.to_string()).collect()
+                }
+                None => return,
+            };
+            c.admin_task(move |c, api| {
+                let r = if id == "new" {
+                    api.create_role(&name, &color, perms)
+                } else {
+                    match id.parse::<Id>() {
+                        Ok(rid) => api.update_role(rid, &name, &color, perms),
+                        Err(_) => return,
+                    }
+                };
+                match r {
+                    Ok(_) => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
+                        c.admin_load(&api, 3);
+                        c.notify(true, "Cargo salvo.");
+                    }
+                    Err(e) => c.admin_msg(false, e),
+                }
             });
         });
     }

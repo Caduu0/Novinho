@@ -4,26 +4,26 @@ export component TabBar inherits Rectangle {
     in property <[string]> tabs;
     in-out property <int> current: 0;
     callback selected(int);
-    height: 40px;
-    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.bg-active; }
+    height: (40px * Theme.ui-scale);
+    Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; }
     HorizontalLayout {
-        spacing: 4px;
+        spacing: (4px * Theme.ui-scale);
         alignment: start;
         for t[i] in root.tabs : Rectangle {
-            width: lbl.preferred-width + 28px;
+            width: lbl.preferred-width + (28px * Theme.ui-scale);
             height: parent.height;
             background: ta.has-hover && root.current != i ? Theme.bg-hover : transparent;
-            border-radius: 4px;
+            border-radius: (4px * Theme.ui-scale);
             lbl := Text {
-                x: 14px;
+                x: (14px * Theme.ui-scale);
                 height: parent.height;
                 text: t;
-                font-size: 14px;
+                font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
                 font-weight: root.current == i ? 700 : 400;
                 color: root.current == i ? Theme.text-header : Theme.text-muted;
                 vertical-alignment: center;
             }
-            if root.current == i : Rectangle { y: parent.height - 2px; height: 2px; background: Theme.accent; }
+            if root.current == i : Rectangle { y: parent.height - (2px * Theme.ui-scale); height: (2px * Theme.ui-scale); background: Theme.accent; }
             ta := TouchArea { clicked => { root.current = i; root.selected(i); } }
         }
     }

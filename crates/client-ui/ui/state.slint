@@ -1,13 +1,54 @@
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
 // role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
-export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool }
+export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
+export struct RoleRow { id: string, name: string, color: color, members: string, perms: string }
+export struct PermRow { key: string, label: string, on: bool }
+// cargo personalizado no menu de um usuário
+export struct RoleOpt { id: string, name: string, color: color, has: bool }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string }
 
+// O que o usuário logado pode fazer (o servidor sempre valida de novo; isto só esconde botões).
+export global Perms {
+    in property <bool> panel: false;
+    in property <bool> server: false;
+    in property <bool> channels: false;
+    in property <bool> invites: false;
+    in property <bool> revoke: false;
+    in property <bool> edit-users: false;
+    in property <bool> disable-users: false;
+    in property <bool> delete-users: false;
+    in property <bool> roles: false;
+    in property <bool> logs: false;
+    // algum item do menu de usuário está disponível
+    out property <bool> any-user-action: edit-users || disable-users || delete-users || roles;
+}
+
+// Menu de contexto aberto com o botão direito (ou o botão ⋯): 0 nenhum, 1 canal, 2 área de canais, 3 usuário
+export global Menus {
+    in-out property <int> kind: 0;
+    in-out property <length> x: 0px;
+    in-out property <length> y: 0px;
+    in-out property <string> target;
+    in-out property <string> target-name;
+    in-out property <bool> target-voice: false;
+    in-out property <string> category;
+    // usuário-alvo
+    in property <bool> can-edit: false;
+    in property <bool> can-disable: false;
+    in property <bool> can-delete: false;
+    in property <bool> can-roles: false;
+    in property <bool> target-disabled: false;
+    in property <string> target-email;
+    in property <[RoleOpt]> roles;
+    // pede ao Rust que prepare o menu do usuário (consulta contas e cargos)
+    callback open-user(string, length, length);
+}
+
 export global Admin {
-    // 0 visao geral, 1 membros, 2 convites, 3 logs
+    // 0 visao geral, 1 membros, 2 convites, 3 cargos, 4 logs
     in-out property <int> tab: 0;
     in-out property <bool> busy: false;
     in-out property <string> msg;
@@ -25,10 +66,27 @@ export global Admin {
     in-out property <string> log-action;
     in-out property <string> log-actor;
 
-    // confirmacao de acao destrutiva: 0 nenhuma, 1 remover conta
+    // confirmacao de acao: 0 nenhuma, 1 excluir usuario, 2 excluir canal, 3 excluir cargo, 4 desativar usuario
     in-out property <int> confirm: 0;
+    in-out property <string> confirm-title: "Confirmar";
+    in-out property <string> confirm-button: "Confirmar";
     in-out property <string> confirm-text;
     in-out property <string> confirm-arg;
+    callback confirm-run(int, string);
+
+    // cargos
+    in property <[RoleRow]> roles;
+    in-out property <string> role-search;
+    // "" fechado, "new" criando, senão o id do cargo em edição
+    in-out property <string> role-edit;
+    in-out property <string> role-name;
+    in-out property <string> role-color: "#5865f2";
+    in-out property <[PermRow]> perm-rows;
+    callback search-roles(string);
+    callback open-role-editor(string);
+    callback save-role(string, string, string);
+    callback toggle-role(string, string, bool);
+    callback set-disabled(string, bool);
 
     // menu de escolha de cargo (aberto ao clicar no cargo de alguém)
     in-out property <string> role-menu-user;
@@ -43,6 +101,9 @@ export global Admin {
     // convite único: e-mail e validade (dias, texto livre)
     in-out property <string> single-email;
     in-out property <string> single-days: "7";
+    // seletor "Válido por": 0 1 dia, 1 7 dias, 2 15 dias, 3 30 dias, 4 personalizado
+    in-out property <int> single-preset: 1;
+    in-out property <bool> single-menu-open: false;
 
     // edição de nome de usuário/e-mail de uma conta ("" = fechado)
     in-out property <string> edit-user;
@@ -88,4 +149,9 @@ export global Settings {
     callback delete-account(string);
     callback ptt-changed(bool);
     callback logout();
+    // aparência (por usuário): o Rust salva e aplica
+    in-out property <int> ui-scale: 100;
+    in-out property <string> accent-hex: "#5865f2";
+    callback appearance-changed();
+    callback set-accent-hex(string);
 }

@@ -7,37 +7,45 @@ export component CategoryHeader inherits Rectangle {
     in property <bool> can-add: false;
     callback toggled();
     callback add-clicked();
-    height: 28px;
-    ta := TouchArea { clicked => { root.toggled(); } }
+    height: (28px * Theme.ui-scale);
+    callback context(length, length);
+    ta := TouchArea {
+        clicked => { root.toggled(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
     Path {
-        x: 6px;
-        y: 10px;
-        width: 8px;
-        height: 8px;
+        x: (6px * Theme.ui-scale);
+        y: (10px * Theme.ui-scale);
+        width: (8px * Theme.ui-scale);
+        height: (8px * Theme.ui-scale);
         viewbox-width: 8;
         viewbox-height: 8;
         stroke: ta.has-hover ? Theme.text-header : Theme.text-muted;
-        stroke-width: 1.4px;
+        stroke-width: (1.4px * Theme.ui-scale);
         fill: transparent;
         commands: root.collapsed ? "M 2 0 L 6 4 L 2 8" : "M 0 2 L 4 6 L 8 2";
     }
     Text {
-        x: 20px;
-        width: parent.width - 52px;
+        x: (20px * Theme.ui-scale);
+        width: parent.width - (52px * Theme.ui-scale);
         height: parent.height;
         text: root.title;
-        font-size: 12px;
+        font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
         font-weight: 700;
         color: ta.has-hover ? Theme.text-header : Theme.text-muted;
         vertical-alignment: center;
         overflow: elide;
     }
     if root.can-add && ta.has-hover : Rectangle {
-        x: parent.width - 24px;
-        y: 5px;
-        width: 18px;
-        height: 18px;
-        Icon { kind: 4; tint: Theme.text-muted; width: 14px; height: 14px; x: 2px; y: 2px; }
+        x: parent.width - (24px * Theme.ui-scale);
+        y: (5px * Theme.ui-scale);
+        width: (18px * Theme.ui-scale);
+        height: (18px * Theme.ui-scale);
+        Icon { kind: 4; tint: Theme.text-muted; width: (14px * Theme.ui-scale); height: (14px * Theme.ui-scale); x: (2px * Theme.ui-scale); y: (2px * Theme.ui-scale); }
         TouchArea { clicked => { root.add-clicked(); } }
     }
 }

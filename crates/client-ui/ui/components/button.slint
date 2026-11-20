@@ -6,17 +6,17 @@ export component Button inherits Rectangle {
     in property <int> kind: 0;
     in property <bool> enabled: true;
     callback clicked();
-    height: 40px;
-    border-radius: 4px;
+    height: (40px * Theme.ui-scale);
+    border-radius: (4px * Theme.ui-scale);
     background: !root.enabled ? Theme.bg-active
         : root.kind == 0 ? (ta.has-hover ? Theme.accent-hover : Theme.accent)
         : root.kind == 2 ? (ta.has-hover ? #d83c3e : Theme.red)
         : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
     Text {
         text: root.text;
-        font-size: 14px;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         font-weight: 600;
-        color: root.enabled ? #ffffff : Theme.text-muted;
+        color: !root.enabled ? Theme.text-muted : (root.kind == 1 ? Theme.text-header : #ffffff);
         horizontal-alignment: center;
         vertical-alignment: center;
         width: 100%;

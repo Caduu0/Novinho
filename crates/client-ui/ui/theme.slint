@@ -1,19 +1,40 @@
-// Tokens visuais (paleta escura estilo Discord). Único lugar com cores literais.
+// Tokens visuais. Único lugar com cores literais. O Rust aplica as preferências do usuário
+// (tema, cor principal, densidade e tamanho da fonte) nas propriedades in-out abaixo.
 export global Theme {
-    out property <color> bg-darkest: #1e1f22;
-    out property <color> bg-secondary: #2b2d31;
-    out property <color> bg-primary: #313338;
-    out property <color> bg-hover: #35373c;
-    out property <color> bg-active: #404249;
-    out property <color> text-normal: #dbdee1;
-    out property <color> text-muted: #949ba4;
-    out property <color> text-header: #f2f3f5;
-    out property <color> accent: #5865f2;
-    out property <color> accent-hover: #4752c4;
+    // 0 escuro, 1 claro, 2 automático (segue o Windows)
+    in-out property <int> mode: 0;
+    in-out property <bool> system-dark: true;
+    in-out property <color> accent-base: #5865f2;
+    in-out property <float> font-scale: 1.0;
+    // escala da interface inteira (0.9 a 1.5)
+    in-out property <float> ui-scale: 1.0;
+    // 0 compacta, 1 normal, 2 confortável
+    in-out property <int> density: 1;
+
+    out property <bool> dark: root.mode == 0 || (root.mode == 2 && root.system-dark);
+    out property <color> bg-darkest: root.dark ? #1e1f22 : #e3e5e8;
+    out property <color> bg-secondary: root.dark ? #2b2d31 : #f2f3f5;
+    out property <color> bg-primary: root.dark ? #313338 : #ffffff;
+    out property <color> bg-hover: root.dark ? #35373c : #e8eaed;
+    out property <color> bg-active: root.dark ? #404249 : #d4d7dc;
+    out property <color> bg-footer: root.dark ? #232428 : #ebedef;
+    out property <color> bg-popup: root.dark ? #111214 : #ffffff;
+    out property <color> scrim: root.dark ? #000000b3 : #00000066;
+    out property <color> text-normal: root.dark ? #dbdee1 : #313338;
+    out property <color> text-muted: root.dark ? #949ba4 : #5c6068;
+    out property <color> text-header: root.dark ? #f2f3f5 : #060607;
+    out property <color> accent: root.accent-base;
+    out property <color> accent-hover: root.accent-base.darker(0.2);
     out property <color> green: #23a559;
     out property <color> red: #f23f43;
     out property <color> yellow: #f0b232;
     out property <color> offline: #80848e;
-    out property <length> channel-col-width: 240px;
-    out property <length> member-col-width: 240px;
+    out property <length> channel-col-width: 240px * root.ui-scale;
+    out property <length> member-col-width: 240px * root.ui-scale;
+
+    // medidas que mudam com a densidade
+    out property <length> chan-row-h: [26px, 32px, 38px][root.density] * root.ui-scale;
+    out property <length> member-row-h: [36px, 42px, 50px][root.density] * root.ui-scale;
+    out property <length> msg-gap: [6px, 14px, 22px][root.density] * root.ui-scale;
+    out property <length> table-row-h: [38px, 46px, 56px][root.density] * root.ui-scale;
 }

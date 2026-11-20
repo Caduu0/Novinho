@@ -1,23 +1,52 @@
 import { Theme } from "../theme.slint";
+import { Button } from "button.slint";
 
-// Fundo escurecido + cartao central. Clique fora chama dismiss().
+// Fundo escurecido + cartão central que se adapta à janela: largura cresce com a janela (até
+// `card-max`), altura nunca passa da janela, o conteúdo rola por dentro e os botões ficam
+// sempre visíveis embaixo. Clique fora = dismiss().
 export component Modal inherits Rectangle {
     in property <string> title;
-    in property <length> card-width: 440px;
+    in property <length> card-min: (380px * Theme.ui-scale);
+    in property <length> card-max: (640px * Theme.ui-scale);
+    // botões do rodapé: ok-text vazio = sem rodapé
+    in property <string> ok-text;
+    in property <string> cancel-text: "Cancelar";
+    in property <bool> ok-danger: false;
+    in property <bool> ok-enabled: true;
+    // aviso fixo acima dos botões
+    in property <string> msg;
+    in property <bool> msg-ok: false;
     callback dismiss();
-    background: #000000b3;
+    callback ok();
+    background: Theme.scrim;
     TouchArea { clicked => { root.dismiss(); } }
     Rectangle {
-        width: min(root.card-width, parent.width - 32px);
-        height: lay.preferred-height;
-        border-radius: 8px;
+        width: min(max(root.card-min, root.width * 0.46), min(root.card-max, root.width - (32px * Theme.ui-scale)));
+        height: min(lay.preferred-height, root.height - (32px * Theme.ui-scale));
+        border-radius: (8px * Theme.ui-scale);
         background: Theme.bg-primary;
+        clip: true;
         TouchArea { }
         lay := VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-            Text { text: root.title; color: Theme.text-header; font-size: 20px; font-weight: 700; }
-            @children
+            padding: (16px * Theme.ui-scale);
+            spacing: (12px * Theme.ui-scale);
+            Text { text: root.title; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+            Flickable {
+                min-height: 0px;
+                preferred-height: body.preferred-height;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: parent.width;
+                    spacing: (12px * Theme.ui-scale);
+                    @children
+                }
+            }
+            if root.msg != "" : Text { text: root.msg; color: root.msg-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if root.ok-text != "" : HorizontalLayout {
+                spacing: (10px * Theme.ui-scale);
+                Button { text: root.cancel-text; kind: 1; clicked => { root.dismiss(); } }
+                Button { text: root.ok-text; kind: root.ok-danger ? 2 : 0; enabled: root.ok-enabled; clicked => { root.ok(); } }
+            }
         }
     }
 }
