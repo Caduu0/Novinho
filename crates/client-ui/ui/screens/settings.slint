@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Settings } from "../state.slint";
+import { Settings, Admin } from "../state.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -151,7 +151,7 @@ export component SettingsPage inherits Rectangle {
                         if Settings.invite-code != "" : TextField { text: Settings.invite-code; read-only: true; }
                         Rectangle { height: 6px; }
                         Label { text: "PAINEL"; }
-                        Button { width: 200px; text: "Abrir painel admin"; kind: 1; clicked => { Settings.open-admin(); } }
+                        Button { width: 200px; text: "Abrir painel admin"; kind: 1; clicked => { Admin.msg = ""; Admin.tab = 0; Admin.open = true; Admin.load(0); } }
                     }
 
                     if Settings.msg != "" : Text {

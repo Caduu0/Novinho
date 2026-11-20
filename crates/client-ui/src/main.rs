@@ -18,7 +18,8 @@ use novinho_client_core::{
 };
 use novinho_client_voice::{VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
-    Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Role, User, VoiceState,
+    AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Role, User,
+    VoiceState,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
@@ -42,6 +43,8 @@ struct State {
     /// Categorias recolhidas (0 = "sem categoria").
     collapsed: HashSet<Id>,
     messages: Vec<Message>,
+    /// Logs já carregados no painel admin (mais novo primeiro).
+    admin_logs: Vec<AuditEntry>,
     cur_guild: Id,
     cur_channel: Id,
 }
@@ -740,6 +743,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     wire_settings(&window, &ctx);
+    wire_admin(&window, &ctx);
     {
         let c = ctx.clone();
         window.on_join_invite(move |code| {
@@ -794,6 +798,7 @@ impl Ctx {
             s.set_open(false);
             s.set_msg("".into());
             s.set_invite_code("".into());
+            w.global::<Admin>().set_open(false);
         }
     }
 
@@ -892,6 +897,263 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                     });
                 }
                 Err(e) => c.settings_result(false, e),
+            });
+        });
+    }
+}
+
+fn dmhm(ms: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|t| t.format("%d/%m %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn role_label(r: Role) -> &'static str {
+    match r {
+        Role::Owner => "Dono",
+        Role::Admin => "Admin",
+        Role::Member => "Membro",
+    }
+}
+
+impl Ctx {
+    fn admin_msg(&self, ok: bool, msg: impl Into<String>) {
+        let msg = msg.into();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let a = w.global::<Admin>();
+            a.set_msg_ok(ok);
+            a.set_msg(msg.into());
+        });
+    }
+
+    /// Roda `f` numa thread, marcando o painel como ocupado até acabar.
+    fn admin_task(&self, f: impl FnOnce(&Ctx, Api) + Send + 'static) {
+        let Some(api) = self.api() else { return };
+        let c = self.clone();
+        let _ = self.ui.upgrade_in_event_loop(|w| {
+            let a = w.global::<Admin>();
+            a.set_busy(true);
+            a.set_msg("".into());
+        });
+        thread::spawn(move || {
+            f(&c, api);
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_busy(false));
+        });
+    }
+
+    fn my_role(&self) -> Role {
+        self.st.lock().unwrap().user.as_ref().map(|u| u.role).unwrap_or_default()
+    }
+
+    /// Carrega os dados de uma aba (chamar dentro de `admin_task`).
+    fn admin_load(&self, api: &Api, tab: i32) {
+        let r: Result<(), String> = (|| {
+            match tab {
+                0 => {
+                    let o = api.overview()?;
+                    let n_inv = api.admin_invites()?.len();
+                    let _ = self.ui.upgrade_in_event_loop(move |w| {
+                        let a = w.global::<Admin>();
+                        a.set_n_users(o.users.to_string().into());
+                        a.set_n_guilds(o.guilds.to_string().into());
+                        a.set_n_channels(o.channels.to_string().into());
+                        a.set_n_messages(o.messages.to_string().into());
+                        a.set_n_online(o.online.to_string().into());
+                        a.set_n_invites(n_inv.to_string().into());
+                    });
+                }
+                1 => {
+                    let users = api.list_users()?;
+                    let (me, my_id) = {
+                        let s = self.st.lock().unwrap();
+                        (
+                            s.user.as_ref().map(|u| u.role).unwrap_or_default(),
+                            s.user.as_ref().map(|u| u.id),
+                        )
+                    };
+                    let rows: Vec<AdminMember> = users
+                        .into_iter()
+                        .map(|u| {
+                            let other = Some(u.id) != my_id && u.role != Role::Owner;
+                            AdminMember {
+                                username: u.username.clone().into(),
+                                name: u.display_name.into(),
+                                role: role_label(u.role).into(),
+                                can_remove: other && me.can_manage(u.role),
+                                can_promote: other && me == Role::Owner && u.role == Role::Member,
+                                can_demote: other && me == Role::Owner && u.role == Role::Admin,
+                            }
+                        })
+                        .collect();
+                    let _ = self
+                        .ui
+                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_members(model(rows)));
+                }
+                2 => {
+                    let owner = self.my_role() == Role::Owner;
+                    let rows: Vec<AdminGuildRow> = api
+                        .admin_guilds()?
+                        .into_iter()
+                        .map(|g| AdminGuildRow {
+                            id: g.id.to_string().into(),
+                            name: g.name.into(),
+                            owner: g.owner_name.into(),
+                            members: g.members.to_string().into(),
+                            can_delete: owner,
+                        })
+                        .collect();
+                    let _ = self
+                        .ui
+                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_guilds(model(rows)));
+                }
+                3 => {
+                    let rows: Vec<AdminInviteRow> = api
+                        .admin_invites()?
+                        .into_iter()
+                        .map(|i| AdminInviteRow {
+                            code: i.code.into(),
+                            by: i.created_by_name.into(),
+                            uses: i.uses_left.to_string().into(),
+                        })
+                        .collect();
+                    let _ = self
+                        .ui
+                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_invites(model(rows)));
+                }
+                _ => return self.admin_load_logs(api, "", "", false),
+            }
+            Ok(())
+        })();
+        if let Err(e) = r {
+            self.admin_msg(false, e);
+        }
+    }
+
+    fn admin_load_logs(&self, api: &Api, action: &str, actor: &str, more: bool) -> Result<(), String> {
+        let before = if more { self.st.lock().unwrap().admin_logs.last().map(|l| l.id) } else { None };
+        let page = api.logs(
+            Some(action).filter(|s| !s.trim().is_empty()),
+            Some(actor).filter(|s| !s.trim().is_empty()),
+            before,
+        )?;
+        let has_more = page.len() >= 50;
+        let rows: Vec<LogRow> = {
+            let mut s = self.st.lock().unwrap();
+            if more {
+                s.admin_logs.extend(page);
+            } else {
+                s.admin_logs = page;
+            }
+            s.admin_logs
+                .iter()
+                .map(|l| LogRow {
+                    time: dmhm(l.ts).into(),
+                    actor: l.actor_name.clone().into(),
+                    action: l.action.clone().into(),
+                    target: l.target.clone().into(),
+                    detail: l.detail.clone().into(),
+                })
+                .collect()
+        };
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let a = w.global::<Admin>();
+            a.set_logs(model(rows));
+            a.set_more_logs(has_more);
+        });
+        Ok(())
+    }
+}
+
+fn wire_admin(window: &MainWindow, ctx: &Ctx) {
+    let a = window.global::<Admin>();
+    {
+        let c = ctx.clone();
+        a.on_load(move |tab| c.admin_task(move |c, api| c.admin_load(&api, tab)));
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_role(move |username, promote| {
+            let username = username.to_string();
+            c.admin_task(move |c, api| {
+                let role = if promote { Role::Admin } else { Role::Member };
+                match api.set_role(&username, role) {
+                    Ok(_) => {
+                        c.admin_load(&api, 1);
+                        c.admin_msg(true, "Cargo atualizado.");
+                    }
+                    Err(e) => c.admin_msg(false, e),
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_remove_user(move |username| {
+            let username = username.to_string();
+            c.admin_task(move |c, api| match api.delete_user(&username) {
+                Ok(()) => {
+                    c.admin_load(&api, 1);
+                    c.admin_msg(true, "Conta removida.");
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_delete_guild(move |id| {
+            let Ok(id) = id.parse::<Id>() else { return };
+            c.admin_task(move |c, api| match api.delete_guild(id) {
+                Ok(()) => {
+                    c.admin_load(&api, 2);
+                    c.admin_msg(true, "Servidor apagado.");
+                    c.reload_all(None);
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_revoke(move |code| {
+            let code = code.to_string();
+            c.admin_task(move |c, api| match api.revoke_invite(&code) {
+                Ok(()) => {
+                    c.admin_load(&api, 3);
+                    c.admin_msg(true, "Convite revogado.");
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_search_logs(move |action, actor| {
+            let (action, actor) = (action.to_string(), actor.to_string());
+            c.admin_task(move |c, api| {
+                if let Err(e) = c.admin_load_logs(&api, &action, &actor, false) {
+                    c.admin_msg(false, e);
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_more_logs_clicked(move || {
+            let (action, actor) = match c.ui.upgrade() {
+                Some(w) => {
+                    let a = w.global::<Admin>();
+                    (a.get_log_action().to_string(), a.get_log_actor().to_string())
+                }
+                None => return,
+            };
+            c.admin_task(move |c, api| {
+                if let Err(e) = c.admin_load_logs(&api, &action, &actor, true) {
+                    c.admin_msg(false, e);
+                }
             });
         });
     }

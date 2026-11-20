@@ -10,10 +10,11 @@ import { Button } from "components/button.slint";
 import { TextField } from "components/text-field.slint";
 import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
-import { Settings } from "state.slint";
+import { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow } from "state.slint";
 import { SettingsPage } from "screens/settings.slint";
+import { AdminPage } from "screens/admin.slint";
 
-export { Settings }
+export { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow }
 
 export struct GuildItem { id: string, name: string, initials: string, tint: color }
 export struct CategoryItem { id: string, title: string, collapsed: bool }
@@ -381,6 +382,9 @@ export component MainWindow inherits Window {
         Button { text: "Fechar"; kind: 1; clicked => { root.modal = 0; } }
     }
     if Settings.open : SettingsPage {
+        x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
+    }
+    if Settings.open && Admin.open : AdminPage {
         x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
     }
 

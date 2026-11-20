@@ -1,0 +1,30 @@
+import { Theme } from "../theme.slint";
+
+export component TabBar inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> current: 0;
+    callback selected(int);
+    height: 40px;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.bg-active; }
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        for t[i] in root.tabs : Rectangle {
+            width: lbl.preferred-width + 28px;
+            height: parent.height;
+            background: ta.has-hover && root.current != i ? Theme.bg-hover : transparent;
+            border-radius: 4px;
+            lbl := Text {
+                x: 14px;
+                height: parent.height;
+                text: t;
+                font-size: 14px;
+                font-weight: root.current == i ? 700 : 400;
+                color: root.current == i ? Theme.text-header : Theme.text-muted;
+                vertical-alignment: center;
+            }
+            if root.current == i : Rectangle { y: parent.height - 2px; height: 2px; background: Theme.accent; }
+            ta := TouchArea { clicked => { root.current = i; root.selected(i); } }
+        }
+    }
+}
