@@ -25,6 +25,12 @@ pub fn begin_resize(w: &slint::Window, edge: i32) {
     });
 }
 
+/// Traz a janela ao primeiro plano (ex.: link de convite aberto com o app em segundo plano).
+pub fn focus(w: &slint::Window) {
+    w.set_minimized(false);
+    w.with_winit_window(|ww| ww.focus_window());
+}
+
 pub fn minimize(w: &slint::Window) {
     w.set_minimized(true);
 }

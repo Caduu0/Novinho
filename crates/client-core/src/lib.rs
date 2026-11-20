@@ -12,6 +12,7 @@ use novinho_proto::*;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 pub use novinho_proto as proto;
+pub mod invite;
 pub mod view;
 
 #[derive(Debug, Clone)]
@@ -203,6 +204,14 @@ impl Api {
     /// Convite de conta com `uses` usos (1 a 100).
     pub fn create_account_invite_n(&self, uses: i32) -> Result<InviteResp, String> {
         self.post("/admin/invites", &CreateInviteReq { uses: Some(uses) })
+    }
+    /// Dados públicos de um convite (sem login): nome do servidor e nº de membros.
+    pub fn invite_preview(&self, code: &str) -> Result<InvitePreview, String> {
+        self.get(&format!("/invites/{code}/preview"))
+    }
+    pub fn leave_guild(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/guilds/{id}/members/me")).call().map_err(err_text)?;
+        Ok(())
     }
     pub fn join_invite(&self, code: &str) -> Result<Guild, String> {
         self.post(&format!("/invites/{code}/join"), &())

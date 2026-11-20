@@ -12,7 +12,9 @@ use std::{
 };
 
 use novinho_client_core::{
-    clear_session, load_session, save_session, spawn_gateway,
+    clear_session,
+    invite::{invite_link, parse_invite_link},
+    load_session, save_session, spawn_gateway,
     view::{avatar_color, group_members, initials},
     Api, GatewayMsg, SavedSession,
 };
@@ -23,6 +25,7 @@ use novinho_proto::{
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
+mod ipc;
 mod win;
 
 slint::include_modules!();
@@ -59,6 +62,10 @@ struct Ctx {
     generation: Arc<AtomicU64>,
     /// Criado só na primeira entrada em voz, para não gastar nada com a voz ociosa.
     voice: Arc<Mutex<Option<VoiceHandle>>>,
+    /// Código de convite recebido por link, esperando login para mostrar o modal.
+    pending: Arc<Mutex<Option<String>>>,
+    /// Código do convite que o modal "Aceitar convite" está mostrando agora.
+    offered: Arc<Mutex<Option<String>>>,
 }
 
 fn rgb(c: u32) -> slint::Color {
@@ -149,6 +156,36 @@ impl Ctx {
                 let _ = api.set_voice_state(None);
             });
         }
+    }
+
+    /// Link de convite recebido: traz a janela à frente e, se logado, mostra o modal.
+    fn offer_invite(&self, code: String) {
+        *self.pending.lock().unwrap() = Some(code);
+        let _ = self.ui.upgrade_in_event_loop(|w| win::focus(w.window()));
+        if self.api().is_some() {
+            self.show_pending();
+        }
+    }
+
+    /// Busca o preview do convite pendente e abre o modal "Aceitar convite".
+    fn show_pending(&self) {
+        let Some(code) = self.pending.lock().unwrap().take() else { return };
+        let Some(api) = self.api() else {
+            *self.pending.lock().unwrap() = Some(code);
+            return;
+        };
+        let c = self.clone();
+        thread::spawn(move || match api.invite_preview(&code) {
+            Ok(p) => {
+                *c.offered.lock().unwrap() = Some(code);
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    w.set_pending_name(p.guild_name.into());
+                    w.set_pending_members(p.members.to_string().into());
+                    w.set_modal(4);
+                });
+            }
+            Err(_) => c.set_status("Convite inválido ou expirado."),
+        });
     }
 
     fn api(&self) -> Option<Api> {
@@ -426,6 +463,7 @@ impl Ctx {
         let ctx = self.clone();
         thread::spawn(move || {
             ctx.reload_all(None);
+            ctx.show_pending();
             loop {
                 if ctx.generation.load(Ordering::SeqCst) != gen {
                     return; // logout: descarta rx, a thread do gateway encerra sozinha
@@ -530,6 +568,12 @@ impl Ctx {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Instância única: se já há um Novinho aberto, entrega o link (se houver) a ele e sai.
+    let arg = std::env::args().nth(1).unwrap_or_default();
+    let Some(ipc_rx) = ipc::claim(&arg) else { return Ok(()) };
+    ipc::register_protocol();
+    let initial_invite = parse_invite_link(&arg);
+
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -574,7 +618,23 @@ fn main() -> Result<(), slint::PlatformError> {
         st: Arc::new(Mutex::new(State::default())),
         generation: Arc::new(AtomicU64::new(0)),
         voice: Arc::new(Mutex::new(None)),
+        pending: Arc::new(Mutex::new(initial_invite)),
+        offered: Arc::new(Mutex::new(None)),
     };
+    // Links `novinho://invite/…` abertos com o app já rodando chegam pelo pipe.
+    {
+        let c = ctx.clone();
+        thread::spawn(move || {
+            for msg in ipc_rx {
+                match parse_invite_link(&msg) {
+                    Some(code) => c.offer_invite(code),
+                    None => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| win::focus(w.window()));
+                    }
+                }
+            }
+        });
+    }
 
     // Sessão salva: tenta entrar direto.
     if let Some(saved) = load_session() {
@@ -724,19 +784,50 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let c = ctx.clone();
-        window.on_create_invite(move || {
-            let guild = c.st.lock().unwrap().cur_guild;
+        window.on_invite_guild(move |gid| {
+            let Ok(gid) = gid.parse::<Id>() else { return };
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
-                match api.create_guild_invite(guild) {
+                match api.create_guild_invite(gid) {
                     Ok(i) => {
+                        let link = invite_link(&api.base, &i.code);
+                        // Se a área de transferência falhar, o link continua visível no modal.
+                        let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
                         let _ = c.ui.upgrade_in_event_loop(move |w| {
                             w.set_invite_title("Convidar pessoas".into());
-                            w.set_invite_code(i.code.into());
+                            w.set_invite_code(link.into());
                             w.set_modal(2);
                         });
                     }
+                    Err(e) => c.set_status(e),
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        window.on_leave_guild(move |gid| {
+            let Ok(gid) = gid.parse::<Id>() else { return };
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.leave_guild(gid) {
+                    Ok(()) => c.reload_all(None),
+                    Err(e) => c.set_status(e),
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        window.on_accept_invite(move || {
+            let Some(code) = c.offered.lock().unwrap().take() else { return };
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.join_invite(&code) {
+                    Ok(g) => c.reload_all(Some(g.id)),
                     Err(e) => c.set_status(e),
                 }
             });
