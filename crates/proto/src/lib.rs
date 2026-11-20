@@ -66,6 +66,114 @@ impl Role {
     }
 }
 
+/// Permissões administrativas, concedidas uma a uma por cargo. Dono tem todas;
+/// admin tem todas menos `ManageRoles`; membro começa sem nenhuma.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Perm {
+    AdminPanel,
+    ManageServer,
+    ManageChannels,
+    CreateInvites,
+    RevokeInvites,
+    EditUsers,
+    DisableUsers,
+    DeleteUsers,
+    ManageRoles,
+    ViewLogs,
+}
+
+impl Perm {
+    pub const ALL: [Perm; 10] = [
+        Perm::AdminPanel,
+        Perm::ManageServer,
+        Perm::ManageChannels,
+        Perm::CreateInvites,
+        Perm::RevokeInvites,
+        Perm::EditUsers,
+        Perm::DisableUsers,
+        Perm::DeleteUsers,
+        Perm::ManageRoles,
+        Perm::ViewLogs,
+    ];
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Perm::AdminPanel => "admin_panel",
+            Perm::ManageServer => "manage_server",
+            Perm::ManageChannels => "manage_channels",
+            Perm::CreateInvites => "create_invites",
+            Perm::RevokeInvites => "revoke_invites",
+            Perm::EditUsers => "edit_users",
+            Perm::DisableUsers => "disable_users",
+            Perm::DeleteUsers => "delete_users",
+            Perm::ManageRoles => "manage_roles",
+            Perm::ViewLogs => "view_logs",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Perm> {
+        Perm::ALL.into_iter().find(|p| p.as_str() == s)
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Perm::AdminPanel => "Ver o painel de administração",
+            Perm::ManageServer => "Renomear o servidor",
+            Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
+            Perm::CreateInvites => "Criar convites",
+            Perm::RevokeInvites => "Revogar convites",
+            Perm::EditUsers => "Editar nome e e-mail de usuários",
+            Perm::DisableUsers => "Desativar usuários",
+            Perm::DeleteUsers => "Excluir usuários",
+            Perm::ManageRoles => "Criar cargos e atribuí-los",
+            Perm::ViewLogs => "Ver os logs",
+        }
+    }
+    /// Permissões do cargo base.
+    pub fn base(role: Role) -> Vec<Perm> {
+        match role {
+            Role::Owner => Perm::ALL.to_vec(),
+            Role::Admin => Perm::ALL.into_iter().filter(|p| *p != Perm::ManageRoles).collect(),
+            Role::Member => Vec::new(),
+        }
+    }
+}
+
+/// Cargo personalizado (ex.: "Amigo") com suas permissões.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleDef {
+    pub id: Id,
+    pub name: String,
+    pub color: String,
+    pub perms: Vec<String>,
+    /// Quantas contas têm o cargo.
+    #[serde(default)]
+    pub members: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleReq {
+    pub name: String,
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub perms: Vec<String>,
+}
+
+/// Permissões efetivas de quem pergunta (cargo base + cargos personalizados).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MyPerms {
+    pub perms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetDisabledReq {
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateChannelReq {
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Guild {
     pub id: Id,
@@ -285,6 +393,11 @@ pub struct AdminInvite {
 pub struct AdminUser {
     pub user: User,
     pub email: Option<String>,
+    /// Ids dos cargos personalizados da conta.
+    #[serde(default)]
+    pub roles: Vec<Id>,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -345,6 +458,8 @@ pub enum Event {
     MemberJoin { guild_id: Id, user: User },
     GuildUpdate(Guild),
     ChannelCreate(Channel),
+    ChannelUpdate(Channel),
+    ChannelDelete { guild_id: Id, channel_id: Id },
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.

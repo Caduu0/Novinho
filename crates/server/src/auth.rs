@@ -55,7 +55,7 @@ pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<String>
 pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<User> {
     let row: Option<(i64, String, String, String)> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role FROM sessions s \
-         JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
+         JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND NOT u.disabled",
     )
     .bind(token_hash(token))
     .fetch_optional(&state.db)

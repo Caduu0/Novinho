@@ -6,6 +6,7 @@ use axum::{
     Json, Router,
 };
 use novinho_proto::*;
+use std::collections::HashSet;
 use rand::{distributions::Alphanumeric, Rng};
 use serde::Deserialize;
 
@@ -31,6 +32,12 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users", get(list_users))
         .route("/admin/users/{username}", axum::routing::delete(delete_user).patch(admin_update_user))
         .route("/admin/users/{username}/role", put(set_role))
+        .route("/admin/users/{username}/disabled", put(set_disabled))
+        .route("/admin/users/{username}/roles/{role_id}", put(assign_role).delete(unassign_role))
+        .route("/admin/roles", get(list_roles).post(create_role))
+        .route("/admin/roles/{id}", axum::routing::patch(update_role).delete(delete_role))
+        .route("/me/permissions", get(my_perms))
+        .route("/channels/{id}", axum::routing::patch(update_channel).delete(delete_channel))
         // Cada um gerencia a si mesmo.
         .route("/me", get(me).patch(update_me).delete(delete_me))
         .route("/me/password", put(change_password))
@@ -79,9 +86,43 @@ async fn require_member(state: &AppState, guild_id: Id, user_id: Id) -> AppResul
     }
 }
 
-/// O servidor é único: dono e admin do Novinho administram canais e categorias.
-fn require_admin(u: &User) -> AppResult<()> {
-    if u.role.can_invite_accounts() { Ok(()) } else { Err(AppError::Forbidden) }
+/// Permissões efetivas: as do cargo base mais as dos cargos personalizados. É sempre o servidor
+/// quem decide; o app só esconde botões.
+async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
+    let mut set: HashSet<Perm> = Perm::base(u.role).into_iter().collect();
+    let rows: Vec<(Vec<String>,)> = sqlx::query_as(
+        "SELECT r.perms FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1",
+    )
+    .bind(u.id)
+    .fetch_all(&st.db)
+    .await?;
+    for (ps,) in rows {
+        set.extend(ps.iter().filter_map(|p| Perm::parse(p)));
+    }
+    Ok(set)
+}
+
+async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
+    if perms_of(st, u).await?.contains(&p) { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+/// Quem tem qualquer permissão administrativa pode ver contas e cargos (precisa deles para agir).
+async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
+    if perms_of(st, u).await?.is_empty() { Err(AppError::Forbidden) } else { Ok(()) }
+}
+
+/// `actor` pode mexer na conta `target`? Dono: qualquer uma. Os demais: só membros comuns que
+/// não tenham mais poder que eles (evita tomar a conta de alguém mais forte).
+async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<bool> {
+    if actor.role == Role::Owner {
+        return Ok(true);
+    }
+    if target.role != Role::Member {
+        return Ok(false);
+    }
+    let mine = perms_of(st, actor).await?;
+    let theirs = perms_of(st, target).await?;
+    Ok(theirs.is_subset(&mine))
 }
 
 fn valid_username(s: &str) -> bool {
@@ -316,19 +357,23 @@ async fn login(
     State(st): State<AppState>,
     Json(req): Json<LoginReq>,
 ) -> AppResult<Json<AuthResp>> {
-    let row: Option<(i64, String, String, String, String)> = sqlx::query_as(
-        "SELECT id, username, display_name, role, password_hash FROM users WHERE lower(username) = lower($1)",
+    let row: Option<(i64, String, String, String, String, bool)> = sqlx::query_as(
+        "SELECT id, username, display_name, role, password_hash, disabled FROM users WHERE lower(username) = lower($1)",
     )
     .bind(&req.username)
     .fetch_optional(&st.db)
     .await?;
-    let Some((id, username, display_name, role, hash)) = row else {
+    let Some((id, username, display_name, role, hash, disabled)) = row else {
         audit::record(&st, None, "login_fail", &req.username, "usuário inexistente").await;
         return Err(AppError::Unauthorized);
     };
     if !auth::verify_password(req.password, hash).await {
         audit::record(&st, None, "login_fail", &req.username, "senha incorreta").await;
         return Err(AppError::Unauthorized);
+    }
+    if disabled {
+        audit::record(&st, None, "login_fail", &username, "conta desativada").await;
+        return Err(AppError::Conflict("conta desativada, fale com um administrador"));
     }
     let token = auth::create_session(&st, id).await?;
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
@@ -442,23 +487,43 @@ async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
         .ok_or(AppError::NotFound)
 }
 
-/// Lista contas: dono e admin veem todas (precisam delas para gerenciar).
+/// Lista contas (com cargos e estado) para quem pode ver o painel.
 async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
-    if !u.role.can_invite_accounts() {
-        return Err(AppError::Forbidden);
-    }
-    let rows: Vec<(i64, String, String, String, Option<String>)> =
-        sqlx::query_as("SELECT id, username, display_name, role, email FROM users ORDER BY id")
-            .fetch_all(&st.db)
-            .await?;
+    require_any_admin(&st, &u).await?;
+    let rows: Vec<(i64, String, String, String, Option<String>, bool, Vec<i64>)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}') \
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id GROUP BY u.id ORDER BY u.id",
+    )
+    .fetch_all(&st.db)
+    .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role, email)| AdminUser {
+            .map(|(id, username, display_name, role, email, disabled, roles)| AdminUser {
                 user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
                 email,
+                roles,
+                disabled,
             })
             .collect(),
     ))
+}
+
+async fn admin_user_by_id(st: &AppState, id: Id) -> AppResult<AdminUser> {
+    let row: (i64, String, String, String, Option<String>, bool, Vec<i64>) = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}') \
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 GROUP BY u.id",
+    )
+    .bind(id)
+    .fetch_one(&st.db)
+    .await?;
+    Ok(AdminUser {
+        user: User { id: row.0, username: row.1, display_name: row.2, role: Role::parse(&row.3), avatar: None },
+        email: row.4,
+        roles: row.6,
+        disabled: row.5,
+    })
 }
 
 async fn my_email(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<EmailResp>> {
@@ -476,9 +541,9 @@ async fn admin_update_user(
     Path(username): Path<String>,
     Json(req): Json<AdminUpdateUserReq>,
 ) -> AppResult<Json<AdminUser>> {
-    require_staff(&u)?;
+    require(&st, &u, Perm::EditUsers).await?;
     let target = find_user(&st, &username).await?;
-    if target.id != u.id && !u.role.can_manage(target.role) {
+    if target.id != u.id && !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
     let new_name = match req.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
@@ -510,15 +575,7 @@ async fn admin_update_user(
         }
     }
     res?;
-    let row: (i64, String, String, String, Option<String>) =
-        sqlx::query_as("SELECT id, username, display_name, role, email FROM users WHERE id = $1")
-            .bind(target.id)
-            .fetch_one(&st.db)
-            .await?;
-    let out = AdminUser {
-        user: User { id: row.0, username: row.1, display_name: row.2, role: Role::parse(&row.3), avatar: None },
-        email: row.4,
-    };
+    let out = admin_user_by_id(&st, target.id).await?;
     audit::record(&st, Some(&u), "user_update", &target.username, &format!("{} {}", out.user.username, out.email.clone().unwrap_or_default())).await;
     Ok(Json(out))
 }
@@ -529,11 +586,12 @@ async fn delete_user(
     Auth(u): Auth,
     Path(username): Path<String>,
 ) -> AppResult<Json<Health>> {
+    require(&st, &u, Perm::DeleteUsers).await?;
     let target = find_user(&st, &username).await?;
     if target.id == u.id {
         return Err(AppError::BadRequest("para apagar a própria conta use DELETE /me"));
     }
-    if !u.role.can_manage(target.role) {
+    if !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
     remove_user(&st, target.id, target.role).await?;
@@ -557,9 +615,7 @@ async fn list_logs(
     Auth(u): Auth,
     Query(q): Query<LogsQuery>,
 ) -> AppResult<Json<Vec<AuditEntry>>> {
-    if !u.role.can_invite_accounts() {
-        return Err(AppError::Forbidden);
-    }
+    require(&st, &u, Perm::ViewLogs).await?;
     let rows: Vec<(i64, i64, String, String, String, String)> = sqlx::query_as(
         "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text IS NULL OR action = $1)            AND ($2::text IS NULL OR lower(actor_name) = lower($2) OR lower(target) = lower($2))            AND ($3::bigint IS NULL OR id < $3)          ORDER BY id DESC LIMIT $4",
     )
@@ -578,12 +634,8 @@ async fn list_logs(
 
 // ---------- painel admin ----------
 
-fn require_staff(u: &User) -> AppResult<()> {
-    if u.role.can_invite_accounts() { Ok(()) } else { Err(AppError::Forbidden) }
-}
-
 async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Overview>> {
-    require_staff(&u)?;
+    require(&st, &u, Perm::AdminPanel).await?;
     let (users, channels, messages): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
     )
@@ -593,7 +645,7 @@ async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<
 }
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
-    require_staff(&u)?;
+    require(&st, &u, Perm::AdminPanel).await?;
     let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>)> = sqlx::query_as(
         "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at FROM invites i \
          LEFT JOIN users c ON c.id = i.created_by \
@@ -622,7 +674,7 @@ async fn admin_revoke_invite(
     Auth(u): Auth,
     Path(code): Path<String>,
 ) -> AppResult<Json<Health>> {
-    require_staff(&u)?;
+    require(&st, &u, Perm::RevokeInvites).await?;
     let r = sqlx::query("DELETE FROM invites WHERE code = $1 AND uses_left > 0")
         .bind(&code)
         .execute(&st.db)
@@ -754,9 +806,7 @@ async fn create_account_invite(
     Auth(u): Auth,
     Json(req): Json<CreateInviteReq>,
 ) -> AppResult<Json<InviteResp>> {
-    if !u.role.can_invite_accounts() {
-        return Err(AppError::Forbidden);
-    }
+    require(&st, &u, Perm::CreateInvites).await?;
     let email = match req.email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(e) => Some(normalize_email(e).ok_or(AppError::BadRequest("e-mail inválido"))?),
         None => None,
@@ -890,7 +940,7 @@ async fn rename_guild(
     Path(gid): Path<Id>,
     Json(req): Json<RenameGuildReq>,
 ) -> AppResult<Json<Guild>> {
-    require_admin(&u)?;
+    require(&st, &u, Perm::ManageServer).await?;
     require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
@@ -954,7 +1004,7 @@ async fn create_category(
     Path(gid): Path<Id>,
     Json(req): Json<CreateCategoryReq>,
 ) -> AppResult<Json<Category>> {
-    require_admin(&u)?;
+    require(&st, &u, Perm::ManageChannels).await?;
     require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
@@ -983,7 +1033,7 @@ async fn create_channel(
     Path(gid): Path<Id>,
     Json(req): Json<CreateChannelReq>,
 ) -> AppResult<Json<Channel>> {
-    require_admin(&u)?;
+    require(&st, &u, Perm::ManageChannels).await?;
     require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
@@ -1285,4 +1335,268 @@ async fn send_message(
         .await?;
     st.publish(gid, None, &Event::MessageCreate(msg.clone()));
     Ok(Json(msg))
+}
+
+// ---------- cargos personalizados ----------
+
+async fn my_perms(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<MyPerms>> {
+    let mut perms: Vec<String> = perms_of(&st, &u).await?.into_iter().map(|p| p.as_str().to_string()).collect();
+    perms.sort();
+    Ok(Json(MyPerms { perms }))
+}
+
+fn parse_perms(list: &[String]) -> AppResult<HashSet<Perm>> {
+    list.iter().map(|p| Perm::parse(p).ok_or(AppError::BadRequest("permissão desconhecida"))).collect()
+}
+
+fn valid_color(c: &str) -> bool {
+    c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+fn role_def(id: Id, name: String, color: String, perms: Vec<String>) -> RoleDef {
+    RoleDef { id, name, color, perms, members: 0 }
+}
+
+async fn load_role(st: &AppState, id: Id) -> AppResult<RoleDef> {
+    let r: Option<(i64, String, String, Vec<String>)> =
+        sqlx::query_as("SELECT id, name, color, perms FROM roles WHERE id = $1").bind(id).fetch_optional(&st.db).await?;
+    r.map(|(id, n, c, p)| role_def(id, n, c, p)).ok_or(AppError::NotFound)
+}
+
+/// Ninguém concede nem mexe em permissão que não tem (sem escalar privilégio).
+fn within(mine: &HashSet<Perm>, list: &[String]) -> AppResult<()> {
+    if parse_perms(list)?.is_subset(mine) { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+async fn list_roles(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<RoleDef>>> {
+    require_any_admin(&st, &u).await?;
+    let rows: Vec<(i64, String, String, Vec<String>, i64)> = sqlx::query_as(
+        "SELECT r.id, r.name, r.color, r.perms, (SELECT count(*) FROM user_roles ur WHERE ur.role_id = r.id)          FROM roles r ORDER BY r.id",
+    )
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, n, c, p, m)| RoleDef { members: m, ..role_def(id, n, c, p) })
+            .collect(),
+    ))
+}
+
+async fn create_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<RoleReq>,
+) -> AppResult<Json<RoleDef>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let color = req.color.clone().unwrap_or_else(|| "#5865f2".into());
+    if !valid_color(&color) {
+        return Err(AppError::BadRequest("cor inválida (use #rrggbb)"));
+    }
+    within(&mine, &req.perms)?;
+    let mut perms: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
+    perms.sort();
+    let id = st.ids.next();
+    let res = sqlx::query("INSERT INTO roles (id, name, color, perms, created_at) VALUES ($1,$2,$3,$4,$5)")
+        .bind(id)
+        .bind(req.name.trim())
+        .bind(&color)
+        .bind(&perms)
+        .bind(now_ms())
+        .execute(&st.db)
+        .await;
+    if let Err(sqlx::Error::Database(e)) = &res {
+        if e.is_unique_violation() {
+            return Err(AppError::Conflict("já existe um cargo com esse nome"));
+        }
+    }
+    res?;
+    audit::record(&st, Some(&u), "role_create", req.name.trim(), &perms.join(",")).await;
+    Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
+}
+
+async fn update_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(id): Path<Id>,
+    Json(req): Json<RoleReq>,
+) -> AppResult<Json<RoleDef>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    let old = load_role(&st, id).await?;
+    within(&mine, &old.perms)?;
+    within(&mine, &req.perms)?;
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let color = req.color.clone().unwrap_or_else(|| old.color.clone());
+    if !valid_color(&color) {
+        return Err(AppError::BadRequest("cor inválida (use #rrggbb)"));
+    }
+    let mut perms: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
+    perms.sort();
+    let res = sqlx::query("UPDATE roles SET name = $2, color = $3, perms = $4 WHERE id = $1")
+        .bind(id)
+        .bind(req.name.trim())
+        .bind(&color)
+        .bind(&perms)
+        .execute(&st.db)
+        .await;
+    if let Err(sqlx::Error::Database(e)) = &res {
+        if e.is_unique_violation() {
+            return Err(AppError::Conflict("já existe um cargo com esse nome"));
+        }
+    }
+    res?;
+    audit::record(&st, Some(&u), "role_update", req.name.trim(), &perms.join(",")).await;
+    Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
+}
+
+async fn delete_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(id): Path<Id>,
+) -> AppResult<Json<Health>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    let old = load_role(&st, id).await?;
+    within(&mine, &old.perms)?;
+    sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
+    audit::record(&st, Some(&u), "role_delete", &old.name, "").await;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+async fn assign_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path((username, role_id)): Path<(String, Id)>,
+) -> AppResult<Json<AdminUser>> {
+    change_role(st, u, username, role_id, true).await
+}
+
+async fn unassign_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path((username, role_id)): Path<(String, Id)>,
+) -> AppResult<Json<AdminUser>> {
+    change_role(st, u, username, role_id, false).await
+}
+
+async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: bool) -> AppResult<Json<AdminUser>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    let target = find_user(&st, &username).await?;
+    if target.id == u.id && u.role != Role::Owner {
+        return Err(AppError::Forbidden); // ninguém se dá cargo
+    }
+    if target.id != u.id && !can_act_on(&st, &u, &target).await? {
+        return Err(AppError::Forbidden);
+    }
+    let role = load_role(&st, role_id).await?;
+    within(&mine, &role.perms)?;
+    if add {
+        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+            .bind(target.id)
+            .bind(role_id)
+            .execute(&st.db)
+            .await?;
+    } else {
+        sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2")
+            .bind(target.id)
+            .bind(role_id)
+            .execute(&st.db)
+            .await?;
+    }
+    audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &role.name).await;
+    Ok(Json(admin_user_by_id(&st, target.id).await?))
+}
+
+// ---------- desativar conta ----------
+
+async fn set_disabled(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(username): Path<String>,
+    Json(req): Json<SetDisabledReq>,
+) -> AppResult<Json<AdminUser>> {
+    require(&st, &u, Perm::DisableUsers).await?;
+    let target = find_user(&st, &username).await?;
+    if target.id == u.id {
+        return Err(AppError::BadRequest("você não pode desativar a própria conta"));
+    }
+    if !can_act_on(&st, &u, &target).await? {
+        return Err(AppError::Forbidden);
+    }
+    if req.disabled && target.role == Role::Owner {
+        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner' AND NOT disabled")
+            .fetch_one(&st.db)
+            .await?;
+        if n <= 1 {
+            return Err(AppError::Conflict("precisa existir pelo menos um dono ativo"));
+        }
+    }
+    sqlx::query("UPDATE users SET disabled = $2 WHERE id = $1")
+        .bind(target.id)
+        .bind(req.disabled)
+        .execute(&st.db)
+        .await?;
+    if req.disabled {
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(target.id).execute(&st.db).await?;
+    }
+    audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, "").await;
+    Ok(Json(admin_user_by_id(&st, target.id).await?))
+}
+
+// ---------- editar / excluir canal ----------
+
+async fn update_channel(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+    Json(req): Json<UpdateChannelReq>,
+) -> AppResult<Json<Channel>> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let r: Option<(i64, i64, String, String, Option<i64>, i32)> = sqlx::query_as(
+        "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, guild_id, name, kind, category_id, position",
+    )
+    .bind(cid)
+    .bind(req.name.trim())
+    .fetch_optional(&st.db)
+    .await?;
+    let Some((id, guild_id, name, kind, category_id, position)) = r else { return Err(AppError::NotFound) };
+    let kind = ChannelKind::parse(&kind).ok_or(AppError::Internal("tipo de canal".into()))?;
+    let ch = Channel { id, guild_id, name, kind, category_id, position };
+    audit::record(&st, Some(&u), "channel_update", &ch.name, "").await;
+    st.publish(guild_id, None, &Event::ChannelUpdate(ch.clone()));
+    Ok(Json(ch))
+}
+
+async fn delete_channel(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+) -> AppResult<Json<Health>> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    let r: Option<(i64, String)> = sqlx::query_as("DELETE FROM channels WHERE id = $1 RETURNING guild_id, name")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((guild_id, name)) = r else { return Err(AppError::NotFound) };
+    audit::record(&st, Some(&u), "channel_delete", &name, "").await;
+    st.publish(guild_id, None, &Event::ChannelDelete { guild_id, channel_id: cid });
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
