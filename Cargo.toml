@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/proto",
+    "crates/server",
+    "crates/client-core",
+    "crates/client-voice",
+    "crates/client-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+axum = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

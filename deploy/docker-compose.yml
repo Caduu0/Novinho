@@ -1,0 +1,59 @@
+# Deploy no Coolify: Docker Compose, base directory = raiz do repo,
+# arquivo = deploy/docker-compose.yml. Variáveis definidas na UI do Coolify
+# (ver deploy/.env.example).
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: crates/server/Dockerfile
+    restart: unless-stopped
+    environment:
+      BIND: 0.0.0.0:8080
+      DATABASE_URL: postgres://novinho:${POSTGRES_PASSWORD}@postgres:5432/novinho
+      LIVEKIT_URL: wss://rtc.novinho.caduu.com.br
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      SERVICE_FQDN_API_8080: /
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: novinho
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: novinho
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U novinho -d novinho"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    mem_limit: 512m
+
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880/tcp"   # sinalização (Coolify/Traefik faz o TLS em rtc.novinho.caduu.com.br)
+      - "7881:7881/tcp"   # fallback TCP
+      - "50000-50100:50000-50100/udp"  # mídia (liberar no firewall da VPS)
+    mem_limit: 1g
+    cpus: 1.5
+
+volumes:
+  pgdata:

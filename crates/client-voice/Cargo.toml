@@ -1,0 +1,8 @@
+[package]
+name = "novinho-client-voice"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+novinho-proto = { path = "../proto" }

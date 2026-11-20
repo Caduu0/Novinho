@@ -1,0 +1,161 @@
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct GuildItem { id: string, name: string }
+export struct ChannelItem { id: string, name: string, voice: bool }
+export struct MessageItem { author: string, text: string, time: string }
+
+component SideItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked();
+    height: 28px;
+    border-radius: 4px;
+    background: selected ? #404249 : (ta.has-hover ? #35373c : transparent);
+    Text {
+        x: 8px;
+        width: parent.width - 16px;
+        text: root.label;
+        color: root.selected ? #ffffff : #b5bac1;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component MainWindow inherits Window {
+    title: "Novinho";
+    preferred-width: 1000px;
+    preferred-height: 640px;
+    min-width: 720px;
+    min-height: 420px;
+    background: #313338;
+
+    in-out property <bool> logged-in: false;
+    in-out property <bool> busy: false;
+    in-out property <bool> register-mode: false;
+    in-out property <string> error;
+    in-out property <string> status;
+    in-out property <string> server-url: "https://novinho.caduu.com.br";
+    in-out property <string> invite-code;
+    in-out property <string> invite-text;
+    in property <string> username;
+    in property <bool> is-admin;
+    in property <string> guild-name;
+    in property <string> channel-name;
+    in property <string> current-guild;
+    in property <string> current-channel;
+    in property <[GuildItem]> guilds;
+    in property <[ChannelItem]> channels;
+    in property <[MessageItem]> messages;
+
+    callback submit-auth(string, string, string, string, bool);
+    callback select-guild(string);
+    callback select-channel(string);
+    callback send-message(string);
+    callback create-guild(string);
+    callback create-invite();
+    callback create-account-invite();
+    callback join-invite(string);
+    callback logout();
+
+
+    // ---------- login ----------
+    if !root.logged-in : Rectangle {
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: 340px;
+                    spacing: 10px;
+                    Text { text: "Novinho"; font-size: 28px; font-weight: 700; color: #ffffff; horizontal-alignment: center; }
+                    srv := LineEdit { placeholder-text: "Servidor"; text <=> root.server-url; }
+                    usr := LineEdit { placeholder-text: "Usuário"; }
+                    pwd := LineEdit { placeholder-text: "Senha"; input-type: password; accepted => { root.submit-auth(srv.text, usr.text, pwd.text, root.invite-text, root.register-mode); } }
+                    if root.register-mode : LineEdit { placeholder-text: "Código de convite"; text <=> root.invite-text; }
+                    Text { text: root.error; color: #f23f43; wrap: word-wrap; visible: root.error != ""; }
+                    Button {
+                        text: root.busy ? "Aguarde…" : (root.register-mode ? "Criar conta" : "Entrar");
+                        primary: true;
+                        enabled: !root.busy;
+                        clicked => { root.submit-auth(srv.text, usr.text, pwd.text, root.register-mode ? root.invite-text : "", root.register-mode); }
+                    }
+                    Button {
+                        text: root.register-mode ? "Já tenho conta" : "Tenho um convite";
+                        clicked => { root.register-mode = !root.register-mode; root.error = ""; }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------- app ----------
+    if root.logged-in : HorizontalLayout {
+        // servidores
+        Rectangle {
+            width: 190px;
+            background: #1e1f22;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                Text { text: "SERVIDORES"; color: #949ba4; font-size: 11px; font-weight: 700; }
+                for g in root.guilds : SideItem {
+                    label: g.name;
+                    selected: g.id == root.current-guild;
+                    clicked => { root.select-guild(g.id); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                ng := LineEdit { placeholder-text: "Novo servidor"; accepted => { root.create-guild(self.text); self.text = ""; } }
+                jc := LineEdit { placeholder-text: "Código de convite"; accepted => { root.join-invite(self.text); self.text = ""; } }
+                Text { text: root.username; color: #b5bac1; overflow: elide; }
+                Button { text: "Sair"; clicked => { root.logout(); } }
+            }
+        }
+        // canais
+        Rectangle {
+            width: 190px;
+            background: #2b2d31;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 4px;
+                Text { text: root.guild-name; color: #ffffff; font-weight: 700; overflow: elide; }
+                for c in root.channels : SideItem {
+                    label: (c.voice ? "🔊 " : "# ") + c.name;
+                    selected: c.id == root.current-channel;
+                    clicked => { root.select-channel(c.id); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                if root.current-guild != "" : Button { text: "Convidar p/ servidor"; clicked => { root.create-invite(); } }
+                if root.is-admin : Button { text: "Convite de conta (admin)"; clicked => { root.create-account-invite(); } }
+                if root.invite-code != "" : LineEdit { text: root.invite-code; read-only: true; }
+            }
+        }
+        // chat
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+            Text { text: root.channel-name != "" ? "# " + root.channel-name : ""; color: #ffffff; font-weight: 700; }
+            ScrollView {
+                // Conteúdo mudou (mensagem nova / canal novo): rola até o fim.
+                changed content-height => {
+                    self.content-y = min(0px, self.visible-height - self.content-height);
+                }
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px;
+                    for m in root.messages : VerticalLayout {
+                        spacing: 1px;
+                        Text { text: m.author + "  " + m.time; color: #949ba4; font-size: 12px; }
+                        Text { text: m.text; color: #dbdee1; wrap: word-wrap; }
+                    }
+                }
+            }
+            Text { text: root.status; color: #f0b232; visible: root.status != ""; }
+            msg := LineEdit {
+                placeholder-text: root.channel-name != "" ? "Mensagem em #" + root.channel-name : "";
+                enabled: root.current-channel != "";
+                accepted => { root.send-message(self.text); self.text = ""; }
+            }
+        }
+    }
+}

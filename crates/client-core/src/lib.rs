@@ -1,0 +1,201 @@
+//! Rede e persistência do cliente. Tudo síncrono em threads: sem runtime async,
+//! para manter RAM e CPU mínimos.
+
+use std::{
+    path::PathBuf,
+    sync::mpsc::Sender,
+    thread,
+    time::Duration,
+};
+
+use novinho_proto::*;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+
+pub use novinho_proto as proto;
+
+#[derive(Debug, Clone)]
+pub struct Api {
+    pub base: String,
+    pub token: Option<String>,
+    agent: ureq::Agent,
+}
+
+fn err_text(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, resp) => resp
+            .into_json::<ErrorResp>()
+            .map(|e| e.error)
+            .unwrap_or_else(|_| format!("erro HTTP {code}")),
+        ureq::Error::Transport(t) => format!("sem conexão: {t}"),
+    }
+}
+
+impl Api {
+    pub fn new(base: &str, token: Option<String>) -> Self {
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(15))
+            .build();
+        Self {
+            base: base.trim_end_matches('/').to_string(),
+            token,
+            agent,
+        }
+    }
+
+    fn req(&self, method: &str, path: &str) -> ureq::Request {
+        let r = self.agent.request(method, &format!("{}{}", self.base, path));
+        match &self.token {
+            Some(t) => r.set("Authorization", &format!("Bearer {t}")),
+            None => r,
+        }
+    }
+
+    fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T, String> {
+        self.req("GET", path)
+            .call()
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
+
+    fn post<B: Serialize, T: DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, String> {
+        self.req("POST", path)
+            .send_json(serde_json::to_value(body).map_err(|e| e.to_string())?)
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn login(&mut self, username: &str, password: &str) -> Result<AuthResp, String> {
+        let r: AuthResp = self.post(
+            "/auth/login",
+            &LoginReq { username: username.into(), password: password.into() },
+        )?;
+        self.token = Some(r.token.clone());
+        Ok(r)
+    }
+
+    pub fn register(&mut self, username: &str, password: &str, invite: &str) -> Result<AuthResp, String> {
+        let r: AuthResp = self.post(
+            "/auth/register",
+            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into() },
+        )?;
+        self.token = Some(r.token.clone());
+        Ok(r)
+    }
+
+    pub fn me(&self) -> Result<User, String> {
+        self.get("/me")
+    }
+    pub fn guilds(&self) -> Result<Vec<Guild>, String> {
+        self.get("/guilds")
+    }
+    pub fn channels(&self, guild: Id) -> Result<Vec<Channel>, String> {
+        self.get(&format!("/guilds/{guild}/channels"))
+    }
+    pub fn messages(&self, channel: Id) -> Result<Vec<Message>, String> {
+        self.get(&format!("/channels/{channel}/messages?limit=50"))
+    }
+    pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
+        self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
+    }
+    pub fn create_guild(&self, name: &str) -> Result<Guild, String> {
+        self.post("/guilds", &CreateGuildReq { name: name.into() })
+    }
+    /// Convite de servidor: qualquer membro; quem usa já precisa ter conta.
+    pub fn create_guild_invite(&self, guild: Id) -> Result<InviteResp, String> {
+        self.post(&format!("/guilds/{guild}/invites"), &CreateInviteReq { uses: Some(5) })
+    }
+    /// Convite para criar conta: só admin do Novinho (uso único).
+    pub fn create_account_invite(&self) -> Result<InviteResp, String> {
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(1) })
+    }
+    pub fn set_admin(&self, username: &str, admin: bool) -> Result<User, String> {
+        let r = self
+            .req("PUT", &format!("/admin/users/{username}/admin"))
+            .send_json(serde_json::to_value(SetAdminReq { admin }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn join_invite(&self, code: &str) -> Result<Guild, String> {
+        self.post(&format!("/invites/{code}/join"), &())
+    }
+}
+
+/// Eventos para a UI, vindos do gateway.
+#[derive(Debug)]
+pub enum GatewayMsg {
+    Event(Event),
+    /// Conexão caiu; reconectando (a UI deve ressincronizar via REST).
+    Disconnected,
+}
+
+/// Conecta ao gateway numa thread, com reconexão e backoff. A thread termina
+/// quando o receptor é descartado.
+pub fn spawn_gateway(base: &str, token: &str, tx: Sender<GatewayMsg>) {
+    let ws_base = if let Some(rest) = base.strip_prefix("https://") {
+        format!("wss://{rest}")
+    } else {
+        base.replacen("http://", "ws://", 1)
+    };
+    let url = format!("{}/gateway?token={token}", ws_base.trim_end_matches('/'));
+    thread::spawn(move || {
+        let mut backoff = 1u64;
+        loop {
+            if let Ok((mut ws, _)) = tungstenite::connect(url.as_str()) {
+                backoff = 1;
+                loop {
+                    match ws.read() {
+                        Ok(tungstenite::Message::Binary(b)) => {
+                            if let Ok(ev) = rmp_serde::from_slice::<Event>(&b[..]) {
+                                if tx.send(GatewayMsg::Event(ev)).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            if tx.send(GatewayMsg::Disconnected).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_secs(backoff));
+            backoff = (backoff * 2).min(30);
+        }
+    });
+}
+
+// ---------- sessão salva ----------
+
+#[derive(Serialize, Deserialize)]
+pub struct SavedSession {
+    pub server: String,
+    pub token: String,
+}
+
+fn session_path() -> Option<PathBuf> {
+    // TODO(fase 4): proteger o token com DPAPI.
+    std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Novinho").join("session.json"))
+}
+
+pub fn load_session() -> Option<SavedSession> {
+    let s = std::fs::read_to_string(session_path()?).ok()?;
+    serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()
+}
+
+pub fn save_session(s: &SavedSession) {
+    if let Some(p) = session_path() {
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, serde_json::to_string(s).unwrap_or_default());
+    }
+}
+
+pub fn clear_session() {
+    if let Some(p) = session_path() {
+        let _ = std::fs::remove_file(p);
+    }
+}

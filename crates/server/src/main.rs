@@ -1,0 +1,57 @@
+mod api;
+mod app;
+mod auth;
+mod gateway;
+
+use std::sync::Arc;
+
+use app::{now_ms, AppState, Ids};
+use axum::{routing::get, Router};
+use sqlx::postgres::PgPoolOptions;
+use tokio::sync::broadcast;
+
+#[tokio::main]
+async fn main() {
+    let db_url = std::env::var("DATABASE_URL").expect("DATABASE_URL não definida");
+    let addr = std::env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
+
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&db_url)
+        .await
+        .expect("conectar ao Postgres");
+    sqlx::migrate!("./migrations")
+        .run(&db)
+        .await
+        .expect("migrations");
+
+    // Convite inicial (só vale enquanto não existir nenhum usuário).
+    if let Ok(code) = std::env::var("BOOTSTRAP_INVITE") {
+        sqlx::query(
+            "INSERT INTO invites (code, uses_left, created_at, kind) \
+             SELECT $1, 1, $2, 'account' WHERE NOT EXISTS (SELECT 1 FROM users) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(code)
+        .bind(now_ms())
+        .execute(&db)
+        .await
+        .expect("convite inicial");
+    }
+
+    let (bus, _) = broadcast::channel(1024);
+    let state = AppState {
+        db,
+        ids: Arc::new(Ids::default()),
+        bus,
+    };
+
+    let app = Router::new()
+        .merge(api::router())
+        .route("/gateway", get(gateway::gateway))
+        .with_state(state);
+
+    let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
+    println!("novinho-server ouvindo em {addr}");
+    axum::serve(listener, app).await.expect("serve");
+}

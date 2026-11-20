@@ -1,0 +1,141 @@
+//! Tipos e mensagens compartilhadas entre cliente e servidor.
+//! REST usa JSON; o gateway WebSocket usa MessagePack (frames binários).
+
+use serde::{Deserialize, Serialize};
+
+/// ID snowflake (63 bits úteis). Clientes são todos Rust, então i64 em JSON é seguro.
+pub type Id = i64;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Health {
+    pub status: String,
+    pub version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct User {
+    pub id: Id,
+    pub username: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Guild {
+    pub id: Id,
+    pub name: String,
+    pub owner_id: Id,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChannelKind {
+    Text,
+    Voice,
+}
+
+impl ChannelKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ChannelKind::Text => "text",
+            ChannelKind::Voice => "voice",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "text" => Some(ChannelKind::Text),
+            "voice" => Some(ChannelKind::Voice),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Channel {
+    pub id: Id,
+    pub guild_id: Id,
+    pub name: String,
+    pub kind: ChannelKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub id: Id,
+    pub channel_id: Id,
+    pub guild_id: Id,
+    pub author: User,
+    pub content: String,
+    /// Unix ms.
+    pub created_at: i64,
+}
+
+// ---------- REST ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RegisterReq {
+    pub username: String,
+    pub password: String,
+    /// Código de convite (obrigatório: contas só por convite).
+    pub invite: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LoginReq {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthResp {
+    pub token: String,
+    pub user: User,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateGuildReq {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateChannelReq {
+    pub name: String,
+    pub kind: ChannelKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SendMessageReq {
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateInviteReq {
+    /// Quantos usos (padrão 1).
+    pub uses: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetAdminReq {
+    pub admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InviteResp {
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorResp {
+    pub error: String,
+}
+
+// ---------- Gateway (servidor → cliente) ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "t", content = "d")]
+pub enum Event {
+    Ready { user: User, guilds: Vec<Guild> },
+    MessageCreate(Message),
+    MemberJoin { guild_id: Id, user: User },
+    ChannelCreate(Channel),
+}

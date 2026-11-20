@@ -1,0 +1,103 @@
+use std::sync::{
+    atomic::{AtomicI64, Ordering},
+    Arc,
+};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
+use novinho_proto::{ErrorResp, Event, Id};
+use sqlx::PgPool;
+use tokio::sync::broadcast;
+
+/// 2026-01-01T00:00:00Z em ms.
+const EPOCH_MS: i64 = 1_767_225_600_000;
+
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("relógio")
+        .as_millis() as i64
+}
+
+/// Gerador de IDs snowflake monotônico (um processo só).
+#[derive(Default)]
+pub struct Ids(AtomicI64);
+
+impl Ids {
+    pub fn next(&self) -> Id {
+        let base = (now_ms() - EPOCH_MS) << 20;
+        let prev = self
+            .0
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |last| {
+                Some(base.max(last + 1))
+            })
+            .expect("try_update sempre retorna Some");
+        base.max(prev + 1)
+    }
+}
+
+/// Evento já serializado em MessagePack, com roteamento por guild.
+pub struct Outbound {
+    pub guild_id: Id,
+    /// Para MemberJoin: quem entrou (a conexão dela precisa assinar a guild).
+    pub joined_user: Option<Id>,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone)]
+pub struct AppState {
+    pub db: PgPool,
+    pub ids: Arc<Ids>,
+    pub bus: broadcast::Sender<Arc<Outbound>>,
+}
+
+impl AppState {
+    pub fn publish(&self, guild_id: Id, joined_user: Option<Id>, ev: &Event) {
+        let bytes = rmp_serde::to_vec_named(ev).expect("serializar evento");
+        // Sem assinantes não é erro.
+        let _ = self.bus.send(Arc::new(Outbound {
+            guild_id,
+            joined_user,
+            bytes,
+        }));
+    }
+}
+
+#[derive(Debug)]
+pub enum AppError {
+    BadRequest(&'static str),
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    Conflict(&'static str),
+    Internal(String),
+}
+
+impl From<sqlx::Error> for AppError {
+    fn from(e: sqlx::Error) -> Self {
+        AppError::Internal(e.to_string())
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        let (status, msg) = match self {
+            AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.to_string()),
+            AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "não autenticado".into()),
+            AppError::Forbidden => (StatusCode::FORBIDDEN, "sem permissão".into()),
+            AppError::NotFound => (StatusCode::NOT_FOUND, "não encontrado".into()),
+            AppError::Conflict(m) => (StatusCode::CONFLICT, m.to_string()),
+            AppError::Internal(e) => {
+                eprintln!("erro interno: {e}");
+                (StatusCode::INTERNAL_SERVER_ERROR, "erro interno".into())
+            }
+        };
+        (status, Json(ErrorResp { error: msg })).into_response()
+    }
+}
+
+pub type AppResult<T> = Result<T, AppError>;
