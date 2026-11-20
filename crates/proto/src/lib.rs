@@ -19,6 +19,9 @@ pub struct User {
     pub display_name: String,
     #[serde(default)]
     pub role: Role,
+    /// Foto de perfil (ainda não usada; futuro upload). `None` = iniciais.
+    #[serde(default)]
+    pub avatar: Option<String>,
 }
 
 /// Cargo global no Novinho (não confundir com cargo dentro de um servidor).
@@ -99,6 +102,43 @@ pub struct Channel {
     pub guild_id: Id,
     pub name: String,
     pub kind: ChannelKind,
+    #[serde(default)]
+    pub category_id: Option<Id>,
+    #[serde(default)]
+    pub position: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Category {
+    pub id: Id,
+    pub guild_id: Id,
+    pub name: String,
+    pub position: i32,
+}
+
+/// Membro de um servidor com presença (online = tem conexão no gateway).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemberInfo {
+    pub user: User,
+    pub online: bool,
+}
+
+/// Quem está em qual canal de voz.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceState {
+    pub channel_id: Id,
+    pub user: User,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceStateReq {
+    /// `None` = saiu da voz.
+    pub channel_id: Option<Id>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateCategoryReq {
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -143,6 +183,8 @@ pub struct CreateGuildReq {
 pub struct CreateChannelReq {
     pub name: String,
     pub kind: ChannelKind,
+    #[serde(default)]
+    pub category_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -199,8 +241,13 @@ pub struct ErrorResp {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "t", content = "d")]
 pub enum Event {
-    Ready { user: User, guilds: Vec<Guild> },
+    /// `online`: ids online entre os membros dos servidores do usuário.
+    Ready { user: User, guilds: Vec<Guild>, online: Vec<Id> },
     MessageCreate(Message),
     MemberJoin { guild_id: Id, user: User },
     ChannelCreate(Channel),
+    CategoryCreate(Category),
+    PresenceUpdate { user_id: Id, online: bool },
+    /// `channel_id: None` = saiu da voz.
+    VoiceUpdate { guild_id: Id, channel_id: Option<Id>, user: User },
 }

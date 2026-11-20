@@ -49,7 +49,7 @@ async fn run(st: AppState, user: User, mut sock: WebSocket) {
         .collect();
     let mut subscribed: HashSet<i64> = guilds.iter().map(|g| g.id).collect();
 
-    let ready = Event::Ready { user: user.clone(), guilds };
+    let ready = Event::Ready { user: user.clone(), guilds, online: Vec::new() };
     let Ok(bytes) = rmp_serde::to_vec_named(&ready) else { return };
     if sock.send(WsMsg::Binary(bytes.into())).await.is_err() {
         return;

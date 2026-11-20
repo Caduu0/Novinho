@@ -29,6 +29,7 @@ pub fn router() -> Router<AppState> {
         .route("/guilds", get(list_guilds).post(create_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
+        .route("/guilds/{id}/categories", get(list_categories).post(create_category))
         .route("/channels/{id}/voice-token", post(voice_token))
         .route(
             "/channels/{id}/messages",
@@ -145,6 +146,7 @@ async fn register(
         username: req.username.clone(),
         display_name: req.username,
         role: Role::parse(&role),
+        avatar: None,
     };
     let token = auth::create_session(&st, id).await?;
     Ok(Json(AuthResp { token, user }))
@@ -169,7 +171,7 @@ async fn login(
     let token = auth::create_session(&st, id).await?;
     Ok(Json(AuthResp {
         token,
-        user: User { id, username, display_name, role: Role::parse(&role) },
+        user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
     }))
 }
 
@@ -273,7 +275,7 @@ async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
     .bind(username)
     .fetch_optional(&st.db)
     .await?;
-    r.map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
+    r.map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role), avatar: None })
         .ok_or(AppError::NotFound)
 }
 
@@ -288,7 +290,7 @@ async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
             .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
+            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role), avatar: None })
             .collect(),
     ))
 }
@@ -468,15 +470,29 @@ async fn create_guild(
         .bind(now)
         .execute(&mut *tx)
         .await?;
-    for (name, kind) in [("geral", "text"), ("Voz", "voice")] {
-        sqlx::query("INSERT INTO channels (id, guild_id, name, kind, created_at) VALUES ($1,$2,$3,$4,$5)")
-            .bind(st.ids.next())
+    for (pos, (cat_name, ch_name, kind)) in
+        [("Canais de texto", "geral", "text"), ("Canais de voz", "Voz", "voice")].into_iter().enumerate()
+    {
+        let cat_id = st.ids.next();
+        sqlx::query("INSERT INTO categories (id, guild_id, name, position, created_at) VALUES ($1,$2,$3,$4,$5)")
+            .bind(cat_id)
             .bind(gid)
-            .bind(name)
-            .bind(kind)
+            .bind(cat_name)
+            .bind(pos as i32)
             .bind(now)
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT INTO channels (id, guild_id, name, kind, category_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)",
+        )
+        .bind(st.ids.next())
+        .bind(gid)
+        .bind(ch_name)
+        .bind(kind)
+        .bind(cat_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(Json(Guild { id: gid, name: req.name.trim().to_string(), owner_id: u.id }))
@@ -488,18 +504,66 @@ async fn list_channels(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<Channel>>> {
     require_member(&st, gid, u.id).await?;
-    let rows: Vec<(i64, String, String)> =
-        sqlx::query_as("SELECT id, name, kind FROM channels WHERE guild_id = $1 ORDER BY id")
+    let rows: Vec<(i64, String, String, Option<i64>, i32)> = sqlx::query_as(
+        "SELECT id, name, kind, category_id, position FROM channels WHERE guild_id = $1 ORDER BY position, id",
+    )
+    .bind(gid)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .filter_map(|(id, name, kind, category_id, position)| {
+                ChannelKind::parse(&kind)
+                    .map(|kind| Channel { id, guild_id: gid, name, kind, category_id, position })
+            })
+            .collect(),
+    ))
+}
+
+async fn list_categories(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+) -> AppResult<Json<Vec<Category>>> {
+    require_member(&st, gid, u.id).await?;
+    let rows: Vec<(i64, String, i32)> =
+        sqlx::query_as("SELECT id, name, position FROM categories WHERE guild_id = $1 ORDER BY position, id")
             .bind(gid)
             .fetch_all(&st.db)
             .await?;
     Ok(Json(
         rows.into_iter()
-            .filter_map(|(id, name, kind)| {
-                ChannelKind::parse(&kind).map(|kind| Channel { id, guild_id: gid, name, kind })
-            })
+            .map(|(id, name, position)| Category { id, guild_id: gid, name, position })
             .collect(),
     ))
+}
+
+async fn create_category(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+    Json(req): Json<CreateCategoryReq>,
+) -> AppResult<Json<Category>> {
+    require_admin(&st, gid, u.id).await?;
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let (position,): (i32,) =
+        sqlx::query_as("SELECT COALESCE(max(position) + 1, 0) FROM categories WHERE guild_id = $1")
+            .bind(gid)
+            .fetch_one(&st.db)
+            .await?;
+    let cat = Category { id: st.ids.next(), guild_id: gid, name: req.name.trim().to_string(), position };
+    sqlx::query("INSERT INTO categories (id, guild_id, name, position, created_at) VALUES ($1,$2,$3,$4,$5)")
+        .bind(cat.id)
+        .bind(gid)
+        .bind(&cat.name)
+        .bind(cat.position)
+        .bind(now_ms())
+        .execute(&st.db)
+        .await?;
+    st.publish(gid, None, &Event::CategoryCreate(cat.clone()));
+    Ok(Json(cat))
 }
 
 async fn create_channel(
@@ -512,17 +576,40 @@ async fn create_channel(
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
+    if let Some(cid) = req.category_id {
+        let ok: Option<(i64,)> = sqlx::query_as("SELECT id FROM categories WHERE id = $1 AND guild_id = $2")
+            .bind(cid)
+            .bind(gid)
+            .fetch_optional(&st.db)
+            .await?;
+        if ok.is_none() {
+            return Err(AppError::BadRequest("categoria inválida"));
+        }
+    }
+    let (position,): (i32,) = sqlx::query_as(
+        "SELECT COALESCE(max(position) + 1, 0) FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2",
+    )
+    .bind(gid)
+    .bind(req.category_id)
+    .fetch_one(&st.db)
+    .await?;
     let ch = Channel {
         id: st.ids.next(),
         guild_id: gid,
         name: req.name.trim().to_string(),
         kind: req.kind,
+        category_id: req.category_id,
+        position,
     };
-    sqlx::query("INSERT INTO channels (id, guild_id, name, kind, created_at) VALUES ($1,$2,$3,$4,$5)")
+    sqlx::query(
+        "INSERT INTO channels (id, guild_id, name, kind, category_id, position, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+    )
         .bind(ch.id)
         .bind(gid)
         .bind(&ch.name)
         .bind(ch.kind.as_str())
+        .bind(ch.category_id)
+        .bind(ch.position)
         .bind(now_ms())
         .execute(&st.db)
         .await?;
@@ -545,7 +632,7 @@ async fn list_members(
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
+            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role), avatar: None })
             .collect(),
     ))
 }
@@ -673,6 +760,7 @@ async fn list_messages(
                 username: username.unwrap_or_else(|| "removido".into()),
                 display_name: display_name.unwrap_or_else(|| "removido".into()),
                 role: Role::parse(role.as_deref().unwrap_or("member")),
+                avatar: None,
             },
             content,
             created_at,

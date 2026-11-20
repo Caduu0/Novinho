@@ -1,4 +1,4 @@
-# Teste de fumaça da API (precisa do servidor rodando em $Base, banco vazio e BOOTSTRAP_INVITE=boot).
+﻿# Teste de fumaça da API (precisa do servidor rodando em $Base, banco vazio e BOOTSTRAP_INVITE=boot).
 param([string]$Base = "http://127.0.0.1:8080")
 $ErrorActionPreference = "Stop"
 function Call($m, $p, $body, $tok) {
@@ -82,8 +82,21 @@ Call PUT "/admin/users/$u/role" @{ role = "admin" } $a.token | Out-Null         
 Call PUT "/admin/users/$u/role" @{ role = "owner" } $e.token | Out-Null              # novo dono devolve
 "dono define outros donos; sempre sobra um"
 
+# --- categorias de canais ---
+$cats = Call GET "/guilds/$($g.id)/categories" $null $a.token
+if ($cats.Count -ne 2 -or $cats[0].name -ne "Canais de texto" -or $cats[1].name -ne "Canais de voz") { throw "categorias padrão erradas" }
+$chs = Call GET "/guilds/$($g.id)/channels" $null $a.token
+$geral = $chs | Where-Object name -eq geral
+if ($geral.category_id -ne $cats[0].id) { throw "#geral deveria estar em Canais de texto" }
+Expect-Fail 403 { Call POST "/guilds/$($g.id)/categories" @{ name = "Jogos" } $b.token }
+$jogos = Call POST "/guilds/$($g.id)/categories" @{ name = "Jogos" } $a.token
+$novo = Call POST "/guilds/$($g.id)/channels" @{ name = "minecraft"; kind = "text"; category_id = $jogos.id } $a.token
+if ($novo.category_id -ne $jogos.id) { throw "canal novo deveria estar em Jogos" }
+Expect-Fail 400 { Call POST "/guilds/$($g.id)/channels" @{ name = "x"; kind = "text"; category_id = 123 } $a.token }
+"categorias: padrão, criar (só admin do servidor), canal em categoria"
+
 # --- tempo real + histórico ---
-$text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object kind -eq text
+$text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()
 $ws.ConnectAsync([Uri]("ws" + $Base.Substring(4) + "/gateway?token=$($b.token)"), [Threading.CancellationToken]::None).Wait()
 $buf = New-Object byte[] 65536
@@ -97,3 +110,4 @@ if ($txt -notmatch "MessageCreate" -or $txt -notmatch "oi bia") { throw "evento 
 $hist = Call GET "/channels/$($text.id)/messages" $null $b.token
 "histórico: $($hist.Count) msg"
 "OK"
+

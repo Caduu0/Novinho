@@ -65,6 +65,7 @@ pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<User> {
         username,
         display_name,
         role: novinho_proto::Role::parse(&role),
+        avatar: None,
     })
     .ok_or(AppError::Unauthorized)
 }
