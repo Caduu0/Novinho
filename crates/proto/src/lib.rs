@@ -18,7 +18,49 @@ pub struct User {
     pub username: String,
     pub display_name: String,
     #[serde(default)]
-    pub is_admin: bool,
+    pub role: Role,
+}
+
+/// Cargo global no Novinho (não confundir com cargo dentro de um servidor).
+/// - `Owner`: faz tudo, inclusive definir outros donos/admins e remover contas.
+/// - `Admin`: gera convites de conta e gerencia só `Member`s.
+/// - `Member`: gerencia apenas a si mesmo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Owner,
+    Admin,
+    #[default]
+    Member,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Owner => "owner",
+            Role::Admin => "admin",
+            Role::Member => "member",
+        }
+    }
+    pub fn parse(s: &str) -> Role {
+        match s {
+            "owner" => Role::Owner,
+            "admin" => Role::Admin,
+            _ => Role::Member,
+        }
+    }
+    /// Pode gerar convite de conta.
+    pub fn can_invite_accounts(self) -> bool {
+        self != Role::Member
+    }
+    /// Pode gerenciar (remover) a conta `target`. Dono: qualquer; admin: só membro.
+    pub fn can_manage(self, target: Role) -> bool {
+        match self {
+            Role::Owner => true,
+            Role::Admin => target == Role::Member,
+            Role::Member => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,8 +157,24 @@ pub struct CreateInviteReq {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SetAdminReq {
-    pub admin: bool,
+pub struct SetRoleReq {
+    pub role: Role,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateMeReq {
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChangePasswordReq {
+    pub current: String,
+    pub new: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteMeReq {
+    pub password: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

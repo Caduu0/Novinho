@@ -15,10 +15,14 @@ pub fn router() -> Router<AppState> {
         .route("/health", get(health))
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
-        .route("/me", get(me))
         // Convites de CONTA: só admins do Novinho.
         .route("/admin/invites", post(create_account_invite))
-        .route("/admin/users/{username}/admin", put(set_admin))
+        .route("/admin/users", get(list_users))
+        .route("/admin/users/{username}", axum::routing::delete(delete_user))
+        .route("/admin/users/{username}/role", put(set_role))
+        // Cada um gerencia a si mesmo.
+        .route("/me", get(me).patch(update_me).delete(delete_me))
+        .route("/me/password", put(change_password))
         // Convites de SERVIDOR: qualquer membro; só para quem já tem conta.
         .route("/guilds/{id}/invites", post(create_guild_invite))
         .route("/invites/{code}/join", post(join_invite))
@@ -112,10 +116,11 @@ async fn register(
         return Err(AppError::BadRequest("convite inválido ou esgotado"));
     }
 
-    // O primeiro usuário do sistema (convite inicial) vira admin.
+    // O primeiro usuário do sistema (convite inicial) vira DONO; os demais, membros.
     let ins = sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, created_at, is_admin) \
-         VALUES ($1, $2, $2, $3, $4, NOT EXISTS (SELECT 1 FROM users))",
+        "INSERT INTO users (id, username, display_name, password_hash, created_at, role) \
+         VALUES ($1, $2, $2, $3, $4, \
+                 CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'owner' ELSE 'member' END)",
     )
     .bind(id)
     .bind(&req.username)
@@ -129,7 +134,7 @@ async fn register(
         }
     }
     ins?;
-    let (is_admin,): (bool,) = sqlx::query_as("SELECT is_admin FROM users WHERE id = $1")
+    let (role,): (String,) = sqlx::query_as("SELECT role FROM users WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
@@ -139,7 +144,7 @@ async fn register(
         id,
         username: req.username.clone(),
         display_name: req.username,
-        is_admin,
+        role: Role::parse(&role),
     };
     let token = auth::create_session(&st, id).await?;
     Ok(Json(AuthResp { token, user }))
@@ -149,13 +154,13 @@ async fn login(
     State(st): State<AppState>,
     Json(req): Json<LoginReq>,
 ) -> AppResult<Json<AuthResp>> {
-    let row: Option<(i64, String, String, bool, String)> = sqlx::query_as(
-        "SELECT id, username, display_name, is_admin, password_hash FROM users WHERE lower(username) = lower($1)",
+    let row: Option<(i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, username, display_name, role, password_hash FROM users WHERE lower(username) = lower($1)",
     )
     .bind(&req.username)
     .fetch_optional(&st.db)
     .await?;
-    let Some((id, username, display_name, is_admin, hash)) = row else {
+    let Some((id, username, display_name, role, hash)) = row else {
         return Err(AppError::Unauthorized);
     };
     if !auth::verify_password(req.password, hash).await {
@@ -164,12 +169,145 @@ async fn login(
     let token = auth::create_session(&st, id).await?;
     Ok(Json(AuthResp {
         token,
-        user: User { id, username, display_name, is_admin },
+        user: User { id, username, display_name, role: Role::parse(&role) },
     }))
 }
 
 async fn me(Auth(u): Auth) -> Json<User> {
     Json(u)
+}
+
+// ---------- gerenciar a si mesmo (todos os cargos) ----------
+
+async fn update_me(
+    State(st): State<AppState>,
+    Auth(mut u): Auth,
+    Json(req): Json<UpdateMeReq>,
+) -> AppResult<Json<User>> {
+    if !valid_name(&req.display_name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    u.display_name = req.display_name.trim().to_string();
+    sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
+        .bind(u.id)
+        .bind(&u.display_name)
+        .execute(&st.db)
+        .await?;
+    Ok(Json(u))
+}
+
+async fn password_hash_of(st: &AppState, id: Id) -> AppResult<String> {
+    let (h,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1")
+        .bind(id)
+        .fetch_one(&st.db)
+        .await?;
+    Ok(h)
+}
+
+async fn change_password(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<ChangePasswordReq>,
+) -> AppResult<Json<Health>> {
+    if req.new.chars().count() < 8 || req.new.len() > 256 {
+        return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
+    }
+    if !auth::verify_password(req.current, password_hash_of(&st, u.id).await?).await {
+        return Err(AppError::Unauthorized);
+    }
+    let hash = auth::hash_password(req.new).await?;
+    let mut tx = st.db.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+        .bind(u.id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
+    // Derruba as outras sessões (a atual precisa logar de novo também).
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(u.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+async fn delete_me(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<DeleteMeReq>,
+) -> AppResult<Json<Health>> {
+    if !auth::verify_password(req.password, password_hash_of(&st, u.id).await?).await {
+        return Err(AppError::Unauthorized);
+    }
+    remove_user(&st, u.id, u.role).await?;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+/// Apaga a conta. O histórico de mensagens fica (autor vira "removido").
+async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
+    let owns: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM guilds WHERE owner_id = $1 LIMIT 1")
+        .bind(id)
+        .fetch_optional(&st.db)
+        .await?;
+    if owns.is_some() {
+        return Err(AppError::Conflict("a conta é dona de servidores; apague-os antes"));
+    }
+    if role == Role::Owner {
+        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner'")
+            .fetch_one(&st.db)
+            .await?;
+        if n <= 1 {
+            return Err(AppError::Conflict("não dá para remover o único dono"));
+        }
+    }
+    sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&st.db).await?;
+    Ok(())
+}
+
+// ---------- administração de contas ----------
+
+async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
+    let r: Option<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT id, username, display_name, role FROM users WHERE lower(username) = lower($1)",
+    )
+    .bind(username)
+    .fetch_optional(&st.db)
+    .await?;
+    r.map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
+        .ok_or(AppError::NotFound)
+}
+
+/// Lista contas: dono e admin veem todas (precisam delas para gerenciar).
+async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<User>>> {
+    if !u.role.can_invite_accounts() {
+        return Err(AppError::Forbidden);
+    }
+    let rows: Vec<(i64, String, String, String)> =
+        sqlx::query_as("SELECT id, username, display_name, role FROM users ORDER BY id")
+            .fetch_all(&st.db)
+            .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
+            .collect(),
+    ))
+}
+
+/// Remove a conta de outra pessoa. Dono: qualquer uma. Admin: só membros.
+async fn delete_user(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(username): Path<String>,
+) -> AppResult<Json<Health>> {
+    let target = find_user(&st, &username).await?;
+    if target.id == u.id {
+        return Err(AppError::BadRequest("para apagar a própria conta use DELETE /me"));
+    }
+    if !u.role.can_manage(target.role) {
+        return Err(AppError::Forbidden);
+    }
+    remove_user(&st, target.id, target.role).await?;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
 // ---------- invites ----------
@@ -201,13 +339,13 @@ async fn insert_invite(
     Ok(Json(InviteResp { code }))
 }
 
-/// Convite para CRIAR conta: só admin do Novinho.
+/// Convite para CRIAR conta: dono ou admin do Novinho.
 async fn create_account_invite(
     State(st): State<AppState>,
     Auth(u): Auth,
     Json(req): Json<CreateInviteReq>,
 ) -> AppResult<Json<InviteResp>> {
-    if !u.is_admin {
+    if !u.role.can_invite_accounts() {
         return Err(AppError::Forbidden);
     }
     insert_invite(&st, "account", None, u.id, req.uses).await
@@ -224,29 +362,33 @@ async fn create_guild_invite(
     insert_invite(&st, "guild", Some(gid), u.id, req.uses).await
 }
 
-/// Promove/rebaixa um admin do Novinho. Ninguém tira o próprio admin.
-async fn set_admin(
+/// Define o cargo de alguém (dono, admin ou membro). Só o dono; vale também para
+/// rebaixar a si mesmo, desde que reste outro dono.
+async fn set_role(
     State(st): State<AppState>,
     Auth(u): Auth,
     Path(username): Path<String>,
-    Json(req): Json<SetAdminReq>,
+    Json(req): Json<SetRoleReq>,
 ) -> AppResult<Json<User>> {
-    if !u.is_admin {
+    if u.role != Role::Owner {
         return Err(AppError::Forbidden);
     }
-    let row: Option<(i64, String, String)> = sqlx::query_as(
-        "UPDATE users SET is_admin = $2 WHERE lower(username) = lower($1) AND id <> $3 \
-         RETURNING id, username, display_name",
-    )
-    .bind(&username)
-    .bind(req.admin)
-    .bind(u.id)
-    .fetch_optional(&st.db)
-    .await?;
-    row.map(|(id, username, display_name)| {
-        Json(User { id, username, display_name, is_admin: req.admin })
-    })
-    .ok_or(AppError::NotFound)
+    let mut target = find_user(&st, &username).await?;
+    if target.role == Role::Owner && req.role != Role::Owner {
+        let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner'")
+            .fetch_one(&st.db)
+            .await?;
+        if n <= 1 {
+            return Err(AppError::Conflict("precisa existir pelo menos um dono"));
+        }
+    }
+    sqlx::query("UPDATE users SET role = $2 WHERE id = $1")
+        .bind(target.id)
+        .bind(req.role.as_str())
+        .execute(&st.db)
+        .await?;
+    target.role = req.role;
+    Ok(Json(target))
 }
 
 /// Usuário já cadastrado entra num servidor por convite.
@@ -394,8 +536,8 @@ async fn list_members(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<User>>> {
     require_member(&st, gid, u.id).await?;
-    let rows: Vec<(i64, String, String, bool)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.is_admin FROM users u \
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role FROM users u \
          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
     )
     .bind(gid)
@@ -403,7 +545,7 @@ async fn list_members(
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, is_admin)| User { id, username, display_name, is_admin })
+            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role) })
             .collect(),
     ))
 }
@@ -509,9 +651,10 @@ async fn list_messages(
 ) -> AppResult<Json<Vec<Message>>> {
     let gid = channel_guild(&st, cid, u.id).await?;
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
-    let rows: Vec<(i64, i64, String, i64, String, String, bool)> = sqlx::query_as(
-        "SELECT m.id, m.author_id, m.content, m.created_at, u.username, u.display_name, u.is_admin \
-         FROM messages m JOIN users u ON u.id = m.author_id \
+    // LEFT JOIN: mensagens de contas removidas continuam, com autor "removido".
+    let rows: Vec<(i64, Option<i64>, String, i64, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT m.id, m.author_id, m.content, m.created_at, u.username, u.display_name, u.role \
+         FROM messages m LEFT JOIN users u ON u.id = m.author_id \
          WHERE m.channel_id = $1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3",
     )
     .bind(cid)
@@ -521,11 +664,16 @@ async fn list_messages(
     .await?;
     let mut out: Vec<Message> = rows
         .into_iter()
-        .map(|(id, aid, content, created_at, username, display_name, is_admin)| Message {
+        .map(|(id, aid, content, created_at, username, display_name, role)| Message {
             id,
             channel_id: cid,
             guild_id: gid,
-            author: User { id: aid, username, display_name, is_admin },
+            author: User {
+                id: aid.unwrap_or(0),
+                username: username.unwrap_or_else(|| "removido".into()),
+                display_name: display_name.unwrap_or_else(|| "removido".into()),
+                role: Role::parse(role.as_deref().unwrap_or("member")),
+            },
             content,
             created_at,
         })

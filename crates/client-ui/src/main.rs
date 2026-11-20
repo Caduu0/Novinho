@@ -83,7 +83,8 @@ impl Ctx {
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let gname = guilds.iter().find(|g| g.id == cg).map(|g| g.name.clone()).unwrap_or_default();
             let cname = channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default();
-            w.set_is_admin(user.as_ref().is_some_and(|u| u.is_admin));
+            // Dono e admin podem gerar convite de conta.
+            w.set_is_admin(user.as_ref().is_some_and(|u| u.role.can_invite_accounts()));
             w.set_username(user.map(|u| u.username).unwrap_or_default().into());
             w.set_guilds(ModelRc::new(VecModel::from(
                 guilds

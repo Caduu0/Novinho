@@ -110,10 +110,25 @@ impl Api {
     pub fn create_account_invite(&self) -> Result<InviteResp, String> {
         self.post("/admin/invites", &CreateInviteReq { uses: Some(1) })
     }
-    pub fn set_admin(&self, username: &str, admin: bool) -> Result<User, String> {
+    /// Só o dono.
+    pub fn set_role(&self, username: &str, role: Role) -> Result<User, String> {
         let r = self
-            .req("PUT", &format!("/admin/users/{username}/admin"))
-            .send_json(serde_json::to_value(SetAdminReq { admin }).map_err(|e| e.to_string())?)
+            .req("PUT", &format!("/admin/users/{username}/role"))
+            .send_json(serde_json::to_value(SetRoleReq { role }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn list_users(&self) -> Result<Vec<User>, String> {
+        self.get("/admin/users")
+    }
+    pub fn delete_user(&self, username: &str) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/users/{username}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn update_display_name(&self, name: &str) -> Result<User, String> {
+        let r = self
+            .req("PATCH", "/me")
+            .send_json(serde_json::to_value(UpdateMeReq { display_name: name.into() }).map_err(|e| e.to_string())?)
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
     }

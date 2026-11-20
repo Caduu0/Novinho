@@ -53,18 +53,18 @@ pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<String>
 }
 
 pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<User> {
-    let row: Option<(i64, String, String, bool)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.is_admin FROM sessions s \
+    let row: Option<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role FROM sessions s \
          JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1",
     )
     .bind(token_hash(token))
     .fetch_optional(&state.db)
     .await?;
-    row.map(|(id, username, display_name, is_admin)| User {
+    row.map(|(id, username, display_name, role)| User {
         id,
         username,
         display_name,
-        is_admin,
+        role: novinho_proto::Role::parse(&role),
     })
     .ok_or(AppError::Unauthorized)
 }

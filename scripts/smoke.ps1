@@ -17,16 +17,16 @@ $pw = "senha-12345"
 # --- 1º usuário (convite inicial) vira admin ---
 $u = "ana" + (Get-Random -Maximum 9999)
 $a = Call POST /auth/register @{ username = $u; password = $pw; invite = "boot" }
-if (-not $a.user.is_admin) { throw "primeiro usuário deveria ser admin" }
-"1º usuário é admin"
+if ($a.user.role -ne "owner") { throw "primeiro usuário deveria ser dono" }
+"1º usuário é dono"
 Expect-Fail 400 { Call POST /auth/register @{ username = "x$u"; password = $pw; invite = "boot" } }
 Expect-Fail 401 { Call POST /auth/login @{ username = $u; password = "errada" } }
 
 # --- só admin cria convite de conta ---
 $ai = Call POST /admin/invites @{ uses = 1 } $a.token
 $b = Call POST /auth/register @{ username = "bia$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai.code }
-if ($b.user.is_admin) { throw "bia não deveria ser admin" }
-"admin criou convite de conta; bia registrou (não-admin)"
+if ($b.user.role -ne "member") { throw "bia deveria ser membro" }
+"dono criou convite de conta; bia registrou (membro)"
 Expect-Fail 403 { Call POST /admin/invites @{ uses = 1 } $b.token }
 "não-admin não gera convite de conta: 403 ok"
 
@@ -53,11 +53,34 @@ $other = Call POST /guilds @{ name = "Privada" } $a.token
 Expect-Fail 404 { Call POST "/guilds/$($other.id)/invites" @{ uses = 1 } $b.token }
 "não-membro não gera convite de servidor: 404 ok"
 
-# --- promover admin ---
-Call PUT "/admin/users/$($b.user.username)/admin" @{ admin = $true } $a.token | Out-Null
+# --- cargos: dono > admin > membro ---
+Expect-Fail 403 { Call PUT "/admin/users/$($b.user.username)/role" @{ role = "admin" } $c.token }   # membro não promove
+Call PUT "/admin/users/$($b.user.username)/role" @{ role = "admin" } $a.token | Out-Null           # dono promove
 Call POST /admin/invites @{ uses = 1 } $b.token | Out-Null
-"bia promovida a admin e agora gera convite de conta"
-Expect-Fail 403 { Call PUT "/admin/users/$($c.user.username)/admin" @{ admin = $true } $c.token }
+"dono promoveu bia a admin; admin gera convite de conta"
+Expect-Fail 403 { Call PUT "/admin/users/$($c.user.username)/role" @{ role = "admin" } $b.token }   # admin não promove
+Expect-Fail 403 { Call DELETE "/admin/users/$($u)" $null $b.token }                                  # admin não remove dono
+$ai3 = Call POST /admin/invites @{ uses = 1 } $a.token
+$d = Call POST /auth/register @{ username = "dani$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai3.code }
+$ai4 = Call POST /admin/invites @{ uses = 1 } $a.token
+$e = Call POST /auth/register @{ username = "edu$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai4.code }
+Call PUT "/admin/users/$($e.user.username)/role" @{ role = "admin" } $a.token | Out-Null
+Expect-Fail 403 { Call DELETE "/admin/users/$($e.user.username)" $null $b.token }                    # admin não remove admin
+Expect-Fail 403 { Call GET "/admin/users" $null $d.token }                                           # membro não lista contas
+Call DELETE "/admin/users/$($d.user.username)" $null $b.token | Out-Null                             # admin remove membro
+"admin remove membro; não remove admin nem dono"
+# membro gerencia só a si mesmo
+$me2 = Call PATCH /me @{ display_name = "Caio Novo" } $c.token
+if ($me2.display_name -ne "Caio Novo") { throw "membro deveria poder trocar o próprio nome" }
+Call PUT /me/password @{ current = $pw; new = "outra-senha-99" } $c.token | Out-Null
+Expect-Fail 401 { Call GET /me $null $c.token }   # sessões derrubadas após trocar senha
+"membro troca o próprio nome e senha"
+# dono: define outro dono; rebaixa a si mesmo só se sobrar dono
+Expect-Fail 409 { Call PUT "/admin/users/$u/role" @{ role = "member" } $a.token }   # único dono
+Call PUT "/admin/users/$($e.user.username)/role" @{ role = "owner" } $a.token | Out-Null
+Call PUT "/admin/users/$u/role" @{ role = "admin" } $a.token | Out-Null              # agora pode
+Call PUT "/admin/users/$u/role" @{ role = "owner" } $e.token | Out-Null              # novo dono devolve
+"dono define outros donos; sempre sobra um"
 
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object kind -eq text
