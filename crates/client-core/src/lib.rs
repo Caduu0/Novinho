@@ -94,6 +94,22 @@ impl Api {
     pub fn channels(&self, guild: Id) -> Result<Vec<Channel>, String> {
         self.get(&format!("/guilds/{guild}/channels"))
     }
+    pub fn categories(&self, guild: Id) -> Result<Vec<Category>, String> {
+        self.get(&format!("/guilds/{guild}/categories"))
+    }
+    pub fn members(&self, guild: Id) -> Result<Vec<MemberInfo>, String> {
+        self.get(&format!("/guilds/{guild}/members"))
+    }
+    pub fn voice_states(&self, guild: Id) -> Result<Vec<VoiceState>, String> {
+        self.get(&format!("/guilds/{guild}/voice-states"))
+    }
+    /// Informa ao servidor em qual canal de voz estou (`None` = saí).
+    pub fn set_voice_state(&self, channel: Option<Id>) -> Result<(), String> {
+        self.req("PUT", "/voice/state")
+            .send_json(serde_json::to_value(VoiceStateReq { channel_id: channel }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
     pub fn messages(&self, channel: Id) -> Result<Vec<Message>, String> {
         self.get(&format!("/channels/{channel}/messages?limit=50"))
     }

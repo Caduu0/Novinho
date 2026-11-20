@@ -301,7 +301,7 @@ impl Ctx {
                     self.push_sidebar();
                 }
             }
-            Event::MemberJoin { .. } => {}
+            _ => {} // presença, voz e categorias: tratados na tela nova (Task 8)
         }
     }
 }
