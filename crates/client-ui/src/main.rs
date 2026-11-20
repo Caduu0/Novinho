@@ -306,6 +306,8 @@ impl Ctx {
     }
 }
 
+mod win;
+
 fn main() -> Result<(), slint::PlatformError> {
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.
     slint::BackendSelector::new()
@@ -314,6 +316,22 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
 
     let window = MainWindow::new()?;
+    {
+        let w = window.as_weak();
+        window.on_drag_window(move || { if let Some(w) = w.upgrade() { win::begin_drag(w.window()); } });
+        let w = window.as_weak();
+        window.on_resize_window(move |e| { if let Some(w) = w.upgrade() { win::begin_resize(w.window(), e); } });
+        let w = window.as_weak();
+        window.on_minimize(move || { if let Some(w) = w.upgrade() { win::minimize(w.window()); } });
+        let w = window.as_weak();
+        window.on_toggle_maximize(move || {
+            if let Some(w) = w.upgrade() {
+                win::toggle_maximize(w.window());
+            }
+        });
+        let w = window.as_weak();
+        window.on_close_window(move || { if let Some(w) = w.upgrade() { let _ = w.hide(); } });
+    }
     let ctx = Ctx {
         ui: window.as_weak(),
         st: Arc::new(Mutex::new(State::default())),

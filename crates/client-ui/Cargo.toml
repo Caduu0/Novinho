@@ -14,7 +14,7 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 novinho-client-core = { path = "../client-core" }
 novinho-client-voice = { path = "../client-voice" }
 novinho-proto = { version = "0.1.0", path = "../proto" }
-slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
+slint = { version = "1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
 
 [build-dependencies]
 slint-build = "1"

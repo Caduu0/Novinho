@@ -1,4 +1,5 @@
 import { Button, CheckBox, LineEdit, ScrollView } from "std-widgets.slint";
+import { TitleBar, ResizeEdges } from "components/window-chrome.slint";
 
 export struct PeerItem { name: string, speaking: bool }
 
@@ -26,6 +27,7 @@ component SideItem inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "Novinho";
+    no-frame: true;
     preferred-width: 1000px;
     preferred-height: 640px;
     min-width: 720px;
@@ -70,7 +72,11 @@ export component MainWindow inherits Window {
     callback create-account-invite();
     callback join-invite(string);
     callback logout();
-
+    callback drag-window();
+    callback resize-window(int);
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
 
     // ---------- login ----------
     if !root.logged-in : Rectangle {
@@ -191,4 +197,8 @@ export component MainWindow inherits Window {
             }
         }
     }
+
+    // chrome (spike): sobreposto
+    TitleBar { x: 0; y: 0; width: parent.width; maximized: root.maximized; drag => { root.drag-window(); } minimize => { root.minimize(); } toggle-maximize => { root.toggle-maximize(); } close => { root.close-window(); } }
+    ResizeEdges { x: 0; y: 0; width: parent.width; height: parent.height; enabled: !root.maximized; resize(e) => { root.resize-window(e); } }
 }

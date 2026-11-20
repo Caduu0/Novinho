@@ -1,0 +1,69 @@
+// Barra de título própria + áreas de redimensionamento nas bordas.
+// Edge: 0=N 1=S 2=E 3=W 4=NE 5=NW 6=SE 7=SW
+export component TitleBar inherits Rectangle {
+    in property <string> title: "Novinho";
+    in property <bool> maximized: false;
+    callback drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    height: 32px;
+    background: #1e1f22;
+
+    TouchArea {
+        // arrastar; duplo clique alterna maximizar
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.drag(); }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+    Text { x: 12px; text: root.title; color: #949ba4; font-size: 12px; font-weight: 700; vertical-alignment: center; height: parent.height; }
+    for i in 3 : Rectangle {
+        x: parent.width - 46px * (3 - i);
+        width: 46px;
+        height: parent.height;
+        background: ta.has-hover ? (i == 2 ? #f23f43 : #35373c) : transparent;
+        Path {
+            width: 10px; height: 10px;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            stroke: #dbdee1; stroke-width: 1px;
+            commands: i == 0 ? "M 0 5 L 10 5"
+                : (i == 1 ? (root.maximized ? "M 2 0 L 10 0 L 10 8 M 0 2 L 8 2 L 8 10 L 0 10 Z" : "M 0 0 L 10 0 L 10 10 L 0 10 Z")
+                : "M 0 0 L 10 10 M 10 0 L 0 10");
+        }
+        ta := TouchArea {
+            clicked => {
+                if (i == 0) { root.minimize(); }
+                else if (i == 1) { root.toggle-maximize(); }
+                else { root.close(); }
+            }
+        }
+    }
+}
+
+export component ResizeEdges inherits Rectangle {
+    in property <bool> enabled: true;
+    callback resize(int);
+    property <length> t: 5px;
+    property <length> c: 12px;
+    if root.enabled : Rectangle {
+        // bordas
+        TouchArea { x: root.c; y: 0; width: parent.width - 2 * root.c; height: root.t; mouse-cursor: ns-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(0); } } }
+        TouchArea { x: root.c; y: parent.height - root.t; width: parent.width - 2 * root.c; height: root.t; mouse-cursor: ns-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(1); } } }
+        TouchArea { x: parent.width - root.t; y: root.c; width: root.t; height: parent.height - 2 * root.c; mouse-cursor: ew-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(2); } } }
+        TouchArea { x: 0; y: root.c; width: root.t; height: parent.height - 2 * root.c; mouse-cursor: ew-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(3); } } }
+        // cantos
+        TouchArea { x: parent.width - root.c; y: 0; width: root.c; height: root.c; mouse-cursor: nesw-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(4); } } }
+        TouchArea { x: 0; y: 0; width: root.c; height: root.c; mouse-cursor: nwse-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(5); } } }
+        TouchArea { x: parent.width - root.c; y: parent.height - root.c; width: root.c; height: root.c; mouse-cursor: nwse-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(6); } } }
+        TouchArea { x: 0; y: parent.height - root.c; width: root.c; height: root.c; mouse-cursor: nesw-resize;
+            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.resize(7); } } }
+    }
+}
