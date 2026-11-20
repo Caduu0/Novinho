@@ -2,6 +2,7 @@ FROM rust:1-slim AS build
 WORKDIR /src
 COPY Cargo.toml ./
 COPY crates ./crates
+COPY assets ./assets
 RUN cargo build --release -p novinho-server
 
 FROM debian:stable-slim

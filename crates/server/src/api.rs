@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
-    response::Html,
+    response::{Html, IntoResponse},
     routing::{get, post, put},
     Json, Router,
 };
@@ -44,6 +44,9 @@ pub fn router() -> Router<AppState> {
         .route("/invites/{code}/preview", get(invite_preview))
         .route("/invite/{code}", get(invite_page))
         .route("/download", get(download_page))
+        .route("/logo.svg", get(logo_svg))
+        .route("/favicon.svg", get(logo_svg))
+        .route("/logo.png", get(logo_png))
         .route("/guilds", get(list_guilds))
         .route("/guilds/{id}", axum::routing::patch(rename_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
@@ -226,9 +229,18 @@ async fn forgot(State(st): State<AppState>, Json(req): Json<ForgotReq>) -> AppRe
                      Se não foi você, ignore este e-mail.",
                     st.public_url
                 );
+                let link = format!("{}/reset/{token}", st.public_url);
+                let html = email_html(
+                    &st.public_url,
+                    &format!("Redefinir a senha de {}", esc(&uname)),
+                    "Recebemos um pedido para redefinir a senha da sua conta no Novinho.",
+                    "Criar nova senha",
+                    &link,
+                    "O link vale por 1 hora e só funciona uma vez. Se não foi você quem pediu, ignore este e-mail: sua senha continua a mesma.",
+                );
                 // Em segundo plano, para a resposta não revelar se a conta existe.
                 tokio::spawn(async move {
-                    if let Err(e) = mailer.send(&email, "Redefinir senha do Novinho", body).await {
+                    if let Err(e) = mailer.send_html(&email, "Redefinir senha do Novinho", body, html).await {
                         eprintln!("falha ao enviar e-mail de redefinição: {e}");
                     }
                 });
@@ -296,6 +308,9 @@ async fn register(
     };
     if req.password.chars().count() < 8 || req.password.len() > 256 {
         return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
+    }
+    if req.invite.trim().is_empty() {
+        return Err(AppError::BadRequest("convite inválido"));
     }
     let hash = auth::hash_password(req.password).await?;
     let id = st.ids.next();
@@ -741,17 +756,57 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
+const LOGO_SVG: &[u8] = include_bytes!("../../../assets/logo.svg");
+const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-256.png");
+
+async fn logo_svg() -> impl IntoResponse {
+    ([("content-type", "image/svg+xml"), ("cache-control", "public, max-age=86400")], LOGO_SVG)
+}
+
+async fn logo_png() -> impl IntoResponse {
+    ([("content-type", "image/png"), ("cache-control", "public, max-age=86400")], LOGO_PNG)
+}
+
 fn html_page(body: &str) -> Html<String> {
     Html(format!(
         "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Novinho</title>\
+         <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\
          <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#313338;color:#dbdee1;\
          font-family:system-ui,sans-serif}}main{{background:#2b2d31;border-radius:8px;padding:32px;max-width:380px;\
          text-align:center}}h1{{color:#f2f3f5;margin:0 0 8px;font-size:22px}}p{{color:#949ba4}}\
-         a.b{{display:inline-block;margin-top:16px;padding:10px 20px;border-radius:4px;background:#5865f2;\
-         color:#fff;text-decoration:none;font-weight:600}}a.l{{display:block;margin-top:14px;color:#949ba4}}\
-         </style></head><body><main>{body}</main></body></html>"
+         a.b{{display:inline-block;margin-top:16px;padding:10px 20px;border-radius:4px;background:#FFC21A;\
+         color:#1e1f22;text-decoration:none;font-weight:600}}a.l{{display:block;margin-top:14px;color:#949ba4}}\
+         img.logo{{width:72px;height:72px;border-radius:16px;margin-bottom:16px}}\
+         </style></head><body><main><img class=\"logo\" src=\"/logo.svg\" alt=\"Novinho\">{body}</main></body></html>"
     ))
+}
+
+/// Corpo HTML dos e-mails (estilos inline, para funcionar nos clientes de e-mail). Os textos
+/// recebidos já devem vir escapados; `link` é um endereço nosso, sem caracteres especiais.
+fn email_html(base: &str, titulo: &str, intro: &str, botao: &str, link: &str, nota: &str) -> String {
+    format!(
+        "<!doctype html><html lang=\"pt-BR\"><body style=\"margin:0;padding:24px 12px;background:#f2f3f5;\
+         font-family:Segoe UI,Arial,sans-serif;color:#2e3338\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\">\
+         <table role=\"presentation\" width=\"480\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;width:100%;\
+         background:#ffffff;border-radius:10px;overflow:hidden\">\
+         <tr><td style=\"background:#1e1f22;padding:16px 28px\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr>\
+         <td><img src=\"{base}/logo.png\" width=\"40\" height=\"40\" alt=\"\" style=\"display:block;border-radius:10px\"></td>\
+         <td style=\"padding-left:12px;color:#ffffff;font-size:20px;font-weight:700;font-family:Segoe UI,Arial,sans-serif\">Novinho</td>\
+         </tr></table></td></tr>\
+         <tr><td style=\"padding:28px\">\
+         <h1 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#1e1f22\">{titulo}</h1>\
+         <p style=\"margin:0 0 24px;font-size:15px;line-height:1.5;color:#4e5058\">{intro}</p>\
+         <p style=\"margin:0 0 24px\"><a href=\"{link}\" style=\"display:inline-block;background:#FFC21A;color:#1e1f22;\
+         text-decoration:none;font-weight:600;font-size:16px;padding:12px 28px;border-radius:6px\">{botao}</a></p>\
+         <p style=\"margin:0 0 16px;font-size:13px;line-height:1.5;color:#6d6f78\">{nota}</p>\
+         <p style=\"margin:0;font-size:12px;line-height:1.5;color:#80848e\">Se o botão não funcionar, copie este endereço \
+         no navegador:<br><a href=\"{link}\" style=\"color:#b07f00;word-break:break-all\">{link}</a></p>\
+         </td></tr></table>\
+         <p style=\"margin:16px 0 0;font-size:12px;color:#80848e\">Se você não esperava esta mensagem, pode ignorá-la.</p>\
+         </td></tr></table></body></html>"
+    )
 }
 
 /// Página do link de convite (https://host/invite/{código}).
@@ -851,12 +906,28 @@ async fn create_account_invite(
     let mut resp = insert_invite(&st, &u, None, Some((&email, days))).await?;
     if req.send {
         if let Some(m) = &st.mailer {
-            let body = format!(
-                "Você foi convidado para o Novinho.\n\nCrie sua conta com este e-mail ({email}):\n{}/invite/{}\n\n\
-                 O convite vale por {days} dia(s) e só funciona para este e-mail.",
-                st.public_url, resp.code
+            let server = server_name(&st).await.unwrap_or_else(|_| "Novinho".into());
+            let link = format!("{}/invite/{}", st.public_url, resp.code);
+            let quem = if u.display_name.trim().is_empty() { u.username.clone() } else { u.display_name.clone() };
+            let validade = if days == 1 { "1 dia".to_string() } else { format!("{days} dias") };
+            let text = format!(
+                "{quem} convidou você para o {server} no Novinho.\n\n\
+                 Para criar sua conta, abra o link:\n{link}\n\n\
+                 Use este e-mail ({email}) no cadastro. O convite vale por {validade} e só funciona para este e-mail.\n\n\
+                 Se você não esperava este convite, pode ignorar esta mensagem."
             );
-            match m.send(&email, "Convite para o Novinho", body).await {
+            let html = email_html(
+                &st.public_url,
+                &format!("{} convidou você para o {}", esc(&quem), esc(&server)),
+                "O Novinho é um espaço de voz e chat para o grupo. Crie sua conta em um minuto.",
+                "Aceitar convite",
+                &link,
+                &format!(
+                    "Use o e-mail <b>{}</b> no cadastro. O convite vale por {validade} e só funciona para este e-mail.",
+                    esc(&email)
+                ),
+            );
+            match m.send_html(&email, &format!("{quem} convidou você para o {server}"), text, html).await {
                 Ok(()) => resp.emailed = true,
                 Err(e) => eprintln!("falha ao enviar convite por e-mail: {e}"),
             }

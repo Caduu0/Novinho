@@ -55,4 +55,16 @@ impl Mailer {
             .map_err(|e| e.to_string())?;
         self.transport.send(msg).await.map(|_| ()).map_err(|e| e.to_string())
     }
+
+    /// E-mail com versão HTML e texto simples (para clientes que não mostram HTML).
+    pub async fn send_html(&self, to: &str, subject: &str, text: String, html: String) -> Result<(), String> {
+        let to: Mailbox = to.parse().map_err(|e| format!("destinatário inválido: {e}"))?;
+        let msg = Message::builder()
+            .from(self.from.clone())
+            .to(to)
+            .subject(subject)
+            .multipart(lettre::message::MultiPart::alternative_plain_html(text, html))
+            .map_err(|e| e.to_string())?;
+        self.transport.send(msg).await.map(|_| ()).map_err(|e| e.to_string())
+    }
 }

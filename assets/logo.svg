@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Novinho">
+  <title>Novinho</title>
+  <!-- ícone do app: quadrado arredondado amarelo -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="#FFC21A"/>
+  <!-- balão de conversa com carinha (o "novinho") -->
+  <g fill="#1E1F22">
+    <rect x="48" y="70" width="160" height="104" rx="40"/>
+    <path d="M86 164 L86 202 Q86 208 91.5 204.5 L134 172 Z"/>
+  </g>
+  <!-- olhos e sorriso -->
+  <g fill="#FFC21A">
+    <ellipse cx="102" cy="120" rx="12" ry="17" transform="rotate(-6 102 120)"/>
+    <ellipse cx="154" cy="120" rx="12" ry="17" transform="rotate(6 154 120)"/>
+  </g>
+  <path d="M110 147 Q128 160 146 147" fill="none" stroke="#FFC21A" stroke-width="8" stroke-linecap="round"/>
+  <!-- brilho: "novo" -->
+  <path d="M205 40 Q205 58 223 58 Q205 58 205 76 Q205 58 187 58 Q205 58 205 40 Z" fill="#1E1F22"/>
+</svg>
