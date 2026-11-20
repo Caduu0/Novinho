@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/guilds", get(list_guilds).post(create_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
+        .route("/channels/{id}/voice-token", post(voice_token))
         .route(
             "/channels/{id}/messages",
             get(list_messages).post(send_message),
@@ -405,6 +406,74 @@ async fn list_members(
             .map(|(id, username, display_name, is_admin)| User { id, username, display_name, is_admin })
             .collect(),
     ))
+}
+
+// ---------- voz (LiveKit) ----------
+
+#[derive(serde::Serialize)]
+struct LkVideoGrant {
+    room: String,
+    #[serde(rename = "roomJoin")]
+    room_join: bool,
+    #[serde(rename = "canPublish")]
+    can_publish: bool,
+    #[serde(rename = "canSubscribe")]
+    can_subscribe: bool,
+}
+
+#[derive(serde::Serialize)]
+struct LkClaims {
+    iss: String,
+    sub: String,
+    name: String,
+    nbf: i64,
+    exp: i64,
+    video: LkVideoGrant,
+}
+
+/// Token LiveKit (JWT HS256) para entrar na sala do canal de voz. A sala é o ID do canal.
+async fn voice_token(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+) -> AppResult<Json<VoiceTokenResp>> {
+    let Some(lk) = st.livekit.clone() else {
+        return Err(AppError::Unavailable("voz indisponível"));
+    };
+    let r: Option<(String,)> = sqlx::query_as(
+        "SELECT c.kind FROM channels c \
+         JOIN guild_members m ON m.guild_id = c.guild_id AND m.user_id = $2 WHERE c.id = $1",
+    )
+    .bind(cid)
+    .bind(u.id)
+    .fetch_optional(&st.db)
+    .await?;
+    match r {
+        None => return Err(AppError::NotFound),
+        Some((k,)) if k != "voice" => return Err(AppError::BadRequest("canal não é de voz")),
+        Some(_) => {}
+    }
+    let now = now_ms() / 1000;
+    let claims = LkClaims {
+        iss: lk.api_key.clone(),
+        sub: u.id.to_string(),
+        name: u.display_name,
+        nbf: now,
+        exp: now + 6 * 3600,
+        video: LkVideoGrant {
+            room: cid.to_string(),
+            room_join: true,
+            can_publish: true,
+            can_subscribe: true,
+        },
+    };
+    let token = jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(), // HS256
+        &claims,
+        &jsonwebtoken::EncodingKey::from_secret(lk.api_secret.as_bytes()),
+    )
+    .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(Json(VoiceTokenResp { url: lk.url.clone(), token }))
 }
 
 // ---------- messages ----------

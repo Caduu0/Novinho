@@ -48,8 +48,15 @@ pub struct Outbound {
     pub bytes: Vec<u8>,
 }
 
+pub struct LiveKitCfg {
+    pub url: String,
+    pub api_key: String,
+    pub api_secret: String,
+}
+
 #[derive(Clone)]
 pub struct AppState {
+    pub livekit: Option<Arc<LiveKitCfg>>,
     pub db: PgPool,
     pub ids: Arc<Ids>,
     pub bus: broadcast::Sender<Arc<Outbound>>,
@@ -74,6 +81,7 @@ pub enum AppError {
     Forbidden,
     NotFound,
     Conflict(&'static str),
+    Unavailable(&'static str),
     Internal(String),
 }
 
@@ -91,6 +99,7 @@ impl IntoResponse for AppError {
             AppError::Forbidden => (StatusCode::FORBIDDEN, "sem permissão".into()),
             AppError::NotFound => (StatusCode::NOT_FOUND, "não encontrado".into()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, m.to_string()),
+            AppError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m.to_string()),
             AppError::Internal(e) => {
                 eprintln!("erro interno: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "erro interno".into())

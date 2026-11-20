@@ -125,6 +125,13 @@ pub struct InviteResp {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceTokenResp {
+    /// wss://rtc.novinho.caduu.com.br
+    pub url: String,
+    pub token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorResp {
     pub error: String,
 }

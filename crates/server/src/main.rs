@@ -40,7 +40,19 @@ async fn main() {
     }
 
     let (bus, _) = broadcast::channel(1024);
+    let livekit = match (
+        std::env::var("LIVEKIT_URL"),
+        std::env::var("LIVEKIT_API_KEY"),
+        std::env::var("LIVEKIT_API_SECRET"),
+    ) {
+        (Ok(url), Ok(api_key), Ok(api_secret)) => Some(Arc::new(app::LiveKitCfg { url, api_key, api_secret })),
+        _ => {
+            eprintln!("LiveKit não configurado: voz indisponível");
+            None
+        }
+    };
     let state = AppState {
+        livekit,
         db,
         ids: Arc::new(Ids::default()),
         bus,
