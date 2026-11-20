@@ -145,6 +145,33 @@ $pag2 = Call GET "/admin/logs?limit=2&before=$($pag[1].id)" $null $a.token
 if (@($pag2).Count -lt 1 -or $pag2[0].id -ge $pag[1].id) { throw "paginacao por before incorreta" }
 "audit_log: acoes registradas, 403 p/ membro, filtro, paginacao, sem vazar senha"
 
+# --- painel admin: visao geral, servidores, convites (Marco 2) ---
+$ai3 = Call POST /admin/invites @{ uses = 1 } $a.token
+$adm = Call POST /auth/register @{ username = "adm$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai3.code }
+Call PUT "/admin/users/$($adm.user.username)/role" @{ role = "admin" } $a.token | Out-Null
+Expect-Fail 403 { Call GET /admin/overview $null $out.token }
+$ov = Call GET /admin/overview $null $adm.token
+if ($ov.users -lt 3 -or $ov.guilds -lt 1 -or $ov.channels -lt 2) { throw "overview com contagens erradas: $($ov | ConvertTo-Json -Compress)" }
+$ags = Call GET /admin/guilds $null $adm.token
+$mine = @($ags) | Where-Object { $_.id -eq $g.id }
+if (-not $mine -or $mine.members -lt 2 -or -not $mine.owner_name) { throw "admin/guilds nao lista o servidor com membros e dono" }
+$tmp = Call POST /guilds @{ name = "Temp" } $a.token
+Expect-Fail 403 { Call DELETE "/admin/guilds/$($tmp.id)" $null $adm.token }
+Call DELETE "/admin/guilds/$($tmp.id)" $null $a.token | Out-Null
+if (@(Call GET /admin/guilds $null $a.token | Where-Object { $_.id -eq $tmp.id }).Count -ne 0) { throw "servidor apagado ainda listado" }
+Expect-Fail 404 { Call DELETE "/admin/guilds/$($tmp.id)" $null $a.token }
+$inv = Call POST /admin/invites @{ uses = 3 } $adm.token
+$ainv = Call GET /admin/invites $null $adm.token
+$found = @($ainv) | Where-Object { $_.code -eq $inv.code }
+if (-not $found -or $found.uses_left -ne 3) { throw "convite ativo nao listado" }
+Expect-Fail 403 { Call GET /admin/invites $null $out.token }
+Call DELETE "/admin/invites/$($inv.code)" $null $adm.token | Out-Null
+Expect-Fail 404 { Call DELETE "/admin/invites/$($inv.code)" $null $adm.token }
+Expect-Fail 404 { Call DELETE "/admin/invites/naoexiste" $null $adm.token }
+$acts2 = @(Call GET "/admin/logs?limit=200" $null $a.token | ForEach-Object { $_.action })
+foreach ($need in "guild_delete","invite_revoke") { if ($acts2 -notcontains $need) { throw "audit_log sem $need" } }
+"admin: overview, servidores (apagar so dono), convites (listar/revogar), auditoria"
+
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()

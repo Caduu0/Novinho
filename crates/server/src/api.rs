@@ -18,8 +18,12 @@ pub fn router() -> Router<AppState> {
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         // Convites de CONTA: só admins do Novinho.
-        .route("/admin/invites", post(create_account_invite))
+        .route("/admin/invites", get(admin_invites).post(create_account_invite))
         .route("/admin/logs", get(list_logs))
+        .route("/admin/overview", get(admin_overview))
+        .route("/admin/guilds", get(admin_guilds))
+        .route("/admin/guilds/{id}", axum::routing::delete(admin_delete_guild))
+        .route("/admin/invites/{code}", axum::routing::delete(admin_revoke_invite))
         .route("/admin/users", get(list_users))
         .route("/admin/users/{username}", axum::routing::delete(delete_user))
         .route("/admin/users/{username}/role", put(set_role))
@@ -355,6 +359,95 @@ async fn list_logs(
             .map(|(id, ts, actor_name, action, target, detail)| AuditEntry { id, ts, actor_name, action, target, detail })
             .collect(),
     ))
+}
+
+// ---------- painel admin ----------
+
+fn require_staff(u: &User) -> AppResult<()> {
+    if u.role.can_invite_accounts() { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Overview>> {
+    require_staff(&u)?;
+    let (users, guilds, channels, messages): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM guilds),                 (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
+    )
+    .fetch_one(&st.db)
+    .await?;
+    Ok(Json(Overview { users, guilds, channels, messages, online: st.presence.online_ids().len() as i64 }))
+}
+
+async fn admin_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminGuild>>> {
+    require_staff(&u)?;
+    let rows: Vec<(i64, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT g.id, g.name, o.username, (SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id)          FROM guilds g LEFT JOIN users o ON o.id = g.owner_id ORDER BY g.id",
+    )
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, name, owner, members)| AdminGuild {
+                id,
+                name,
+                owner_name: owner.unwrap_or_else(|| "removido".into()),
+                members,
+            })
+            .collect(),
+    ))
+}
+
+/// Só o dono do Novinho apaga servidores (canais, mensagens e convites vão junto).
+async fn admin_delete_guild(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+) -> AppResult<Json<Health>> {
+    if u.role != Role::Owner {
+        return Err(AppError::Forbidden);
+    }
+    let name: Option<(String,)> = sqlx::query_as("DELETE FROM guilds WHERE id = $1 RETURNING name")
+        .bind(gid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((name,)) = name else { return Err(AppError::NotFound) };
+    audit::record(&st, Some(&u), "guild_delete", &name, &gid.to_string()).await;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
+    require_staff(&u)?;
+    let rows: Vec<(String, Option<String>, i32, i64)> = sqlx::query_as(
+        "SELECT i.code, c.username, i.uses_left, i.created_at FROM invites i          LEFT JOIN users c ON c.id = i.created_by          WHERE i.kind = 'account' AND i.uses_left > 0 ORDER BY i.created_at DESC",
+    )
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(code, by, uses_left, created_at)| AdminInvite {
+                code,
+                created_by_name: by.unwrap_or_else(|| "removido".into()),
+                uses_left,
+                created_at,
+            })
+            .collect(),
+    ))
+}
+
+async fn admin_revoke_invite(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(code): Path<String>,
+) -> AppResult<Json<Health>> {
+    require_staff(&u)?;
+    let r = sqlx::query("DELETE FROM invites WHERE code = $1 AND kind = 'account' AND uses_left > 0")
+        .bind(&code)
+        .execute(&st.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    audit::record(&st, Some(&u), "invite_revoke", &code, "").await;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
 // ---------- invites ----------

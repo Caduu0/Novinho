@@ -231,6 +231,33 @@ pub struct VoiceTokenResp {
     pub token: String,
 }
 
+/// Contagens do painel admin.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Overview {
+    pub users: i64,
+    pub guilds: i64,
+    pub channels: i64,
+    pub messages: i64,
+    pub online: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminGuild {
+    pub id: Id,
+    pub name: String,
+    pub owner_name: String,
+    pub members: i64,
+}
+
+/// Convite de conta ainda utilizável.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminInvite {
+    pub code: String,
+    pub created_by_name: String,
+    pub uses_left: i32,
+    pub created_at: i64,
+}
+
 /// Linha do registro de auditoria (painel admin).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditEntry {
