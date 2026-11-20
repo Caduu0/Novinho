@@ -42,11 +42,16 @@ services:
   livekit:
     image: livekit/livekit-server:latest
     restart: unless-stopped
-    command: --config /etc/livekit.yaml
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
-    volumes:
-      - ./livekit.yaml:/etc/livekit.yaml:ro
+      # mesma configuração do livekit.yaml, embutida (não depende de arquivo na VPS)
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: true
     ports:
       - "7880:7880/tcp"   # sinalização (Coolify/Traefik faz o TLS em rtc.novinho.caduu.com.br)
       - "7881:7881/tcp"   # fallback TCP
