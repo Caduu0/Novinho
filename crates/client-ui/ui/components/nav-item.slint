@@ -1,0 +1,22 @@
+import { Theme } from "../theme.slint";
+
+export component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> danger: false;
+    callback clicked();
+    height: 34px;
+    border-radius: 4px;
+    background: root.selected ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.label;
+        font-size: 15px;
+        color: root.danger ? Theme.red : (root.selected ? Theme.text-header : Theme.text-muted);
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}

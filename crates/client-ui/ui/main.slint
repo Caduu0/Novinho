@@ -10,6 +10,10 @@ import { Button } from "components/button.slint";
 import { TextField } from "components/text-field.slint";
 import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
+import { Settings } from "state.slint";
+import { SettingsPage } from "screens/settings.slint";
+
+export { Settings }
 
 export struct GuildItem { id: string, name: string, initials: string, tint: color }
 export struct CategoryItem { id: string, title: string, collapsed: bool }
@@ -37,14 +41,13 @@ export component MainWindow inherits Window {
     in-out property <string> invite-text;
     in-out property <string> invite-code;
     in-out property <string> invite-title: "Convidar pessoas";
-    // 0 nenhum, 1 adicionar servidor, 2 convite, 3 configuracoes (provisorio)
+    // 0 nenhum, 1 adicionar servidor, 2 convite de servidor
     in-out property <int> modal: 0;
     in-out property <bool> show-members: true;
 
     in property <string> username;
     in property <string> my-initials;
     in property <color> my-tint: Theme.accent;
-    in property <bool> is-admin;
     in property <string> guild-name;
     in property <string> channel-name;
     in property <string> current-guild;
@@ -60,7 +63,7 @@ export component MainWindow inherits Window {
     in property <string> voice-channel-name;
     in-out property <bool> muted: false;
     in-out property <bool> deafened: false;
-    in-out property <bool> ptt: false;
+    in-out property <bool> ptt <=> Settings.ptt;
 
     callback set-muted(bool);
     callback set-deafened(bool);
@@ -73,7 +76,6 @@ export component MainWindow inherits Window {
     callback send-message(string);
     callback create-guild(string);
     callback create-invite();
-    callback create-account-invite();
     callback join-invite(string);
     callback logout();
     callback drag-window();
@@ -256,7 +258,7 @@ export component MainWindow inherits Window {
                             x: parent.width - 106px; width: 104px; y: 10px; height: 32px;
                             IconButton { kind: 0; slashed: root.muted; clicked => { root.muted = !root.muted; root.set-muted(root.muted); } }
                             IconButton { kind: 1; slashed: root.deafened; clicked => { root.deafened = !root.deafened; root.set-deafened(root.deafened); } }
-                            IconButton { kind: 2; clicked => { root.modal = 3; } }
+                            IconButton { kind: 2; clicked => { Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
                         }
                     }
                 }
@@ -378,13 +380,8 @@ export component MainWindow inherits Window {
         TextField { text: root.invite-code; read-only: true; }
         Button { text: "Fechar"; kind: 1; clicked => { root.modal = 0; } }
     }
-    if root.modal == 3 : Modal {
+    if Settings.open : SettingsPage {
         x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-        title: "Configurações";
-        dismiss => { root.modal = 0; }
-        Text { text: "Perfil, voz e painel de administração: em breve."; color: Theme.text-muted; font-size: 14px; wrap: word-wrap; }
-        if root.is-admin : Button { text: "Gerar convite de conta"; clicked => { root.create-account-invite(); } }
-        Button { text: "Sair da conta"; kind: 2; clicked => { root.modal = 0; root.logout(); } }
     }
 
     ResizeEdges {

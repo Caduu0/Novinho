@@ -1,0 +1,28 @@
+// Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
+
+export global Settings {
+    in-out property <bool> open: false;
+    // 0 conta, 1 voz e video, 2 aparencia, 3 notificacoes, 4 administracao
+    in-out property <int> page: 0;
+    in-out property <string> msg;
+    in-out property <bool> msg-ok: false;
+    in-out property <bool> busy: false;
+
+    in property <string> username;
+    in property <string> display-name;
+    in property <string> initials;
+    in property <color> tint;
+    in property <string> role-label;
+    in property <bool> is-staff: false;
+
+    in-out property <bool> ptt: false;
+    in-out property <string> invite-code;
+
+    callback save-name(string);
+    callback change-password(string, string);
+    callback delete-account(string);
+    callback generate-invite(int);
+    callback ptt-changed(bool);
+    callback open-admin();
+    callback logout();
+}

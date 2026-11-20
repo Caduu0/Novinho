@@ -1,0 +1,174 @@
+import { Theme } from "../theme.slint";
+import { Settings } from "../state.slint";
+import { Avatar } from "../components/avatar.slint";
+import { Button } from "../components/button.slint";
+import { TextField } from "../components/text-field.slint";
+import { NavItem } from "../components/nav-item.slint";
+import { Switch } from "../components/switch.slint";
+import { Icon } from "../components/icon.slint";
+
+component Label inherits Text {
+    color: Theme.text-muted;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+component SoonBadge inherits Rectangle {
+    width: 64px;
+    height: 20px;
+    border-radius: 10px;
+    background: Theme.bg-active;
+    Text { text: "Em breve"; color: Theme.text-muted; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+export component SettingsPage inherits Rectangle {
+    background: Theme.bg-primary;
+    Rectangle {
+        // menu
+        Rectangle {
+            x: 0px;
+            width: 260px;
+            background: Theme.bg-secondary;
+            VerticalLayout {
+                padding: 40px;
+                padding-right: 12px;
+                spacing: 2px;
+                alignment: start;
+                Label { text: "CONFIGURAÇÕES DO USUÁRIO"; }
+                Rectangle { height: 6px; }
+                NavItem { label: "Minha conta"; selected: Settings.page == 0; clicked => { Settings.page = 0; Settings.msg = ""; } }
+                NavItem { label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
+                NavItem { label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
+                NavItem { label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
+                if Settings.is-staff : NavItem { label: "Administração"; selected: Settings.page == 4; clicked => { Settings.page = 4; Settings.msg = ""; } }
+                Rectangle { height: 14px; Rectangle { y: 6px; height: 1px; background: Theme.bg-active; } }
+                NavItem { label: "Sair"; danger: true; clicked => { Settings.logout(); } }
+            }
+        }
+        // conteudo
+        area := Rectangle {
+            x: 260px;
+            width: parent.width - 260px;
+            property <length> column-w: min(660px, self.width - 100px);
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: pages.preferred-height + 80px;
+                pages := VerticalLayout {
+                    x: 40px;
+                    y: 40px;
+                    width: area.column-w;
+                    spacing: 14px;
+                    alignment: start;
+
+                    // ----- minha conta -----
+                    if Settings.page == 0 : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "Minha conta"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+                        Rectangle {
+                            height: 170px;
+                            border-radius: 8px;
+                            background: Theme.bg-secondary;
+                            clip: true;
+                            Rectangle { x: 0px; y: 0px; width: parent.width; height: 70px; background: Settings.tint; }
+                            Rectangle {
+                                x: 16px; y: 40px; width: 88px; height: 88px; border-radius: 44px; background: Theme.bg-secondary;
+                                Avatar { x: 6px; y: 6px; width: 76px; height: 76px; initials: Settings.initials; tint: Settings.tint; ring: Theme.bg-secondary; }
+                            }
+                            Text { x: 116px; y: 82px; text: Settings.display-name; color: Theme.text-header; font-size: 20px; font-weight: 700; }
+                            Text { x: 116px; y: 108px; text: "@" + Settings.username + "  ·  " + Settings.role-label; color: Theme.text-muted; font-size: 13px; }
+                            Rectangle {
+                                x: parent.width - 220px; y: 80px; width: 204px; height: 34px;
+                                Button { x: 0px; y: 0px; width: 130px; height: 34px; text: "Alterar foto"; kind: 1; enabled: false; }
+                                SoonBadge { x: 138px; y: 7px; }
+                            }
+                            Text { x: 16px; y: 144px; text: "Sem foto, usamos as iniciais do seu nome."; color: Theme.text-muted; font-size: 12px; }
+                        }
+                        Label { text: "NOME DE EXIBIÇÃO"; }
+                        name-field := TextField { text: Settings.display-name; placeholder: "Seu nome"; accepted => { Settings.save-name(self.text); } }
+                        Button { width: 160px; text: "Salvar nome"; enabled: !Settings.busy; clicked => { Settings.save-name(name-field.text); } }
+                        Rectangle { height: 6px; }
+                        Label { text: "ALTERAR SENHA"; }
+                        cur-pw := TextField { password: true; placeholder: "Senha atual"; }
+                        new-pw := TextField { password: true; placeholder: "Nova senha (mínimo 8 caracteres)"; }
+                        Button { width: 160px; text: "Alterar senha"; enabled: !Settings.busy; clicked => { Settings.change-password(cur-pw.text, new-pw.text); } }
+                        Rectangle { height: 6px; }
+                        Label { text: "APAGAR MINHA CONTA"; }
+                        Text { text: "Irreversível. Digite sua senha para confirmar. Suas mensagens ficam, com autor \"removido\"."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
+                        del-pw := TextField { password: true; placeholder: "Senha"; }
+                        Button { width: 200px; text: "Apagar minha conta"; kind: 2; enabled: !Settings.busy; clicked => { Settings.delete-account(del-pw.text); } }
+                    }
+
+                    // ----- voz e video -----
+                    if Settings.page == 1 : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "Voz e vídeo"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+                        Rectangle {
+                            height: 64px; border-radius: 8px; background: Theme.bg-secondary;
+                            Text { x: 16px; y: 12px; text: "Push-to-talk"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text { x: 16px; y: 34px; text: "Só transmite enquanto você segura a tecla Ctrl direito."; color: Theme.text-muted; font-size: 13px; }
+                            Switch { x: parent.width - 56px; y: 21px; checked <=> Settings.ptt; toggled(v) => { Settings.ptt-changed(v); } }
+                        }
+                        Rectangle {
+                            height: 64px; border-radius: 8px; background: Theme.bg-secondary;
+                            Text { x: 16px; y: 12px; text: "Dispositivos de áudio e tecla do PTT"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text { x: 16px; y: 34px; text: "Usamos o microfone e a saída padrão do Windows (com cancelamento de eco e ruído)."; color: Theme.text-muted; font-size: 13px; }
+                            SoonBadge { x: parent.width - 80px; y: 22px; }
+                        }
+                    }
+
+                    // ----- aparencia / notificacoes -----
+                    if Settings.page == 2 : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "Aparência"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+                        Rectangle {
+                            height: 64px; border-radius: 8px; background: Theme.bg-secondary;
+                            Text { x: 16px; y: 12px; text: "Tamanho da interface"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text { x: 16px; y: 34px; text: "Hoje o tamanho segue a escala do Windows."; color: Theme.text-muted; font-size: 13px; }
+                            SoonBadge { x: parent.width - 80px; y: 22px; }
+                        }
+                    }
+                    if Settings.page == 3 : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "Notificações"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+                        Rectangle {
+                            height: 64px; border-radius: 8px; background: Theme.bg-secondary;
+                            Text { x: 16px; y: 12px; text: "Notificações de mensagens"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text { x: 16px; y: 34px; text: "Ainda não implementado."; color: Theme.text-muted; font-size: 13px; }
+                            SoonBadge { x: parent.width - 80px; y: 22px; }
+                        }
+                    }
+
+                    // ----- administracao (dono/admin) -----
+                    if Settings.page == 4 && Settings.is-staff : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "Administração"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+                        Label { text: "CONVITE DE CONTA"; }
+                        Text { text: "Gera um código para alguém criar uma conta no Novinho."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
+                        uses := TextField { text: "1"; placeholder: "Usos (1 a 100)"; }
+                        Button { width: 200px; text: "Gerar convite"; enabled: !Settings.busy; clicked => { Settings.generate-invite(uses.text.to-float() < 1 ? 1 : (uses.text.to-float() > 100 ? 100 : uses.text.to-float())); } }
+                        if Settings.invite-code != "" : TextField { text: Settings.invite-code; read-only: true; }
+                        Rectangle { height: 6px; }
+                        Label { text: "PAINEL"; }
+                        Button { width: 200px; text: "Abrir painel admin"; kind: 1; clicked => { Settings.open-admin(); } }
+                    }
+
+                    if Settings.msg != "" : Text {
+                        text: Settings.msg;
+                        color: Settings.msg-ok ? Theme.green : Theme.red;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            // fechar
+            Rectangle {
+                x: parent.width - 60px; y: 20px; width: 36px; height: 36px; border-radius: 18px;
+                background: close-ta.has-hover ? Theme.bg-hover : transparent;
+                Icon { x: 9px; y: 9px; kind: 3; tint: Theme.text-normal; }
+                close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }
+            }
+        }
+    }
+}

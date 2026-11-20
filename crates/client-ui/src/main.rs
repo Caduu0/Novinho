@@ -18,7 +18,7 @@ use novinho_client_core::{
 };
 use novinho_client_voice::{VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
-    Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, User, VoiceState,
+    Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Role, User, VoiceState,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
@@ -175,8 +175,21 @@ impl Ctx {
             let gname = guilds.iter().find(|g| g.id == cg).map(|g| g.name.clone()).unwrap_or_default();
             let cname = channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default();
             if let Some(u) = &user {
+                let s = w.global::<Settings>();
                 // Dono e admin podem gerar convite de conta.
-                w.set_is_admin(u.role.can_invite_accounts());
+                s.set_is_staff(u.role.can_invite_accounts());
+                s.set_username(u.username.clone().into());
+                s.set_display_name(u.display_name.clone().into());
+                s.set_initials(initials(&u.display_name).into());
+                s.set_tint(rgb(avatar_color(u.id)));
+                s.set_role_label(
+                    match u.role {
+                        Role::Owner => "Dono",
+                        Role::Admin => "Admin",
+                        Role::Member => "Membro",
+                    }
+                    .into(),
+                );
                 w.set_username(u.display_name.clone().into());
                 w.set_my_initials(initials(&u.display_name).into());
                 w.set_my_tint(rgb(avatar_color(u.id)));
@@ -726,25 +739,7 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         });
     }
-    {
-        let c = ctx.clone();
-        window.on_create_account_invite(move || {
-            let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.create_account_invite() {
-                    Ok(i) => {
-                        let _ = c.ui.upgrade_in_event_loop(move |w| {
-                            w.set_invite_title("Convite de conta".into());
-                            w.set_invite_code(i.code.into());
-                            w.set_modal(2);
-                        });
-                    }
-                    Err(e) => c.set_status(e),
-                }
-            });
-        });
-    }
+    wire_settings(&window, &ctx);
     {
         let c = ctx.clone();
         window.on_join_invite(move |code| {
@@ -777,19 +772,127 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let c = ctx.clone();
-        window.on_logout(move || {
-            c.voice_send(VoiceCmd::Leave);
-            c.generation.fetch_add(1, Ordering::SeqCst);
-            clear_session();
-            *c.st.lock().unwrap() = State::default();
-            if let Some(w) = c.ui.upgrade() {
-                w.set_logged_in(false);
-                w.set_status("".into());
-                w.set_invite_code("".into());
-                w.set_modal(0);
-            }
-        });
+        window.on_logout(move || c.logout());
     }
 
     window.run()
+}
+
+impl Ctx {
+    /// Sai da conta (já na thread da UI): encerra voz/gateway e volta ao login.
+    fn logout(&self) {
+        self.voice_send(VoiceCmd::Leave);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        clear_session();
+        *self.st.lock().unwrap() = State::default();
+        if let Some(w) = self.ui.upgrade() {
+            w.set_logged_in(false);
+            w.set_status("".into());
+            w.set_invite_code("".into());
+            w.set_modal(0);
+            let s = w.global::<Settings>();
+            s.set_open(false);
+            s.set_msg("".into());
+            s.set_invite_code("".into());
+        }
+    }
+
+    /// Resultado de uma ação da página de configurações: mostra na linha de status.
+    fn settings_result(&self, ok: bool, msg: impl Into<String>) {
+        let msg = msg.into();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let s = w.global::<Settings>();
+            s.set_busy(false);
+            s.set_msg_ok(ok);
+            s.set_msg(msg.into());
+        });
+    }
+
+    /// Roda `f` numa thread com a Api, marcando a página como ocupada.
+    fn settings_task(&self, f: impl FnOnce(&Ctx, Api) + Send + 'static) {
+        let Some(api) = self.api() else { return };
+        let c = self.clone();
+        let _ = self.ui.upgrade_in_event_loop(|w| {
+            let s = w.global::<Settings>();
+            s.set_busy(true);
+            s.set_msg("".into());
+        });
+        thread::spawn(move || f(&c, api));
+    }
+}
+
+fn wire_settings(window: &MainWindow, ctx: &Ctx) {
+    let s = window.global::<Settings>();
+    {
+        let c = ctx.clone();
+        s.on_logout(move || c.logout());
+        let c = ctx.clone();
+        s.on_ptt_changed(move |p| c.voice_send(VoiceCmd::SetPtt(p)));
+    }
+    {
+        let c = ctx.clone();
+        s.on_save_name(move |name| {
+            let name = name.trim().to_string();
+            if name.is_empty() {
+                c.settings_result(false, "O nome não pode ficar vazio.");
+                return;
+            }
+            c.settings_task(move |c, api| match api.update_display_name(&name) {
+                Ok(u) => {
+                    if let Some(me) = c.st.lock().unwrap().user.as_mut() {
+                        *me = u;
+                    }
+                    c.push_sidebar();
+                    c.settings_result(true, "Nome atualizado.");
+                }
+                Err(e) => c.settings_result(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        s.on_change_password(move |cur, new| {
+            let (cur, new) = (cur.to_string(), new.to_string());
+            if cur.is_empty() || new.is_empty() {
+                c.settings_result(false, "Preencha a senha atual e a nova.");
+                return;
+            }
+            c.settings_task(move |c, api| match api.change_password(&cur, &new) {
+                Ok(()) => c.settings_result(true, "Senha alterada."),
+                Err(e) => c.settings_result(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        s.on_delete_account(move |pw| {
+            let pw = pw.to_string();
+            if pw.is_empty() {
+                c.settings_result(false, "Digite sua senha para confirmar.");
+                return;
+            }
+            c.settings_task(move |c, api| match api.delete_me(&pw) {
+                Ok(()) => {
+                    let c2 = c.clone();
+                    let _ = c.ui.upgrade_in_event_loop(move |_| c2.logout());
+                }
+                Err(e) => c.settings_result(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        s.on_generate_invite(move |uses| {
+            c.settings_task(move |c, api| match api.create_account_invite_n(uses.clamp(1, 100)) {
+                Ok(i) => {
+                    let _ = c.ui.upgrade_in_event_loop(move |w| {
+                        let s = w.global::<Settings>();
+                        s.set_busy(false);
+                        s.set_invite_code(i.code.into());
+                    });
+                }
+                Err(e) => c.settings_result(false, e),
+            });
+        });
+    }
 }
