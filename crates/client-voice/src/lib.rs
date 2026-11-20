@@ -1,1 +1,315 @@
-//! cpal, opus, livekit, DSP (Fase 2).
+//! Voz via LiveKit. Captura, reprodução e processamento (AEC/AGC/NS) ficam com o
+//! `PlatformAudio` do SDK (WASAPI), então não há cpal nem DSP próprio aqui.
+//!
+//! Tudo roda numa thread dedicada com runtime tokio; a UI conversa por canais.
+
+use std::{
+    collections::HashSet,
+    sync::mpsc::Sender,
+    thread,
+    time::Duration,
+};
+
+use livekit::{
+    prelude::*,
+    track::{LocalAudioTrack, LocalTrack, TrackSource},
+    PlatformAudio, Room, RoomEvent, RoomOptions,
+};
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
+
+/// Tecla de push-to-talk (Ctrl direito). Configurável na fase 4.
+pub const PTT_VK: i32 = 0xA3; // VK_RCONTROL
+
+#[cfg(windows)]
+extern "system" {
+    fn GetAsyncKeyState(vk: i32) -> i16;
+}
+
+/// Estado global da tecla, funciona com o jogo em foco (sem hook, sem injeção).
+fn key_down(vk: i32) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        GetAsyncKeyState(vk) < 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = vk;
+        false
+    }
+}
+
+#[derive(Debug)]
+pub enum VoiceCmd {
+    Join { url: String, token: String },
+    Leave,
+    /// Mudo manual (botão).
+    SetMuted(bool),
+    /// Ensurdecer: cancela a assinatura do áudio dos outros.
+    SetDeafened(bool),
+    /// Push-to-talk: só transmite enquanto a tecla estiver apertada.
+    SetPtt(bool),
+}
+
+#[derive(Debug, Clone)]
+pub struct Peer {
+    pub id: String,
+    pub name: String,
+    pub speaking: bool,
+    pub local: bool,
+}
+
+#[derive(Debug)]
+pub enum VoiceEvent {
+    Joined,
+    /// Microfone capturando (pode demorar até alguém entrar na sala; ver `try_start_recording`).
+    MicReady,
+    Left,
+    Peers(Vec<Peer>),
+    Error(String),
+}
+
+#[derive(Clone)]
+pub struct VoiceHandle {
+    tx: UnboundedSender<VoiceCmd>,
+}
+
+impl VoiceHandle {
+    pub fn send(&self, cmd: VoiceCmd) {
+        let _ = self.tx.send(cmd);
+    }
+}
+
+pub fn spawn(events: Sender<VoiceEvent>) -> VoiceHandle {
+    let (tx, rx) = unbounded_channel();
+    thread::Builder::new()
+        .name("novinho-voice".into())
+        .spawn(move || {
+            let rt = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .expect("runtime de voz");
+            rt.block_on(Engine::new(events).run(rx));
+        })
+        .expect("thread de voz");
+    VoiceHandle { tx }
+}
+
+struct Session {
+    room: Room,
+    track: LocalAudioTrack,
+    /// Mantém o ADM vivo enquanto estivermos na call.
+    audio: PlatformAudio,
+    rx: UnboundedReceiver<RoomEvent>,
+    speaking: HashSet<String>,
+    /// Captura do microfone já iniciada?
+    recording: bool,
+}
+
+struct Engine {
+    events: Sender<VoiceEvent>,
+    session: Option<Session>,
+    muted: bool,
+    deafened: bool,
+    ptt: bool,
+    ptt_down: bool,
+    /// Último estado aplicado à track (evita chamadas repetidas).
+    applied_mute: Option<bool>,
+}
+
+impl Engine {
+    fn new(events: Sender<VoiceEvent>) -> Self {
+        Self {
+            events,
+            session: None,
+            muted: false,
+            deafened: false,
+            ptt: false,
+            ptt_down: false,
+            applied_mute: None,
+        }
+    }
+
+    fn emit(&self, e: VoiceEvent) {
+        let _ = self.events.send(e);
+    }
+
+    async fn run(mut self, mut cmds: UnboundedReceiver<VoiceCmd>) {
+        let mut tick = tokio::time::interval(Duration::from_millis(25));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            // Só acorda para olhar a tecla quando precisa (em call + PTT).
+            let need_tick = self.session.is_some() && self.ptt;
+            tokio::select! {
+                cmd = cmds.recv() => match cmd {
+                    Some(c) => self.on_cmd(c).await,
+                    None => { self.leave().await; return; }
+                },
+                ev = async {
+                    match self.session.as_mut() {
+                        Some(s) => s.rx.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => match ev {
+                    Some(ev) => self.on_room_event(ev).await,
+                    None => self.leave().await,
+                },
+                _ = async { if need_tick { tick.tick().await; } else { std::future::pending::<()>().await } } => {
+                    let down = key_down(PTT_VK);
+                    if down != self.ptt_down {
+                        self.ptt_down = down;
+                        self.apply_mute();
+                    }
+                }
+            }
+        }
+    }
+
+    async fn on_cmd(&mut self, cmd: VoiceCmd) {
+        match cmd {
+            VoiceCmd::Join { url, token } => {
+                self.leave().await;
+                if let Err(e) = self.join(&url, &token).await {
+                    self.emit(VoiceEvent::Error(e));
+                }
+            }
+            VoiceCmd::Leave => self.leave().await,
+            VoiceCmd::SetMuted(m) => {
+                self.muted = m;
+                self.apply_mute();
+            }
+            VoiceCmd::SetDeafened(d) => {
+                self.deafened = d;
+                self.apply_deafen();
+            }
+            VoiceCmd::SetPtt(p) => {
+                self.ptt = p;
+                self.ptt_down = false;
+                self.apply_mute();
+            }
+        }
+    }
+
+    async fn join(&mut self, url: &str, token: &str) -> Result<(), String> {
+        let audio = PlatformAudio::new().map_err(|e| format!("áudio: {e}"))?;
+        let (room, rx) = Room::connect(url, token, RoomOptions::default())
+            .await
+            .map_err(|e| format!("conexão de voz: {e}"))?;
+        let track = LocalAudioTrack::create_audio_track("mic", audio.rtc_source());
+        // Seleciona explicitamente os dispositivos padrão (índice 0 = padrão do Windows).
+        let n_rec = audio.recording_devices().count();
+        let n_play = audio.playout_devices().count();
+        if n_rec == 0 {
+            return Err("nenhum microfone encontrado".into());
+        }
+        let _ = audio.set_recording_device_by_index(0);
+        if n_play > 0 {
+            let _ = audio.set_playout_device_by_index(0);
+        }
+        // Com o AEC embutido do Windows, a captura só inicia depois que a reprodução está
+        // ativa, e o WebRTC só liga a reprodução quando chega áudio remoto. Sozinho na sala
+        // ninguém ouve você, então tentamos de novo quando alguém entra (try_start_recording).
+        let recording = audio.start_recording().is_ok();
+        room.local_participant()
+            .publish_track(
+                LocalTrack::Audio(track.clone()),
+                TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() },
+            )
+            .await
+            .map_err(|e| format!("publicar microfone: {e}"))?;
+        self.session = Some(Session { room, track, audio, rx, speaking: HashSet::new(), recording });
+        self.applied_mute = None;
+        self.apply_mute();
+        self.apply_deafen();
+        self.emit(VoiceEvent::Joined);
+        self.emit_peers();
+        Ok(())
+    }
+
+    async fn leave(&mut self) {
+        if let Some(s) = self.session.take() {
+            let _ = s.audio.stop_recording();
+            let _ = s.room.close().await;
+            self.emit(VoiceEvent::Left);
+        }
+    }
+
+    fn should_mute(&self) -> bool {
+        self.muted || (self.ptt && !self.ptt_down)
+    }
+
+    fn apply_mute(&mut self) {
+        let want = self.should_mute();
+        if self.applied_mute == Some(want) {
+            return;
+        }
+        if let Some(s) = &self.session {
+            if want {
+                s.track.mute();
+            } else {
+                s.track.unmute();
+            }
+            self.applied_mute = Some(want);
+        }
+    }
+
+    fn apply_deafen(&self) {
+        if let Some(s) = &self.session {
+            for p in s.room.remote_participants().values() {
+                for publ in p.track_publications().values() {
+                    publ.set_subscribed(!self.deafened);
+                }
+            }
+        }
+    }
+
+    fn try_start_recording(&mut self) {
+        if let Some(s) = self.session.as_mut() {
+            if !s.recording && s.audio.start_recording().is_ok() {
+                s.recording = true;
+                self.emit(VoiceEvent::MicReady);
+            }
+        }
+    }
+
+    fn emit_peers(&self) {
+        let Some(s) = &self.session else { return };
+        let lp = s.room.local_participant();
+        let me = lp.identity().to_string();
+        let mut peers = vec![Peer {
+            speaking: s.speaking.contains(&me),
+            id: me,
+            name: lp.name(),
+            local: true,
+        }];
+        for p in s.room.remote_participants().values() {
+            let id = p.identity().to_string();
+            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false });
+        }
+        self.emit(VoiceEvent::Peers(peers));
+    }
+
+    async fn on_room_event(&mut self, ev: RoomEvent) {
+        match ev {
+            RoomEvent::ActiveSpeakersChanged { speakers } => {
+                if let Some(s) = self.session.as_mut() {
+                    s.speaking = speakers.iter().map(|p| p.identity().to_string()).collect();
+                }
+                self.emit_peers();
+            }
+            RoomEvent::ParticipantConnected(_) | RoomEvent::ParticipantDisconnected(_) => {
+                self.emit_peers();
+            }
+            // Áudio remoto chegando = reprodução ligada = podemos capturar.
+            RoomEvent::TrackSubscribed { .. } => self.try_start_recording(),
+            // Quem entra depois de ensurdecermos não deve ser ouvido.
+            RoomEvent::TrackPublished { publication, .. } => {
+                if self.deafened {
+                    publication.set_subscribed(false);
+                }
+            }
+            RoomEvent::Disconnected { .. } => self.leave().await,
+            _ => {}
+        }
+    }
+}

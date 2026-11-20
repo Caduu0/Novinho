@@ -99,6 +99,9 @@ impl Api {
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
         self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
     }
+    pub fn voice_token(&self, channel: Id) -> Result<VoiceTokenResp, String> {
+        self.post(&format!("/channels/{channel}/voice-token"), &())
+    }
     pub fn create_guild(&self, name: &str) -> Result<Guild, String> {
         self.post("/guilds", &CreateGuildReq { name: name.into() })
     }

@@ -13,6 +13,7 @@ use std::{
 use novinho_client_core::{
     clear_session, load_session, save_session, spawn_gateway, Api, GatewayMsg, SavedSession,
 };
+use novinho_client_voice::{VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{Channel, ChannelKind, Event, Guild, Id, Message, User};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
 
@@ -39,6 +40,8 @@ struct Ctx {
     st: Shared,
     /// Incrementa a cada login/logout; threads antigas percebem e saem.
     generation: Arc<AtomicU64>,
+    /// Criado só na primeira entrada em voz, para não gastar nada com a voz ociosa.
+    voice: Arc<Mutex<Option<VoiceHandle>>>,
 }
 
 fn hhmm(ms: i64) -> String {
@@ -51,6 +54,56 @@ fn hhmm(ms: i64) -> String {
 }
 
 impl Ctx {
+    /// Cria o motor de voz na primeira vez e liga seus eventos à UI.
+    fn voice(&self) -> VoiceHandle {
+        let mut slot = self.voice.lock().unwrap();
+        if let Some(v) = slot.as_ref() {
+            return v.clone();
+        }
+        let (tx, rx) = mpsc::channel();
+        let handle = novinho_client_voice::spawn(tx);
+        let ui = self.ui.clone();
+        thread::spawn(move || {
+            for ev in rx {
+                match ev {
+                    VoiceEvent::Joined => {
+                        let _ = ui.upgrade_in_event_loop(|w| w.set_in_voice(true));
+                    }
+                    VoiceEvent::Left => {
+                        let _ = ui.upgrade_in_event_loop(|w| {
+                            w.set_in_voice(false);
+                            w.set_peers(ModelRc::new(VecModel::from(Vec::<PeerItem>::new())));
+                        });
+                    }
+                    VoiceEvent::Peers(p) => {
+                        let _ = ui.upgrade_in_event_loop(move |w| {
+                            w.set_peers(ModelRc::new(VecModel::from(
+                                p.into_iter()
+                                    .map(|x| PeerItem { name: x.name.into(), speaking: x.speaking })
+                                    .collect::<Vec<_>>(),
+                            )));
+                        });
+                    }
+                    VoiceEvent::MicReady => {}
+                    VoiceEvent::Error(e) => {
+                        let _ = ui.upgrade_in_event_loop(move |w| {
+                            w.set_status(e.into());
+                            w.set_in_voice(false);
+                        });
+                    }
+                }
+            }
+        });
+        *slot = Some(handle.clone());
+        handle
+    }
+
+    fn voice_send(&self, cmd: VoiceCmd) {
+        if let Some(v) = self.voice.lock().unwrap().as_ref() {
+            v.send(cmd);
+        }
+    }
+
     fn api(&self) -> Option<Api> {
         self.st.lock().unwrap().api.clone()
     }
@@ -265,6 +318,7 @@ fn main() -> Result<(), slint::PlatformError> {
         ui: window.as_weak(),
         st: Arc::new(Mutex::new(State::default())),
         generation: Arc::new(AtomicU64::new(0)),
+        voice: Arc::new(Mutex::new(None)),
     };
 
     // Sessão salva: tenta entrar direto.
@@ -327,15 +381,28 @@ fn main() -> Result<(), slint::PlatformError> {
         let c = ctx.clone();
         window.on_select_channel(move |id| {
             let Ok(id) = id.parse::<Id>() else { return };
-            let is_voice = c
+            let voice_name = c
                 .st
                 .lock()
                 .unwrap()
                 .channels
                 .iter()
-                .any(|ch| ch.id == id && ch.kind == ChannelKind::Voice);
-            if is_voice {
-                c.set_status("Canais de voz chegam na Fase 2.");
+                .find(|ch| ch.id == id && ch.kind == ChannelKind::Voice)
+                .map(|ch| ch.name.clone());
+            if let Some(name) = voice_name {
+                c.set_status("");
+                let c = c.clone();
+                thread::spawn(move || {
+                    let Some(api) = c.api() else { return };
+                    match api.voice_token(id) {
+                        Ok(t) => {
+                            let n = name.clone();
+                            let _ = c.ui.upgrade_in_event_loop(move |w| w.set_voice_channel_name(n.into()));
+                            c.voice().send(VoiceCmd::Join { url: t.url, token: t.token });
+                        }
+                        Err(e) => c.set_status(e),
+                    }
+                });
                 return;
             }
             c.set_status("");
@@ -428,7 +495,18 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let c = ctx.clone();
+        window.on_set_muted(move |m| c.voice_send(VoiceCmd::SetMuted(m)));
+        let c = ctx.clone();
+        window.on_set_deafened(move |d| c.voice_send(VoiceCmd::SetDeafened(d)));
+        let c = ctx.clone();
+        window.on_set_ptt(move |p| c.voice_send(VoiceCmd::SetPtt(p)));
+        let c = ctx.clone();
+        window.on_leave_voice(move || c.voice_send(VoiceCmd::Leave));
+    }
+    {
+        let c = ctx.clone();
         window.on_logout(move || {
+            c.voice_send(VoiceCmd::Leave);
             c.generation.fetch_add(1, Ordering::SeqCst);
             clear_session();
             *c.st.lock().unwrap() = State::default();

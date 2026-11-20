@@ -3548,6 +3548,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "novinho-client-core",
+ "novinho-client-voice",
  "novinho-proto",
  "slint",
  "slint-build",
@@ -3558,6 +3559,7 @@ name = "novinho-client-voice"
 version = "0.1.0"
 dependencies = [
  "livekit",
+ "log",
  "tokio",
 ]
 

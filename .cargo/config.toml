@@ -1,0 +1,4 @@
+# O libwebrtc (LiveKit) vem com o runtime C estático (/MT); o Rust precisa casar.
+# Bônus: o .exe não exige o VC++ Redistributable instalado nos PCs dos amigos.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
