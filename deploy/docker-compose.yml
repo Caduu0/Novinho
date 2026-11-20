@@ -57,13 +57,13 @@ services:
       LIVEKIT_CONFIG: |
         port: 7880
         rtc:
-          tcp_port: 7881
           port_range_start: 50000
           port_range_end: 50100
           use_external_ip: true
     ports:
-      - "7881:7881/tcp"   # fallback TCP
-      - "50000-50100:50000-50100/udp"  # mídia (liberar no firewall da VPS)
+      # só a mídia UDP é publicada. Se houvesse outra porta TCP aqui, o Coolify a usaria
+      # no lugar da 7880 ao montar a rota HTTPS do rtc (causava 502).
+      - "50000-50100:50000-50100/udp"  # liberar UDP no firewall da VPS
     mem_limit: 1g
     cpus: 1.5
 
