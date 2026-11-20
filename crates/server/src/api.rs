@@ -9,6 +9,7 @@ use rand::{distributions::Alphanumeric, Rng};
 use serde::Deserialize;
 
 use crate::app::{now_ms, AppError, AppResult, AppState};
+use crate::audit;
 use crate::auth::{self, Auth};
 
 pub fn router() -> Router<AppState> {
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
         .route("/auth/login", post(login))
         // Convites de CONTA: só admins do Novinho.
         .route("/admin/invites", post(create_account_invite))
+        .route("/admin/logs", get(list_logs))
         .route("/admin/users", get(list_users))
         .route("/admin/users/{username}", axum::routing::delete(delete_user))
         .route("/admin/users/{username}/role", put(set_role))
@@ -152,6 +154,8 @@ async fn register(
         avatar: None,
     };
     let token = auth::create_session(&st, id).await?;
+    audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
+    audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
     Ok(Json(AuthResp { token, user }))
 }
 
@@ -166,16 +170,17 @@ async fn login(
     .fetch_optional(&st.db)
     .await?;
     let Some((id, username, display_name, role, hash)) = row else {
+        audit::record(&st, None, "login_fail", &req.username, "usuário inexistente").await;
         return Err(AppError::Unauthorized);
     };
     if !auth::verify_password(req.password, hash).await {
+        audit::record(&st, None, "login_fail", &req.username, "senha incorreta").await;
         return Err(AppError::Unauthorized);
     }
     let token = auth::create_session(&st, id).await?;
-    Ok(Json(AuthResp {
-        token,
-        user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
-    }))
+    let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
+    audit::record(&st, Some(&user), "login_ok", &user.username, "").await;
+    Ok(Json(AuthResp { token, user }))
 }
 
 async fn me(Auth(u): Auth) -> Json<User> {
@@ -245,6 +250,7 @@ async fn delete_me(
         return Err(AppError::Unauthorized);
     }
     remove_user(&st, u.id, u.role).await?;
+    audit::record(&st, Some(&u), "user_delete", &u.username, "própria conta").await;
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -312,7 +318,43 @@ async fn delete_user(
         return Err(AppError::Forbidden);
     }
     remove_user(&st, target.id, target.role).await?;
+    audit::record(&st, Some(&u), "user_delete", &target.username, target.role.as_str()).await;
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+// ---------- auditoria ----------
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    action: Option<String>,
+    actor: Option<String>,
+    /// Id da última entrada da página anterior; devolve só as mais antigas.
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+async fn list_logs(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Query(q): Query<LogsQuery>,
+) -> AppResult<Json<Vec<AuditEntry>>> {
+    if !u.role.can_invite_accounts() {
+        return Err(AppError::Forbidden);
+    }
+    let rows: Vec<(i64, i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text IS NULL OR action = $1)            AND ($2::text IS NULL OR lower(actor_name) = lower($2) OR lower(target) = lower($2))            AND ($3::bigint IS NULL OR id < $3)          ORDER BY id DESC LIMIT $4",
+    )
+    .bind(q.action.filter(|s| !s.is_empty()))
+    .bind(q.actor.filter(|s| !s.is_empty()))
+    .bind(q.before)
+    .bind(q.limit.unwrap_or(50).clamp(1, 200))
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, ts, actor_name, action, target, detail)| AuditEntry { id, ts, actor_name, action, target, detail })
+            .collect(),
+    ))
 }
 
 // ---------- invites ----------
@@ -321,7 +363,7 @@ async fn insert_invite(
     st: &AppState,
     kind: &str,
     guild_id: Option<Id>,
-    creator: Id,
+    creator: &User,
     uses: Option<i32>,
 ) -> AppResult<Json<InviteResp>> {
     let code: String = rand::thread_rng()
@@ -335,12 +377,13 @@ async fn insert_invite(
     )
     .bind(&code)
     .bind(guild_id)
-    .bind(creator)
+    .bind(creator.id)
     .bind(uses.unwrap_or(1).clamp(1, 100))
     .bind(now_ms())
     .bind(kind)
     .execute(&st.db)
     .await?;
+    audit::record(st, Some(creator), "invite_create", &code, kind).await;
     Ok(Json(InviteResp { code }))
 }
 
@@ -353,7 +396,7 @@ async fn create_account_invite(
     if !u.role.can_invite_accounts() {
         return Err(AppError::Forbidden);
     }
-    insert_invite(&st, "account", None, u.id, req.uses).await
+    insert_invite(&st, "account", None, &u, req.uses).await
 }
 
 /// Convite para entrar num servidor: qualquer membro; quem usa já precisa ter conta.
@@ -364,7 +407,7 @@ async fn create_guild_invite(
     Json(req): Json<CreateInviteReq>,
 ) -> AppResult<Json<InviteResp>> {
     require_member(&st, gid, u.id).await?;
-    insert_invite(&st, "guild", Some(gid), u.id, req.uses).await
+    insert_invite(&st, "guild", Some(gid), &u, req.uses).await
 }
 
 /// Define o cargo de alguém (dono, admin ou membro). Só o dono; vale também para
@@ -393,6 +436,7 @@ async fn set_role(
         .execute(&st.db)
         .await?;
     target.role = req.role;
+    audit::record(&st, Some(&u), "role_change", &target.username, req.role.as_str()).await;
     Ok(Json(target))
 }
 
@@ -426,7 +470,9 @@ async fn join_invite(
         .fetch_one(&mut *tx)
         .await?;
     tx.commit().await?;
+    audit::record(&st, Some(&u), "invite_use", &code, "convite de servidor").await;
     if res.rows_affected() > 0 {
+        audit::record(&st, Some(&u), "guild_join", &g.1, "").await;
         st.publish(gid, Some(u.id), &Event::MemberJoin { guild_id: gid, user: u });
     }
     Ok(Json(Guild { id: g.0, name: g.1, owner_id: g.2 }))
@@ -498,6 +544,7 @@ async fn create_guild(
         .await?;
     }
     tx.commit().await?;
+    audit::record(&st, Some(&u), "guild_create", req.name.trim(), "").await;
     Ok(Json(Guild { id: gid, name: req.name.trim().to_string(), owner_id: u.id }))
 }
 
@@ -616,6 +663,7 @@ async fn create_channel(
         .bind(now_ms())
         .execute(&st.db)
         .await?;
+    audit::record(&st, Some(&u), "channel_create", &ch.name, &gid.to_string()).await;
     st.publish(gid, None, &Event::ChannelCreate(ch.clone()));
     Ok(Json(ch))
 }

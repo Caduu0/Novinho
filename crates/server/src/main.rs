@@ -1,5 +1,6 @@
 mod api;
 mod app;
+mod audit;
 mod auth;
 mod gateway;
 mod presence;

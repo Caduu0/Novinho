@@ -127,6 +127,24 @@ $vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
 if (@($vs).Count -ne 0) { throw "voz deveria ser limpa quando a conexão cai" }
 "presença: online/offline, 2 conexões, voz entra/limpa ao cair, outsider 404, canal de texto 400"
 
+# --- audit log (Marco 2) ---
+Expect-Fail 403 { Call GET "/admin/logs" $null $out.token }
+$logs = Call GET "/admin/logs?limit=200" $null $a.token
+$acts = @($logs | ForEach-Object { $_.action })
+foreach ($need in "register","invite_create","invite_use","role_change","guild_create","guild_join","channel_create","user_delete") {
+    if ($acts -notcontains $need) { throw "audit_log sem a acao $need (tem: $($acts | Select-Object -Unique))" }
+}
+try { Call POST /auth/login @{ username = $u; password = "senha-errada-xyz" } } catch { }
+$logs = Call GET "/admin/logs?action=login_fail" $null $a.token
+if (@($logs).Count -lt 1) { throw "login_fail nao registrado" }
+if (($logs | ConvertTo-Json -Depth 5) -match "senha-errada-xyz") { throw "senha tentada vazou no log" }
+$old = Call GET "/admin/logs?limit=1&before=1" $null $a.token
+if (@($old).Count -ne 0) { throw "pagina alem do fim deveria vir vazia" }
+$pag = Call GET "/admin/logs?limit=2" $null $a.token
+$pag2 = Call GET "/admin/logs?limit=2&before=$($pag[1].id)" $null $a.token
+if (@($pag2).Count -lt 1 -or $pag2[0].id -ge $pag[1].id) { throw "paginacao por before incorreta" }
+"audit_log: acoes registradas, 403 p/ membro, filtro, paginacao, sem vazar senha"
+
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()

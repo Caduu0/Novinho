@@ -231,6 +231,18 @@ pub struct VoiceTokenResp {
     pub token: String,
 }
 
+/// Linha do registro de auditoria (painel admin).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditEntry {
+    pub id: Id,
+    /// Unix ms.
+    pub ts: i64,
+    pub actor_name: String,
+    pub action: String,
+    pub target: String,
+    pub detail: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ErrorResp {
     pub error: String,
