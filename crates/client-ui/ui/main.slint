@@ -35,6 +35,13 @@ export component MainWindow inherits Window {
     in-out property <bool> logged-in: false;
     in-out property <bool> busy: false;
     in-out property <bool> register-mode: false;
+    in-out property <bool> forgot-mode: false;
+    in-out property <string> email-text;
+    in-out property <string> user-text;
+    in-out property <string> pass-text;
+    // convite único: o e-mail vem do convite e não pode ser trocado
+    in-out property <bool> email-locked: false;
+    in-out property <string> info;
     in-out property <string> error;
     in-out property <string> status;
     in-out property <string> server-url: "https://novinho.caduu.com.br";
@@ -77,7 +84,8 @@ export component MainWindow inherits Window {
     callback set-deafened(bool);
     callback set-ptt(bool);
     callback leave-voice();
-    callback submit-auth(string, string, string, string, bool);
+    callback submit-auth(string, string, string, string, string, bool);
+    callback forgot(string, string);
     callback select-guild(string);
     callback select-channel(string);
     callback toggle-category(string);
@@ -118,30 +126,52 @@ export component MainWindow inherits Window {
                         card := VerticalLayout {
                             padding: 28px;
                             spacing: 12px;
-                            Text { text: root.register-mode ? "Criar uma conta" : "Bem-vindo de volta!"; color: Theme.text-header; font-size: 24px; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: "Novinho"; color: Theme.text-muted; font-size: 14px; horizontal-alignment: center; }
+                            Text { text: root.forgot-mode ? "Esqueci a senha" : (root.register-mode ? "Criar uma conta" : "Bem-vindo de volta!"); color: Theme.text-header; font-size: 24px; font-weight: 700; horizontal-alignment: center; }
+                            Text { text: root.forgot-mode ? "Enviamos um link para redefinir a senha no e-mail da conta." : "Novinho"; color: Theme.text-muted; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
                             Text { text: "SERVIDOR"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
                             srv := TextField { text <=> root.server-url; placeholder: "Servidor"; }
-                            Text { text: "USUÁRIO"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
-                            usr := TextField { placeholder: "Usuário"; }
-                            Text { text: "SENHA"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
-                            pwd := TextField {
+                            if !root.forgot-mode : Text { text: "NOME DE USUÁRIO"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+                            if !root.forgot-mode : TextField { text <=> root.user-text; placeholder: root.register-mode ? "Nome de usuário (único)" : "Usuário"; }
+                            if root.register-mode || root.forgot-mode : Text { text: "E-MAIL"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+                            if root.register-mode || root.forgot-mode : TextField {
+                                text <=> root.email-text;
+                                placeholder: "voce@exemplo.com";
+                                read-only: root.email-locked && root.register-mode;
+                                accepted => { if (root.forgot-mode) { root.forgot(srv.text, root.email-text); } }
+                            }
+                            if root.register-mode && root.email-locked : Text { text: "Este convite é só para este e-mail."; color: Theme.text-muted; font-size: 12px; }
+                            if !root.forgot-mode : Text { text: "SENHA"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+                            if !root.forgot-mode : TextField {
+                                text <=> root.pass-text;
                                 password: true;
-                                placeholder: "Senha";
-                                accepted => { root.submit-auth(srv.text, usr.text, pwd.text, root.register-mode ? root.invite-text : "", root.register-mode); }
+                                placeholder: root.register-mode ? "Senha (mínimo 8 caracteres)" : "Senha";
+                                accepted => { root.submit-auth(srv.text, root.user-text, root.email-text, root.pass-text, root.register-mode ? root.invite-text : "", root.register-mode); }
                             }
                             if root.register-mode : Text { text: "CÓDIGO DE CONVITE"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
                             if root.register-mode : TextField { text <=> root.invite-text; placeholder: "Código de convite"; }
                             if root.error != "" : Text { text: root.error; color: Theme.red; wrap: word-wrap; font-size: 13px; }
+                            if root.info != "" : Text { text: root.info; color: Theme.green; wrap: word-wrap; font-size: 13px; }
                             Button {
-                                text: root.busy ? "Aguarde…" : (root.register-mode ? "Criar conta" : "Entrar");
+                                text: root.busy ? "Aguarde…" : (root.forgot-mode ? "Enviar link" : (root.register-mode ? "Criar conta" : "Entrar"));
                                 enabled: !root.busy;
-                                clicked => { root.submit-auth(srv.text, usr.text, pwd.text, root.register-mode ? root.invite-text : "", root.register-mode); }
+                                clicked => {
+                                    if (root.forgot-mode) { root.forgot(srv.text, root.email-text); }
+                                    else { root.submit-auth(srv.text, root.user-text, root.email-text, root.pass-text, root.register-mode ? root.invite-text : "", root.register-mode); }
+                                }
+                            }
+                            if !root.register-mode && !root.forgot-mode : Button {
+                                text: "Esqueci a senha";
+                                kind: 1;
+                                clicked => { root.forgot-mode = true; root.error = ""; root.info = ""; }
                             }
                             Button {
-                                text: root.register-mode ? "Já tenho conta" : "Tenho um convite";
+                                text: root.forgot-mode ? "Voltar" : (root.register-mode ? "Já tenho conta" : "Tenho um convite");
                                 kind: 1;
-                                clicked => { root.register-mode = !root.register-mode; root.error = ""; }
+                                clicked => {
+                                    root.error = ""; root.info = "";
+                                    if (root.forgot-mode) { root.forgot-mode = false; }
+                                    else { root.register-mode = !root.register-mode; }
+                                }
                             }
                         }
                     }

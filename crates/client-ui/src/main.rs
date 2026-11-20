@@ -193,7 +193,14 @@ impl Ctx {
                 Ok(p) if p.kind == "account" => {
                     let _ = c.ui.upgrade_in_event_loop(move |w| {
                         w.set_register_mode(true);
+                        w.set_forgot_mode(false);
                         w.set_invite_text(code.into());
+                        if let Some(e) = p.email {
+                            w.set_email_text(e.into());
+                            w.set_email_locked(true);
+                        } else {
+                            w.set_email_locked(false);
+                        }
                         w.set_error("".into());
                     });
                 }
@@ -482,6 +489,13 @@ impl Ctx {
     }
 
     /// Entra no app: UI principal + gateway + bomba de eventos.
+    /// Busca o e-mail da conta para a página Minha conta.
+    fn refresh_my_email(&self) {
+        let Some(api) = self.api() else { return };
+        let email = api.my_email().ok().flatten().unwrap_or_default();
+        let _ = self.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_email(email.into()));
+    }
+
     fn enter(&self, api: Api, user: User) {
         let gen = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         {
@@ -500,6 +514,7 @@ impl Ctx {
         spawn_gateway(&api.base, api.token.as_deref().unwrap_or(""), tx);
         let ctx = self.clone();
         thread::spawn(move || {
+            ctx.refresh_my_email();
             ctx.reload_all(None);
             ctx.show_pending();
             loop {
@@ -705,10 +720,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let c = ctx.clone();
-        window.on_submit_auth(move |server, user, pass, invite, register| {
+        window.on_submit_auth(move |server, user, email, pass, invite, register| {
             let c = c.clone();
-            let (server, user, pass, invite) =
-                (server.to_string(), user.to_string(), pass.to_string(), invite.to_string());
+            let (server, user, email, pass, invite) =
+                (server.to_string(), user.to_string(), email.to_string(), pass.to_string(), invite.to_string());
             let _ = c.ui.upgrade_in_event_loop(|w| {
                 w.set_busy(true);
                 w.set_error("".into());
@@ -716,7 +731,7 @@ fn main() -> Result<(), slint::PlatformError> {
             thread::spawn(move || {
                 let mut api = Api::new(&server, None);
                 let r = if register {
-                    api.register(&user, &pass, &invite)
+                    api.register(&user, &email, &pass, &invite)
                 } else {
                     api.login(&user, &pass)
                 };
@@ -727,6 +742,33 @@ fn main() -> Result<(), slint::PlatformError> {
                     }
                     Err(e) => c.set_error(e),
                 }
+            });
+        });
+    }
+
+    {
+        let c = ctx.clone();
+        window.on_forgot(move |server, email| {
+            let c = c.clone();
+            let (server, email) = (server.to_string(), email.trim().to_string());
+            if email.is_empty() {
+                c.set_error("Informe o e-mail da conta.");
+                return;
+            }
+            let _ = c.ui.upgrade_in_event_loop(|w| {
+                w.set_busy(true);
+                w.set_error("".into());
+                w.set_info("".into());
+            });
+            thread::spawn(move || {
+                let r = Api::new(&server, None).forgot_password(&email);
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    w.set_busy(false);
+                    match r {
+                        Ok(()) => w.set_info("Se existir uma conta com esse e-mail, enviamos o link. Confira a caixa de entrada (e o spam).".into()),
+                        Err(e) => w.set_error(e.into()),
+                    }
+                });
             });
         });
     }
@@ -1058,6 +1100,18 @@ fn dmhm(ms: i64) -> String {
         .unwrap_or_default()
 }
 
+/// "em 3 dias", "em 5 h", "agora" a partir de ms restantes.
+fn expires_in(ms: i64) -> String {
+    let h = ms / 3_600_000;
+    if h >= 48 {
+        format!("em {} dias", h / 24)
+    } else if h >= 1 {
+        format!("em {h} h")
+    } else {
+        "em < 1 h".into()
+    }
+}
+
 fn role_label(r: Role) -> &'static str {
     match r {
         Role::Owner => "Dono",
@@ -1123,7 +1177,9 @@ impl Ctx {
                     };
                     let rows: Vec<AdminMember> = users
                         .into_iter()
-                        .map(|u| {
+                        .map(|au| {
+                            let email = au.email.unwrap_or_default();
+                            let u = au.user;
                             let other = Some(u.id) != my_id && u.role != Role::Owner;
                             AdminMember {
                                 username: u.username.clone().into(),
@@ -1135,6 +1191,9 @@ impl Ctx {
                                 // Só o dono muda cargos (inclusive de outros donos).
                                 can_edit_role: me == Role::Owner,
                                 can_remove: other && me.can_manage(u.role),
+                                email: email.into(),
+                                // Nome/e-mail: dono edita qualquer conta; admin, membros e a si mesmo.
+                                can_edit: Some(u.id) == my_id || me.can_manage(u.role),
                             }
                         })
                         .collect();
@@ -1160,18 +1219,26 @@ impl Ctx {
                         .upgrade_in_event_loop(move |w| w.global::<Admin>().set_guilds(model(rows)));
                 }
                 3 => {
+                    let smtp = api.auth_config().map(|c| c.smtp).unwrap_or(false);
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as i64)
+                        .unwrap_or(0);
                     let rows: Vec<AdminInviteRow> = api
                         .admin_invites()?
                         .into_iter()
                         .map(|i| AdminInviteRow {
                             code: i.code.into(),
-                            by: i.created_by_name.into(),
+                            email: i.email.unwrap_or_default().into(),
                             uses: i.uses_left.to_string().into(),
+                            expires: i.expires_at.map(|t| expires_in(t - now)).unwrap_or_default().into(),
                         })
                         .collect();
-                    let _ = self
-                        .ui
-                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_invites(model(rows)));
+                    let _ = self.ui.upgrade_in_event_loop(move |w| {
+                        let a = w.global::<Admin>();
+                        a.set_smtp(smtp);
+                        a.set_invites(model(rows));
+                    });
                 }
                 _ => return self.admin_load_logs(api, "", "", false),
             }
@@ -1267,6 +1334,80 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     c.admin_load(&api, 3);
                 }
                 Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_create_single(move |email, days, send| {
+            let email = email.trim().to_string();
+            if email.is_empty() {
+                c.admin_msg(false, "Informe o e-mail da pessoa.");
+                return;
+            }
+            let Ok(days) = days.trim().parse::<i32>() else {
+                c.admin_msg(false, "Validade: informe o número de dias.");
+                return;
+            };
+            if !(1..=365).contains(&days) {
+                c.admin_msg(false, "Validade: de 1 a 365 dias.");
+                return;
+            }
+            c.admin_task(move |c, api| match api.create_single_invite(&email, days, send) {
+                Ok(i) => {
+                    let link = invite_link(&api.base, &i.code);
+                    if !(send && i.emailed) {
+                        let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
+                    }
+                    // Enviado por e-mail: não há link para mostrar/copiar.
+                    let l = if send && i.emailed { String::new() } else { link.clone() };
+                    let _ = c.ui.upgrade_in_event_loop(move |w| {
+                        let a = w.global::<Admin>();
+                        a.set_new_link(l.into());
+                        a.set_single_email("".into());
+                    });
+                    c.admin_load(&api, 3);
+                    if send && i.emailed {
+                        c.admin_msg(true, format!("Convite enviado para {email}."));
+                    } else if send {
+                        c.admin_msg(false, "Não consegui enviar o e-mail. O link foi copiado: mande você mesmo.");
+                    }
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_update_user(move |orig, new_name, new_email| {
+            let (orig, new_name, new_email) = (orig.to_string(), new_name.trim().to_string(), new_email.trim().to_string());
+            c.admin_task(move |c, api| {
+                let n = Some(new_name.as_str()).filter(|n| !n.is_empty() && *n != orig);
+                let e = Some(new_email.as_str()).filter(|e| !e.is_empty());
+                match api.admin_update_user(&orig, n, e) {
+                    Ok(u) => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_edit_user("".into()));
+                        // Se editei a mim mesmo, o menu e Minha conta precisam refletir.
+                        let mine = {
+                            let mut s = c.st.lock().unwrap();
+                            match s.user.as_mut() {
+                                Some(me) if me.id == u.user.id => {
+                                    me.username = u.user.username.clone();
+                                    me.display_name = u.user.display_name.clone();
+                                    true
+                                }
+                                _ => false,
+                            }
+                        };
+                        if mine {
+                            c.push_sidebar();
+                            c.refresh_my_email();
+                        }
+                        c.admin_load(&api, 1);
+                        c.admin_msg(true, "Conta atualizada.");
+                    }
+                    Err(e) => c.admin_msg(false, e),
+                }
             });
         });
     }

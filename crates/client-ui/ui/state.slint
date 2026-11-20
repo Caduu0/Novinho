@@ -1,9 +1,10 @@
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
 // role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
-export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool }
+export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool }
 export struct AdminGuildRow { id: string, name: string, owner: string, members: string, can-delete: bool }
-export struct AdminInviteRow { code: string, by: string, uses: string }
+// email == "" => convite universal; expires == "" => nunca expira
+export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string }
 
 export global Admin {
@@ -40,10 +41,22 @@ export global Admin {
 
     // link do convite de conta recém-gerado
     in-out property <string> new-link;
+    // o servidor tem SMTP (liga "Enviar por e-mail")
+    in-out property <bool> smtp: false;
+    // convite único: e-mail e validade (dias, texto livre)
+    in-out property <string> single-email;
+    in-out property <string> single-days: "7";
+
+    // edição de nome de usuário/e-mail de uma conta ("" = fechado)
+    in-out property <string> edit-user;
+    in-out property <string> edit-username;
+    in-out property <string> edit-email;
 
     callback load(int);
     callback set-role(string, string);
     callback create-invite(string);
+    callback create-single(string, string, bool);
+    callback update-user(string, string, string);
     callback copy-link(string);
     callback remove-user(string);
     callback delete-guild(string);
@@ -62,6 +75,7 @@ export global Settings {
 
     in property <string> username;
     in property <string> display-name;
+    in property <string> email;
     in property <string> initials;
     in property <color> tint;
     in property <string> role-label;

@@ -29,12 +29,12 @@ component SmallButton inherits Rectangle {
         border-radius: 4px;
         border-width: root.kind == 2 ? 1px : 0px;
         border-color: Theme.red;
-        background: root.kind == 2 ? (ta.has-hover ? Theme.red : transparent) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+        background: root.kind == 2 ? (ta.has-hover ? Theme.red : transparent) : (root.kind == 3 ? Theme.accent : (ta.has-hover ? Theme.bg-active : Theme.bg-hover));
         Text {
             text: root.text;
             font-size: 13px;
             font-weight: 600;
-            color: root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header;
+            color: root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : (root.kind == 3 ? #ffffff : Theme.text-header);
             horizontal-alignment: center;
             vertical-alignment: center;
             width: 100%;
@@ -150,9 +150,10 @@ export component AdminPanel inherits Rectangle {
                 DataRow {
                     header: true; height: 34px;
                     Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
-                    Cell { head: true; text: "USUÁRIO"; width: 150px; }
+                    Cell { head: true; text: "USUÁRIO"; width: 110px; }
+                    Cell { head: true; text: "E-MAIL"; width: 190px; }
                     Cell { head: true; text: "CARGO"; width: 120px; }
-                    Rectangle { width: 90px; }
+                    Rectangle { width: 150px; }
                 }
                 for m in Admin.members : DataRow {
                     height: 54px;
@@ -162,7 +163,8 @@ export component AdminPanel inherits Rectangle {
                         Avatar { initials: m.initials; tint: m.tint; ring: Theme.bg-primary; y: 11px; }
                         Cell { text: m.name; horizontal-stretch: 1; }
                     }
-                    Cell { text: "@" + m.username; muted: true; width: 150px; }
+                    Cell { text: "@" + m.username; muted: true; width: 110px; }
+                    Cell { text: m.email != "" ? m.email : "—"; muted: true; width: 190px; }
                     Rectangle {
                         width: 120px;
                         chip := RoleChip {
@@ -178,8 +180,17 @@ export component AdminPanel inherits Rectangle {
                         }
                     }
                     HorizontalLayout {
-                        width: 90px;
+                        width: 150px;
+                        spacing: 6px;
                         alignment: end;
+                        if m.can-edit : SmallButton {
+                            text: "Editar"; w: 60px;
+                            clicked => {
+                                Admin.edit-username = m.username;
+                                Admin.edit-email = m.email;
+                                Admin.edit-user = m.username;
+                            }
+                        }
                         if m.can-remove : SmallButton {
                             text: "Remover"; kind: 2; w: 80px;
                             clicked => {
@@ -231,38 +242,77 @@ export component AdminPanel inherits Rectangle {
                     card := VerticalLayout {
                         padding: 16px;
                         spacing: 10px;
-                        Text { text: "Novo convite de conta"; color: Theme.text-header; font-size: 16px; font-weight: 700; }
-                        Text { text: "Gera um link para alguém criar uma conta no Novinho. Vale até acabarem os usos."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
+                        Text { text: "Convite único (por e-mail)"; color: Theme.text-header; font-size: 16px; font-weight: 700; }
+                        Text { text: "Só serve para o e-mail informado, uma vez, e expira no prazo escolhido."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
+                        TextField { text <=> Admin.single-email; placeholder: "E-mail da pessoa"; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text { text: "Validade:"; color: Theme.text-muted; font-size: 13px; vertical-alignment: center; }
+                            SmallButton { text: "1 dia"; w: 64px; kind: Admin.single-days == "1" ? 3 : 1; clicked => { Admin.single-days = "1"; } }
+                            SmallButton { text: "7 dias"; w: 64px; kind: Admin.single-days == "7" ? 3 : 1; clicked => { Admin.single-days = "7"; } }
+                            SmallButton { text: "15 dias"; w: 70px; kind: Admin.single-days == "15" ? 3 : 1; clicked => { Admin.single-days = "15"; } }
+                            SmallButton { text: "30 dias"; w: 70px; kind: Admin.single-days == "30" ? 3 : 1; clicked => { Admin.single-days = "30"; } }
+                            Text { text: "ou"; color: Theme.text-muted; font-size: 13px; vertical-alignment: center; }
+                            TextField { text <=> Admin.single-days; placeholder: "dias"; width: 80px; }
+                            Text { text: "dias"; color: Theme.text-muted; font-size: 13px; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            Rectangle { width: 130px; Button { width: parent.width; text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, false); } } }
+                            Rectangle { width: 170px; Button { width: parent.width; text: "Enviar por e-mail"; kind: 1; enabled: !Admin.busy && Admin.smtp; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, true); } } }
+                            if !Admin.smtp : Text { text: "O servidor ainda não tem SMTP: só por link."; color: Theme.text-muted; font-size: 12px; vertical-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: card2.preferred-height;
+                    border-radius: 8px;
+                    background: Theme.bg-secondary;
+                    card2 := VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text { text: "Convite universal"; color: Theme.text-header; font-size: 16px; font-weight: 700; }
+                        Text { text: "Um link para várias pessoas, com limite de usos. Cada uma informa o próprio e-mail ao criar a conta."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: 10px;
                             uses := TextField { text: "1"; placeholder: "Usos (1 a 100)"; width: 140px; accepted => { Admin.create-invite(self.text); } }
                             Rectangle { width: 130px; Button { width: parent.width; text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text); } } }
                         }
-                        if Admin.new-link != "" : VerticalLayout {
-                            spacing: 6px;
-                            TextField { text: Admin.new-link; read-only: true; }
-                            Text { text: "Link copiado para a área de transferência."; color: Theme.green; font-size: 12px; }
-                        }
+                    }
+                }
+                if Admin.new-link != "" : Rectangle {
+                    height: card3.preferred-height;
+                    border-radius: 8px;
+                    background: Theme.bg-secondary;
+                    card3 := VerticalLayout {
+                        padding: 16px;
+                        spacing: 6px;
+                        TextField { text: Admin.new-link; read-only: true; }
+                        Text { text: "Link copiado para a área de transferência."; color: Theme.green; font-size: 12px; }
                     }
                 }
                 VerticalLayout {
                     DataRow {
                         header: true; height: 34px;
-                        Cell { head: true; text: "CÓDIGO"; width: 150px; }
-                        Cell { head: true; text: "CRIADO POR"; horizontal-stretch: 1; }
-                        Cell { head: true; text: "USOS"; width: 60px; }
-                        Rectangle { width: 210px; }
+                        Cell { head: true; text: "CÓDIGO"; width: 120px; }
+                        Cell { head: true; text: "PARA"; horizontal-stretch: 1; }
+                        Cell { head: true; text: "USOS"; width: 50px; }
+                        Cell { head: true; text: "EXPIRA"; width: 100px; }
+                        Rectangle { width: 200px; }
                     }
                     for i in Admin.invites : DataRow {
-                        Cell { text: i.code; width: 150px; }
-                        Cell { text: i.by; muted: true; horizontal-stretch: 1; }
-                        Cell { text: i.uses; width: 60px; }
+                        Cell { text: i.code; width: 120px; }
+                        Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; }
+                        Cell { text: i.uses; width: 50px; }
+                        Cell { text: i.expires != "" ? i.expires : "nunca"; muted: true; width: 100px; }
                         HorizontalLayout {
-                            width: 210px;
+                            width: 200px;
                             spacing: 8px;
                             alignment: end;
                             SmallButton { text: "Copiar link"; w: 100px; clicked => { Admin.copy-link(i.code); } }
-                            SmallButton { text: "Revogar"; kind: 2; w: 90px; clicked => { Admin.revoke(i.code); } }
+                            SmallButton { text: "Revogar"; kind: 2; w: 80px; clicked => { Admin.revoke(i.code); } }
                         }
                     }
                     if Admin.invites.length == 0 : Cell { height: 46px; text: "Nenhum convite ativo."; muted: true; }
@@ -321,6 +371,21 @@ export component AdminPanel inherits Rectangle {
                 RoleOption { label: "Admin"; key: "admin"; current: Admin.role-menu-current == "admin"; picked => { Admin.set-role(Admin.role-menu-user, "admin"); Admin.role-menu-user = ""; } }
                 RoleOption { label: "Membro"; key: "member"; current: Admin.role-menu-current == "member"; picked => { Admin.set-role(Admin.role-menu-user, "member"); Admin.role-menu-user = ""; } }
             }
+        }
+    }
+
+    if Admin.edit-user != "" : Modal {
+        x: 0; y: 0; width: root.width; height: root.height;
+        title: "Editar conta";
+        dismiss => { Admin.edit-user = ""; }
+        Text { text: "NOME DE USUÁRIO (único)"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+        TextField { text <=> Admin.edit-username; placeholder: "Nome de usuário"; }
+        Text { text: "E-MAIL (único)"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+        TextField { text <=> Admin.edit-email; placeholder: "voce@exemplo.com"; }
+        HorizontalLayout {
+            spacing: 10px;
+            Button { text: "Cancelar"; kind: 1; clicked => { Admin.edit-user = ""; } }
+            Button { text: "Salvar"; enabled: !Admin.busy; clicked => { Admin.update-user(Admin.edit-user, Admin.edit-username, Admin.edit-email); } }
         }
     }
 

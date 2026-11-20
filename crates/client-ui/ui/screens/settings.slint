@@ -90,6 +90,7 @@ export component SettingsPage inherits Rectangle {
                                 Button { x: 0px; y: 0px; width: 130px; height: 34px; text: "Alterar foto"; kind: 1; enabled: false; }
                                 SoonBadge { x: 138px; y: 7px; }
                             }
+                            Text { x: 116px; y: 126px; text: Settings.email != "" ? Settings.email : "Sem e-mail cadastrado (peça a um admin)"; color: Theme.text-muted; font-size: 12px; }
                             Text { x: 16px; y: 144px; text: "Sem foto, usamos as iniciais do seu nome."; color: Theme.text-muted; font-size: 12px; }
                         }
                         Label { text: "NOME DE EXIBIÇÃO"; }
