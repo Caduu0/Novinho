@@ -5,7 +5,7 @@ import { TextField } from "../components/text-field.slint";
 import { TabBar } from "../components/tab-bar.slint";
 import { DataRow, Cell } from "../components/data-row.slint";
 import { Modal } from "../components/modal.slint";
-import { Icon } from "../components/icon.slint";
+import { Avatar } from "../components/avatar.slint";
 
 component StatCard inherits Rectangle {
     in property <string> label;
@@ -17,191 +17,321 @@ component StatCard inherits Rectangle {
     Text { x: 16px; y: 54px; text: root.label; color: Theme.text-muted; font-size: 13px; }
 }
 
+// Botao pequeno: kind 1 neutro, 2 perigo (contorno vermelho que enche ao passar o mouse).
 component SmallButton inherits Rectangle {
     in property <string> text;
     in property <int> kind: 1;
     in property <length> w: 88px;
     callback clicked();
     width: root.w;
-    Button { width: parent.width; height: 28px; text: root.text; kind: root.kind; clicked => { root.clicked(); } }
+    Rectangle {
+        height: 28px;
+        border-radius: 4px;
+        border-width: root.kind == 2 ? 1px : 0px;
+        border-color: Theme.red;
+        background: root.kind == 2 ? (ta.has-hover ? Theme.red : transparent) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+        Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 600;
+            color: root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: 100%;
+            height: 100%;
+        }
+        ta := TouchArea { clicked => { root.clicked(); } }
+    }
 }
 
-export component AdminPage inherits Rectangle {
-    background: Theme.bg-primary;
-    area := Rectangle {
-        property <length> body-w: self.width - 80px;
-        Text { x: 40px; y: 28px; text: "Painel de administração"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
-        TabBar {
-            x: 40px; y: 72px; width: area.body-w;
-            tabs: ["Visão geral", "Membros", "Servidores", "Convites", "Logs"];
-            current <=> Admin.tab;
-            selected(i) => { Admin.msg = ""; Admin.load(i); }
-        }
-        if Admin.msg != "" : Text {
-            x: 40px; y: 118px; width: area.body-w;
-            text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: 14px; overflow: elide;
-        }
-        Flickable {
-            x: 40px; y: 144px; width: area.body-w; height: parent.height - 144px;
-            content-width: self.width;
-            content-height: body.preferred-height + 40px;
-            body := VerticalLayout {
-                width: area.body-w;
-                alignment: start;
-                spacing: 0px;
+global RoleStyle {
+    pure public function color(key: string) -> color {
+        return key == "owner" ? Theme.yellow : (key == "admin" ? Theme.accent : Theme.text-muted);
+    }
+}
 
-                // ----- visao geral -----
-                if Admin.tab == 0 : VerticalLayout {
+// Cargo: etiqueta colorida; para o dono vira botao que abre a lista de cargos.
+component RoleChip inherits Rectangle {
+    in property <string> label;
+    in property <string> key;
+    in property <bool> editable: false;
+    callback open();
+    width: 120px;
+    height: 26px;
+    border-radius: 13px;
+    background: RoleStyle.color(root.key).with-alpha(ta.has-hover && root.editable ? 0.28 : 0.16);
+    Text {
+        x: 12px;
+        width: parent.width - (root.editable ? 30px : 24px);
+        height: parent.height;
+        text: root.label;
+        color: RoleStyle.color(root.key);
+        font-size: 13px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.editable : Path {
+        x: parent.width - 20px;
+        y: 10px;
+        width: 8px;
+        height: 5px;
+        commands: "M 0 0 L 4 4 L 8 0";
+        stroke: RoleStyle.color(root.key);
+        stroke-width: 1.6px;
+    }
+    ta := TouchArea { enabled: root.editable; clicked => { root.open(); } }
+}
+
+component RoleOption inherits Rectangle {
+    in property <string> label;
+    in property <string> key;
+    in property <bool> current: false;
+    callback picked();
+    height: 34px;
+    border-radius: 4px;
+    background: ta.has-hover ? Theme.bg-hover : transparent;
+    Rectangle { x: 10px; y: 12px; width: 10px; height: 10px; border-radius: 5px; background: RoleStyle.color(root.key); }
+    Text {
+        x: 30px;
+        height: parent.height;
+        text: root.label;
+        color: Theme.text-header;
+        font-size: 14px;
+        font-weight: root.current ? 700 : 400;
+        vertical-alignment: center;
+    }
+    if root.current : Rectangle { x: parent.width - 18px; y: 14px; width: 6px; height: 6px; border-radius: 3px; background: Theme.text-muted; }
+    ta := TouchArea { clicked => { root.picked(); } }
+}
+
+// Painel de administracao embutido em Configuracoes: abas no topo, conteudo rolavel abaixo.
+export component AdminPanel inherits Rectangle {
+    property <length> body-w: self.width - 80px;
+    Text { x: 40px; y: 28px; text: "Administração"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
+    TabBar {
+        x: 40px; y: 72px; width: root.body-w;
+        tabs: ["Visão geral", "Membros", "Servidores", "Convites", "Logs"];
+        current <=> Admin.tab;
+        selected(i) => { Admin.msg = ""; Admin.new-link = ""; Admin.load(i); }
+    }
+    if Admin.msg != "" : Text {
+        x: 40px; y: 118px; width: root.body-w;
+        text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: 14px; overflow: elide;
+    }
+    Flickable {
+        x: 40px; y: 144px; width: root.body-w; height: root.height - 144px;
+        content-width: self.width;
+        content-height: body.preferred-height + 40px;
+        body := VerticalLayout {
+            width: root.body-w;
+            alignment: start;
+            spacing: 0px;
+
+            // ----- visao geral -----
+            if Admin.tab == 0 : VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
                     spacing: 12px;
-                    HorizontalLayout {
-                        spacing: 12px;
-                        StatCard { label: "Usuários"; value: Admin.n-users; }
-                        StatCard { label: "Servidores"; value: Admin.n-guilds; }
-                        StatCard { label: "Canais"; value: Admin.n-channels; }
-                    }
-                    HorizontalLayout {
-                        spacing: 12px;
-                        StatCard { label: "Mensagens"; value: Admin.n-messages; }
-                        StatCard { label: "Online agora"; value: Admin.n-online; }
-                        StatCard { label: "Convites ativos"; value: Admin.n-invites; }
-                    }
+                    StatCard { label: "Usuários"; value: Admin.n-users; }
+                    StatCard { label: "Servidores"; value: Admin.n-guilds; }
+                    StatCard { label: "Canais"; value: Admin.n-channels; }
                 }
+                HorizontalLayout {
+                    spacing: 12px;
+                    StatCard { label: "Mensagens"; value: Admin.n-messages; }
+                    StatCard { label: "Online agora"; value: Admin.n-online; }
+                    StatCard { label: "Convites ativos"; value: Admin.n-invites; }
+                }
+            }
 
-                // ----- membros -----
-                if Admin.tab == 1 : VerticalLayout {
-                    DataRow {
-                        header: true; height: 34px;
-                        Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
-                        Cell { head: true; text: "USUÁRIO"; width: 160px; }
-                        Cell { head: true; text: "CARGO"; width: 90px; }
-                        Rectangle { width: 280px; }
-                    }
-                    for m in Admin.members : DataRow {
+            // ----- membros -----
+            if Admin.tab == 1 : VerticalLayout {
+                DataRow {
+                    header: true; height: 34px;
+                    Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
+                    Cell { head: true; text: "USUÁRIO"; width: 150px; }
+                    Cell { head: true; text: "CARGO"; width: 120px; }
+                    Rectangle { width: 90px; }
+                }
+                for m in Admin.members : DataRow {
+                    height: 54px;
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 10px;
+                        Avatar { initials: m.initials; tint: m.tint; ring: Theme.bg-primary; y: 11px; }
                         Cell { text: m.name; horizontal-stretch: 1; }
-                        Cell { text: "@" + m.username; muted: true; width: 160px; }
-                        Cell { text: m.role; width: 90px; }
+                    }
+                    Cell { text: "@" + m.username; muted: true; width: 150px; }
+                    Rectangle {
+                        width: 120px;
+                        chip := RoleChip {
+                            x: 0px;
+                            y: (parent.height - self.height) / 2;
+                            label: m.role; key: m.role-key; editable: m.can-edit-role;
+                            open => {
+                                Admin.role-menu-user = m.username;
+                                Admin.role-menu-current = m.role-key;
+                                Admin.role-menu-x = chip.absolute-position.x;
+                                Admin.role-menu-y = chip.absolute-position.y + chip.height + 4px;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        width: 90px;
+                        alignment: end;
+                        if m.can-remove : SmallButton {
+                            text: "Remover"; kind: 2; w: 80px;
+                            clicked => {
+                                Admin.confirm-arg = m.username;
+                                Admin.confirm-text = "Remover a conta de " + m.name + " (@" + m.username + ")? Não dá para desfazer.";
+                                Admin.confirm = 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ----- servidores -----
+            if Admin.tab == 2 : VerticalLayout {
+                DataRow {
+                    header: true; height: 34px;
+                    Cell { head: true; text: "SERVIDOR"; horizontal-stretch: 1; }
+                    Cell { head: true; text: "DONO"; width: 160px; }
+                    Cell { head: true; text: "MEMBROS"; width: 90px; }
+                    Rectangle { width: 100px; }
+                }
+                for g in Admin.guilds : DataRow {
+                    Cell { text: g.name; horizontal-stretch: 1; }
+                    Cell { text: g.owner; muted: true; width: 160px; }
+                    Cell { text: g.members; width: 90px; }
+                    HorizontalLayout {
+                        width: 100px;
+                        alignment: end;
+                        if g.can-delete : SmallButton {
+                            text: "Apagar"; kind: 2;
+                            clicked => {
+                                Admin.confirm-arg = g.id;
+                                Admin.confirm-text = "Apagar o servidor \"" + g.name + "\" com todos os canais e mensagens? Não dá para desfazer.";
+                                Admin.confirm = 2;
+                            }
+                        }
+                    }
+                }
+                if Admin.guilds.length == 0 : Cell { height: 46px; text: "Nenhum servidor."; muted: true; }
+            }
+
+            // ----- convites de conta (por link) -----
+            if Admin.tab == 3 : VerticalLayout {
+                spacing: 16px;
+                Rectangle {
+                    height: card.preferred-height;
+                    border-radius: 8px;
+                    background: Theme.bg-secondary;
+                    card := VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        Text { text: "Novo convite de conta"; color: Theme.text-header; font-size: 16px; font-weight: 700; }
+                        Text { text: "Gera um link para alguém criar uma conta no Novinho. Vale até acabarem os usos."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
                         HorizontalLayout {
-                            width: 280px;
+                            spacing: 10px;
+                            uses := TextField { text: "1"; placeholder: "Usos (1 a 100)"; width: 140px; accepted => { Admin.create-invite(self.text); } }
+                            Rectangle { width: 130px; Button { width: parent.width; text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text); } } }
+                        }
+                        if Admin.new-link != "" : VerticalLayout {
                             spacing: 6px;
-                            alignment: end;
-                            if m.can-promote : SmallButton { text: "Promover"; clicked => { Admin.set-role(m.username, true); } }
-                            if m.can-demote : SmallButton { text: "Rebaixar"; clicked => { Admin.set-role(m.username, false); } }
-                            if m.can-remove : SmallButton {
-                                text: "Remover"; kind: 2;
-                                clicked => {
-                                    Admin.confirm-arg = m.username;
-                                    Admin.confirm-text = "Remover a conta de " + m.name + " (@" + m.username + ")? Não dá para desfazer.";
-                                    Admin.confirm = 1;
-                                }
-                            }
+                            TextField { text: Admin.new-link; read-only: true; }
+                            Text { text: "Link copiado para a área de transferência."; color: Theme.green; font-size: 12px; }
                         }
                     }
                 }
-
-                // ----- servidores -----
-                if Admin.tab == 2 : VerticalLayout {
+                VerticalLayout {
                     DataRow {
                         header: true; height: 34px;
-                        Cell { head: true; text: "SERVIDOR"; horizontal-stretch: 1; }
-                        Cell { head: true; text: "DONO"; width: 160px; }
-                        Cell { head: true; text: "MEMBROS"; width: 90px; }
-                        Rectangle { width: 100px; }
-                    }
-                    for g in Admin.guilds : DataRow {
-                        Cell { text: g.name; horizontal-stretch: 1; }
-                        Cell { text: g.owner; muted: true; width: 160px; }
-                        Cell { text: g.members; width: 90px; }
-                        HorizontalLayout {
-                            width: 100px;
-                            alignment: end;
-                            if g.can-delete : SmallButton {
-                                text: "Apagar"; kind: 2;
-                                clicked => {
-                                    Admin.confirm-arg = g.id;
-                                    Admin.confirm-text = "Apagar o servidor \"" + g.name + "\" com todos os canais e mensagens? Não dá para desfazer.";
-                                    Admin.confirm = 2;
-                                }
-                            }
-                        }
-                    }
-                    if Admin.guilds.length == 0 : Cell { height: 46px; text: "Nenhum servidor."; muted: true; }
-                }
-
-                // ----- convites -----
-                if Admin.tab == 3 : VerticalLayout {
-                    DataRow {
-                        header: true; height: 34px;
-                        Cell { head: true; text: "CÓDIGO"; width: 200px; }
+                        Cell { head: true; text: "CÓDIGO"; width: 150px; }
                         Cell { head: true; text: "CRIADO POR"; horizontal-stretch: 1; }
-                        Cell { head: true; text: "USOS RESTANTES"; width: 130px; }
-                        Rectangle { width: 100px; }
+                        Cell { head: true; text: "USOS"; width: 60px; }
+                        Rectangle { width: 210px; }
                     }
                     for i in Admin.invites : DataRow {
-                        Cell { text: i.code; width: 200px; }
+                        Cell { text: i.code; width: 150px; }
                         Cell { text: i.by; muted: true; horizontal-stretch: 1; }
-                        Cell { text: i.uses; width: 130px; }
+                        Cell { text: i.uses; width: 60px; }
                         HorizontalLayout {
-                            width: 100px;
+                            width: 210px;
+                            spacing: 8px;
                             alignment: end;
-                            SmallButton { text: "Revogar"; kind: 2; clicked => { Admin.revoke(i.code); } }
+                            SmallButton { text: "Copiar link"; w: 100px; clicked => { Admin.copy-link(i.code); } }
+                            SmallButton { text: "Revogar"; kind: 2; w: 90px; clicked => { Admin.revoke(i.code); } }
                         }
                     }
                     if Admin.invites.length == 0 : Cell { height: 46px; text: "Nenhum convite ativo."; muted: true; }
                 }
+            }
 
-                // ----- logs -----
-                if Admin.tab == 4 : VerticalLayout {
-                    HorizontalLayout {
-                        height: 52px;
-                        spacing: 10px;
-                        padding-bottom: 12px;
-                        fa := TextField { placeholder: "Ação (ex.: login_fail)"; text <=> Admin.log-action; accepted => { Admin.search-logs(Admin.log-action, Admin.log-actor); } }
-                        fp := TextField { placeholder: "Pessoa"; text <=> Admin.log-actor; accepted => { Admin.search-logs(Admin.log-action, Admin.log-actor); } }
-                        Rectangle { width: 100px; Button { width: parent.width; text: "Filtrar"; clicked => { Admin.search-logs(Admin.log-action, Admin.log-actor); } } }
-                    }
-                    DataRow {
-                        header: true; height: 34px;
-                        Cell { head: true; text: "QUANDO"; width: 100px; }
-                        Cell { head: true; text: "QUEM"; width: 120px; }
-                        Cell { head: true; text: "AÇÃO"; width: 110px; }
-                        Cell { head: true; text: "ALVO"; width: 170px; }
-                        Cell { head: true; text: "DETALHE"; horizontal-stretch: 1; }
-                    }
-                    for l in Admin.logs : DataRow {
-                        Cell { text: l.time; muted: true; width: 100px; }
-                        Cell { text: l.actor; width: 120px; }
-                        Cell { text: l.action; width: 110px; }
-                        Cell { text: l.target; width: 170px; }
-                        Cell { text: l.detail; muted: true; horizontal-stretch: 1; }
-                    }
-                    if Admin.logs.length == 0 : Cell { height: 46px; text: "Nada registrado."; muted: true; }
-                    if Admin.more-logs : Rectangle {
-                        height: 60px;
-                        Button { width: 180px; text: "Carregar mais"; kind: 1; enabled: !Admin.busy; clicked => { Admin.more-logs-clicked(); } }
-                    }
+            // ----- logs -----
+            if Admin.tab == 4 : VerticalLayout {
+                HorizontalLayout {
+                    height: 52px;
+                    spacing: 10px;
+                    padding-bottom: 12px;
+                    TextField { placeholder: "Ação (ex.: login_fail)"; text <=> Admin.log-action; accepted => { Admin.search-logs(Admin.log-action, Admin.log-actor); } }
+                    TextField { placeholder: "Pessoa"; text <=> Admin.log-actor; accepted => { Admin.search-logs(Admin.log-action, Admin.log-actor); } }
+                    Rectangle { width: 100px; Button { width: parent.width; text: "Filtrar"; clicked => { Admin.search-logs(Admin.log-action, Admin.log-actor); } } }
+                }
+                DataRow {
+                    header: true; height: 34px;
+                    Cell { head: true; text: "QUANDO"; width: 100px; }
+                    Cell { head: true; text: "QUEM"; width: 120px; }
+                    Cell { head: true; text: "AÇÃO"; width: 110px; }
+                    Cell { head: true; text: "ALVO"; width: 170px; }
+                    Cell { head: true; text: "DETALHE"; horizontal-stretch: 1; }
+                }
+                for l in Admin.logs : DataRow {
+                    Cell { text: l.time; muted: true; width: 100px; }
+                    Cell { text: l.actor; width: 120px; }
+                    Cell { text: l.action; width: 110px; }
+                    Cell { text: l.target; width: 170px; }
+                    Cell { text: l.detail; muted: true; horizontal-stretch: 1; }
+                }
+                if Admin.logs.length == 0 : Cell { height: 46px; text: "Nada registrado."; muted: true; }
+                if Admin.more-logs : Rectangle {
+                    height: 60px;
+                    Button { width: 180px; text: "Carregar mais"; kind: 1; enabled: !Admin.busy; clicked => { Admin.more-logs-clicked(); } }
                 }
             }
         }
-        // fechar
+    }
+
+    // lista de cargos (abre ao clicar no cargo de alguem)
+    if Admin.role-menu-user != "" : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        TouchArea { clicked => { Admin.role-menu-user = ""; } }
         Rectangle {
-            x: parent.width - 60px; y: 20px; width: 36px; height: 36px; border-radius: 18px;
-            background: close-ta.has-hover ? Theme.bg-hover : transparent;
-            Icon { x: 9px; y: 9px; kind: 3; tint: Theme.text-normal; }
-            close-ta := TouchArea { clicked => { Admin.open = false; Admin.msg = ""; } }
+            x: Admin.role-menu-x - root.absolute-position.x;
+            y: Admin.role-menu-y - root.absolute-position.y;
+            width: 190px; height: 118px;
+            border-radius: 6px;
+            background: #111214;
+            TouchArea { }
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                RoleOption { label: "Dono"; key: "owner"; current: Admin.role-menu-current == "owner"; picked => { Admin.set-role(Admin.role-menu-user, "owner"); Admin.role-menu-user = ""; } }
+                RoleOption { label: "Admin"; key: "admin"; current: Admin.role-menu-current == "admin"; picked => { Admin.set-role(Admin.role-menu-user, "admin"); Admin.role-menu-user = ""; } }
+                RoleOption { label: "Membro"; key: "member"; current: Admin.role-menu-current == "member"; picked => { Admin.set-role(Admin.role-menu-user, "member"); Admin.role-menu-user = ""; } }
+            }
         }
     }
 
     if Admin.confirm != 0 : Modal {
-        x: 0; y: 0; width: parent.width; height: parent.height;
+        x: 0; y: 0; width: root.width; height: root.height;
         title: "Confirmar";
         dismiss => { Admin.confirm = 0; }
         Text { text: Admin.confirm-text; color: Theme.text-normal; font-size: 14px; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 10px;
-            Button {
-                text: "Cancelar"; kind: 1;
-                clicked => { Admin.confirm = 0; }
-            }
+            Button { text: "Cancelar"; kind: 1; clicked => { Admin.confirm = 0; } }
             Button {
                 text: "Confirmar"; kind: 2;
                 clicked => {

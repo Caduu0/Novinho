@@ -6,6 +6,7 @@ import { TextField } from "../components/text-field.slint";
 import { NavItem } from "../components/nav-item.slint";
 import { Switch } from "../components/switch.slint";
 import { Icon } from "../components/icon.slint";
+import { AdminPanel } from "admin.slint";
 
 component Label inherits Text {
     color: Theme.text-muted;
@@ -40,7 +41,10 @@ export component SettingsPage inherits Rectangle {
                 NavItem { label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
                 NavItem { label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
                 NavItem { label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
-                if Settings.is-staff : NavItem { label: "Administração"; selected: Settings.page == 4; clicked => { Settings.page = 4; Settings.msg = ""; } }
+                if Settings.is-staff : NavItem {
+                    label: "Administração"; selected: Settings.page == 4;
+                    clicked => { Settings.page = 4; Settings.msg = ""; Admin.msg = ""; Admin.new-link = ""; Admin.tab = 0; Admin.load(0); }
+                }
                 Rectangle { height: 14px; Rectangle { y: 6px; height: 1px; background: Theme.bg-active; } }
                 NavItem { label: "Sair"; danger: true; clicked => { Settings.logout(); } }
             }
@@ -50,7 +54,10 @@ export component SettingsPage inherits Rectangle {
             x: 260px;
             width: parent.width - 260px;
             property <length> column-w: min(660px, self.width - 100px);
-            Flickable {
+            if Settings.page == 4 && Settings.is-staff : AdminPanel {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+            }
+            if Settings.page != 4 : Flickable {
                 width: parent.width;
                 height: parent.height;
                 content-width: self.width;
@@ -107,12 +114,27 @@ export component SettingsPage inherits Rectangle {
                         Rectangle {
                             height: 64px; border-radius: 8px; background: Theme.bg-secondary;
                             Text { x: 16px; y: 12px; text: "Push-to-talk"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
-                            Text { x: 16px; y: 34px; text: "Só transmite enquanto você segura a tecla Ctrl direito."; color: Theme.text-muted; font-size: 13px; }
+                            Text { x: 16px; y: 34px; text: "Só transmite enquanto você segura a tecla escolhida abaixo."; color: Theme.text-muted; font-size: 13px; }
                             Switch { x: parent.width - 56px; y: 21px; checked <=> Settings.ptt; toggled(v) => { Settings.ptt-changed(v); } }
                         }
                         Rectangle {
                             height: 64px; border-radius: 8px; background: Theme.bg-secondary;
-                            Text { x: 16px; y: 12px; text: "Dispositivos de áudio e tecla do PTT"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text { x: 16px; y: 12px; text: "Tecla do push-to-talk"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
+                            Text {
+                                x: 16px; y: 34px;
+                                text: Settings.capturing ? "Aperte a nova tecla agora… (Esc cancela)" : "Atual: " + Settings.ptt-key-name;
+                                color: Settings.capturing ? Theme.yellow : Theme.text-muted; font-size: 13px;
+                            }
+                            Button {
+                                x: parent.width - 156px; y: 15px; width: 140px; height: 34px;
+                                text: Settings.capturing ? "Aguardando…" : "Alterar tecla"; kind: 1;
+                                enabled: !Settings.capturing;
+                                clicked => { Settings.capture-ptt-key(); }
+                            }
+                        }
+                        Rectangle {
+                            height: 64px; border-radius: 8px; background: Theme.bg-secondary;
+                            Text { x: 16px; y: 12px; text: "Dispositivos de áudio"; color: Theme.text-header; font-size: 15px; font-weight: 600; }
                             Text { x: 16px; y: 34px; text: "Usamos o microfone e a saída padrão do Windows (com cancelamento de eco e ruído)."; color: Theme.text-muted; font-size: 13px; }
                             SoonBadge { x: parent.width - 80px; y: 22px; }
                         }
@@ -138,20 +160,6 @@ export component SettingsPage inherits Rectangle {
                             Text { x: 16px; y: 34px; text: "Ainda não implementado."; color: Theme.text-muted; font-size: 13px; }
                             SoonBadge { x: parent.width - 80px; y: 22px; }
                         }
-                    }
-
-                    // ----- administracao (dono/admin) -----
-                    if Settings.page == 4 && Settings.is-staff : VerticalLayout {
-                        spacing: 14px;
-                        Text { text: "Administração"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
-                        Label { text: "CONVITE DE CONTA"; }
-                        Text { text: "Gera um código para alguém criar uma conta no Novinho."; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
-                        uses := TextField { text: "1"; placeholder: "Usos (1 a 100)"; }
-                        Button { width: 200px; text: "Gerar convite"; enabled: !Settings.busy; clicked => { Settings.generate-invite(uses.text.to-float() < 1 ? 1 : (uses.text.to-float() > 100 ? 100 : uses.text.to-float())); } }
-                        if Settings.invite-code != "" : TextField { text: Settings.invite-code; read-only: true; }
-                        Rectangle { height: 6px; }
-                        Label { text: "PAINEL"; }
-                        Button { width: 200px; text: "Abrir painel admin"; kind: 1; clicked => { Admin.msg = ""; Admin.tab = 0; Admin.open = true; Admin.load(0); } }
                     }
 
                     if Settings.msg != "" : Text {

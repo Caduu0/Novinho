@@ -12,7 +12,6 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow } from "state.slint";
 import { SettingsPage } from "screens/settings.slint";
-import { AdminPage } from "screens/admin.slint";
 
 export { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow }
 
@@ -252,7 +251,7 @@ export component MainWindow inherits Window {
                         Button {
                             x: 12px; y: 50px; width: parent.width - 24px; height: 28px;
                             kind: root.ptt ? 0 : 1;
-                            text: root.ptt ? "Push-to-talk ligado (Ctrl dir.)" : "Push-to-talk desligado";
+                            text: root.ptt ? "Push-to-talk ligado (" + Settings.ptt-key-name + ")" : "Push-to-talk desligado";
                             clicked => { root.ptt = !root.ptt; root.set-ptt(root.ptt); }
                         }
                     }
@@ -272,8 +271,30 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             x: parent.width - 106px; width: 104px; y: 10px; height: 32px;
-                            IconButton { kind: 0; slashed: root.muted; clicked => { root.muted = !root.muted; root.set-muted(root.muted); } }
-                            IconButton { kind: 1; slashed: root.deafened; clicked => { root.deafened = !root.deafened; root.set-deafened(root.deafened); } }
+                            // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
+                            IconButton {
+                                kind: 0; slashed: root.muted;
+                                clicked => {
+                                    if (root.deafened) {
+                                        root.deafened = false;
+                                        root.muted = false;
+                                        root.set-deafened(false);
+                                    } else {
+                                        root.muted = !root.muted;
+                                    }
+                                    root.set-muted(root.muted);
+                                }
+                            }
+                            // Fone: ensurdecer muta o mic junto; desensurdecer desmuta os dois.
+                            IconButton {
+                                kind: 1; slashed: root.deafened;
+                                clicked => {
+                                    root.deafened = !root.deafened;
+                                    root.muted = root.deafened;
+                                    root.set-deafened(root.deafened);
+                                    root.set-muted(root.muted);
+                                }
+                            }
                             IconButton { kind: 2; clicked => { Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
                         }
                     }
@@ -421,9 +442,6 @@ export component MainWindow inherits Window {
         }
     }
     if Settings.open : SettingsPage {
-        x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-    }
-    if Settings.open && Admin.open : AdminPage {
         x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
     }
 

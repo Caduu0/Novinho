@@ -227,6 +227,10 @@ pub struct InviteResp {
 /// O que a página/modal de convite mostra (público, sem login).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvitePreview {
+    /// "guild" (entrar num servidor) ou "account" (criar conta).
+    #[serde(default)]
+    pub kind: String,
+    /// Vazio para convite de conta.
     pub guild_name: String,
     pub members: i64,
 }

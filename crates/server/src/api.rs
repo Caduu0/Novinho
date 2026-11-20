@@ -461,11 +461,12 @@ async fn admin_revoke_invite(
 const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// Nome e nº de membros do servidor de um convite ainda válido.
-async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, i64)>> {
+async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, String, i64)>> {
     Ok(sqlx::query_as(
-        "SELECT g.name, (SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id) \
-         FROM invites i JOIN guilds g ON g.id = i.guild_id \
-         WHERE i.code = $1 AND i.kind = 'guild' AND i.uses_left > 0 \
+        "SELECT i.kind, COALESCE(g.name, ''), \
+                COALESCE((SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id), 0) \
+         FROM invites i LEFT JOIN guilds g ON g.id = i.guild_id \
+         WHERE i.code = $1 AND i.uses_left > 0 \
            AND (i.expires_at IS NULL OR i.expires_at > $2)",
     )
     .bind(code)
@@ -480,7 +481,7 @@ async fn invite_preview(
     Path(code): Path<String>,
 ) -> AppResult<Json<InvitePreview>> {
     match invite_info(&st, &code).await? {
-        Some((guild_name, members)) => Ok(Json(InvitePreview { guild_name, members })),
+        Some((kind, guild_name, members)) => Ok(Json(InvitePreview { kind, guild_name, members })),
         None => Err(AppError::NotFound),
     }
 }
@@ -507,18 +508,23 @@ async fn invite_page(
     State(st): State<AppState>,
     Path(code): Path<String>,
 ) -> AppResult<(StatusCode, Html<String>)> {
+    let safe_code = esc(&code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
     Ok(match invite_info(&st, &code).await? {
-        Some((name, members)) => (
-            StatusCode::OK,
-            html_page(&format!(
-                "<p>Você foi convidado para</p><h1>{}</h1><p>{} membro(s)</p>\
-                 <a class=\"b\" href=\"novinho://invite/{}\">Abrir no Novinho</a>\
-                 <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>",
-                esc(&name),
-                members,
-                esc(&code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()),
-            )),
-        ),
+        Some((kind, name, members)) => {
+            let (intro, title, extra, button) = if kind == "account" {
+                ("Você foi convidado para o", "Novinho".to_string(), String::new(), "Criar minha conta")
+            } else {
+                ("Você foi convidado para", esc(&name), format!("<p>{members} membro(s)</p>"), "Abrir no Novinho")
+            };
+            (
+                StatusCode::OK,
+                html_page(&format!(
+                    "<p>{intro}</p><h1>{title}</h1>{extra}\
+                     <a class=\"b\" href=\"novinho://invite/{safe_code}\">{button}</a>\
+                     <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>",
+                )),
+            )
+        }
         None => (
             StatusCode::NOT_FOUND,
             html_page("<h1>Convite inválido</h1><p>Este convite expirou, acabou os usos ou não existe.</p>"),

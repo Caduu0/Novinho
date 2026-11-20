@@ -17,26 +17,8 @@ use livekit::{
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
-/// Tecla de push-to-talk (Ctrl direito). Configurável na fase 4.
-pub const PTT_VK: i32 = 0xA3; // VK_RCONTROL
-
-#[cfg(windows)]
-extern "system" {
-    fn GetAsyncKeyState(vk: i32) -> i16;
-}
-
-/// Estado global da tecla, funciona com o jogo em foco (sem hook, sem injeção).
-fn key_down(vk: i32) -> bool {
-    #[cfg(windows)]
-    unsafe {
-        GetAsyncKeyState(vk) < 0
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = vk;
-        false
-    }
-}
+pub mod keys;
+use keys::{key_down, DEFAULT_PTT_VK};
 
 #[derive(Debug)]
 pub enum VoiceCmd {
@@ -48,6 +30,8 @@ pub enum VoiceCmd {
     SetDeafened(bool),
     /// Push-to-talk: só transmite enquanto a tecla estiver apertada.
     SetPtt(bool),
+    /// Tecla do push-to-talk (código virtual de tecla do Windows).
+    SetPttKey(i32),
 }
 
 #[derive(Debug, Clone)]
@@ -112,6 +96,7 @@ struct Engine {
     muted: bool,
     deafened: bool,
     ptt: bool,
+    ptt_vk: i32,
     ptt_down: bool,
     /// Último estado aplicado à track (evita chamadas repetidas).
     applied_mute: Option<bool>,
@@ -125,6 +110,7 @@ impl Engine {
             muted: false,
             deafened: false,
             ptt: false,
+            ptt_vk: DEFAULT_PTT_VK,
             ptt_down: false,
             applied_mute: None,
         }
@@ -155,7 +141,7 @@ impl Engine {
                     None => self.leave().await,
                 },
                 _ = async { if need_tick { tick.tick().await; } else { std::future::pending::<()>().await } } => {
-                    let down = key_down(PTT_VK);
+                    let down = key_down(self.ptt_vk);
                     if down != self.ptt_down {
                         self.ptt_down = down;
                         self.apply_mute();
@@ -168,7 +154,9 @@ impl Engine {
     async fn on_cmd(&mut self, cmd: VoiceCmd) {
         match cmd {
             VoiceCmd::Join { url, token } => {
-                self.leave().await;
+                // Trocar de canal: fecha a sala antiga SEM emitir `Left`. Senão a UI avisaria o
+                // servidor "saí da voz" depois de ele já ter registrado o canal novo.
+                self.close_session().await;
                 if let Err(e) = self.join(&url, &token).await {
                     self.emit(VoiceEvent::Error(e));
                 }
@@ -184,6 +172,11 @@ impl Engine {
             }
             VoiceCmd::SetPtt(p) => {
                 self.ptt = p;
+                self.ptt_down = false;
+                self.apply_mute();
+            }
+            VoiceCmd::SetPttKey(vk) => {
+                self.ptt_vk = vk;
                 self.ptt_down = false;
                 self.apply_mute();
             }
@@ -226,10 +219,20 @@ impl Engine {
         Ok(())
     }
 
+    /// Fecha a sessão atual, se houver. Devolve se havia uma.
+    async fn close_session(&mut self) -> bool {
+        match self.session.take() {
+            Some(s) => {
+                let _ = s.audio.stop_recording();
+                let _ = s.room.close().await;
+                true
+            }
+            None => false,
+        }
+    }
+
     async fn leave(&mut self) {
-        if let Some(s) = self.session.take() {
-            let _ = s.audio.stop_recording();
-            let _ = s.room.close().await;
+        if self.close_session().await {
             self.emit(VoiceEvent::Left);
         }
     }

@@ -3546,12 +3546,14 @@ dependencies = [
 name = "novinho-client-ui"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "chrono",
  "novinho-client-core",
  "novinho-client-voice",
  "novinho-proto",
  "slint",
  "slint-build",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

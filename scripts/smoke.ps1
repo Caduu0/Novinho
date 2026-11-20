@@ -177,7 +177,11 @@ $pi = Call POST "/guilds/$($g.id)/invites" @{ uses = 2 } $a.token
 $pv = Call GET "/invites/$($pi.code)/preview"
 if ($pv.guild_name -ne "Amigos" -or $pv.members -lt 2) { throw "preview errado: $($pv | ConvertTo-Json -Compress)" }
 Expect-Fail 404 { Call GET "/invites/naoexiste/preview" }
-Expect-Fail 404 { Call GET "/invites/$($ai.code)/preview" }   # convite de conta nao aparece
+$ai4 = Call POST /admin/invites @{ uses = 2 } $a.token
+$apv = Call GET "/invites/$($ai4.code)/preview"                # convite de conta: link tambem
+if ($apv.kind -ne "account" -or $apv.guild_name -ne "") { throw "preview do convite de conta errado" }
+if ((Invoke-WebRequest -UseBasicParsing "$Base/invite/$($ai4.code)").Content -notmatch "Criar minha conta") { throw "pagina do convite de conta" }
+if ($pv.kind -ne "guild") { throw "kind do convite de servidor" }
 $html = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($pi.code)").Content
 if ($html -notmatch "Amigos" -or $html -notmatch "novinho://invite/$($pi.code)") { throw "pagina do convite sem nome/botao" }
 Expect-Fail 404 { Invoke-WebRequest -UseBasicParsing "$Base/invite/naoexiste" }

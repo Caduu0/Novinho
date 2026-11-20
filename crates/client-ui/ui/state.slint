@@ -1,12 +1,12 @@
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
-export struct AdminMember { username: string, name: string, role: string, can-remove: bool, can-promote: bool, can-demote: bool }
+// role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
+export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool }
 export struct AdminGuildRow { id: string, name: string, owner: string, members: string, can-delete: bool }
 export struct AdminInviteRow { code: string, by: string, uses: string }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string }
 
 export global Admin {
-    in-out property <bool> open: false;
     // 0 visao geral, 1 membros, 2 servidores, 3 convites, 4 logs
     in-out property <int> tab: 0;
     in-out property <bool> busy: false;
@@ -32,8 +32,19 @@ export global Admin {
     in-out property <string> confirm-text;
     in-out property <string> confirm-arg;
 
+    // menu de escolha de cargo (aberto ao clicar no cargo de alguém)
+    in-out property <string> role-menu-user;
+    in-out property <string> role-menu-current;
+    in-out property <length> role-menu-x: 0px;
+    in-out property <length> role-menu-y: 0px;
+
+    // link do convite de conta recém-gerado
+    in-out property <string> new-link;
+
     callback load(int);
-    callback set-role(string, bool);
+    callback set-role(string, string);
+    callback create-invite(string);
+    callback copy-link(string);
     callback remove-user(string);
     callback delete-guild(string);
     callback revoke(string);
@@ -57,12 +68,14 @@ export global Settings {
     in property <bool> is-staff: false;
 
     in-out property <bool> ptt: false;
-    in-out property <string> invite-code;
+    in-out property <string> ptt-key-name: "Ctrl direito";
+    // true enquanto espera o usuário apertar a nova tecla do push-to-talk
+    in-out property <bool> capturing: false;
 
+    callback capture-ptt-key();
     callback save-name(string);
     callback change-password(string, string);
     callback delete-account(string);
-    callback generate-invite(int);
     callback ptt-changed(bool);
     callback logout();
 }

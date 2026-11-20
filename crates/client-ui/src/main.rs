@@ -14,11 +14,13 @@ use std::{
 use novinho_client_core::{
     clear_session,
     invite::{invite_link, parse_invite_link},
-    load_session, save_session, spawn_gateway,
+    load_session,
+    prefs::{load_prefs, save_prefs, Prefs},
+    save_session, spawn_gateway,
     view::{avatar_color, group_members, initials},
     Api, GatewayMsg, SavedSession,
 };
-use novinho_client_voice::{VoiceCmd, VoiceEvent, VoiceHandle};
+use novinho_client_voice::{keys, VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
     AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Role, User,
     VoiceState,
@@ -66,6 +68,8 @@ struct Ctx {
     pending: Arc<Mutex<Option<String>>>,
     /// Código do convite que o modal "Aceitar convite" está mostrando agora.
     offered: Arc<Mutex<Option<String>>>,
+    /// Preferências locais (push-to-talk e sua tecla).
+    prefs: Arc<Mutex<Prefs>>,
 }
 
 fn rgb(c: u32) -> slint::Color {
@@ -109,6 +113,7 @@ impl Ctx {
                             // Aplica o que o usuário já tinha marcado no rodapé.
                             me2.voice_send(VoiceCmd::SetMuted(w.get_muted()));
                             me2.voice_send(VoiceCmd::SetDeafened(w.get_deafened()));
+                            me2.voice_send(VoiceCmd::SetPttKey(me2.prefs.lock().unwrap().ptt_vk));
                             me2.voice_send(VoiceCmd::SetPtt(w.get_ptt()));
                         });
                     }
@@ -158,13 +163,43 @@ impl Ctx {
         }
     }
 
+    /// Liga/desliga o push-to-talk: guarda na preferência e avisa o motor de voz.
+    fn set_ptt_pref(&self, on: bool) {
+        {
+            let mut p = self.prefs.lock().unwrap();
+            p.ptt = on;
+            save_prefs(&p);
+        }
+        self.voice_send(VoiceCmd::SetPtt(on));
+    }
+
     /// Link de convite recebido: traz a janela à frente e, se logado, mostra o modal.
     fn offer_invite(&self, code: String) {
-        *self.pending.lock().unwrap() = Some(code);
         let _ = self.ui.upgrade_in_event_loop(|w| win::focus(w.window()));
         if self.api().is_some() {
+            *self.pending.lock().unwrap() = Some(code);
             self.show_pending();
+            return;
         }
+        // Sem login: convite de CONTA abre o cadastro já preenchido; de servidor espera o login.
+        let c = self.clone();
+        thread::spawn(move || {
+            let (tx, rx) = mpsc::channel();
+            let _ = c.ui.upgrade_in_event_loop(move |w| {
+                let _ = tx.send(w.get_server_url().to_string());
+            });
+            let base = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| DEFAULT_SERVER.into());
+            match Api::new(&base, None).invite_preview(&code) {
+                Ok(p) if p.kind == "account" => {
+                    let _ = c.ui.upgrade_in_event_loop(move |w| {
+                        w.set_register_mode(true);
+                        w.set_invite_text(code.into());
+                        w.set_error("".into());
+                    });
+                }
+                _ => *c.pending.lock().unwrap() = Some(code),
+            }
+        });
     }
 
     /// Busca o preview do convite pendente e abre o modal "Aceitar convite".
@@ -176,6 +211,9 @@ impl Ctx {
         };
         let c = self.clone();
         thread::spawn(move || match api.invite_preview(&code) {
+            Ok(p) if p.kind == "account" => {
+                c.set_status("Esse link é para criar uma conta, e você já tem uma.");
+            }
             Ok(p) => {
                 *c.offered.lock().unwrap() = Some(code);
                 let _ = c.ui.upgrade_in_event_loop(move |w| {
@@ -620,7 +658,13 @@ fn main() -> Result<(), slint::PlatformError> {
         voice: Arc::new(Mutex::new(None)),
         pending: Arc::new(Mutex::new(initial_invite)),
         offered: Arc::new(Mutex::new(None)),
+        prefs: Arc::new(Mutex::new(load_prefs())),
     };
+    {
+        let p = ctx.prefs.lock().unwrap().clone();
+        window.set_ptt(p.ptt);
+        window.global::<Settings>().set_ptt_key_name(keys::vk_name(p.ptt_vk).into());
+    }
     // Links `novinho://invite/…` abertos com o app já rodando chegam pelo pipe.
     {
         let c = ctx.clone();
@@ -653,6 +697,10 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     } else {
         window.set_server_url(DEFAULT_SERVER.into());
+        // Aberto por um link de convite sem estar logado: convite de conta abre o cadastro.
+        if let Some(code) = parse_invite_link(&arg) {
+            ctx.offer_invite(code);
+        }
     }
 
     {
@@ -861,7 +909,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let c = ctx.clone();
         window.on_set_deafened(move |d| c.voice_send(VoiceCmd::SetDeafened(d)));
         let c = ctx.clone();
-        window.on_set_ptt(move |p| c.voice_send(VoiceCmd::SetPtt(p)));
+        window.on_set_ptt(move |p| c.set_ptt_pref(p));
         let c = ctx.clone();
         window.on_leave_voice(move || c.voice_send(VoiceCmd::Leave));
     }
@@ -888,8 +936,7 @@ impl Ctx {
             let s = w.global::<Settings>();
             s.set_open(false);
             s.set_msg("".into());
-            s.set_invite_code("".into());
-            w.global::<Admin>().set_open(false);
+            s.set_page(0);
         }
     }
 
@@ -923,7 +970,31 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         s.on_logout(move || c.logout());
         let c = ctx.clone();
-        s.on_ptt_changed(move |p| c.voice_send(VoiceCmd::SetPtt(p)));
+        s.on_ptt_changed(move |p| c.set_ptt_pref(p));
+    }
+    {
+        let c = ctx.clone();
+        s.on_capture_ptt_key(move || {
+            let c = c.clone();
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_capturing(true));
+            thread::spawn(move || {
+                // Esc ou 8 s sem tecla = cancela e mantém a atual.
+                if let Some(vk) = keys::wait_for_key(Duration::from_secs(8)) {
+                    {
+                        let mut p = c.prefs.lock().unwrap();
+                        p.ptt_vk = vk;
+                        save_prefs(&p);
+                    }
+                    c.voice_send(VoiceCmd::SetPttKey(vk));
+                }
+                let name = keys::vk_name(c.prefs.lock().unwrap().ptt_vk);
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let s = w.global::<Settings>();
+                    s.set_capturing(false);
+                    s.set_ptt_key_name(name.into());
+                });
+            });
+        });
     }
     {
         let c = ctx.clone();
@@ -971,21 +1042,6 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                 Ok(()) => {
                     let c2 = c.clone();
                     let _ = c.ui.upgrade_in_event_loop(move |_| c2.logout());
-                }
-                Err(e) => c.settings_result(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        s.on_generate_invite(move |uses| {
-            c.settings_task(move |c, api| match api.create_account_invite_n(uses.clamp(1, 100)) {
-                Ok(i) => {
-                    let _ = c.ui.upgrade_in_event_loop(move |w| {
-                        let s = w.global::<Settings>();
-                        s.set_busy(false);
-                        s.set_invite_code(i.code.into());
-                    });
                 }
                 Err(e) => c.settings_result(false, e),
             });
@@ -1071,11 +1127,14 @@ impl Ctx {
                             let other = Some(u.id) != my_id && u.role != Role::Owner;
                             AdminMember {
                                 username: u.username.clone().into(),
+                                initials: initials(&u.display_name).into(),
+                                tint: rgb(avatar_color(u.id)),
                                 name: u.display_name.into(),
                                 role: role_label(u.role).into(),
+                                role_key: u.role.as_str().into(),
+                                // Só o dono muda cargos (inclusive de outros donos).
+                                can_edit_role: me == Role::Owner,
                                 can_remove: other && me.can_manage(u.role),
-                                can_promote: other && me == Role::Owner && u.role == Role::Member,
-                                can_demote: other && me == Role::Owner && u.role == Role::Admin,
                             }
                         })
                         .collect();
@@ -1166,18 +1225,58 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     }
     {
         let c = ctx.clone();
-        a.on_set_role(move |username, promote| {
+        a.on_set_role(move |username, role| {
             let username = username.to_string();
-            c.admin_task(move |c, api| {
-                let role = if promote { Role::Admin } else { Role::Member };
-                match api.set_role(&username, role) {
-                    Ok(_) => {
-                        c.admin_load(&api, 1);
-                        c.admin_msg(true, "Cargo atualizado.");
+            let role = Role::parse(&role);
+            c.admin_task(move |c, api| match api.set_role(&username, role) {
+                Ok(u) => {
+                    // Se mudei o meu próprio cargo, a tela precisa refletir (ex.: perdi o acesso).
+                    let mine = {
+                        let mut s = c.st.lock().unwrap();
+                        match s.user.as_mut() {
+                            Some(me) if me.id == u.id => {
+                                me.role = u.role;
+                                true
+                            }
+                            _ => false,
+                        }
+                    };
+                    if mine {
+                        c.push_sidebar();
+                        if !u.role.can_invite_accounts() {
+                            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_page(0));
+                            return;
+                        }
                     }
-                    Err(e) => c.admin_msg(false, e),
+                    c.admin_load(&api, 1);
+                    c.admin_msg(true, "Cargo atualizado.");
                 }
+                Err(e) => c.admin_msg(false, e),
             });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_create_invite(move |uses| {
+            let uses = uses.trim().parse::<i32>().unwrap_or(1).clamp(1, 100);
+            c.admin_task(move |c, api| match api.create_account_invite_n(uses) {
+                Ok(i) => {
+                    let link = invite_link(&api.base, &i.code);
+                    let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_new_link(link.into()));
+                    c.admin_load(&api, 3);
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_copy_link(move |code| {
+            let Some(api) = c.api() else { return };
+            let link = invite_link(&api.base, &code);
+            let ok = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link)).is_ok();
+            c.admin_msg(ok, if ok { "Link copiado." } else { "Não consegui copiar." });
         });
     }
     {
