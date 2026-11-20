@@ -160,6 +160,9 @@ pub struct RegisterReq {
     pub password: String,
     /// Código de convite (obrigatório: contas só por convite).
     pub invite: String,
+    /// E-mail da conta (obrigatório; único). Convite único exige o e-mail dele.
+    #[serde(default)]
+    pub email: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,8 +197,17 @@ pub struct SendMessageReq {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateInviteReq {
-    /// Quantos usos (padrão 1).
+    /// Quantos usos (padrão 1). Ignorado em convite único (sempre 1).
     pub uses: Option<i32>,
+    /// Convite de conta único: só serve para este e-mail.
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Validade em dias do convite único (1..=365, padrão 7).
+    #[serde(default)]
+    pub days: Option<i32>,
+    /// Mandar o convite por e-mail (precisa de SMTP).
+    #[serde(default)]
+    pub send: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -222,6 +234,9 @@ pub struct DeleteMeReq {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InviteResp {
     pub code: String,
+    /// true se o e-mail foi enviado.
+    #[serde(default)]
+    pub emailed: bool,
 }
 
 /// O que a página/modal de convite mostra (público, sem login).
@@ -233,6 +248,9 @@ pub struct InvitePreview {
     /// Vazio para convite de conta.
     pub guild_name: String,
     pub members: i64,
+    /// Convite único de conta: e-mail ao qual ele está preso.
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -267,6 +285,49 @@ pub struct AdminInvite {
     pub created_by_name: String,
     pub uses_left: i32,
     pub created_at: i64,
+    /// Convite único: e-mail do destinatário (`None` = universal).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// Unix ms; `None` = não expira.
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+/// Conta como o painel admin vê (inclui e-mail).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminUser {
+    pub user: User,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminUpdateUserReq {
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmailResp {
+    pub email: Option<String>,
+}
+
+/// O que o servidor oferece (público): hoje, só se há SMTP.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthConfig {
+    pub smtp: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForgotReq {
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResetReq {
+    pub token: String,
+    pub password: String,
 }
 
 /// Linha do registro de auditoria (painel admin).

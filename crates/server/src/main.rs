@@ -3,6 +3,7 @@ mod app;
 mod audit;
 mod auth;
 mod gateway;
+mod mail;
 mod presence;
 
 use std::sync::Arc;
@@ -53,8 +54,18 @@ async fn main() {
             None
         }
     };
+    let mailer = mail::Mailer::from_env().map(Arc::new);
+    if mailer.is_none() {
+        eprintln!("SMTP não configurado: sem envio de e-mail (convite só por link; sem 'esqueci a senha')");
+    }
+    let public_url = std::env::var("PUBLIC_URL")
+        .unwrap_or_else(|_| format!("http://{}", addr.replace("0.0.0.0", "127.0.0.1")))
+        .trim_end_matches('/')
+        .to_string();
     let state = AppState {
         livekit,
+        mailer,
+        public_url,
         db,
         ids: Arc::new(Ids::default()),
         bus,

@@ -18,6 +18,11 @@ pub fn router() -> Router<AppState> {
         .route("/health", get(health))
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
+        .route("/auth/config", get(auth_config))
+        .route("/auth/forgot", post(forgot))
+        .route("/auth/reset", post(reset_password))
+        .route("/reset/{token}", get(reset_page))
+        .route("/me/email", get(my_email))
         // Convites de CONTA: só admins do Novinho.
         .route("/admin/invites", get(admin_invites).post(create_account_invite))
         .route("/admin/logs", get(list_logs))
@@ -26,7 +31,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/guilds/{id}", axum::routing::delete(admin_delete_guild))
         .route("/admin/invites/{code}", axum::routing::delete(admin_revoke_invite))
         .route("/admin/users", get(list_users))
-        .route("/admin/users/{username}", axum::routing::delete(delete_user))
+        .route("/admin/users/{username}", axum::routing::delete(delete_user).patch(admin_update_user))
         .route("/admin/users/{username}/role", put(set_role))
         // Cada um gerencia a si mesmo.
         .route("/me", get(me).patch(update_me).delete(delete_me))
@@ -103,7 +108,134 @@ fn valid_name(s: &str) -> bool {
     !t.is_empty() && t.chars().count() <= 64
 }
 
+/// E-mail em minúsculas, ou `None` se não parece um endereço.
+fn normalize_email(s: &str) -> Option<String> {
+    let t = s.trim().to_lowercase();
+    let (local, domain) = t.split_once('@')?;
+    let bad = |c: char| c.is_whitespace() || c.is_control() || "<>,;\"'()\\@".contains(c);
+    if t.len() > 254
+        || local.is_empty()
+        || local.len() > 64
+        || domain.len() < 3
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || t.chars().any(|c| c != '@' && bad(c))
+        || domain.contains('@')
+    {
+        return None;
+    }
+    Some(t)
+}
+
+fn unique_conflict(e: &dyn sqlx::error::DatabaseError) -> AppError {
+    match e.constraint() {
+        Some(c) if c.contains("email") => AppError::Conflict("e-mail já cadastrado"),
+        _ => AppError::Conflict("usuário já existe"),
+    }
+}
+
 // ---------- auth ----------
+
+/// Público: o app só mostra "Enviar por e-mail" e "Esqueci a senha" se o servidor tem SMTP.
+async fn auth_config(State(st): State<AppState>) -> Json<AuthConfig> {
+    Json(AuthConfig { smtp: st.mailer.is_some() })
+}
+
+/// Pede link de redefinição. A resposta é sempre a mesma, exista ou não a conta.
+async fn forgot(State(st): State<AppState>, Json(req): Json<ForgotReq>) -> AppResult<Json<Health>> {
+    let Some(mailer) = st.mailer.clone() else {
+        return Err(AppError::Unavailable("recuperação por e-mail indisponível neste servidor"));
+    };
+    if let Some(email) = normalize_email(&req.email) {
+        let row: Option<(Id, String)> =
+            sqlx::query_as("SELECT id, username FROM users WHERE lower(email) = $1")
+                .bind(&email)
+                .fetch_optional(&st.db)
+                .await?;
+        if let Some((uid, uname)) = row {
+            let now = now_ms();
+            let recent: Option<(i32,)> =
+                sqlx::query_as("SELECT 1 FROM password_resets WHERE user_id = $1 AND created_at > $2")
+                    .bind(uid)
+                    .bind(now - 60_000)
+                    .fetch_optional(&st.db)
+                    .await?;
+            if recent.is_none() {
+                let token = auth::new_token();
+                let mut tx = st.db.begin().await?;
+                sqlx::query("DELETE FROM password_resets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES ($1,$2,$3,$4)")
+                    .bind(auth::token_hash(&token))
+                    .bind(uid)
+                    .bind(now)
+                    .bind(now + 60 * 60 * 1000)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                let body = format!(
+                    "Olá, {uname}!\n\nRecebemos um pedido para redefinir a senha da sua conta no Novinho.\n\
+                     Abra o link (vale por 1 hora e só funciona uma vez):\n{}/reset/{token}\n\n\
+                     Se não foi você, ignore este e-mail.",
+                    st.public_url
+                );
+                // Em segundo plano, para a resposta não revelar se a conta existe.
+                tokio::spawn(async move {
+                    if let Err(e) = mailer.send(&email, "Redefinir senha do Novinho", body).await {
+                        eprintln!("falha ao enviar e-mail de redefinição: {e}");
+                    }
+                });
+                audit::record(&st, None, "password_reset_request", &uname, "").await;
+            }
+        }
+    }
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+async fn reset_password(State(st): State<AppState>, Json(req): Json<ResetReq>) -> AppResult<Json<Health>> {
+    if req.password.chars().count() < 8 || req.password.len() > 256 {
+        return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
+    }
+    let hash = auth::hash_password(req.password).await?;
+    let mut tx = st.db.begin().await?;
+    let row: Option<(Id,)> =
+        sqlx::query_as("DELETE FROM password_resets WHERE token_hash = $1 AND expires_at > $2 RETURNING user_id")
+            .bind(auth::token_hash(&req.token))
+            .bind(now_ms())
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((uid,)) = row else {
+        return Err(AppError::BadRequest("link inválido ou expirado"));
+    };
+    let (uname,): (String,) = sqlx::query_as("UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username")
+        .bind(uid)
+        .bind(hash)
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM password_resets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
+    tx.commit().await?;
+    audit::record(&st, None, "password_reset", &uname, "por e-mail").await;
+    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+/// Página aberta pelo link do e-mail (define a nova senha).
+async fn reset_page(Path(token): Path<String>) -> Html<String> {
+    let t = esc(&token.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
+    let inp = "style=\"display:block;width:100%;box-sizing:border-box;margin:14px 0 0;padding:10px;border-radius:4px;\
+               border:0;background:#1e1f22;color:#dbdee1;font-size:15px\"";
+    let btn = "style=\"margin-top:14px;padding:10px 20px;border:0;border-radius:4px;background:#5865f2;color:#fff;\
+               font-weight:600;font-size:15px;cursor:pointer\"";
+    html_page(&format!(
+        "<h1>Nova senha</h1><p>Escolha uma senha nova (mínimo 8 caracteres).</p>\
+         <form id=\"f\" data-t=\"{t}\"><input {inp} type=\"password\" id=\"p\" minlength=\"8\" \
+         placeholder=\"Nova senha\" required><button {btn}>Salvar</button></form><p id=\"m\"></p>\
+         <script>f.onsubmit=async e=>{{e.preventDefault();const r=await fetch('/auth/reset',{{method:'POST',\
+         headers:{{'content-type':'application/json'}},body:JSON.stringify({{token:f.dataset.t,password:p.value}})}});\
+         if(r.ok){{m.textContent='Senha alterada! Já pode entrar no Novinho.';f.remove()}}\
+         else{{m.textContent=(await r.json()).error||'Erro'}}}}</script>"
+    ))
+}
 
 async fn register(
     State(st): State<AppState>,
@@ -112,6 +244,9 @@ async fn register(
     if !valid_username(&req.username) {
         return Err(AppError::BadRequest("usuário inválido (2-32, letras/números/_/.)"));
     }
+    let Some(email) = normalize_email(&req.email) else {
+        return Err(AppError::BadRequest("e-mail inválido"));
+    };
     if req.password.chars().count() < 8 || req.password.len() > 256 {
         return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
     }
@@ -119,33 +254,43 @@ async fn register(
     let id = st.ids.next();
     let mut tx = st.db.begin().await?;
 
-    // Só convite de conta (emitido por admin) cria conta.
-    let inv: Option<(String,)> = sqlx::query_as(
+    // Só convite de conta (emitido por admin) cria conta. Convite único (com e-mail)
+    // só vale para aquele e-mail e expira; o universal não expira e tem N usos.
+    let inv: Option<(Option<String>,)> = sqlx::query_as(
         "UPDATE invites SET uses_left = uses_left - 1 \
-         WHERE code = $1 AND uses_left > 0 AND kind = 'account' RETURNING code",
+         WHERE code = $1 AND uses_left > 0 AND kind = 'account' \
+           AND (expires_at IS NULL OR expires_at > $2) RETURNING email",
     )
     .bind(&req.invite)
+    .bind(now_ms())
     .fetch_optional(&mut *tx)
     .await?;
-    if inv.is_none() {
-        return Err(AppError::BadRequest("convite inválido ou esgotado"));
+    let Some((inv_email,)) = inv else {
+        return Err(AppError::BadRequest("convite inválido, expirado ou esgotado"));
+    };
+    if let Some(ie) = inv_email {
+        if ie.to_lowercase() != email {
+            // Sai sem commit: o uso do convite volta.
+            return Err(AppError::BadRequest("este convite é para outro e-mail"));
+        }
     }
 
     // O primeiro usuário do sistema (convite inicial) vira DONO; os demais, membros.
     let ins = sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, created_at, role) \
+        "INSERT INTO users (id, username, display_name, password_hash, created_at, role, email) \
          VALUES ($1, $2, $2, $3, $4, \
-                 CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'owner' ELSE 'member' END)",
+                 CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'owner' ELSE 'member' END, $5)",
     )
     .bind(id)
     .bind(&req.username)
     .bind(&hash)
     .bind(now_ms())
+    .bind(&email)
     .execute(&mut *tx)
     .await;
     if let Err(sqlx::Error::Database(e)) = &ins {
         if e.is_unique_violation() {
-            return Err(AppError::Conflict("usuário já existe"));
+            return Err(unique_conflict(e.as_ref()));
         }
     }
     ins?;
@@ -298,19 +443,84 @@ async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
 }
 
 /// Lista contas: dono e admin veem todas (precisam delas para gerenciar).
-async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<User>>> {
+async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
     if !u.role.can_invite_accounts() {
         return Err(AppError::Forbidden);
     }
-    let rows: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT id, username, display_name, role FROM users ORDER BY id")
+    let rows: Vec<(i64, String, String, String, Option<String>)> =
+        sqlx::query_as("SELECT id, username, display_name, role, email FROM users ORDER BY id")
             .fetch_all(&st.db)
             .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role), avatar: None })
+            .map(|(id, username, display_name, role, email)| AdminUser {
+                user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
+                email,
+            })
             .collect(),
     ))
+}
+
+async fn my_email(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<EmailResp>> {
+    let (email,): (Option<String>,) = sqlx::query_as("SELECT email FROM users WHERE id = $1")
+        .bind(u.id)
+        .fetch_one(&st.db)
+        .await?;
+    Ok(Json(EmailResp { email }))
+}
+
+/// Só o painel admin muda nome de usuário e e-mail. Dono: qualquer conta; admin: membros (e a si).
+async fn admin_update_user(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(username): Path<String>,
+    Json(req): Json<AdminUpdateUserReq>,
+) -> AppResult<Json<AdminUser>> {
+    require_staff(&u)?;
+    let target = find_user(&st, &username).await?;
+    if target.id != u.id && !u.role.can_manage(target.role) {
+        return Err(AppError::Forbidden);
+    }
+    let new_name = match req.username.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) if valid_username(n) => Some(n.to_string()),
+        Some(_) => return Err(AppError::BadRequest("usuário inválido (2-32, letras/números/_/.)")),
+        None => None,
+    };
+    let new_email = match req.email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => Some(normalize_email(e).ok_or(AppError::BadRequest("e-mail inválido"))?),
+        None => None,
+    };
+    if new_name.is_none() && new_email.is_none() {
+        return Err(AppError::BadRequest("nada para alterar"));
+    }
+    // O nome de exibição acompanha o usuário enquanto for igual a ele.
+    let res = sqlx::query(
+        "UPDATE users SET \
+           display_name = CASE WHEN $2::text IS NOT NULL AND display_name = username THEN $2 ELSE display_name END, \
+           username = COALESCE($2, username), email = COALESCE($3, email) WHERE id = $1",
+    )
+    .bind(target.id)
+    .bind(&new_name)
+    .bind(&new_email)
+    .execute(&st.db)
+    .await;
+    if let Err(sqlx::Error::Database(e)) = &res {
+        if e.is_unique_violation() {
+            return Err(unique_conflict(e.as_ref()));
+        }
+    }
+    res?;
+    let row: (i64, String, String, String, Option<String>) =
+        sqlx::query_as("SELECT id, username, display_name, role, email FROM users WHERE id = $1")
+            .bind(target.id)
+            .fetch_one(&st.db)
+            .await?;
+    let out = AdminUser {
+        user: User { id: row.0, username: row.1, display_name: row.2, role: Role::parse(&row.3), avatar: None },
+        email: row.4,
+    };
+    audit::record(&st, Some(&u), "user_update", &target.username, &format!("{} {}", out.user.username, out.email.clone().unwrap_or_default())).await;
+    Ok(Json(out))
 }
 
 /// Remove a conta de outra pessoa. Dono: qualquer uma. Admin: só membros.
@@ -421,18 +631,24 @@ async fn admin_delete_guild(
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
     require_staff(&u)?;
-    let rows: Vec<(String, Option<String>, i32, i64)> = sqlx::query_as(
-        "SELECT i.code, c.username, i.uses_left, i.created_at FROM invites i          LEFT JOIN users c ON c.id = i.created_by          WHERE i.kind = 'account' AND i.uses_left > 0 ORDER BY i.created_at DESC",
+    let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>)> = sqlx::query_as(
+        "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at FROM invites i \
+         LEFT JOIN users c ON c.id = i.created_by \
+         WHERE i.kind = 'account' AND i.uses_left > 0 AND (i.expires_at IS NULL OR i.expires_at > $1) \
+         ORDER BY i.created_at DESC",
     )
+    .bind(now_ms())
     .fetch_all(&st.db)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(code, by, uses_left, created_at)| AdminInvite {
+            .map(|(code, by, uses_left, created_at, email, expires_at)| AdminInvite {
                 code,
                 created_by_name: by.unwrap_or_else(|| "removido".into()),
                 uses_left,
                 created_at,
+                email,
+                expires_at,
             })
             .collect(),
     ))
@@ -461,10 +677,10 @@ async fn admin_revoke_invite(
 const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 /// Nome e nº de membros do servidor de um convite ainda válido.
-async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, String, i64)>> {
+async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, String, i64, Option<String>)>> {
     Ok(sqlx::query_as(
         "SELECT i.kind, COALESCE(g.name, ''), \
-                COALESCE((SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id), 0) \
+                COALESCE((SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id), 0), i.email \
          FROM invites i LEFT JOIN guilds g ON g.id = i.guild_id \
          WHERE i.code = $1 AND i.uses_left > 0 \
            AND (i.expires_at IS NULL OR i.expires_at > $2)",
@@ -481,7 +697,7 @@ async fn invite_preview(
     Path(code): Path<String>,
 ) -> AppResult<Json<InvitePreview>> {
     match invite_info(&st, &code).await? {
-        Some((kind, guild_name, members)) => Ok(Json(InvitePreview { kind, guild_name, members })),
+        Some((kind, guild_name, members, email)) => Ok(Json(InvitePreview { kind, guild_name, members, email })),
         None => Err(AppError::NotFound),
     }
 }
@@ -510,7 +726,7 @@ async fn invite_page(
 ) -> AppResult<(StatusCode, Html<String>)> {
     let safe_code = esc(&code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
     Ok(match invite_info(&st, &code).await? {
-        Some((kind, name, members)) => {
+        Some((kind, name, members, _email)) => {
             let (intro, title, extra, button) = if kind == "account" {
                 ("Você foi convidado para o", "Novinho".to_string(), String::new(), "Criar minha conta")
             } else {
@@ -565,29 +781,43 @@ async fn insert_invite(
     guild_id: Option<Id>,
     creator: &User,
     uses: Option<i32>,
-) -> AppResult<Json<InviteResp>> {
+    // Convite único de conta: (e-mail, validade em dias).
+    single: Option<(&str, i32)>,
+) -> AppResult<InviteResp> {
     let code: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
         .take(10)
         .map(char::from)
         .collect();
     let now = now_ms();
-    let expires_at: Option<i64> = (kind == "guild").then_some(now + INVITE_TTL_MS);
+    let (uses, expires_at, email) = match single {
+        Some((email, days)) => (1, Some(now + days as i64 * 86_400_000), Some(email)),
+        None => (
+            uses.unwrap_or(1).clamp(1, 100),
+            (kind == "guild").then_some(now + INVITE_TTL_MS),
+            None,
+        ),
+    };
     sqlx::query(
-        "INSERT INTO invites (code, guild_id, created_by, uses_left, created_at, kind, expires_at) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        "INSERT INTO invites (code, guild_id, created_by, uses_left, created_at, kind, expires_at, email) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
     )
     .bind(&code)
     .bind(guild_id)
     .bind(creator.id)
-    .bind(uses.unwrap_or(1).clamp(1, 100))
+    .bind(uses)
     .bind(now)
     .bind(kind)
     .bind(expires_at)
+    .bind(email)
     .execute(&st.db)
     .await?;
-    audit::record(st, Some(creator), "invite_create", &code, kind).await;
-    Ok(Json(InviteResp { code }))
+    audit::record(st, Some(creator), "invite_create", &code, &match email {
+        Some(e) => format!("{kind} único para {e}"),
+        None => kind.to_string(),
+    })
+    .await;
+    Ok(InviteResp { code, emailed: false })
 }
 
 /// Convite para CRIAR conta: dono ou admin do Novinho.
@@ -599,7 +829,42 @@ async fn create_account_invite(
     if !u.role.can_invite_accounts() {
         return Err(AppError::Forbidden);
     }
-    insert_invite(&st, "account", None, &u, req.uses).await
+    let email = match req.email.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => Some(normalize_email(e).ok_or(AppError::BadRequest("e-mail inválido"))?),
+        None => None,
+    };
+    if email.is_none() && req.send {
+        return Err(AppError::BadRequest("informe o e-mail para enviar o convite"));
+    }
+    if req.send && st.mailer.is_none() {
+        return Err(AppError::Unavailable("SMTP não configurado neste servidor"));
+    }
+    let Some(email) = email else {
+        return Ok(Json(insert_invite(&st, "account", None, &u, req.uses, None).await?));
+    };
+    let taken: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM users WHERE lower(email) = $1")
+        .bind(&email)
+        .fetch_optional(&st.db)
+        .await?;
+    if taken.is_some() {
+        return Err(AppError::Conflict("já existe uma conta com este e-mail"));
+    }
+    let days = req.days.unwrap_or(7).clamp(1, 365);
+    let mut resp = insert_invite(&st, "account", None, &u, None, Some((&email, days))).await?;
+    if req.send {
+        if let Some(m) = &st.mailer {
+            let body = format!(
+                "Você foi convidado para o Novinho.\n\nCrie sua conta com este e-mail ({email}):\n{}/invite/{}\n\n\
+                 O convite vale por {days} dia(s) e só funciona para este e-mail.",
+                st.public_url, resp.code
+            );
+            match m.send(&email, "Convite para o Novinho", body).await {
+                Ok(()) => resp.emailed = true,
+                Err(e) => eprintln!("falha ao enviar convite por e-mail: {e}"),
+            }
+        }
+    }
+    Ok(Json(resp))
 }
 
 /// Convite para entrar num servidor: qualquer membro; quem usa já precisa ter conta.
@@ -610,7 +875,7 @@ async fn create_guild_invite(
     Json(req): Json<CreateInviteReq>,
 ) -> AppResult<Json<InviteResp>> {
     require_member(&st, gid, u.id).await?;
-    insert_invite(&st, "guild", Some(gid), &u, req.uses).await
+    Ok(Json(insert_invite(&st, "guild", Some(gid), &u, req.uses, None).await?))
 }
 
 /// Define o cargo de alguém (dono, admin ou membro). Só o dono; vale também para

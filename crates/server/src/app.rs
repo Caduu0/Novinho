@@ -57,6 +57,10 @@ pub struct LiveKitCfg {
 #[derive(Clone)]
 pub struct AppState {
     pub livekit: Option<Arc<LiveKitCfg>>,
+    /// SMTP configurado (convites e redefinição de senha por e-mail).
+    pub mailer: Option<Arc<crate::mail::Mailer>>,
+    /// Base dos links nos e-mails (PUBLIC_URL), sem barra final.
+    pub public_url: String,
     pub db: PgPool,
     pub ids: Arc<Ids>,
     pub bus: broadcast::Sender<Arc<Outbound>>,

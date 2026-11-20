@@ -16,15 +16,15 @@ $pw = "senha-12345"
 
 # --- 1º usuário (convite inicial) vira admin ---
 $u = "ana" + (Get-Random -Maximum 9999)
-$a = Call POST /auth/register @{ username = $u; password = $pw; invite = "boot" }
+$a = Call POST /auth/register @{ username = $u; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot" }
 if ($a.user.role -ne "owner") { throw "primeiro usuário deveria ser dono" }
 "1º usuário é dono"
-Expect-Fail 400 { Call POST /auth/register @{ username = "x$u"; password = $pw; invite = "boot" } }
+Expect-Fail 400 { Call POST /auth/register @{ username = "x$u"; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot" } }
 Expect-Fail 401 { Call POST /auth/login @{ username = $u; password = "errada" } }
 
 # --- só admin cria convite de conta ---
 $ai = Call POST /admin/invites @{ uses = 1 } $a.token
-$b = Call POST /auth/register @{ username = "bia$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai.code }
+$b = Call POST /auth/register @{ username = "bia$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai.code }
 if ($b.user.role -ne "member") { throw "bia deveria ser membro" }
 "dono criou convite de conta; bia registrou (membro)"
 Expect-Fail 403 { Call POST /admin/invites @{ uses = 1 } $b.token }
@@ -33,7 +33,7 @@ Expect-Fail 403 { Call POST /admin/invites @{ uses = 1 } $b.token }
 # --- convite de servidor NÃO cria conta ---
 $g = Call POST /guilds @{ name = "Amigos" } $a.token
 $gi = Call POST "/guilds/$($g.id)/invites" @{ uses = 3 } $a.token
-Expect-Fail 400 { Call POST /auth/register @{ username = "intruso"; password = $pw; invite = $gi.code } }
+Expect-Fail 400 { Call POST /auth/register @{ username = "intruso"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $gi.code } }
 "convite de servidor não cria conta: 400 ok"
 # e convite de conta não entra em servidor
 Expect-Fail 400 { Call POST "/invites/$($ai.code)/join" $null $b.token }
@@ -44,7 +44,7 @@ Call POST "/invites/$($gi.code)/join" $null $b.token | Out-Null
 $bi = Call POST "/guilds/$($g.id)/invites" @{ uses = 1 } $b.token
 "bia (membro comum) gerou convite de servidor"
 $ai2 = Call POST /admin/invites @{ uses = 1 } $a.token
-$c = Call POST /auth/register @{ username = "caio$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai2.code }
+$c = Call POST /auth/register @{ username = "caio$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai2.code }
 Call POST "/invites/$($bi.code)/join" $null $c.token | Out-Null
 "caio (conta criada por admin) entrou pelo convite da bia"
 
@@ -61,9 +61,9 @@ Call POST /admin/invites @{ uses = 1 } $b.token | Out-Null
 Expect-Fail 403 { Call PUT "/admin/users/$($c.user.username)/role" @{ role = "admin" } $b.token }   # admin não promove
 Expect-Fail 403 { Call DELETE "/admin/users/$($u)" $null $b.token }                                  # admin não remove dono
 $ai3 = Call POST /admin/invites @{ uses = 1 } $a.token
-$d = Call POST /auth/register @{ username = "dani$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai3.code }
+$d = Call POST /auth/register @{ username = "dani$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai3.code }
 $ai4 = Call POST /admin/invites @{ uses = 1 } $a.token
-$e = Call POST /auth/register @{ username = "edu$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai4.code }
+$e = Call POST /auth/register @{ username = "edu$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai4.code }
 Call PUT "/admin/users/$($e.user.username)/role" @{ role = "admin" } $a.token | Out-Null
 Expect-Fail 403 { Call DELETE "/admin/users/$($e.user.username)" $null $b.token }                    # admin não remove admin
 Expect-Fail 403 { Call GET "/admin/users" $null $d.token }                                           # membro não lista contas
@@ -117,7 +117,7 @@ Call PUT /voice/state @{ channel_id = $voz.id } $b.token | Out-Null
 $vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
 if (@($vs).Count -ne 1 -or $vs[0].user.username -ne $bUser -or $vs[0].channel_id -ne $voz.id) { throw "voice-states deveria listar bia" }
 $oi = Call POST /admin/invites @{ uses = 1 } $a.token
-$out = Call POST /auth/register @{ username = "fora$(Get-Random -Maximum 9999)"; password = $pw; invite = $oi.code }
+$out = Call POST /auth/register @{ username = "fora$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $oi.code }
 Expect-Fail 404 { Call PUT /voice/state @{ channel_id = $voz.id } $out.token }
 Expect-Fail 404 { Call GET "/guilds/$($g.id)/voice-states" $null $out.token }
 Expect-Fail 400 { Call PUT /voice/state @{ channel_id = ((Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral).id } $b.token }
@@ -147,7 +147,7 @@ if (@($pag2).Count -lt 1 -or $pag2[0].id -ge $pag[1].id) { throw "paginacao por 
 
 # --- painel admin: visao geral, servidores, convites (Marco 2) ---
 $ai3 = Call POST /admin/invites @{ uses = 1 } $a.token
-$adm = Call POST /auth/register @{ username = "adm$(Get-Random -Maximum 9999)"; password = $pw; invite = $ai3.code }
+$adm = Call POST /auth/register @{ username = "adm$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai3.code }
 Call PUT "/admin/users/$($adm.user.username)/role" @{ role = "admin" } $a.token | Out-Null
 Expect-Fail 403 { Call GET /admin/overview $null $out.token }
 $ov = Call GET /admin/overview $null $adm.token
@@ -202,6 +202,74 @@ if (@(Call GET /guilds $null $adm.token | Where-Object { $_.id -eq $g.id }).Coun
 Expect-Fail 404 { Call DELETE "/guilds/$($g.id)/members/me" $null $adm.token }
 Expect-Fail 409 { Call DELETE "/guilds/$($g.id)/members/me" $null $a.token }
 "convite por URL: preview publico, pagina web (escapada), expiracao, sair do servidor"
+
+# --- e-mail: cadastro, convite unico, SMTP (Mailpit), esqueci a senha, edicao pelo admin ---
+$mail = "http://127.0.0.1:8025/api/v1"
+$hasMail = $false; try { Invoke-RestMethod "$mail/info" | Out-Null; $hasMail = $true } catch {}
+if ($hasMail) { Invoke-RestMethod -Method Delete "$mail/messages" | Out-Null }
+$cfg = Call GET /auth/config
+$ui = Call POST /admin/invites @{ uses = 3 } $a.token
+Expect-Fail 400 { Call POST /auth/register @{ username = "sememail$(Get-Random -Maximum 999)"; password = $pw; email = ""; invite = $ui.code } }
+Expect-Fail 400 { Call POST /auth/register @{ username = "emailruim$(Get-Random -Maximum 999)"; password = $pw; email = "nao-e-email"; invite = $ui.code } }
+$em1 = "Multi$(Get-Random -Maximum 9999)@T.test"
+$m1 = Call POST /auth/register @{ username = "multi$(Get-Random -Maximum 9999)"; password = $pw; email = $em1; invite = $ui.code }
+Expect-Fail 409 { Call POST /auth/register @{ username = "outro$(Get-Random -Maximum 9999)"; password = $pw; email = $em1.ToLower(); invite = $ui.code } }
+$m2 = Call POST /auth/register @{ username = "multi$(Get-Random -Maximum 9999)"; password = $pw; email = "m2$(Get-Random)@t.test"; invite = $ui.code }
+(Call GET /me/email $null $m1.token).email | ForEach-Object { if ($_ -ne $em1.ToLower()) { throw "email guardado errado: $_" } }
+# convite unico: preso ao e-mail, expira, 1 uso
+$target = "unico$(Get-Random -Maximum 9999)@t.test"
+$si = Call POST /admin/invites @{ email = $target; days = 15 } $a.token
+$sp = Call GET "/invites/$($si.code)/preview"
+if ($sp.email -ne $target -or $sp.kind -ne "account") { throw "preview do convite unico errado" }
+$inv = (Call GET /admin/invites $null $a.token) | Where-Object code -eq $si.code
+$days = [math]::Round(($inv.expires_at - $inv.created_at) / 86400000)
+if ($days -ne 15) { throw "validade deveria ser 15 dias, veio $days" }
+Expect-Fail 400 { Call POST /auth/register @{ username = "troca$(Get-Random -Maximum 999)"; password = $pw; email = "outro@t.test"; invite = $si.code } }
+Expect-Fail 409 { Call POST /admin/invites @{ email = $em1 } $a.token }
+$un = Call POST /auth/register @{ username = "unico$(Get-Random -Maximum 9999)"; password = $pw; email = $target.ToUpper(); invite = $si.code }
+Expect-Fail 400 { Call POST /auth/register @{ username = "reuso$(Get-Random -Maximum 999)"; password = $pw; email = $target; invite = $si.code } }
+# convite unico expirado
+$ex = Call POST /admin/invites @{ email = "exp$(Get-Random)@t.test"; days = 1 } $a.token
+docker exec novinho-test-pg psql -U postgres -d novinho -c "UPDATE invites SET expires_at = 1 WHERE code = '$($ex.code)'" | Out-Null
+Expect-Fail 404 { Call GET "/invites/$($ex.code)/preview" }
+# membro nao cria convite; so o painel muda nome/e-mail
+Expect-Fail 403 { Call POST /admin/invites @{ email = "x@t.test" } $m1.token }
+Expect-Fail 403 { Call PATCH "/admin/users/$($m2.user.username)" @{ email = "x@t.test" } $m1.token }
+$chg = Call PATCH "/admin/users/$($m2.user.username)" @{ username = "renomeado$(Get-Random -Maximum 9999)"; email = "novo$(Get-Random)@t.test" } $a.token
+if ($chg.user.display_name -ne $chg.user.username) { throw "display_name deveria acompanhar o usuario" }
+Expect-Fail 409 { Call PATCH "/admin/users/$($chg.user.username)" @{ email = $em1 } $a.token }
+Expect-Fail 409 { Call PATCH "/admin/users/$($chg.user.username)" @{ username = $m1.user.username } $a.token }
+if (@(Call GET /admin/users $null $a.token | Where-Object { $_.user.username -eq $chg.user.username -and $_.email }).Count -ne 1) { throw "lista admin sem e-mail" }
+if ($cfg.smtp -and $hasMail) {
+    Call POST /auth/forgot @{ email = "naoexiste@t.test" } | Out-Null
+    $before = (Invoke-RestMethod "$mail/messages").total
+    if ($before -ne 0) { throw "forgot de e-mail inexistente nao deveria enviar nada" }
+    # convite unico enviado por e-mail
+    $se = Call POST /admin/invites @{ email = "enviado$(Get-Random)@t.test"; days = 7; send = $true } $a.token
+    if (-not $se.emailed) { throw "convite nao foi enviado" }
+    Start-Sleep 1
+    $msgs = (Invoke-RestMethod "$mail/messages").messages
+    if (-not ($msgs | Where-Object { $_.Subject -like "Convite*" })) { throw "convite nao chegou na caixa" }
+    Expect-Fail 400 { Call POST /admin/invites @{ send = $true } $a.token }
+    # esqueci a senha
+    Call POST /auth/forgot @{ email = $em1 } | Out-Null
+    Start-Sleep 2
+    $rm = (Invoke-RestMethod "$mail/messages").messages | Where-Object { $_.Subject -like "Redefinir*" } | Select-Object -First 1
+    if (-not $rm) { throw "e-mail de redefinicao nao chegou" }
+    $txt = (Invoke-RestMethod "$mail/message/$($rm.ID)").Text
+    if ($txt -notmatch "/reset/([0-9a-f]{64})") { throw "link de redefinicao ausente" }
+    $tok = $Matches[1]
+    $rp = Invoke-WebRequest "$Base/reset/$tok" -UseBasicParsing
+    if ($rp.Content -notmatch "Nova senha") { throw "pagina de redefinicao" }
+    Expect-Fail 400 { Call POST /auth/reset @{ token = $tok; password = "curta" } }
+    Call POST /auth/reset @{ token = $tok; password = "nova-senha-999" } | Out-Null
+    Expect-Fail 400 { Call POST /auth/reset @{ token = $tok; password = "outra-senha-999" } }
+    Expect-Fail 401 { Call GET /me $null $m1.token }
+    Call POST /auth/login @{ username = $m1.user.username; password = "nova-senha-999" } | Out-Null
+    Expect-Fail 400 { Call POST /auth/reset @{ token = "0" * 64; password = "nova-senha-999" } }
+    "SMTP: convite enviado, esqueci a senha (token unico, derruba sessoes), pagina /reset"
+}
+"e-mail obrigatorio e unico, convite universal N usos, convite unico (e-mail fixo, expira), edicao pelo admin"
 
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral

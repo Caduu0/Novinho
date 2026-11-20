@@ -78,10 +78,10 @@ impl Api {
         Ok(r)
     }
 
-    pub fn register(&mut self, username: &str, password: &str, invite: &str) -> Result<AuthResp, String> {
+    pub fn register(&mut self, username: &str, email: &str, password: &str, invite: &str) -> Result<AuthResp, String> {
         let r: AuthResp = self.post(
             "/auth/register",
-            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into() },
+            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into() },
         )?;
         self.token = Some(r.token.clone());
         Ok(r)
@@ -126,11 +126,11 @@ impl Api {
     }
     /// Convite de servidor: qualquer membro; quem usa já precisa ter conta.
     pub fn create_guild_invite(&self, guild: Id) -> Result<InviteResp, String> {
-        self.post(&format!("/guilds/{guild}/invites"), &CreateInviteReq { uses: Some(5) })
+        self.post(&format!("/guilds/{guild}/invites"), &CreateInviteReq { uses: Some(5), email: None, days: None, send: false })
     }
     /// Convite para criar conta: só admin do Novinho (uso único).
     pub fn create_account_invite(&self) -> Result<InviteResp, String> {
-        self.post("/admin/invites", &CreateInviteReq { uses: Some(1) })
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(1), email: None, days: None, send: false })
     }
     /// Só o dono.
     pub fn set_role(&self, username: &str, role: Role) -> Result<User, String> {
@@ -140,8 +140,36 @@ impl Api {
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
     }
-    pub fn list_users(&self) -> Result<Vec<User>, String> {
+    pub fn list_users(&self) -> Result<Vec<AdminUser>, String> {
         self.get("/admin/users")
+    }
+    /// Só o painel admin muda nome de usuário e e-mail (dono: qualquer conta; admin: membros).
+    pub fn admin_update_user(&self, username: &str, new_username: Option<&str>, new_email: Option<&str>) -> Result<AdminUser, String> {
+        let body = AdminUpdateUserReq { username: new_username.map(Into::into), email: new_email.map(Into::into) };
+        let r = self
+            .req("PATCH", &format!("/admin/users/{username}"))
+            .send_json(serde_json::to_value(body).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn my_email(&self) -> Result<Option<String>, String> {
+        Ok(self.get::<EmailResp>("/me/email")?.email)
+    }
+    /// O servidor tem SMTP? (liga "Enviar por e-mail" e "Esqueci a senha").
+    pub fn auth_config(&self) -> Result<AuthConfig, String> {
+        self.get("/auth/config")
+    }
+    /// Pede o e-mail de redefinição de senha (a resposta é a mesma exista a conta ou não).
+    pub fn forgot_password(&self, email: &str) -> Result<(), String> {
+        let _: Health = self.post("/auth/forgot", &ForgotReq { email: email.into() })?;
+        Ok(())
+    }
+    /// Convite único: só serve para `email`, expira em `days`; `send` manda por e-mail (SMTP).
+    pub fn create_single_invite(&self, email: &str, days: i32, send: bool) -> Result<InviteResp, String> {
+        self.post(
+            "/admin/invites",
+            &CreateInviteReq { uses: None, email: Some(email.into()), days: Some(days), send },
+        )
     }
     pub fn delete_user(&self, username: &str) -> Result<(), String> {
         self.req("DELETE", &format!("/admin/users/{username}")).call().map_err(err_text)?;
@@ -204,7 +232,7 @@ impl Api {
     }
     /// Convite de conta com `uses` usos (1 a 100).
     pub fn create_account_invite_n(&self, uses: i32) -> Result<InviteResp, String> {
-        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses) })
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days: None, send: false })
     }
     /// Dados públicos de um convite (sem login): nome do servidor e nº de membros.
     pub fn invite_preview(&self, code: &str) -> Result<InvitePreview, String> {

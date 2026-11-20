@@ -8,7 +8,7 @@ function Call($m, $p, $body, $tok) {
     Invoke-RestMethod @a
 }
 $pw = "senha-12345"
-$e = Call POST /auth/register @{ username = "eduardo"; password = $pw; invite = "boot" }
+$e = Call POST /auth/register @{ username = "eduardo"; password = $pw; email = "eduardo@t.test"; invite = "boot" }
 Call PATCH /me @{ display_name = "Eduardo Silva Souza" } $e.token | Out-Null
 $g = Call POST /guilds @{ name = "Amigos do Novinho" } $e.token
 $gi = Call POST "/guilds/$($g.id)/invites" @{ uses = 10 } $e.token
@@ -16,7 +16,7 @@ $people = @("bia", "carlos", "dani")
 $toks = @{}
 foreach ($n in $people) {
     $inv = Call POST /admin/invites @{ uses = 1 } $e.token
-    $r = Call POST /auth/register @{ username = $n; password = $pw; invite = $inv.code }
+    $r = Call POST /auth/register @{ username = $n; password = $pw; email = "$n@t.test"; invite = $inv.code }
     Call POST "/invites/$($gi.code)/join" $null $r.token | Out-Null
     $toks[$n] = $r.token
 }
