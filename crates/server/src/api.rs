@@ -50,6 +50,10 @@ pub fn router() -> Router<AppState> {
         .route("/guilds/{id}/members", get(list_members))
         .route("/guilds/{id}/voice-states", get(voice_states))
         .route("/voice/state", put(set_voice_state))
+        .route("/voice/move", post(voice_move))
+        .route("/channels/{id}/move", put(move_channel))
+        .route("/categories/{id}", axum::routing::delete(delete_category))
+        .route("/categories/{id}/move", put(move_category))
         .route("/guilds/{id}/categories", get(list_categories).post(create_category))
         .route("/channels/{id}/voice-token", post(voice_token))
         .route(
@@ -1553,6 +1557,7 @@ async fn set_disabled(
         .await?;
     if req.disabled {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(target.id).execute(&st.db).await?;
+        st.kick_user(target.id);
     }
     audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, "").await;
     Ok(Json(admin_user_by_id(&st, target.id).await?))
@@ -1599,4 +1604,151 @@ async fn delete_channel(
     audit::record(&st, Some(&u), "channel_delete", &name, "").await;
     st.publish(guild_id, None, &Event::ChannelDelete { guild_id, channel_id: cid });
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
+}
+
+// ---------- moderar a call ----------
+
+/// Desconecta alguém da call (`channel_id: null`) ou a leva para outro canal de voz.
+async fn voice_move(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<VoiceMoveReq>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::MoveMembers).await?;
+    let target = find_user(&st, &req.username).await?;
+    if target.role == Role::Owner && u.role != Role::Owner {
+        return Err(AppError::Forbidden);
+    }
+    let Some(cur) = st.presence.voice_of(target.id) else {
+        return Err(AppError::Conflict("a pessoa não está em uma call"));
+    };
+    let Some((gid, _)) = guild_of_channel(&st, cur).await? else { return Err(AppError::NotFound) };
+    match req.channel_id {
+        None => {
+            st.presence.set_voice(target.id, None);
+            st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: target.clone() });
+            audit::record(&st, Some(&u), "voice_disconnect", &target.username, "").await;
+        }
+        Some(cid) => {
+            let Some((g2, kind)) = guild_of_channel(&st, cid).await? else { return Err(AppError::NotFound) };
+            if kind != "voice" || g2 != gid {
+                return Err(AppError::BadRequest("canal de voz inválido"));
+            }
+            if cid != cur {
+                st.presence.set_voice(target.id, Some(cid));
+                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: target.clone() });
+                audit::record(&st, Some(&u), "voice_move", &target.username, "").await;
+            }
+        }
+    }
+    st.send_to(target.id, &Event::VoiceForce { channel_id: req.channel_id });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- reordenar / excluir categorias ----------
+
+/// Renumera `ids` (na ordem dada) como posições 0..n da tabela (channels ou categories).
+async fn renumber(st: &AppState, table: &str, ids: &[Id]) -> AppResult<()> {
+    for (i, id) in ids.iter().enumerate() {
+        sqlx::query(&format!("UPDATE {table} SET position = $2 WHERE id = $1"))
+            .bind(id)
+            .bind(i as i32)
+            .execute(&st.db)
+            .await?;
+    }
+    Ok(())
+}
+
+async fn move_channel(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+    Json(req): Json<MoveChannelReq>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    let Some((gid, _)) = guild_of_channel(&st, cid).await? else { return Err(AppError::NotFound) };
+    if let Some(cat) = req.category_id {
+        let ok: Option<(i64,)> = sqlx::query_as("SELECT id FROM categories WHERE id = $1 AND guild_id = $2")
+            .bind(cat)
+            .bind(gid)
+            .fetch_optional(&st.db)
+            .await?;
+        if ok.is_none() {
+            return Err(AppError::NotFound);
+        }
+    }
+    let mut sibs: Vec<(i64,)> = sqlx::query_as(
+        "SELECT id FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 AND id <> $3 ORDER BY position, id",
+    )
+    .bind(gid)
+    .bind(req.category_id)
+    .bind(cid)
+    .fetch_all(&st.db)
+    .await?;
+    let at = (req.position.max(0) as usize).min(sibs.len());
+    sibs.insert(at, (cid,));
+    sqlx::query("UPDATE channels SET category_id = $2 WHERE id = $1")
+        .bind(cid)
+        .bind(req.category_id)
+        .execute(&st.db)
+        .await?;
+    let ids: Vec<Id> = sibs.into_iter().map(|(i,)| i).collect();
+    renumber(&st, "channels", &ids).await?;
+    st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn move_category(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+    Json(req): Json<MoveCategoryReq>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    let r: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM categories WHERE id = $1")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((gid,)) = r else { return Err(AppError::NotFound) };
+    let mut sibs: Vec<(i64,)> =
+        sqlx::query_as("SELECT id FROM categories WHERE guild_id = $1 AND id <> $2 ORDER BY position, id")
+            .bind(gid)
+            .bind(cid)
+            .fetch_all(&st.db)
+            .await?;
+    let at = (req.position.max(0) as usize).min(sibs.len());
+    sibs.insert(at, (cid,));
+    let ids: Vec<Id> = sibs.into_iter().map(|(i,)| i).collect();
+    renumber(&st, "categories", &ids).await?;
+    st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Exclui a categoria e os canais dentro dela (com as mensagens).
+async fn delete_category(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    let r: Option<(i64, String)> = sqlx::query_as("SELECT guild_id, name FROM categories WHERE id = $1")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((gid, name)) = r else { return Err(AppError::NotFound) };
+    let chans: Vec<(i64,)> = sqlx::query_as("SELECT id FROM channels WHERE category_id = $1")
+        .bind(cid)
+        .fetch_all(&st.db)
+        .await?;
+    for (ch,) in &chans {
+        for (_, uid) in st.presence.voice_in(&[*ch]) {
+            st.presence.set_voice(uid, None);
+            st.send_to(uid, &Event::VoiceForce { channel_id: None });
+        }
+    }
+    sqlx::query("DELETE FROM channels WHERE category_id = $1").bind(cid).execute(&st.db).await?;
+    sqlx::query("DELETE FROM categories WHERE id = $1").bind(cid).execute(&st.db).await?;
+    audit::record(&st, Some(&u), "category_delete", &name, "").await;
+    st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -45,6 +45,10 @@ pub struct Outbound {
     pub guild_id: Id,
     /// Para MemberJoin: quem entrou (a conexão dela precisa assinar a guild).
     pub joined_user: Option<Id>,
+    /// Se preenchido, vale só para as conexões desse usuário.
+    pub to_user: Option<Id>,
+    /// Com `to_user`: fecha a conexão depois de enviar.
+    pub close: bool,
     pub bytes: Vec<u8>,
 }
 
@@ -74,8 +78,22 @@ impl AppState {
         let _ = self.bus.send(Arc::new(Outbound {
             guild_id,
             joined_user,
+            to_user: None,
+            close: false,
             bytes,
         }));
+    }
+
+    /// Avisa e derruba todas as conexões abertas (de qualquer dispositivo) desse usuário.
+    pub fn kick_user(&self, user_id: Id) {
+        let bytes = rmp_serde::to_vec_named(&Event::SessionEnded).expect("serializar evento");
+        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: true, bytes }));
+    }
+
+    /// Manda um evento só para as conexões de um usuário.
+    pub fn send_to(&self, user_id: Id, ev: &Event) {
+        let bytes = rmp_serde::to_vec_named(ev).expect("serializar evento");
+        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: false, bytes }));
     }
 }
 

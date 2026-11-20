@@ -110,6 +110,15 @@ async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_onlin
         tokio::select! {
             ev = rx.recv() => match ev {
                 Ok(out) => {
+                    if let Some(k) = out.to_user {
+                        if k == user.id {
+                            let sent = sock.send(WsMsg::Binary(out.bytes.clone().into())).await;
+                            if out.close || sent.is_err() {
+                                return;
+                            }
+                        }
+                        continue;
+                    }
                     if out.joined_user == Some(user.id) {
                         subscribed.insert(out.guild_id);
                     }

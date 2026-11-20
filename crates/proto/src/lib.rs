@@ -81,10 +81,11 @@ pub enum Perm {
     DeleteUsers,
     ManageRoles,
     ViewLogs,
+    MoveMembers,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 10] = [
+    pub const ALL: [Perm; 11] = [
         Perm::AdminPanel,
         Perm::ManageServer,
         Perm::ManageChannels,
@@ -95,6 +96,7 @@ impl Perm {
         Perm::DeleteUsers,
         Perm::ManageRoles,
         Perm::ViewLogs,
+        Perm::MoveMembers,
     ];
     pub fn as_str(self) -> &'static str {
         match self {
@@ -108,6 +110,7 @@ impl Perm {
             Perm::DeleteUsers => "delete_users",
             Perm::ManageRoles => "manage_roles",
             Perm::ViewLogs => "view_logs",
+            Perm::MoveMembers => "move_members",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -125,6 +128,7 @@ impl Perm {
             Perm::DeleteUsers => "Excluir usuários",
             Perm::ManageRoles => "Criar cargos e atribuí-los",
             Perm::ViewLogs => "Ver os logs",
+            Perm::MoveMembers => "Desconectar e mover pessoas nas chamadas de voz",
         }
     }
     /// Permissões do cargo base.
@@ -236,6 +240,24 @@ pub struct MemberInfo {
 pub struct VoiceState {
     pub channel_id: Id,
     pub user: User,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceMoveReq {
+    pub username: String,
+    /// `None` = desconectar da call.
+    pub channel_id: Option<Id>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveChannelReq {
+    pub category_id: Option<Id>,
+    pub position: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MoveCategoryReq {
+    pub position: i32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -460,6 +482,12 @@ pub enum Event {
     ChannelCreate(Channel),
     ChannelUpdate(Channel),
     ChannelDelete { guild_id: Id, channel_id: Id },
+    /// Canais/categorias mudaram de lugar ou foram removidos: recarregar a lista.
+    LayoutChanged { guild_id: Id },
+    /// Um moderador te tirou da call (`None`) ou te levou para outro canal de voz.
+    VoiceForce { channel_id: Option<Id> },
+    /// A sessão foi encerrada pelo servidor (conta desativada): o cliente deve deslogar.
+    SessionEnded,
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.

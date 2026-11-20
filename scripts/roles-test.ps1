@@ -1,4 +1,4 @@
-# Testa cargos personalizados, permissões, desativar conta e editar/excluir canal.
+﻿# Testa cargos personalizados, permissões, desativar conta e editar/excluir canal.
 # Precisa do servidor com os dados do seed-dev.ps1 (eduardo=dono, bia=admin, carlos/dani=membros).
 param([string]$Base = "http://127.0.0.1:8080")
 $ErrorActionPreference = "Stop"
@@ -21,9 +21,9 @@ $dan = (Call POST /auth/login @{ username = "dani"; password = $pw }).token
 
 # --- permissões base ---
 $mp = Call GET /me/permissions $null $ed
-if ($mp.perms.Count -ne 10) { throw "dono deveria ter 10 permissões" }
+if ($mp.perms.Count -ne 11) { throw "dono deveria ter 11 permissões" }
 $bp = Call GET /me/permissions $null $bia
-if ($bp.perms -contains "manage_roles" -or $bp.perms.Count -ne 9) { throw "admin: tudo menos manage_roles" }
+if ($bp.perms -contains "manage_roles" -or $bp.perms.Count -ne 10) { throw "admin: todas menos manage_roles" }
 if ((Call GET /me/permissions $null $car).perms.Count -ne 0) { throw "membro começa sem permissões" }
 "permissões base ok"
 
@@ -103,3 +103,4 @@ foreach ($need in "role_create", "role_assign", "user_disable", "channel_delete"
 }
 "remover/excluir cargo tira as permissões; auditoria registrou"
 "TUDO OK"
+
