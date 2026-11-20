@@ -1,7 +1,6 @@
 import { Theme } from "theme.slint";
 import { TitleBar, ResizeEdges } from "components/window-chrome.slint";
 import { Avatar } from "components/avatar.slint";
-import { ServerIcon } from "components/server-icon.slint";
 import { CategoryHeader } from "components/category-header.slint";
 import { ChannelRow } from "components/channel-row.slint";
 import { MemberRow } from "components/member-row.slint";
@@ -10,12 +9,11 @@ import { Button } from "components/button.slint";
 import { TextField } from "components/text-field.slint";
 import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
-import { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow } from "state.slint";
 import { SettingsPage } from "screens/settings.slint";
 
-export { Settings, Admin, AdminMember, AdminGuildRow, AdminInviteRow, LogRow }
+export { Settings, Admin, AdminMember, AdminInviteRow, LogRow }
 
-export struct GuildItem { id: string, name: string, initials: string, tint: color }
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
 export struct VoiceUserItem { channel-id: string, name: string, initials: string, tint: color, speaking: bool }
@@ -46,18 +44,13 @@ export component MainWindow inherits Window {
     in-out property <string> status;
     in-out property <string> server-url: "https://novinho.caduu.com.br";
     in-out property <string> invite-text;
-    in-out property <string> invite-code;
-    in-out property <string> invite-title: "Convidar pessoas";
-    // 0 nenhum, 1 adicionar servidor, 2 convite de servidor, 3 sair do servidor, 4 aceitar convite
+    // 0 nenhum, 1 configurações do servidor (dono/admin)
     in-out property <int> modal: 0;
-    // menu de clique direito no icone de servidor
-    in-out property <string> menu-guild;
-    in-out property <string> menu-guild-name;
-    in-out property <string> leave-target;
-    in-out property <length> menu-y: 0px;
-    // convite recebido por link: modal "Aceitar convite"
-    in-out property <string> pending-name;
-    in-out property <string> pending-members;
+    // modal de configurações do servidor
+    in-out property <bool> new-ch-voice: false;
+    in-out property <string> new-ch-cat;
+    in-out property <string> srv-msg;
+    in-out property <bool> srv-msg-ok: false;
     in-out property <bool> show-members: true;
 
     in property <string> username;
@@ -67,7 +60,6 @@ export component MainWindow inherits Window {
     in property <string> channel-name;
     in property <string> current-guild;
     in property <string> current-channel;
-    in property <[GuildItem]> guilds;
     in property <[CategoryItem]> categories;
     in property <[ChannelItem]> channels;
     in property <[VoiceUserItem]> voice-users;
@@ -86,15 +78,12 @@ export component MainWindow inherits Window {
     callback leave-voice();
     callback submit-auth(string, string, string, string, string, bool);
     callback forgot(string, string);
-    callback select-guild(string);
     callback select-channel(string);
     callback toggle-category(string);
     callback send-message(string);
-    callback create-guild(string);
-    callback invite-guild(string);
-    callback leave-guild(string);
-    callback accept-invite();
-    callback join-invite(string);
+    callback rename-guild(string);
+    callback create-category(string);
+    callback create-channel(string, bool, string);
     callback logout();
     callback drag-window();
     callback resize-window(int);
@@ -181,31 +170,6 @@ export component MainWindow inherits Window {
 
         // ---------- app ----------
         if root.logged-in : HorizontalLayout {
-            // barra de servidores
-            Rectangle {
-                width: Theme.server-bar-width;
-                background: Theme.bg-darkest;
-                VerticalLayout {
-                    padding-top: 12px;
-                    spacing: 8px;
-                    alignment: start;
-                    ServerIcon { label: "N"; tint: Theme.accent; selected: root.current-guild == ""; clicked => { root.select-guild(""); } }
-                    Rectangle { height: 2px; Rectangle { x: 20px; width: 32px; height: 2px; background: Theme.bg-hover; } }
-                    for g in root.guilds : si := ServerIcon {
-                        label: g.initials;
-                        tint: g.tint;
-                        selected: g.id == root.current-guild;
-                        clicked => { root.select-guild(g.id); }
-                        right-clicked => {
-                            root.menu-y = si.absolute-position.y;
-                            root.menu-guild-name = g.name;
-                            root.menu-guild = g.id;
-                        }
-                    }
-                    ServerIcon { label: "+"; tint: Theme.green; clicked => { root.modal = 1; } }
-                }
-            }
-
             // coluna de canais
             Rectangle {
                 width: Theme.channel-col-width;
@@ -216,16 +180,23 @@ export component MainWindow inherits Window {
                         height: 48px;
                         Text {
                             x: 16px; width: parent.width - 60px; height: parent.height;
-                            text: root.current-guild == "" ? "Início" : root.guild-name;
+                            text: root.guild-name;
                             color: Theme.text-header; font-size: 16px; font-weight: 700;
                             vertical-alignment: center; overflow: elide;
                         }
-                        if root.current-guild != "" : Rectangle {
+                        if Settings.is-staff : Rectangle {
                             x: parent.width - 40px; y: 8px; width: 32px; height: 32px;
                             border-radius: 4px;
-                            background: inv-ta.has-hover ? Theme.bg-hover : transparent;
-                            Icon { kind: 4; x: 7px; y: 7px; tint: Theme.text-normal; }
-                            inv-ta := TouchArea { clicked => { root.invite-guild(root.current-guild); } }
+                            background: cfg-ta.has-hover ? Theme.bg-hover : transparent;
+                            Icon { kind: 2; x: 7px; y: 7px; tint: Theme.text-normal; }
+                            cfg-ta := TouchArea {
+                                clicked => {
+                                    root.srv-msg = "";
+                                    root.new-ch-voice = false;
+                                    root.new-ch-cat = root.categories.length > 0 ? root.categories[0].id : "";
+                                    root.modal = 1;
+                                }
+                            }
                         }
                         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.bg-darkest; }
                     }
@@ -235,10 +206,6 @@ export component MainWindow inherits Window {
                             width: parent.width;
                             padding-top: 8px;
                             alignment: start;
-                            if root.current-guild == "" : Rectangle {
-                                height: 40px;
-                                Text { x: 16px; width: parent.width - 32px; text: "Amigos e mensagens diretas: em breve"; color: Theme.text-muted; font-size: 13px; wrap: word-wrap; }
-                            }
                             for cat in root.categories : VerticalLayout {
                                 CategoryHeader {
                                     title: cat.title;
@@ -381,15 +348,6 @@ export component MainWindow inherits Window {
                         height: 20px;
                         Text { x: 16px; text: root.status; color: Theme.yellow; font-size: 13px; }
                     }
-                    if root.current-guild == "" : Rectangle {
-                        vertical-stretch: 1;
-                        Text {
-                            text: "Bem-vindo ao Novinho. Amigos e mensagens diretas: em breve.";
-                            color: Theme.text-muted; font-size: 16px;
-                            horizontal-alignment: center; vertical-alignment: center;
-                            width: 100%; height: 100%;
-                        }
-                    }
                     if root.current-guild != "" : Rectangle {
                         height: 64px;
                         msg := TextField {
@@ -430,73 +388,46 @@ export component MainWindow inherits Window {
     // ---------- modais ----------
     if root.modal == 1 : Modal {
         x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-        title: "Adicionar um servidor";
+        title: "Configurações do servidor";
         dismiss => { root.modal = 0; }
-        Text { text: "NOME DO NOVO SERVIDOR"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
-        ng := TextField { placeholder: "Meu servidor"; accepted => { root.create-guild(self.text); self.text = ""; } }
-        Button { text: "Criar"; clicked => { root.create-guild(ng.text); ng.text = ""; } }
-        Text { text: "OU ENTRE COM UM CÓDIGO DE CONVITE"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
-        jc := TextField { placeholder: "Código de convite"; accepted => { root.join-invite(self.text); self.text = ""; } }
-        Button { text: "Entrar"; kind: 1; clicked => { root.join-invite(jc.text); jc.text = ""; } }
-    }
-    if root.modal == 2 : Modal {
-        x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-        title: root.invite-title;
-        dismiss => { root.modal = 0; }
-        Text { text: "Link copiado. Envie para quem deve entrar (vale 7 dias):"; color: Theme.text-normal; font-size: 14px; wrap: word-wrap; }
-        TextField { text: root.invite-code; read-only: true; }
+        Flickable {
+            height: min(srv-lay.preferred-height, root.height - 230px);
+            viewport-height: srv-lay.preferred-height;
+            srv-lay := VerticalLayout {
+                width: parent.width;
+                spacing: 12px;
+            Text { text: "NOME DO SERVIDOR"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+            srv-name := TextField { text: root.guild-name; placeholder: "Nome do servidor"; accepted => { root.rename-guild(self.text); } }
+            Button { text: "Salvar nome"; clicked => { root.rename-guild(srv-name.text); } }
+            Text { text: "NOVA CATEGORIA"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+            cat-name := TextField { placeholder: "Ex.: Jogos"; accepted => { root.create-category(self.text); self.text = ""; } }
+            Button { text: "Criar categoria"; kind: 1; clicked => { root.create-category(cat-name.text); cat-name.text = ""; } }
+            Text { text: "NOVO CANAL"; color: Theme.text-muted; font-size: 12px; font-weight: 700; }
+            ch-name := TextField { placeholder: "nome-do-canal"; }
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: "Texto"; height: 32px; kind: root.new-ch-voice ? 1 : 0; clicked => { root.new-ch-voice = false; } }
+                Button { text: "Voz"; height: 32px; kind: root.new-ch-voice ? 0 : 1; clicked => { root.new-ch-voice = true; } }
+            }
+            Text { text: "Em qual categoria:"; color: Theme.text-muted; font-size: 12px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for cat in root.categories : Button {
+                    text: cat.title;
+                    height: 30px;
+                    kind: root.new-ch-cat == cat.id ? 0 : 1;
+                    clicked => { root.new-ch-cat = cat.id; }
+                }
+            }
+            Button { text: "Criar canal"; kind: 1; clicked => { root.create-channel(ch-name.text, root.new-ch-voice, root.new-ch-cat); ch-name.text = ""; } }
+            }
+        }
+        if root.srv-msg != "" : Text { text: root.srv-msg; color: root.srv-msg-ok ? Theme.green : Theme.red; font-size: 13px; wrap: word-wrap; }
         Button { text: "Fechar"; kind: 1; clicked => { root.modal = 0; } }
-    }
-    if root.modal == 3 : Modal {
-        x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-        title: "Sair do servidor";
-        dismiss => { root.modal = 0; }
-        Text { text: "Sair de \"" + root.menu-guild-name + "\"? Você só volta com um novo convite."; color: Theme.text-normal; font-size: 14px; wrap: word-wrap; }
-        HorizontalLayout {
-            spacing: 10px;
-            Button { text: "Cancelar"; kind: 1; clicked => { root.modal = 0; } }
-            Button { text: "Sair"; kind: 2; clicked => { root.modal = 0; root.leave-guild(root.leave-target); } }
-        }
-    }
-    if root.modal == 4 : Modal {
-        x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-        title: "Aceitar convite";
-        dismiss => { root.modal = 0; }
-        Text { text: "Você foi convidado para"; color: Theme.text-muted; font-size: 14px; }
-        Text { text: root.pending-name; color: Theme.text-header; font-size: 20px; font-weight: 700; wrap: word-wrap; }
-        Text { text: root.pending-members + " membro(s)"; color: Theme.text-muted; font-size: 13px; }
-        HorizontalLayout {
-            spacing: 10px;
-            Button { text: "Agora não"; kind: 1; clicked => { root.modal = 0; } }
-            Button { text: "Aceitar"; clicked => { root.modal = 0; root.accept-invite(); } }
-        }
     }
     if Settings.open : SettingsPage {
         x: 0; y: 32px; width: parent.width; height: parent.height - 32px;
-    }
-
-    // menu de clique direito do servidor (fecha ao clicar fora)
-    if root.menu-guild != "" : Rectangle {
-        x: 0; y: 0; width: parent.width; height: parent.height;
-        TouchArea { clicked => { root.menu-guild = ""; } }
-        Rectangle {
-            x: 70px; y: root.menu-y; width: 210px; height: 76px;
-            border-radius: 4px;
-            background: #111214;
-            TouchArea { }
-            Rectangle {
-                x: 6px; y: 6px; width: parent.width - 12px; height: 32px; border-radius: 3px;
-                background: m1.has-hover ? Theme.accent : transparent;
-                Text { x: 8px; text: "Convidar pessoas"; color: Theme.text-normal; font-size: 14px; vertical-alignment: center; height: parent.height; }
-                m1 := TouchArea { clicked => { root.invite-guild(root.menu-guild); root.menu-guild = ""; } }
-            }
-            Rectangle {
-                x: 6px; y: 38px; width: parent.width - 12px; height: 32px; border-radius: 3px;
-                background: m2.has-hover ? Theme.red : transparent;
-                Text { x: 8px; text: "Sair do servidor"; color: m2.has-hover ? #ffffff : Theme.red; font-size: 14px; vertical-alignment: center; height: parent.height; }
-                m2 := TouchArea { clicked => { root.leave-target = root.menu-guild; root.modal = 3; root.menu-guild = ""; } }
-            }
-        }
     }
 
     ResizeEdges {

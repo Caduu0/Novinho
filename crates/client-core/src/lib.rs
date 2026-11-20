@@ -121,13 +121,6 @@ impl Api {
     pub fn voice_token(&self, channel: Id) -> Result<VoiceTokenResp, String> {
         self.post(&format!("/channels/{channel}/voice-token"), &())
     }
-    pub fn create_guild(&self, name: &str) -> Result<Guild, String> {
-        self.post("/guilds", &CreateGuildReq { name: name.into() })
-    }
-    /// Convite de servidor: qualquer membro; quem usa já precisa ter conta.
-    pub fn create_guild_invite(&self, guild: Id) -> Result<InviteResp, String> {
-        self.post(&format!("/guilds/{guild}/invites"), &CreateInviteReq { uses: Some(5), email: None, days: None, send: false })
-    }
     /// Convite para criar conta: só admin do Novinho (uso único).
     pub fn create_account_invite(&self) -> Result<InviteResp, String> {
         self.post("/admin/invites", &CreateInviteReq { uses: Some(1), email: None, days: None, send: false })
@@ -201,14 +194,6 @@ impl Api {
     pub fn overview(&self) -> Result<Overview, String> {
         self.get("/admin/overview")
     }
-    pub fn admin_guilds(&self) -> Result<Vec<AdminGuild>, String> {
-        self.get("/admin/guilds")
-    }
-    /// Só o dono do Novinho.
-    pub fn delete_guild(&self, id: Id) -> Result<(), String> {
-        self.req("DELETE", &format!("/admin/guilds/{id}")).call().map_err(err_text)?;
-        Ok(())
-    }
     pub fn admin_invites(&self) -> Result<Vec<AdminInvite>, String> {
         self.get("/admin/invites")
     }
@@ -238,12 +223,22 @@ impl Api {
     pub fn invite_preview(&self, code: &str) -> Result<InvitePreview, String> {
         self.get(&format!("/invites/{code}/preview"))
     }
-    pub fn leave_guild(&self, id: Id) -> Result<(), String> {
-        self.req("DELETE", &format!("/guilds/{id}/members/me")).call().map_err(err_text)?;
-        Ok(())
+    /// Renomeia o servidor (dono/admin).
+    pub fn rename_guild(&self, guild: Id, name: &str) -> Result<Guild, String> {
+        let r = self
+            .req("PATCH", &format!("/guilds/{guild}"))
+            .send_json(serde_json::to_value(RenameGuildReq { name: name.into() }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
     }
-    pub fn join_invite(&self, code: &str) -> Result<Guild, String> {
-        self.post(&format!("/invites/{code}/join"), &())
+    pub fn create_category(&self, guild: Id, name: &str) -> Result<Category, String> {
+        self.post(&format!("/guilds/{guild}/categories"), &CreateCategoryReq { name: name.into() })
+    }
+    pub fn create_channel(&self, guild: Id, name: &str, kind: ChannelKind, category_id: Option<Id>) -> Result<Channel, String> {
+        self.post(
+            &format!("/guilds/{guild}/channels"),
+            &CreateChannelReq { name: name.into(), kind, category_id },
+        )
     }
 }
 

@@ -111,7 +111,7 @@ export component AdminPanel inherits Rectangle {
     Text { x: 40px; y: 28px; text: "Administração"; color: Theme.text-header; font-size: 22px; font-weight: 700; }
     TabBar {
         x: 40px; y: 72px; width: root.body-w;
-        tabs: ["Visão geral", "Membros", "Servidores", "Convites", "Logs"];
+        tabs: ["Visão geral", "Membros", "Convites", "Logs"];
         current <=> Admin.tab;
         selected(i) => { Admin.msg = ""; Admin.new-link = ""; Admin.load(i); }
     }
@@ -134,7 +134,6 @@ export component AdminPanel inherits Rectangle {
                 HorizontalLayout {
                     spacing: 12px;
                     StatCard { label: "Usuários"; value: Admin.n-users; }
-                    StatCard { label: "Servidores"; value: Admin.n-guilds; }
                     StatCard { label: "Canais"; value: Admin.n-channels; }
                 }
                 HorizontalLayout {
@@ -203,37 +202,8 @@ export component AdminPanel inherits Rectangle {
                 }
             }
 
-            // ----- servidores -----
-            if Admin.tab == 2 : VerticalLayout {
-                DataRow {
-                    header: true; height: 34px;
-                    Cell { head: true; text: "SERVIDOR"; horizontal-stretch: 1; }
-                    Cell { head: true; text: "DONO"; width: 160px; }
-                    Cell { head: true; text: "MEMBROS"; width: 90px; }
-                    Rectangle { width: 100px; }
-                }
-                for g in Admin.guilds : DataRow {
-                    Cell { text: g.name; horizontal-stretch: 1; }
-                    Cell { text: g.owner; muted: true; width: 160px; }
-                    Cell { text: g.members; width: 90px; }
-                    HorizontalLayout {
-                        width: 100px;
-                        alignment: end;
-                        if g.can-delete : SmallButton {
-                            text: "Apagar"; kind: 2;
-                            clicked => {
-                                Admin.confirm-arg = g.id;
-                                Admin.confirm-text = "Apagar o servidor \"" + g.name + "\" com todos os canais e mensagens? Não dá para desfazer.";
-                                Admin.confirm = 2;
-                            }
-                        }
-                    }
-                }
-                if Admin.guilds.length == 0 : Cell { height: 46px; text: "Nenhum servidor."; muted: true; }
-            }
-
             // ----- convites de conta (por link) -----
-            if Admin.tab == 3 : VerticalLayout {
+            if Admin.tab == 2 : VerticalLayout {
                 spacing: 16px;
                 Rectangle {
                     height: card.preferred-height;
@@ -320,7 +290,7 @@ export component AdminPanel inherits Rectangle {
             }
 
             // ----- logs -----
-            if Admin.tab == 4 : VerticalLayout {
+            if Admin.tab == 3 : VerticalLayout {
                 HorizontalLayout {
                     height: 52px;
                     spacing: 10px;
@@ -401,7 +371,6 @@ export component AdminPanel inherits Rectangle {
                 text: "Confirmar"; kind: 2;
                 clicked => {
                     if Admin.confirm == 1 { Admin.remove-user(Admin.confirm-arg); }
-                    if Admin.confirm == 2 { Admin.delete-guild(Admin.confirm-arg); }
                     Admin.confirm = 0;
                 }
             }

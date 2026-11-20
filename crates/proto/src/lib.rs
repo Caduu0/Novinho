@@ -178,7 +178,7 @@ pub struct AuthResp {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CreateGuildReq {
+pub struct RenameGuildReq {
     pub name: String,
 }
 
@@ -239,16 +239,11 @@ pub struct InviteResp {
     pub emailed: bool,
 }
 
-/// O que a página/modal de convite mostra (público, sem login).
+/// O que a página/tela de convite mostra (público, sem login).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvitePreview {
-    /// "guild" (entrar num servidor) ou "account" (criar conta).
-    #[serde(default)]
-    pub kind: String,
-    /// Vazio para convite de conta.
-    pub guild_name: String,
-    pub members: i64,
-    /// Convite único de conta: e-mail ao qual ele está preso.
+    pub server_name: String,
+    /// Convite único: e-mail ao qual ele está preso.
     #[serde(default)]
     pub email: Option<String>,
 }
@@ -264,19 +259,11 @@ pub struct VoiceTokenResp {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Overview {
     pub users: i64,
-    pub guilds: i64,
     pub channels: i64,
     pub messages: i64,
     pub online: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AdminGuild {
-    pub id: Id,
-    pub name: String,
-    pub owner_name: String,
-    pub members: i64,
-}
 
 /// Convite de conta ainda utilizável.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -356,6 +343,7 @@ pub enum Event {
     Ready { user: User, guilds: Vec<Guild>, online: Vec<Id> },
     MessageCreate(Message),
     MemberJoin { guild_id: Id, user: User },
+    GuildUpdate(Guild),
     ChannelCreate(Channel),
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },

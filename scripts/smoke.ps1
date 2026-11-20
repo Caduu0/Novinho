@@ -30,28 +30,22 @@ if ($b.user.role -ne "member") { throw "bia deveria ser membro" }
 Expect-Fail 403 { Call POST /admin/invites @{ uses = 1 } $b.token }
 "não-admin não gera convite de conta: 403 ok"
 
-# --- convite de servidor NÃO cria conta ---
-$g = Call POST /guilds @{ name = "Amigos" } $a.token
-$gi = Call POST "/guilds/$($g.id)/invites" @{ uses = 3 } $a.token
-Expect-Fail 400 { Call POST /auth/register @{ username = "intruso"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $gi.code } }
-"convite de servidor não cria conta: 400 ok"
-# e convite de conta não entra em servidor
-Expect-Fail 400 { Call POST "/invites/$($ai.code)/join" $null $b.token }
-
-# --- bia (já tem conta) entra no servidor; qualquer membro convida ---
-Call POST "/invites/$($gi.code)/join" $null $b.token | Out-Null
-"bia entrou no servidor via convite de servidor"
-$bi = Call POST "/guilds/$($g.id)/invites" @{ uses = 1 } $b.token
-"bia (membro comum) gerou convite de servidor"
+# --- servidor único: criado no 1º cadastro, todo mundo entra sozinho ---
+$gl = @(Call GET /guilds $null $a.token)
+if ($gl.Count -ne 1 -or $gl[0].name -ne "Novinho") { throw "deveria haver exatamente 1 servidor (Novinho)" }
+$g = $gl[0]
+$gb = @(Call GET /guilds $null $b.token)
+if ($gb.Count -ne 1 -or $gb[0].id -ne $g.id) { throw "bia deveria entrar no servidor ao se cadastrar" }
+Expect-Fail 405 { Call POST /guilds @{ name = "Outro" } $a.token }                   # não existe mais criar servidor
+Expect-Fail 404 { Call POST "/guilds/$($g.id)/invites" @{ uses = 1 } $a.token }      # nem convite de servidor
+Expect-Fail 404 { Call POST "/invites/$($ai.code)/join" $null $b.token }             # nem entrar por convite
+Expect-Fail 404 { Call GET /admin/guilds $null $a.token }
+Expect-Fail 404 { Call DELETE "/guilds/$($g.id)/members/me" $null $b.token }
 $ai2 = Call POST /admin/invites @{ uses = 1 } $a.token
 $c = Call POST /auth/register @{ username = "caio$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $ai2.code }
-Call POST "/invites/$($bi.code)/join" $null $c.token | Out-Null
-"caio (conta criada por admin) entrou pelo convite da bia"
-
-# --- quem não é membro não convida ---
-$other = Call POST /guilds @{ name = "Privada" } $a.token
-Expect-Fail 404 { Call POST "/guilds/$($other.id)/invites" @{ uses = 1 } $b.token }
-"não-membro não gera convite de servidor: 404 ok"
+$mem = @(Call GET "/guilds/$($g.id)/members" $null $a.token)
+if (@($mem | Where-Object { $_.user.username -eq $c.user.username }).Count -ne 1) { throw "caio deveria aparecer na lista de membros" }
+"servidor único: criado no 1º cadastro; novos usuários entram sozinhos; criar/entrar/sair de servidor não existem"
 
 # --- cargos: dono > admin > membro ---
 Expect-Fail 403 { Call PUT "/admin/users/$($b.user.username)/role" @{ role = "admin" } $c.token }   # membro não promove
@@ -83,17 +77,26 @@ Call PUT "/admin/users/$u/role" @{ role = "owner" } $e.token | Out-Null         
 "dono define outros donos; sempre sobra um"
 
 # --- categorias de canais ---
+$aim = Call POST /admin/invites @{ uses = 1 } $a.token
+$mm = Call POST /auth/register @{ username = "mm$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $aim.code }
 $cats = Call GET "/guilds/$($g.id)/categories" $null $a.token
 if ($cats.Count -ne 2 -or $cats[0].name -ne "Canais de texto" -or $cats[1].name -ne "Canais de voz") { throw "categorias padrão erradas" }
 $chs = Call GET "/guilds/$($g.id)/channels" $null $a.token
 $geral = $chs | Where-Object name -eq geral
 if ($geral.category_id -ne $cats[0].id) { throw "#geral deveria estar em Canais de texto" }
-Expect-Fail 403 { Call POST "/guilds/$($g.id)/categories" @{ name = "Jogos" } $b.token }
+Expect-Fail 403 { Call POST "/guilds/$($g.id)/categories" @{ name = "Jogos" } $mm.token }
 $jogos = Call POST "/guilds/$($g.id)/categories" @{ name = "Jogos" } $a.token
 $novo = Call POST "/guilds/$($g.id)/channels" @{ name = "minecraft"; kind = "text"; category_id = $jogos.id } $a.token
 if ($novo.category_id -ne $jogos.id) { throw "canal novo deveria estar em Jogos" }
 Expect-Fail 400 { Call POST "/guilds/$($g.id)/channels" @{ name = "x"; kind = "text"; category_id = 123 } $a.token }
-"categorias: padrão, criar (só admin do servidor), canal em categoria"
+"categorias: padrão, criar (só dono/admin), canal em categoria"
+
+# --- configuração do servidor: renomear (dono/admin) ---
+Expect-Fail 403 { Call PATCH "/guilds/$($g.id)" @{ name = "Hack" } $mm.token }
+Expect-Fail 400 { Call PATCH "/guilds/$($g.id)" @{ name = "  " } $a.token }
+$rn = Call PATCH "/guilds/$($g.id)" @{ name = "Casa do Novinho" } $b.token     # bia é admin
+if ($rn.name -ne "Casa do Novinho" -or (Call GET /guilds $null $mm.token)[0].name -ne "Casa do Novinho") { throw "renomear servidor" }
+"servidor: renomear só dono/admin"
 
 # --- presença online e estado de voz ---
 function Open-Ws($tok) {
@@ -118,20 +121,18 @@ $vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
 if (@($vs).Count -ne 1 -or $vs[0].user.username -ne $bUser -or $vs[0].channel_id -ne $voz.id) { throw "voice-states deveria listar bia" }
 $oi = Call POST /admin/invites @{ uses = 1 } $a.token
 $out = Call POST /auth/register @{ username = "fora$(Get-Random -Maximum 9999)"; password = $pw; email = "e$(Get-Random)@t.test"; invite = $oi.code }
-Expect-Fail 404 { Call PUT /voice/state @{ channel_id = $voz.id } $out.token }
-Expect-Fail 404 { Call GET "/guilds/$($g.id)/voice-states" $null $out.token }
 Expect-Fail 400 { Call PUT /voice/state @{ channel_id = ((Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral).id } $b.token }
 Close-Ws $wsb
 if (Is-Online $a.token $bUser) { throw "bia deveria ficar offline ao fechar a última conexão" }
 $vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
 if (@($vs).Count -ne 0) { throw "voz deveria ser limpa quando a conexão cai" }
-"presença: online/offline, 2 conexões, voz entra/limpa ao cair, outsider 404, canal de texto 400"
+"presença: online/offline, 2 conexões, voz entra/limpa ao cair, canal de texto 400"
 
 # --- audit log (Marco 2) ---
 Expect-Fail 403 { Call GET "/admin/logs" $null $out.token }
 $logs = Call GET "/admin/logs?limit=200" $null $a.token
 $acts = @($logs | ForEach-Object { $_.action })
-foreach ($need in "register","invite_create","invite_use","role_change","guild_create","guild_join","channel_create","user_delete") {
+foreach ($need in "register","invite_create","invite_use","role_change","guild_rename","channel_create","user_delete") {
     if ($acts -notcontains $need) { throw "audit_log sem a acao $need (tem: $($acts | Select-Object -Unique))" }
 }
 try { Call POST /auth/login @{ username = $u; password = "senha-errada-xyz" } } catch { }
@@ -151,15 +152,7 @@ $adm = Call POST /auth/register @{ username = "adm$(Get-Random -Maximum 9999)"; 
 Call PUT "/admin/users/$($adm.user.username)/role" @{ role = "admin" } $a.token | Out-Null
 Expect-Fail 403 { Call GET /admin/overview $null $out.token }
 $ov = Call GET /admin/overview $null $adm.token
-if ($ov.users -lt 3 -or $ov.guilds -lt 1 -or $ov.channels -lt 2) { throw "overview com contagens erradas: $($ov | ConvertTo-Json -Compress)" }
-$ags = Call GET /admin/guilds $null $adm.token
-$mine = @($ags) | Where-Object { $_.id -eq $g.id }
-if (-not $mine -or $mine.members -lt 2 -or -not $mine.owner_name) { throw "admin/guilds nao lista o servidor com membros e dono" }
-$tmp = Call POST /guilds @{ name = "Temp" } $a.token
-Expect-Fail 403 { Call DELETE "/admin/guilds/$($tmp.id)" $null $adm.token }
-Call DELETE "/admin/guilds/$($tmp.id)" $null $a.token | Out-Null
-if (@(Call GET /admin/guilds $null $a.token | Where-Object { $_.id -eq $tmp.id }).Count -ne 0) { throw "servidor apagado ainda listado" }
-Expect-Fail 404 { Call DELETE "/admin/guilds/$($tmp.id)" $null $a.token }
+if ($ov.users -lt 3 -or $ov.channels -lt 2) { throw "overview com contagens erradas: $($ov | ConvertTo-Json -Compress)" }
 $inv = Call POST /admin/invites @{ uses = 3 } $adm.token
 $ainv = Call GET /admin/invites $null $adm.token
 $found = @($ainv) | Where-Object { $_.code -eq $inv.code }
@@ -169,39 +162,25 @@ Call DELETE "/admin/invites/$($inv.code)" $null $adm.token | Out-Null
 Expect-Fail 404 { Call DELETE "/admin/invites/$($inv.code)" $null $adm.token }
 Expect-Fail 404 { Call DELETE "/admin/invites/naoexiste" $null $adm.token }
 $acts2 = @(Call GET "/admin/logs?limit=200" $null $a.token | ForEach-Object { $_.action })
-foreach ($need in "guild_delete","invite_revoke") { if ($acts2 -notcontains $need) { throw "audit_log sem $need" } }
-"admin: overview, servidores (apagar so dono), convites (listar/revogar), auditoria"
+foreach ($need in "invite_revoke") { if ($acts2 -notcontains $need) { throw "audit_log sem $need" } }
+"admin: overview, convites (listar/revogar), auditoria"
 
-# --- convite por URL (Marco 3) ---
-$pi = Call POST "/guilds/$($g.id)/invites" @{ uses = 2 } $a.token
-$pv = Call GET "/invites/$($pi.code)/preview"
-if ($pv.guild_name -ne "Amigos" -or $pv.members -lt 2) { throw "preview errado: $($pv | ConvertTo-Json -Compress)" }
-Expect-Fail 404 { Call GET "/invites/naoexiste/preview" }
+# --- convite por URL ---
 $ai4 = Call POST /admin/invites @{ uses = 2 } $a.token
-$apv = Call GET "/invites/$($ai4.code)/preview"                # convite de conta: link tambem
-if ($apv.kind -ne "account" -or $apv.guild_name -ne "") { throw "preview do convite de conta errado" }
-if ((Invoke-WebRequest -UseBasicParsing "$Base/invite/$($ai4.code)").Content -notmatch "Criar minha conta") { throw "pagina do convite de conta" }
-if ($pv.kind -ne "guild") { throw "kind do convite de servidor" }
-$html = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($pi.code)").Content
-if ($html -notmatch "Amigos" -or $html -notmatch "novinho://invite/$($pi.code)") { throw "pagina do convite sem nome/botao" }
+$apv = Call GET "/invites/$($ai4.code)/preview"
+if ($apv.server_name -ne "Casa do Novinho" -or $apv.email) { throw "preview do convite errado: $($apv | ConvertTo-Json -Compress)" }
+Expect-Fail 404 { Call GET "/invites/naoexiste/preview" }
+$html = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($ai4.code)").Content
+if ($html -notmatch "Criar minha conta" -or $html -notmatch "Casa do Novinho" -or $html -notmatch "novinho://invite/$($ai4.code)") { throw "pagina do convite sem nome/botao" }
 Expect-Fail 404 { Invoke-WebRequest -UseBasicParsing "$Base/invite/naoexiste" }
 if ((Invoke-WebRequest -UseBasicParsing "$Base/download").StatusCode -ne 200) { throw "/download" }
-$xg = Call POST /guilds @{ name = "<b>x</b>" } $a.token
-$xi = Call POST "/guilds/$($xg.id)/invites" @{ uses = 1 } $a.token
-$xh = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($xi.code)").Content
+Call PATCH "/guilds/$($g.id)" @{ name = "<b>x</b>" } $a.token | Out-Null
+$xh = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($ai4.code)").Content
 if ($xh -match "<b>x</b>" -or $xh -notmatch "&lt;b&gt;") { throw "nome do servidor nao foi escapado na pagina" }
-# expirado: preview 404 e join 400
-docker exec novinho-test-pg psql -U postgres -d novinho -c "UPDATE invites SET expires_at = 1 WHERE code = '$($pi.code)'" | Out-Null
-Expect-Fail 404 { Call GET "/invites/$($pi.code)/preview" }
-Expect-Fail 400 { Call POST "/invites/$($pi.code)/join" $null $adm.token }
-# sair do servidor: membro sai, dono nao
-$li = Call POST "/guilds/$($g.id)/invites" @{ uses = 1 } $a.token
-Call POST "/invites/$($li.code)/join" $null $adm.token | Out-Null
-Call DELETE "/guilds/$($g.id)/members/me" $null $adm.token | Out-Null
-if (@(Call GET /guilds $null $adm.token | Where-Object { $_.id -eq $g.id }).Count -ne 0) { throw "saiu mas o servidor continua na lista" }
-Expect-Fail 404 { Call DELETE "/guilds/$($g.id)/members/me" $null $adm.token }
-Expect-Fail 409 { Call DELETE "/guilds/$($g.id)/members/me" $null $a.token }
-"convite por URL: preview publico, pagina web (escapada), expiracao, sair do servidor"
+Call PATCH "/guilds/$($g.id)" @{ name = "Novinho" } $a.token | Out-Null
+docker exec novinho-test-pg psql -U postgres -d novinho -c "UPDATE invites SET expires_at = 1 WHERE code = '$($ai4.code)'" | Out-Null
+Expect-Fail 404 { Call GET "/invites/$($ai4.code)/preview" }
+"convite por URL: preview publico, pagina web (escapada), expiracao"
 
 # --- e-mail: cadastro, convite unico, SMTP (Mailpit), esqueci a senha, edicao pelo admin ---
 $mail = "http://127.0.0.1:8025/api/v1"
@@ -220,7 +199,7 @@ $m2 = Call POST /auth/register @{ username = "multi$(Get-Random -Maximum 9999)";
 $target = "unico$(Get-Random -Maximum 9999)@t.test"
 $si = Call POST /admin/invites @{ email = $target; days = 15 } $a.token
 $sp = Call GET "/invites/$($si.code)/preview"
-if ($sp.email -ne $target -or $sp.kind -ne "account") { throw "preview do convite unico errado" }
+if ($sp.email -ne $target) { throw "preview do convite unico errado" }
 $inv = (Call GET /admin/invites $null $a.token) | Where-Object code -eq $si.code
 $days = [math]::Round(($inv.expires_at - $inv.created_at) / 86400000)
 if ($days -ne 15) { throw "validade deveria ser 15 dias, veio $days" }
@@ -288,6 +267,12 @@ if ($txt -notmatch "MessageCreate" -or $txt -notmatch "oi bia") { throw "evento 
 "ws recebeu MessageCreate em tempo real"
 $hist = Call GET "/channels/$($text.id)/messages" $null $b.token
 "histórico: $($hist.Count) msg"
+# dono original apaga a própria conta: o servidor passa para outro dono
+Call PUT "/admin/users/$($e.user.username)/role" @{ role = "owner" } $a.token | Out-Null
+Call DELETE /me @{ password = $pw } $a.token | Out-Null
+if ((Call GET /guilds $null $e.token)[0].owner_id -ne $e.user.id) { throw "posse do servidor deveria passar para o outro dono" }
+"dono original saiu: servidor passou para outro dono"
+
 "OK"
 
 

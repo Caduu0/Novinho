@@ -2,33 +2,30 @@
 
 // role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
 export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool }
-export struct AdminGuildRow { id: string, name: string, owner: string, members: string, can-delete: bool }
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string }
 
 export global Admin {
-    // 0 visao geral, 1 membros, 2 servidores, 3 convites, 4 logs
+    // 0 visao geral, 1 membros, 2 convites, 3 logs
     in-out property <int> tab: 0;
     in-out property <bool> busy: false;
     in-out property <string> msg;
     in-out property <bool> msg-ok: false;
 
     in property <string> n-users;
-    in property <string> n-guilds;
     in property <string> n-channels;
     in property <string> n-messages;
     in property <string> n-online;
     in property <string> n-invites;
     in property <[AdminMember]> members;
-    in property <[AdminGuildRow]> guilds;
     in property <[AdminInviteRow]> invites;
     in property <[LogRow]> logs;
     in property <bool> more-logs: false;
     in-out property <string> log-action;
     in-out property <string> log-actor;
 
-    // confirmacao de acao destrutiva: 0 nenhuma, 1 remover conta, 2 apagar servidor
+    // confirmacao de acao destrutiva: 0 nenhuma, 1 remover conta
     in-out property <int> confirm: 0;
     in-out property <string> confirm-text;
     in-out property <string> confirm-arg;
@@ -59,7 +56,6 @@ export global Admin {
     callback update-user(string, string, string);
     callback copy-link(string);
     callback remove-user(string);
-    callback delete-guild(string);
     callback revoke(string);
     callback search-logs(string, string);
     callback more-logs-clicked();

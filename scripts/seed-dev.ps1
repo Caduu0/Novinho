@@ -10,14 +10,13 @@ function Call($m, $p, $body, $tok) {
 $pw = "senha-12345"
 $e = Call POST /auth/register @{ username = "eduardo"; password = $pw; email = "eduardo@t.test"; invite = "boot" }
 Call PATCH /me @{ display_name = "Eduardo Silva Souza" } $e.token | Out-Null
-$g = Call POST /guilds @{ name = "Amigos do Novinho" } $e.token
-$gi = Call POST "/guilds/$($g.id)/invites" @{ uses = 10 } $e.token
+$g = (Call GET /guilds $null $e.token)[0]   # servidor único, criado no 1º cadastro
+Call PATCH "/guilds/$($g.id)" @{ name = "Amigos do Novinho" } $e.token | Out-Null
 $people = @("bia", "carlos", "dani")
 $toks = @{}
 foreach ($n in $people) {
     $inv = Call POST /admin/invites @{ uses = 1 } $e.token
     $r = Call POST /auth/register @{ username = $n; password = $pw; email = "$n@t.test"; invite = $inv.code }
-    Call POST "/invites/$($gi.code)/join" $null $r.token | Out-Null
     $toks[$n] = $r.token
 }
 Call PUT "/admin/users/bia/role" @{ role = "admin" } $e.token | Out-Null
@@ -47,4 +46,4 @@ Start-Process powershell -WindowStyle Hidden -ArgumentList "-NoProfile","-File",
 # sessao salva para o app
 $dir = Join-Path $env:APPDATA "Novinho"; New-Item -ItemType Directory -Force $dir | Out-Null
 [IO.File]::WriteAllText((Join-Path $dir "session.json"), (@{ server = $Base; token = $e.token } | ConvertTo-Json -Compress))
-"semeado: guild $($g.id); convite $($gi.code)"
+"semeado: servidor $($g.id)"

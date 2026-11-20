@@ -27,8 +27,6 @@ pub fn router() -> Router<AppState> {
         .route("/admin/invites", get(admin_invites).post(create_account_invite))
         .route("/admin/logs", get(list_logs))
         .route("/admin/overview", get(admin_overview))
-        .route("/admin/guilds", get(admin_guilds))
-        .route("/admin/guilds/{id}", axum::routing::delete(admin_delete_guild))
         .route("/admin/invites/{code}", axum::routing::delete(admin_revoke_invite))
         .route("/admin/users", get(list_users))
         .route("/admin/users/{username}", axum::routing::delete(delete_user).patch(admin_update_user))
@@ -36,14 +34,11 @@ pub fn router() -> Router<AppState> {
         // Cada um gerencia a si mesmo.
         .route("/me", get(me).patch(update_me).delete(delete_me))
         .route("/me/password", put(change_password))
-        // Convites de SERVIDOR: qualquer membro; só para quem já tem conta.
-        .route("/guilds/{id}/invites", post(create_guild_invite))
-        .route("/invites/{code}/join", post(join_invite))
         .route("/invites/{code}/preview", get(invite_preview))
         .route("/invite/{code}", get(invite_page))
         .route("/download", get(download_page))
-        .route("/guilds/{id}/members/me", axum::routing::delete(leave_guild))
-        .route("/guilds", get(list_guilds).post(create_guild))
+        .route("/guilds", get(list_guilds))
+        .route("/guilds/{id}", axum::routing::patch(rename_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
         .route("/guilds/{id}/voice-states", get(voice_states))
@@ -84,18 +79,9 @@ async fn require_member(state: &AppState, guild_id: Id, user_id: Id) -> AppResul
     }
 }
 
-async fn require_admin(state: &AppState, guild_id: Id, user_id: Id) -> AppResult<()> {
-    let r: Option<(String,)> =
-        sqlx::query_as("SELECT role FROM guild_members WHERE guild_id = $1 AND user_id = $2")
-            .bind(guild_id)
-            .bind(user_id)
-            .fetch_optional(&state.db)
-            .await?;
-    match r {
-        None => Err(AppError::NotFound),
-        Some((role,)) if role == "owner" || role == "admin" => Ok(()),
-        Some(_) => Err(AppError::Forbidden),
-    }
+/// O servidor é único: dono e admin do Novinho administram canais e categorias.
+fn require_admin(u: &User) -> AppResult<()> {
+    if u.role.can_invite_accounts() { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
 fn valid_username(s: &str) -> bool {
@@ -258,7 +244,7 @@ async fn register(
     // só vale para aquele e-mail e expira; o universal não expira e tem N usos.
     let inv: Option<(Option<String>,)> = sqlx::query_as(
         "UPDATE invites SET uses_left = uses_left - 1 \
-         WHERE code = $1 AND uses_left > 0 AND kind = 'account' \
+         WHERE code = $1 AND uses_left > 0 \
            AND (expires_at IS NULL OR expires_at > $2) RETURNING email",
     )
     .bind(&req.invite)
@@ -298,6 +284,18 @@ async fn register(
         .bind(id)
         .fetch_one(&mut *tx)
         .await?;
+    // Servidor único: o 1º cadastro (o dono) o cria; todo mundo entra nele ao se cadastrar.
+    let existing: Option<(i64,)> = sqlx::query_as("SELECT id FROM guilds LIMIT 1").fetch_optional(&mut *tx).await?;
+    let gid = match existing {
+        Some((g,)) => g,
+        None => create_default_guild(&st, &mut tx, id).await?,
+    };
+    sqlx::query("INSERT INTO guild_members (guild_id, user_id, joined_at) VALUES ($1,$2,$3)")
+        .bind(gid)
+        .bind(id)
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
 
     let user = User {
@@ -308,6 +306,7 @@ async fn register(
         avatar: None,
     };
     let token = auth::create_session(&st, id).await?;
+    st.publish(gid, Some(id), &Event::MemberJoin { guild_id: gid, user: user.clone() });
     audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
     audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
     Ok(Json(AuthResp { token, user }))
@@ -410,13 +409,6 @@ async fn delete_me(
 
 /// Apaga a conta. O histórico de mensagens fica (autor vira "removido").
 async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
-    let owns: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM guilds WHERE owner_id = $1 LIMIT 1")
-        .bind(id)
-        .fetch_optional(&st.db)
-        .await?;
-    if owns.is_some() {
-        return Err(AppError::Conflict("a conta é dona de servidores; apague-os antes"));
-    }
     if role == Role::Owner {
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner'")
             .fetch_one(&st.db)
@@ -425,6 +417,14 @@ async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
             return Err(AppError::Conflict("não dá para remover o único dono"));
         }
     }
+    // Quem é dono (registrado) do servidor passa a posse para outro dono do Novinho.
+    sqlx::query(
+        "UPDATE guilds SET owner_id = (SELECT id FROM users WHERE role = 'owner' AND id <> $1 ORDER BY id LIMIT 1) \
+         WHERE owner_id = $1",
+    )
+    .bind(id)
+    .execute(&st.db)
+    .await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&st.db).await?;
     Ok(())
 }
@@ -584,49 +584,12 @@ fn require_staff(u: &User) -> AppResult<()> {
 
 async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Overview>> {
     require_staff(&u)?;
-    let (users, guilds, channels, messages): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM guilds),                 (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
+    let (users, channels, messages): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
     )
     .fetch_one(&st.db)
     .await?;
-    Ok(Json(Overview { users, guilds, channels, messages, online: st.presence.online_ids().len() as i64 }))
-}
-
-async fn admin_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminGuild>>> {
-    require_staff(&u)?;
-    let rows: Vec<(i64, String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, o.username, (SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id)          FROM guilds g LEFT JOIN users o ON o.id = g.owner_id ORDER BY g.id",
-    )
-    .fetch_all(&st.db)
-    .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|(id, name, owner, members)| AdminGuild {
-                id,
-                name,
-                owner_name: owner.unwrap_or_else(|| "removido".into()),
-                members,
-            })
-            .collect(),
-    ))
-}
-
-/// Só o dono do Novinho apaga servidores (canais, mensagens e convites vão junto).
-async fn admin_delete_guild(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(gid): Path<Id>,
-) -> AppResult<Json<Health>> {
-    if u.role != Role::Owner {
-        return Err(AppError::Forbidden);
-    }
-    let name: Option<(String,)> = sqlx::query_as("DELETE FROM guilds WHERE id = $1 RETURNING name")
-        .bind(gid)
-        .fetch_optional(&st.db)
-        .await?;
-    let Some((name,)) = name else { return Err(AppError::NotFound) };
-    audit::record(&st, Some(&u), "guild_delete", &name, &gid.to_string()).await;
-    Ok(Json(Health { status: "ok".into(), version: String::new() }))
+    Ok(Json(Overview { users, channels, messages, online: st.presence.online_ids().len() as i64 }))
 }
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
@@ -634,7 +597,7 @@ async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<J
     let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>)> = sqlx::query_as(
         "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at FROM invites i \
          LEFT JOIN users c ON c.id = i.created_by \
-         WHERE i.kind = 'account' AND i.uses_left > 0 AND (i.expires_at IS NULL OR i.expires_at > $1) \
+         WHERE i.uses_left > 0 AND (i.expires_at IS NULL OR i.expires_at > $1) \
          ORDER BY i.created_at DESC",
     )
     .bind(now_ms())
@@ -660,7 +623,7 @@ async fn admin_revoke_invite(
     Path(code): Path<String>,
 ) -> AppResult<Json<Health>> {
     require_staff(&u)?;
-    let r = sqlx::query("DELETE FROM invites WHERE code = $1 AND kind = 'account' AND uses_left > 0")
+    let r = sqlx::query("DELETE FROM invites WHERE code = $1 AND uses_left > 0")
         .bind(&code)
         .execute(&st.db)
         .await?;
@@ -673,22 +636,22 @@ async fn admin_revoke_invite(
 
 // ---------- invites ----------
 
-/// Validade padrão de um convite de servidor.
-const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// Nome do servidor único (antes de existir o primeiro cadastro, "Novinho").
+async fn server_name(st: &AppState) -> AppResult<String> {
+    let r: Option<(String,)> = sqlx::query_as("SELECT name FROM guilds LIMIT 1").fetch_optional(&st.db).await?;
+    Ok(r.map(|(n,)| n).unwrap_or_else(|| "Novinho".into()))
+}
 
-/// Nome e nº de membros do servidor de um convite ainda válido.
-async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, String, i64, Option<String>)>> {
-    Ok(sqlx::query_as(
-        "SELECT i.kind, COALESCE(g.name, ''), \
-                COALESCE((SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id), 0), i.email \
-         FROM invites i LEFT JOIN guilds g ON g.id = i.guild_id \
-         WHERE i.code = $1 AND i.uses_left > 0 \
-           AND (i.expires_at IS NULL OR i.expires_at > $2)",
+/// E-mail ao qual um convite ainda válido está preso (`Some(None)` = universal; `None` = inválido).
+async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<Option<String>>> {
+    let r: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT email FROM invites WHERE code = $1 AND uses_left > 0 AND (expires_at IS NULL OR expires_at > $2)",
     )
     .bind(code)
     .bind(now_ms())
     .fetch_optional(&st.db)
-    .await?)
+    .await?;
+    Ok(r.map(|(e,)| e))
 }
 
 /// Público (sem login): o app mostra isto no modal "Aceitar convite".
@@ -697,7 +660,7 @@ async fn invite_preview(
     Path(code): Path<String>,
 ) -> AppResult<Json<InvitePreview>> {
     match invite_info(&st, &code).await? {
-        Some((kind, guild_name, members, email)) => Ok(Json(InvitePreview { kind, guild_name, members, email })),
+        Some(email) => Ok(Json(InvitePreview { server_name: server_name(&st).await?, email })),
         None => Err(AppError::NotFound),
     }
 }
@@ -726,17 +689,13 @@ async fn invite_page(
 ) -> AppResult<(StatusCode, Html<String>)> {
     let safe_code = esc(&code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>());
     Ok(match invite_info(&st, &code).await? {
-        Some((kind, name, members, _email)) => {
-            let (intro, title, extra, button) = if kind == "account" {
-                ("Você foi convidado para o", "Novinho".to_string(), String::new(), "Criar minha conta")
-            } else {
-                ("Você foi convidado para", esc(&name), format!("<p>{members} membro(s)</p>"), "Abrir no Novinho")
-            };
+        Some(_) => {
+            let name = esc(&server_name(&st).await?);
             (
                 StatusCode::OK,
                 html_page(&format!(
-                    "<p>{intro}</p><h1>{title}</h1>{extra}\
-                     <a class=\"b\" href=\"novinho://invite/{safe_code}\">{button}</a>\
+                    "<p>Você foi convidado para o</p><h1>{name}</h1>\
+                     <a class=\"b\" href=\"novinho://invite/{safe_code}\">Criar minha conta</a>\
                      <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>",
                 )),
             )
@@ -752,33 +711,8 @@ async fn download_page() -> Html<String> {
     html_page("<h1>Novinho</h1><p>O download do app estará disponível aqui em breve.</p>")
 }
 
-/// Sai do servidor. O dono não pode sair (só apagar, pelo painel).
-async fn leave_guild(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(gid): Path<Id>,
-) -> AppResult<StatusCode> {
-    require_member(&st, gid, u.id).await?;
-    let (name, owner): (String, Id) = sqlx::query_as("SELECT name, owner_id FROM guilds WHERE id = $1")
-        .bind(gid)
-        .fetch_one(&st.db)
-        .await?;
-    if owner == u.id {
-        return Err(AppError::Conflict("o dono não pode sair do próprio servidor"));
-    }
-    sqlx::query("DELETE FROM guild_members WHERE guild_id = $1 AND user_id = $2")
-        .bind(gid)
-        .bind(u.id)
-        .execute(&st.db)
-        .await?;
-    audit::record(&st, Some(&u), "guild_leave", &name, "").await;
-    Ok(StatusCode::NO_CONTENT)
-}
-
 async fn insert_invite(
     st: &AppState,
-    kind: &str,
-    guild_id: Option<Id>,
     creator: &User,
     uses: Option<i32>,
     // Convite único de conta: (e-mail, validade em dias).
@@ -792,29 +726,23 @@ async fn insert_invite(
     let now = now_ms();
     let (uses, expires_at, email) = match single {
         Some((email, days)) => (1, Some(now + days as i64 * 86_400_000), Some(email)),
-        None => (
-            uses.unwrap_or(1).clamp(1, 100),
-            (kind == "guild").then_some(now + INVITE_TTL_MS),
-            None,
-        ),
+        None => (uses.unwrap_or(1).clamp(1, 100), None, None),
     };
     sqlx::query(
-        "INSERT INTO invites (code, guild_id, created_by, uses_left, created_at, kind, expires_at, email) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+        "INSERT INTO invites (code, created_by, uses_left, created_at, expires_at, email) \
+         VALUES ($1,$2,$3,$4,$5,$6)",
     )
     .bind(&code)
-    .bind(guild_id)
     .bind(creator.id)
     .bind(uses)
     .bind(now)
-    .bind(kind)
     .bind(expires_at)
     .bind(email)
     .execute(&st.db)
     .await?;
     audit::record(st, Some(creator), "invite_create", &code, &match email {
-        Some(e) => format!("{kind} único para {e}"),
-        None => kind.to_string(),
+        Some(e) => format!("único para {e}"),
+        None => "universal".to_string(),
     })
     .await;
     Ok(InviteResp { code, emailed: false })
@@ -840,7 +768,7 @@ async fn create_account_invite(
         return Err(AppError::Unavailable("SMTP não configurado neste servidor"));
     }
     let Some(email) = email else {
-        return Ok(Json(insert_invite(&st, "account", None, &u, req.uses, None).await?));
+        return Ok(Json(insert_invite(&st, &u, req.uses, None).await?));
     };
     let taken: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM users WHERE lower(email) = $1")
         .bind(&email)
@@ -850,7 +778,7 @@ async fn create_account_invite(
         return Err(AppError::Conflict("já existe uma conta com este e-mail"));
     }
     let days = req.days.unwrap_or(7).clamp(1, 365);
-    let mut resp = insert_invite(&st, "account", None, &u, None, Some((&email, days))).await?;
+    let mut resp = insert_invite(&st, &u, None, Some((&email, days))).await?;
     if req.send {
         if let Some(m) = &st.mailer {
             let body = format!(
@@ -865,17 +793,6 @@ async fn create_account_invite(
         }
     }
     Ok(Json(resp))
-}
-
-/// Convite para entrar num servidor: qualquer membro; quem usa já precisa ter conta.
-async fn create_guild_invite(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(gid): Path<Id>,
-    Json(req): Json<CreateInviteReq>,
-) -> AppResult<Json<InviteResp>> {
-    require_member(&st, gid, u.id).await?;
-    Ok(Json(insert_invite(&st, "guild", Some(gid), &u, req.uses, None).await?))
 }
 
 /// Define o cargo de alguém (dono, admin ou membro). Só o dono; vale também para
@@ -908,46 +825,6 @@ async fn set_role(
     Ok(Json(target))
 }
 
-/// Usuário já cadastrado entra num servidor por convite.
-async fn join_invite(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(code): Path<String>,
-) -> AppResult<Json<Guild>> {
-    let mut tx = st.db.begin().await?;
-    let inv: Option<(Option<i64>,)> = sqlx::query_as(
-        "UPDATE invites SET uses_left = uses_left - 1 \
-         WHERE code = $1 AND uses_left > 0 AND kind = 'guild' \
-           AND (expires_at IS NULL OR expires_at > $2) RETURNING guild_id",
-    )
-    .bind(&code)
-    .bind(now_ms())
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((Some(gid),)) = inv else {
-        return Err(AppError::BadRequest("convite inválido ou esgotado"));
-    };
-    let res = sqlx::query(
-        "INSERT INTO guild_members (guild_id, user_id, joined_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
-    )
-    .bind(gid)
-    .bind(u.id)
-    .bind(now_ms())
-    .execute(&mut *tx)
-    .await?;
-    let g: (i64, String, i64) = sqlx::query_as("SELECT id, name, owner_id FROM guilds WHERE id = $1")
-        .bind(gid)
-        .fetch_one(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    audit::record(&st, Some(&u), "invite_use", &code, "convite de servidor").await;
-    if res.rows_affected() > 0 {
-        audit::record(&st, Some(&u), "guild_join", &g.1, "").await;
-        st.publish(gid, Some(u.id), &Event::MemberJoin { guild_id: gid, user: u });
-    }
-    Ok(Json(Guild { id: g.0, name: g.1, owner_id: g.2 }))
-}
-
 // ---------- guilds / channels ----------
 
 async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<Guild>>> {
@@ -965,29 +842,19 @@ async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Jso
     ))
 }
 
-async fn create_guild(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Json(req): Json<CreateGuildReq>,
-) -> AppResult<Json<Guild>> {
-    if !valid_name(&req.name) {
-        return Err(AppError::BadRequest("nome inválido"));
-    }
+/// Cria o servidor único com categorias e canais padrão. `owner` = quem se cadastrou primeiro.
+async fn create_default_guild(
+    st: &AppState,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    owner: Id,
+) -> AppResult<Id> {
     let gid = st.ids.next();
     let now = now_ms();
-    let mut tx = st.db.begin().await?;
-    sqlx::query("INSERT INTO guilds (id, name, owner_id, created_at) VALUES ($1,$2,$3,$4)")
+    sqlx::query("INSERT INTO guilds (id, name, owner_id, created_at) VALUES ($1,'Novinho',$2,$3)")
         .bind(gid)
-        .bind(req.name.trim())
-        .bind(u.id)
+        .bind(owner)
         .bind(now)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO guild_members (guild_id, user_id, role, joined_at) VALUES ($1,$2,'owner',$3)")
-        .bind(gid)
-        .bind(u.id)
-        .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     for (pos, (cat_name, ch_name, kind)) in
         [("Canais de texto", "geral", "text"), ("Canais de voz", "Voz", "voice")].into_iter().enumerate()
@@ -999,7 +866,7 @@ async fn create_guild(
             .bind(cat_name)
             .bind(pos as i32)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         sqlx::query(
             "INSERT INTO channels (id, guild_id, name, kind, category_id, created_at) VALUES ($1,$2,$3,$4,$5,$6)",
@@ -1010,12 +877,35 @@ async fn create_guild(
         .bind(kind)
         .bind(cat_id)
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
     }
-    tx.commit().await?;
-    audit::record(&st, Some(&u), "guild_create", req.name.trim(), "").await;
-    Ok(Json(Guild { id: gid, name: req.name.trim().to_string(), owner_id: u.id }))
+    Ok(gid)
+}
+
+/// Renomeia o servidor (dono ou admin do Novinho).
+async fn rename_guild(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+    Json(req): Json<RenameGuildReq>,
+) -> AppResult<Json<Guild>> {
+    require_admin(&u)?;
+    require_member(&st, gid, u.id).await?;
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let r: Option<(i64, String, i64)> =
+        sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id")
+            .bind(gid)
+            .bind(req.name.trim())
+            .fetch_optional(&st.db)
+            .await?;
+    let Some((id, name, owner_id)) = r else { return Err(AppError::NotFound) };
+    let g = Guild { id, name, owner_id };
+    audit::record(&st, Some(&u), "guild_rename", &g.name, "").await;
+    st.publish(gid, None, &Event::GuildUpdate(g.clone()));
+    Ok(Json(g))
 }
 
 async fn list_channels(
@@ -1064,7 +954,8 @@ async fn create_category(
     Path(gid): Path<Id>,
     Json(req): Json<CreateCategoryReq>,
 ) -> AppResult<Json<Category>> {
-    require_admin(&st, gid, u.id).await?;
+    require_admin(&u)?;
+    require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
@@ -1092,7 +983,8 @@ async fn create_channel(
     Path(gid): Path<Id>,
     Json(req): Json<CreateChannelReq>,
 ) -> AppResult<Json<Channel>> {
-    require_admin(&st, gid, u.id).await?;
+    require_admin(&u)?;
+    require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }

@@ -31,8 +31,8 @@ async fn main() {
     // Convite inicial (só vale enquanto não existir nenhum usuário).
     if let Ok(code) = std::env::var("BOOTSTRAP_INVITE") {
         sqlx::query(
-            "INSERT INTO invites (code, uses_left, created_at, kind) \
-             SELECT $1, 1, $2, 'account' WHERE NOT EXISTS (SELECT 1 FROM users) \
+            "INSERT INTO invites (code, uses_left, created_at) \
+             SELECT $1, 1, $2 WHERE NOT EXISTS (SELECT 1 FROM users) \
              ON CONFLICT DO NOTHING",
         )
         .bind(code)

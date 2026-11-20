@@ -64,10 +64,6 @@ struct Ctx {
     generation: Arc<AtomicU64>,
     /// Criado só na primeira entrada em voz, para não gastar nada com a voz ociosa.
     voice: Arc<Mutex<Option<VoiceHandle>>>,
-    /// Código de convite recebido por link, esperando login para mostrar o modal.
-    pending: Arc<Mutex<Option<String>>>,
-    /// Código do convite que o modal "Aceitar convite" está mostrando agora.
-    offered: Arc<Mutex<Option<String>>>,
     /// Preferências locais (push-to-talk e sua tecla).
     prefs: Arc<Mutex<Prefs>>,
 }
@@ -173,15 +169,13 @@ impl Ctx {
         self.voice_send(VoiceCmd::SetPtt(on));
     }
 
-    /// Link de convite recebido: traz a janela à frente e, se logado, mostra o modal.
+    /// Link de convite recebido: traz a janela à frente. Sem login, abre o cadastro já preenchido.
     fn offer_invite(&self, code: String) {
         let _ = self.ui.upgrade_in_event_loop(|w| win::focus(w.window()));
         if self.api().is_some() {
-            *self.pending.lock().unwrap() = Some(code);
-            self.show_pending();
+            self.set_status("Esse link é para criar uma conta, e você já tem uma.");
             return;
         }
-        // Sem login: convite de CONTA abre o cadastro já preenchido; de servidor espera o login.
         let c = self.clone();
         thread::spawn(move || {
             let (tx, rx) = mpsc::channel();
@@ -190,7 +184,7 @@ impl Ctx {
             });
             let base = rx.recv_timeout(Duration::from_secs(2)).unwrap_or_else(|_| DEFAULT_SERVER.into());
             match Api::new(&base, None).invite_preview(&code) {
-                Ok(p) if p.kind == "account" => {
+                Ok(p) => {
                     let _ = c.ui.upgrade_in_event_loop(move |w| {
                         w.set_register_mode(true);
                         w.set_forgot_mode(false);
@@ -204,32 +198,8 @@ impl Ctx {
                         w.set_error("".into());
                     });
                 }
-                _ => *c.pending.lock().unwrap() = Some(code),
+                Err(_) => c.set_error("Convite inválido ou expirado."),
             }
-        });
-    }
-
-    /// Busca o preview do convite pendente e abre o modal "Aceitar convite".
-    fn show_pending(&self) {
-        let Some(code) = self.pending.lock().unwrap().take() else { return };
-        let Some(api) = self.api() else {
-            *self.pending.lock().unwrap() = Some(code);
-            return;
-        };
-        let c = self.clone();
-        thread::spawn(move || match api.invite_preview(&code) {
-            Ok(p) if p.kind == "account" => {
-                c.set_status("Esse link é para criar uma conta, e você já tem uma.");
-            }
-            Ok(p) => {
-                *c.offered.lock().unwrap() = Some(code);
-                let _ = c.ui.upgrade_in_event_loop(move |w| {
-                    w.set_pending_name(p.guild_name.into());
-                    w.set_pending_members(p.members.to_string().into());
-                    w.set_modal(4);
-                });
-            }
-            Err(_) => c.set_status("Convite inválido ou expirado."),
         });
     }
 
@@ -279,17 +249,6 @@ impl Ctx {
                 w.set_my_initials(initials(&u.display_name).into());
                 w.set_my_tint(rgb(avatar_color(u.id)));
             }
-            w.set_guilds(model(
-                guilds
-                    .iter()
-                    .map(|g| GuildItem {
-                        id: g.id.to_string().into(),
-                        name: g.name.clone().into(),
-                        initials: initials(&g.name).into(),
-                        tint: rgb(avatar_color(g.id)),
-                    })
-                    .collect(),
-            ));
             w.set_current_guild(id_text(cg));
             w.set_current_channel(id_text(cc));
             w.set_guild_name(gname.into());
@@ -452,30 +411,12 @@ impl Ctx {
         }
     }
 
-    /// Tela Início (sem servidor selecionado).
-    fn go_home(&self) {
-        {
-            let mut s = self.st.lock().unwrap();
-            s.cur_guild = 0;
-            s.cur_channel = 0;
-            s.channels.clear();
-            s.categories.clear();
-            s.members.clear();
-            s.voice_states.clear();
-            s.messages.clear();
-        }
-        self.push_sidebar();
-        self.push_channels();
-        self.push_members();
-        self.push_messages();
-    }
-
-    /// Recarrega servidores e mantém a seleção atual quando possível.
-    fn reload_all(&self, prefer_guild: Option<Id>) {
+    /// Recarrega o servidor (único) e seus canais/membros.
+    fn reload_all(&self) {
         let Some(api) = self.api() else { return };
         match api.guilds() {
             Ok(gs) => {
-                let cur = prefer_guild.unwrap_or_else(|| self.st.lock().unwrap().cur_guild);
+                let cur = self.st.lock().unwrap().cur_guild;
                 let target = gs.iter().find(|g| g.id == cur).or(gs.first()).map(|g| g.id);
                 self.st.lock().unwrap().guilds = gs;
                 self.push_sidebar();
@@ -515,8 +456,7 @@ impl Ctx {
         let ctx = self.clone();
         thread::spawn(move || {
             ctx.refresh_my_email();
-            ctx.reload_all(None);
-            ctx.show_pending();
+            ctx.reload_all();
             loop {
                 if ctx.generation.load(Ordering::SeqCst) != gen {
                     return; // logout: descarta rx, a thread do gateway encerra sozinha
@@ -536,7 +476,7 @@ impl Ctx {
     fn on_event(&self, ev: Event) {
         match ev {
             // Ready chega a cada (re)conexão: ressincroniza o que pode ter se perdido.
-            Event::Ready { .. } => self.reload_all(None),
+            Event::Ready { .. } => self.reload_all(),
             Event::MessageCreate(m) => {
                 let show = {
                     let mut s = self.st.lock().unwrap();
@@ -611,6 +551,16 @@ impl Ctx {
                     self.push_channels();
                 }
             }
+            Event::GuildUpdate(g) => {
+                {
+                    let mut s = self.st.lock().unwrap();
+                    match s.guilds.iter_mut().find(|x| x.id == g.id) {
+                        Some(x) => *x = g,
+                        None => s.guilds.push(g),
+                    }
+                }
+                self.push_sidebar();
+            }
             Event::MemberJoin { guild_id, .. } => {
                 if guild_id == self.st.lock().unwrap().cur_guild {
                     self.reload_members();
@@ -625,7 +575,6 @@ fn main() -> Result<(), slint::PlatformError> {
     let arg = std::env::args().nth(1).unwrap_or_default();
     let Some(ipc_rx) = ipc::claim(&arg) else { return Ok(()) };
     ipc::register_protocol();
-    let initial_invite = parse_invite_link(&arg);
 
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.
     slint::BackendSelector::new()
@@ -671,8 +620,6 @@ fn main() -> Result<(), slint::PlatformError> {
         st: Arc::new(Mutex::new(State::default())),
         generation: Arc::new(AtomicU64::new(0)),
         voice: Arc::new(Mutex::new(None)),
-        pending: Arc::new(Mutex::new(initial_invite)),
-        offered: Arc::new(Mutex::new(None)),
         prefs: Arc::new(Mutex::new(load_prefs())),
     };
     {
@@ -775,18 +722,6 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let c = ctx.clone();
-        window.on_select_guild(move |id| {
-            let c = c.clone();
-            match id.parse::<Id>() {
-                Ok(id) => {
-                    thread::spawn(move || c.load_guild(id));
-                }
-                Err(_) => c.go_home(),
-            }
-        });
-    }
-    {
-        let c = ctx.clone();
         window.on_toggle_category(move |id| {
             let id = id.parse::<Id>().unwrap_or(0);
             {
@@ -853,98 +788,69 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        // Configurações do servidor (dono/admin): renomear, criar categoria e canal.
         let c = ctx.clone();
-        window.on_create_guild(move |name| {
+        window.on_rename_guild(move |name| {
             let name = name.trim().to_string();
-            if name.is_empty() {
+            let guild = c.st.lock().unwrap().cur_guild;
+            if name.is_empty() || guild == 0 {
                 return;
             }
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
-                match api.create_guild(&name) {
+                match api.rename_guild(guild, &name) {
                     Ok(g) => {
-                        let _ = c.ui.upgrade_in_event_loop(|w| w.set_modal(0));
-                        c.reload_all(Some(g.id));
+                        c.on_event(Event::GuildUpdate(g));
+                        c.server_msg(true, "Nome atualizado.");
                     }
-                    Err(e) => c.set_status(e),
+                    Err(e) => c.server_msg(false, e),
                 }
             });
         });
-    }
-    {
         let c = ctx.clone();
-        window.on_invite_guild(move |gid| {
-            let Ok(gid) = gid.parse::<Id>() else { return };
+        window.on_create_category(move |name| {
+            let name = name.trim().to_string();
+            let guild = c.st.lock().unwrap().cur_guild;
+            if name.is_empty() || guild == 0 {
+                return;
+            }
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
-                match api.create_guild_invite(gid) {
-                    Ok(i) => {
-                        let link = invite_link(&api.base, &i.code);
-                        // Se a área de transferência falhar, o link continua visível no modal.
-                        let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
-                        let _ = c.ui.upgrade_in_event_loop(move |w| {
-                            w.set_invite_title("Convidar pessoas".into());
-                            w.set_invite_code(link.into());
-                            w.set_modal(2);
-                        });
+                match api.create_category(guild, &name) {
+                    Ok(cat) => {
+                        c.on_event(Event::CategoryCreate(cat));
+                        c.server_msg(true, "Categoria criada.");
                     }
-                    Err(e) => c.set_status(e),
+                    Err(e) => c.server_msg(false, e),
                 }
             });
         });
-    }
-    {
         let c = ctx.clone();
-        window.on_leave_guild(move |gid| {
-            let Ok(gid) = gid.parse::<Id>() else { return };
+        window.on_create_channel(move |name, voice, category| {
+            let name = name.trim().to_string();
+            let guild = c.st.lock().unwrap().cur_guild;
+            if name.is_empty() || guild == 0 {
+                return;
+            }
+            let category = category.parse::<Id>().ok();
+            let kind = if voice { ChannelKind::Voice } else { ChannelKind::Text };
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
-                match api.leave_guild(gid) {
-                    Ok(()) => c.reload_all(None),
-                    Err(e) => c.set_status(e),
-                }
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        window.on_accept_invite(move || {
-            let Some(code) = c.offered.lock().unwrap().take() else { return };
-            let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.join_invite(&code) {
-                    Ok(g) => c.reload_all(Some(g.id)),
-                    Err(e) => c.set_status(e),
+                match api.create_channel(guild, &name, kind, category) {
+                    Ok(ch) => {
+                        c.on_event(Event::ChannelCreate(ch));
+                        c.server_msg(true, "Canal criado.");
+                    }
+                    Err(e) => c.server_msg(false, e),
                 }
             });
         });
     }
     wire_settings(&window, &ctx);
     wire_admin(&window, &ctx);
-    {
-        let c = ctx.clone();
-        window.on_join_invite(move |code| {
-            let code = code.trim().to_string();
-            if code.is_empty() {
-                return;
-            }
-            let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.join_invite(&code) {
-                    Ok(g) => {
-                        let _ = c.ui.upgrade_in_event_loop(|w| w.set_modal(0));
-                        c.reload_all(Some(g.id));
-                    }
-                    Err(e) => c.set_status(e),
-                }
-            });
-        });
-    }
     {
         let c = ctx.clone();
         window.on_set_muted(move |m| c.voice_send(VoiceCmd::SetMuted(m)));
@@ -973,13 +879,21 @@ impl Ctx {
         if let Some(w) = self.ui.upgrade() {
             w.set_logged_in(false);
             w.set_status("".into());
-            w.set_invite_code("".into());
             w.set_modal(0);
             let s = w.global::<Settings>();
             s.set_open(false);
             s.set_msg("".into());
             s.set_page(0);
         }
+    }
+
+    /// Resultado de uma ação do modal de configurações do servidor.
+    fn server_msg(&self, ok: bool, msg: impl Into<String>) {
+        let msg = msg.into();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            w.set_srv_msg_ok(ok);
+            w.set_srv_msg(msg.into());
+        });
     }
 
     /// Resultado de uma ação da página de configurações: mostra na linha de status.
@@ -1145,10 +1059,6 @@ impl Ctx {
         });
     }
 
-    fn my_role(&self) -> Role {
-        self.st.lock().unwrap().user.as_ref().map(|u| u.role).unwrap_or_default()
-    }
-
     /// Carrega os dados de uma aba (chamar dentro de `admin_task`).
     fn admin_load(&self, api: &Api, tab: i32) {
         let r: Result<(), String> = (|| {
@@ -1159,7 +1069,6 @@ impl Ctx {
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                         let a = w.global::<Admin>();
                         a.set_n_users(o.users.to_string().into());
-                        a.set_n_guilds(o.guilds.to_string().into());
                         a.set_n_channels(o.channels.to_string().into());
                         a.set_n_messages(o.messages.to_string().into());
                         a.set_n_online(o.online.to_string().into());
@@ -1202,23 +1111,6 @@ impl Ctx {
                         .upgrade_in_event_loop(move |w| w.global::<Admin>().set_members(model(rows)));
                 }
                 2 => {
-                    let owner = self.my_role() == Role::Owner;
-                    let rows: Vec<AdminGuildRow> = api
-                        .admin_guilds()?
-                        .into_iter()
-                        .map(|g| AdminGuildRow {
-                            id: g.id.to_string().into(),
-                            name: g.name.into(),
-                            owner: g.owner_name.into(),
-                            members: g.members.to_string().into(),
-                            can_delete: owner,
-                        })
-                        .collect();
-                    let _ = self
-                        .ui
-                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_guilds(model(rows)));
-                }
-                3 => {
                     let smtp = api.auth_config().map(|c| c.smtp).unwrap_or(false);
                     let now = std::time::SystemTime::now()
                         .duration_since(std::time::UNIX_EPOCH)
@@ -1331,7 +1223,7 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     let link = invite_link(&api.base, &i.code);
                     let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
                     let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_new_link(link.into()));
-                    c.admin_load(&api, 3);
+                    c.admin_load(&api, 2);
                 }
                 Err(e) => c.admin_msg(false, e),
             });
@@ -1366,7 +1258,7 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                         a.set_new_link(l.into());
                         a.set_single_email("".into());
                     });
-                    c.admin_load(&api, 3);
+                    c.admin_load(&api, 2);
                     if send && i.emailed {
                         c.admin_msg(true, format!("Convite enviado para {email}."));
                     } else if send {
@@ -1435,25 +1327,11 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     }
     {
         let c = ctx.clone();
-        a.on_delete_guild(move |id| {
-            let Ok(id) = id.parse::<Id>() else { return };
-            c.admin_task(move |c, api| match api.delete_guild(id) {
-                Ok(()) => {
-                    c.admin_load(&api, 2);
-                    c.admin_msg(true, "Servidor apagado.");
-                    c.reload_all(None);
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
         a.on_revoke(move |code| {
             let code = code.to_string();
             c.admin_task(move |c, api| match api.revoke_invite(&code) {
                 Ok(()) => {
-                    c.admin_load(&api, 3);
+                    c.admin_load(&api, 2);
                     c.admin_msg(true, "Convite revogado.");
                 }
                 Err(e) => c.admin_msg(false, e),
