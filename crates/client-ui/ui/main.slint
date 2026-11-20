@@ -689,15 +689,6 @@ export component MainWindow inherits Window {
                         icon: 3; label: "Desconectar da call";
                         clicked => { Menus.voice-disconnect(Menus.target); Menus.kind = 0; }
                     }
-                    if Menus.can-roles && Menus.roles.length > 0 : VerticalLayout {
-                        spacing: (2px * Theme.ui-scale);
-                        Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
-                        Text { height: (26px * Theme.ui-scale); text: "   CARGOS"; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                        for r in Menus.roles : MenuItem {
-                            label: r.name; dot: r.color; check: r.has;
-                            clicked => { Admin.toggle-role(Menus.target, r.id, !r.has); Menus.kind = 0; }
-                        }
-                    }
                     if Menus.can-disable || Menus.can-delete : Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
                     if Menus.can-disable : MenuItem {
                         icon: 3; label: Menus.target-disabled ? "Reativar usuário" : "Desativar usuário";

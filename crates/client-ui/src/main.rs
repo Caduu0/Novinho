@@ -1603,7 +1603,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             } else {
                 (false, false, false, false)
             };
-            let can_voice = has("move_members") && in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner);
+            let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
             let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
                 Some((t, roles)) => (
