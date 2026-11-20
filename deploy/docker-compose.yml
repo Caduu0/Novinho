@@ -3,9 +3,8 @@
 # (ver deploy/.env.example).
 services:
   api:
-    build:
-      context: ..
-      dockerfile: crates/server/Dockerfile
+    # imagem compilada pelo GitHub Actions (.github/workflows/image.yml)
+    image: ghcr.io/caduu0/novinho-server:latest
     restart: unless-stopped
     environment:
       BIND: 0.0.0.0:8080
