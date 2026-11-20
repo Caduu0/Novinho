@@ -25,7 +25,7 @@ use novinho_proto::{
     AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
     User, VoiceState,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod ipc;
 mod win;
@@ -152,6 +152,14 @@ fn collect_look(w: &MainWindow) -> Look {
         font: t.get_font_scale(),
         scale: s.get_ui_scale(),
         accent: color_hex(t.get_accent_base()),
+    }
+}
+
+fn role_label(r: Role) -> &'static str {
+    match r {
+        Role::Owner => "Dono",
+        Role::Admin => "Admin",
+        Role::Member => "Membro",
     }
 }
 
@@ -287,7 +295,15 @@ impl Ctx {
 
     fn set_status(&self, s: impl Into<String>) {
         let s = s.into();
-        let _ = self.ui.upgrade_in_event_loop(move |w| w.set_status(s.into()));
+        // A linha de status fica só para "Reconectando…"; qualquer outro texto vira aviso.
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            if s.is_empty() || s.starts_with("Reconect") {
+                w.set_status(s.into());
+            } else {
+                w.set_status("".into());
+                push_toast(&w, false, s);
+            }
+        });
     }
 
     /// Copia o estado para a UI (modelos são montados na thread da UI).
@@ -368,6 +384,8 @@ impl Ctx {
             w.set_voice_users(model(
                 vs.iter()
                     .map(|v| VoiceUserItem {
+                        username: v.user.username.clone().into(),
+                        role: role_label(v.user.role).into(),
                         channel_id: v.channel_id.to_string().into(),
                         name: v.user.display_name.clone().into(),
                         initials: initials(&v.user.display_name).into(),
@@ -385,6 +403,7 @@ impl Ctx {
             let mut items = Vec::new();
             for g in group_members(members) {
                 items.push(MemberItem {
+                    role: SharedString::new(),
                     header: format!("{} — {}", g.title, g.members.len()).into(),
                     username: SharedString::new(),
                     name: SharedString::new(),
@@ -394,6 +413,7 @@ impl Ctx {
                 });
                 for m in g.members {
                     items.push(MemberItem {
+                        role: role_label(m.user.role).into(),
                         header: SharedString::new(),
                         username: m.user.username.clone().into(),
                         name: m.user.display_name.clone().into(),
@@ -481,6 +501,20 @@ impl Ctx {
         }
     }
 
+    /// Recarrega só a estrutura (canais, categorias, quem está na call), sem trocar de canal.
+    fn reload_layout(&self, guild: Id) {
+        let Some(api) = self.api() else { return };
+        let (Ok(ch), Ok(cats)) = (api.channels(guild), api.categories(guild)) else { return };
+        let vs = api.voice_states(guild).unwrap_or_default();
+        {
+            let mut s = self.st.lock().unwrap();
+            s.channels = ch;
+            s.categories = cats;
+            s.voice_states = vs;
+        }
+        self.push_channels();
+    }
+
     /// Recarrega o servidor (único) e seus canais/membros.
     fn reload_all(&self) {
         let Some(api) = self.api() else { return };
@@ -519,6 +553,7 @@ impl Ctx {
             p.set_delete_users(has("delete_users"));
             p.set_roles(has("manage_roles"));
             p.set_logs(has("view_logs"));
+            p.set_move_members(has("move_members"));
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
     }
@@ -530,8 +565,13 @@ impl Ctx {
     /// Aviso de ação administrativa: no painel (Admin.msg) e na linha de status da janela.
     fn notify(&self, ok: bool, msg: impl Into<String>) {
         let msg = msg.into();
-        self.admin_msg(ok, msg.clone());
-        self.set_status(msg);
+        self.toast(ok, msg);
+    }
+
+    /// Aviso no canto inferior direito (qualquer thread).
+    fn toast(&self, ok: bool, msg: impl Into<String>) {
+        let msg = msg.into();
+        let _ = self.ui.upgrade_in_event_loop(move |w| push_toast(&w, ok, msg));
     }
 
     fn refresh_my_email(&self) {
@@ -629,6 +669,30 @@ impl Ctx {
                     self.push_channels();
                     self.push_sidebar();
                 }
+            }
+            Event::LayoutChanged { guild_id } => {
+                if guild_id == self.st.lock().unwrap().cur_guild {
+                    self.reload_layout(guild_id);
+                }
+            }
+            Event::VoiceForce { channel_id } => match channel_id {
+                None => {
+                    self.voice_send(VoiceCmd::Leave);
+                    self.toast(false, "Você foi desconectado da call por um moderador.");
+                }
+                Some(id) => {
+                    let _ = self.ui.upgrade_in_event_loop(move |w| w.invoke_select_channel(id.to_string().into()));
+                    self.toast(true, "Você foi movido para outro canal de voz.");
+                }
+            },
+            Event::SessionEnded => {
+                let c = self.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    c.logout();
+                    if let Some(w) = c.ui.upgrade() {
+                        w.set_error("Sua conta foi desativada. Fale com um administrador.".into());
+                    }
+                });
             }
             Event::ChannelDelete { guild_id, channel_id } => {
                 let (changed, was_current, next_text) = {
@@ -908,6 +972,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         Ok(t) => {
                             let n = name.clone();
                             let _ = c.ui.upgrade_in_event_loop(move |w| w.set_voice_channel_name(n.into()));
+                            let (mic, speaker) = {
+                                let p = c.prefs.lock().unwrap();
+                                (p.mic.clone(), p.speaker.clone())
+                            };
+                            c.voice().send(VoiceCmd::SetDevices { mic, speaker });
                             c.voice().send(VoiceCmd::Join { url: t.url, token: t.token });
                             if let Err(e) = api.set_voice_state(Some(id)) {
                                 c.set_status(e);
@@ -1024,6 +1093,13 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     wire_menus(&window, &ctx);
+    window.global::<Toasts>().set_items(ModelRc::new(VecModel::<ToastItem>::default()));
+    {
+        let w = window.as_weak();
+        window.global::<Toasts>().on_close(move |id| remove_toast(&w, id));
+    }
+    wire_drag(&window, &ctx);
+    wire_devices(&window, &ctx);
     wire_look(&window, &ctx);
     wire_settings(&window, &ctx);
     wire_admin(&window, &ctx);
@@ -1082,8 +1158,9 @@ impl Ctx {
     fn server_msg(&self, ok: bool, msg: impl Into<String>) {
         let msg = msg.into();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            push_toast(&w, ok, msg.clone());
             w.set_srv_msg_ok(ok);
-            w.set_srv_msg(msg.into());
+            w.set_srv_msg(if ok { "".into() } else { msg.into() });
         });
     }
 
@@ -1094,7 +1171,8 @@ impl Ctx {
             let s = w.global::<Settings>();
             s.set_busy(false);
             s.set_msg_ok(ok);
-            s.set_msg(msg.into());
+            s.set_msg("".into());
+            push_toast(&w, ok, msg);
         });
     }
 
@@ -1231,21 +1309,14 @@ fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
         .collect()
 }
 
-fn role_label(r: Role) -> &'static str {
-    match r {
-        Role::Owner => "Dono",
-        Role::Admin => "Admin",
-        Role::Member => "Membro",
-    }
-}
-
 impl Ctx {
     fn admin_msg(&self, ok: bool, msg: impl Into<String>) {
         let msg = msg.into();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let a = w.global::<Admin>();
+            push_toast(&w, ok, msg.clone());
             a.set_msg_ok(ok);
-            a.set_msg(msg.into());
+            a.set_msg(if ok { "".into() } else { msg.into() });
         });
     }
 
@@ -1397,50 +1468,95 @@ impl Ctx {
 
 /// Menu de contexto de usuário: consulta contas e cargos e liga só o que a pessoa pode fazer.
 fn wire_menus(window: &MainWindow, ctx: &Ctx) {
+    {
+        let c = ctx.clone();
+        window.global::<Menus>().on_voice_disconnect(move |username| {
+            let username = username.to_string();
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.voice_move(&username, None) {
+                    Ok(()) => c.toast(true, "Pessoa desconectada da call."),
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
     let c = ctx.clone();
     window.global::<Menus>().on_open_user(move |username, x, y| {
         let username = username.to_string();
         let c = c.clone();
         thread::spawn(move || {
             let Some(api) = c.api() else { return };
-            let (Ok(users), Ok(roles)) = (api.list_users(), api.list_roles()) else { return };
-            let Some(t) = users.into_iter().find(|u| u.user.username == username) else { return };
-            let (me, perms) = {
+            let (me, perms, member, in_voice) = {
                 let s = c.st.lock().unwrap();
-                (s.user.clone(), s.perms.clone())
+                let member = s.members.iter().find(|m| m.user.username == username).cloned();
+                let in_voice = s.voice_states.iter().any(|v| v.user.username == username);
+                (s.user.clone(), s.perms.clone(), member, in_voice)
             };
             let Some(me) = me else { return };
             let has = |k: &str| perms.contains(k);
-            let is_self = t.user.id == me.id;
-            let manageable = me.role == Role::Owner || t.user.role == Role::Member;
-            let can_edit = has("edit_users") && (is_self || manageable);
-            let can_disable = has("disable_users") && !is_self && manageable;
-            let can_delete = has("delete_users") && !is_self && manageable;
-            let can_roles = has("manage_roles") && manageable && (!is_self || me.role == Role::Owner);
-            if !(can_edit || can_disable || can_delete || can_roles) {
-                return;
-            }
+            // Contas e cargos só para quem administra; quem não administra vê só o Perfil.
+            let admin_view = has("admin_panel") || has("edit_users") || has("disable_users") || has("delete_users") || has("manage_roles");
+            let found = if admin_view {
+                match (api.list_users(), api.list_roles()) {
+                    (Ok(u), Ok(r)) => u.into_iter().find(|u| u.user.username == username).map(|t| (t, r)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let (user, online) = match (&found, &member) {
+                (Some((t, _)), m) => (t.user.clone(), m.as_ref().map(|m| m.online).unwrap_or(false)),
+                (None, Some(m)) => (m.user.clone(), m.online),
+                _ => return,
+            };
+            let is_self = user.id == me.id;
+            let manageable = me.role == Role::Owner || user.role == Role::Member;
+            let (can_edit, can_disable, can_delete, can_roles) = if found.is_some() {
+                (
+                    has("edit_users") && (is_self || manageable),
+                    has("disable_users") && !is_self && manageable,
+                    has("delete_users") && !is_self && manageable,
+                    has("manage_roles") && manageable && (!is_self || me.role == Role::Owner),
+                )
+            } else {
+                (false, false, false, false)
+            };
+            let can_voice = has("move_members") && in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
-            let opts: Vec<RoleOpt> = roles
-                .iter()
-                .filter(|r| me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p)))
-                .map(|r| RoleOpt {
-                    id: r.id.to_string().into(),
-                    name: r.name.clone().into(),
-                    color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
-                    has: t.roles.contains(&r.id),
-                })
-                .collect();
+            let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
+                Some((t, roles)) => (
+                    roles
+                        .iter()
+                        .filter(|r| me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p)))
+                        .map(|r| RoleOpt {
+                            id: r.id.to_string().into(),
+                            name: r.name.clone().into(),
+                            color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
+                            has: t.roles.contains(&r.id),
+                        })
+                        .collect(),
+                    t.email.clone().unwrap_or_default(),
+                    t.disabled,
+                ),
+                None => (Vec::new(), String::new(), false),
+            };
             let _ = c.ui.upgrade_in_event_loop(move |w| {
                 let m = w.global::<Menus>();
-                m.set_target(t.user.username.clone().into());
-                m.set_target_name(t.user.display_name.clone().into());
-                m.set_target_email(t.email.clone().unwrap_or_default().into());
-                m.set_target_disabled(t.disabled);
+                m.set_target(user.username.clone().into());
+                m.set_target_name(user.display_name.clone().into());
+                m.set_target_initials(initials(&user.display_name).into());
+                m.set_target_tint(rgb(avatar_color(user.id)));
+                m.set_target_role(role_label(user.role).into());
+                m.set_target_online(online);
+                m.set_target_email(email.into());
+                m.set_target_disabled(disabled);
                 m.set_can_edit(can_edit);
                 m.set_can_disable(can_disable);
                 m.set_can_delete(can_delete);
                 m.set_can_roles(can_roles);
+                m.set_can_voice(can_voice);
                 m.set_roles(model(opts));
                 m.set_x(x);
                 m.set_y(y);
@@ -1448,6 +1564,33 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             });
         });
     });
+}
+
+static NEXT_TOAST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+
+/// Mostra um aviso no canto inferior direito (some sozinho em alguns segundos). Só na thread da UI.
+fn push_toast(w: &MainWindow, ok: bool, msg: String) {
+    if msg.trim().is_empty() {
+        return;
+    }
+    let model = w.global::<Toasts>().get_items();
+    let Some(vm) = model.as_any().downcast_ref::<VecModel<ToastItem>>() else { return };
+    let id = NEXT_TOAST.fetch_add(1, Ordering::Relaxed);
+    vm.push(ToastItem { id, text: msg.into(), ok });
+    while vm.row_count() > 4 {
+        vm.remove(0);
+    }
+    let weak = w.as_weak();
+    slint::Timer::single_shot(Duration::from_secs(if ok { 5 } else { 8 }), move || remove_toast(&weak, id));
+}
+
+fn remove_toast(w: &Weak<MainWindow>, id: i32) {
+    let Some(w) = w.upgrade() else { return };
+    let model = w.global::<Toasts>().get_items();
+    let Some(vm) = model.as_any().downcast_ref::<VecModel<ToastItem>>() else { return };
+    if let Some(i) = (0..vm.row_count()).find(|&i| vm.row_data(i).map(|t| t.id) == Some(id)) {
+        vm.remove(i);
+    }
 }
 
 /// Aparência: salva por usuário e aplica na hora.
@@ -1561,6 +1704,17 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                         Ok(()) => {
                             c.admin_load(&api, 3);
                             c.notify(true, "Cargo excluído.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                5 => {
+                    let Ok(cid) = arg.parse::<Id>() else { return };
+                    match api.delete_category(cid) {
+                        Ok(()) => {
+                            let guild = c.st.lock().unwrap().cur_guild;
+                            c.reload_layout(guild);
+                            c.notify(true, "Categoria excluída.");
                         }
                         Err(e) => c.notify(false, e),
                     }
@@ -1821,6 +1975,127 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     c.admin_msg(false, e);
                 }
             });
+        });
+    }
+}
+
+/// Soltar um item arrastado (pessoa na call, canal ou categoria) sobre outro.
+fn wire_drag(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<Drag>().on_drop(move || {
+        let Some(w) = c.ui.upgrade() else { return };
+        let d = w.global::<Drag>();
+        let (kind, id, hk, hid, after) = (d.get_kind(), d.get_id().to_string(), d.get_hover_kind(), d.get_hover_id().to_string(), d.get_hover_after());
+        if hk == 0 || id == hid {
+            return;
+        }
+        let c = c.clone();
+        thread::spawn(move || {
+            let Some(api) = c.api() else { return };
+            let (cats, chans) = {
+                let s = c.st.lock().unwrap();
+                (s.categories.clone(), s.channels.clone())
+            };
+            let guild = c.st.lock().unwrap().cur_guild;
+            let hid_n = hid.parse::<Id>().unwrap_or(0);
+            let res: Result<(), String> = match (kind, hk) {
+                // pessoa -> canal de voz
+                (1, 1) => match chans.iter().find(|ch| ch.id == hid_n && ch.kind == ChannelKind::Voice) {
+                    Some(_) => api.voice_move(&id, Some(hid_n)).map(|_| {
+                        c.toast(true, "Pessoa movida para outra call.");
+                    }),
+                    None => return,
+                },
+                // canal -> canal (mesma categoria do alvo, antes/depois dele) ou -> categoria (no topo)
+                (2, 1) | (2, 2) => {
+                    let Ok(src) = id.parse::<Id>() else { return };
+                    let (cat, pos) = if hk == 1 {
+                        let Some(t) = chans.iter().find(|ch| ch.id == hid_n) else { return };
+                        let cat = t.category_id;
+                        let sibs: Vec<Id> = chans.iter().filter(|ch| ch.category_id == cat && ch.id != src).map(|ch| ch.id).collect();
+                        let idx = sibs.iter().position(|i| *i == hid_n).unwrap_or(0);
+                        (cat, idx + usize::from(after))
+                    } else {
+                        ((hid_n != 0).then_some(hid_n), 0)
+                    };
+                    api.move_channel(src, cat, pos as i32)
+                }
+                // categoria -> categoria/canal (posição entre as categorias)
+                (3, 1) | (3, 2) => {
+                    let Ok(src) = id.parse::<Id>() else { return };
+                    let target_cat = if hk == 2 {
+                        hid_n
+                    } else {
+                        match chans.iter().find(|ch| ch.id == hid_n).and_then(|ch| ch.category_id) {
+                            Some(c) => c,
+                            None => return,
+                        }
+                    };
+                    if target_cat == 0 || target_cat == src {
+                        return;
+                    }
+                    let sibs: Vec<Id> = cats.iter().filter(|x| x.id != src).map(|x| x.id).collect();
+                    let idx = sibs.iter().position(|i| *i == target_cat).unwrap_or(0);
+                    api.move_category(src, (idx + usize::from(after)) as i32)
+                }
+                _ => return,
+            };
+            match res {
+                Ok(()) => {
+                    if kind != 1 {
+                        c.reload_layout(guild);
+                    }
+                }
+                Err(e) => c.toast(false, e),
+            }
+        });
+    });
+}
+
+/// Escolha de microfone e fone (Configurações > Voz e vídeo).
+fn wire_devices(window: &MainWindow, ctx: &Ctx) {
+    let st = window.global::<Settings>();
+    {
+        let c = ctx.clone();
+        st.on_refresh_devices(move || {
+            let c = c.clone();
+            thread::spawn(move || {
+                let (mics, speakers) = novinho_client_voice::list_devices();
+                let (mic, speaker) = {
+                    let p = c.prefs.lock().unwrap();
+                    (p.mic.clone(), p.speaker.clone())
+                };
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let s = w.global::<Settings>();
+                    s.set_mics(model(mics.into_iter().map(SharedString::from).collect()));
+                    s.set_speakers(model(speakers.into_iter().map(SharedString::from).collect()));
+                    s.set_mic(mic.into());
+                    s.set_speaker(speaker.into());
+                });
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        st.on_pick_device(move |kind, name| {
+            let name = name.to_string();
+            let (mic, speaker) = {
+                let mut p = c.prefs.lock().unwrap();
+                if kind == 1 {
+                    p.mic = name.clone();
+                } else {
+                    p.speaker = name.clone();
+                }
+                save_prefs(&p);
+                (p.mic.clone(), p.speaker.clone())
+            };
+            if let Some(w) = c.ui.upgrade() {
+                let s = w.global::<Settings>();
+                s.set_mic(mic.clone().into());
+                s.set_speaker(speaker.clone().into());
+            }
+            c.voice_send(VoiceCmd::SetDevices { mic, speaker });
+            c.toast(true, if kind == 1 { "Microfone alterado." } else { "Saída de áudio alterada." });
         });
     }
 }

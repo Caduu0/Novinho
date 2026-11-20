@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Avatar } from "avatar.slint";
+import { Dragger } from "dragger.slint";
 
 // Linha de membro (lista da direita) e de usuario dentro de canal de voz (compacta).
 export component MemberRow inherits Rectangle {
@@ -10,6 +11,9 @@ export component MemberRow inherits Rectangle {
     in property <bool> compact: false;
     in property <bool> speaking: false;
     in property <bool> show-status: true;
+    in property <string> id;
+    in property <int> drag-kind: 0;
+    callback tapped(length, length);
     height: root.compact ? Theme.chan-row-h - (4px * Theme.ui-scale) : Theme.member-row-h;
     Rectangle {
         x: root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale);
@@ -47,11 +51,11 @@ export component MemberRow inherits Rectangle {
         }
     }
     callback context(length, length);
-    ta := TouchArea {
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+    ta := Dragger {
+        drag-kind: root.drag-kind;
+        drag-id: root.id;
+        drag-label: root.name;
+        tapped(x, y) => { root.tapped(x, y); }
+        context(x, y) => { root.context(x, y); }
     }
 }

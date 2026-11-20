@@ -15,11 +15,17 @@ pub struct Prefs {
     /// Tecla do push-to-talk (código virtual de tecla do Windows).
     #[serde(default = "default_vk")]
     pub ptt_vk: i32,
+    /// Nome do microfone escolhido ("" = padrão do Windows).
+    #[serde(default)]
+    pub mic: String,
+    /// Nome da saída (fone/caixa) escolhida ("" = padrão do Windows).
+    #[serde(default)]
+    pub speaker: String,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new() }
     }
 }
 
@@ -118,8 +124,8 @@ mod tests {
 
     #[test]
     fn defaults_and_roundtrip() {
-        assert_eq!(Prefs::default(), Prefs { ptt: false, ptt_vk: 0xA3 });
-        let p = Prefs { ptt: true, ptt_vk: 0x56 };
+        assert_eq!(Prefs::default(), Prefs { ptt: false, ptt_vk: 0xA3, mic: String::new(), speaker: String::new() });
+        let p = Prefs { ptt: true, ptt_vk: 0x56, mic: "Headset".into(), speaker: "Caixas".into() };
         assert_eq!(Prefs::parse(&serde_json::to_string(&p).unwrap()), p);
     }
 
@@ -127,6 +133,6 @@ mod tests {
     fn corrupt_or_partial_falls_back() {
         assert_eq!(Prefs::parse(""), Prefs::default());
         assert_eq!(Prefs::parse("{{{"), Prefs::default());
-        assert_eq!(Prefs::parse(r#"{"ptt":true}"#), Prefs { ptt: true, ptt_vk: 0xA3 });
+        assert_eq!(Prefs::parse(r#"{"ptt":true}"#), Prefs { ptt: true, ptt_vk: 0xA3, mic: String::new(), speaker: String::new() });
     }
 }

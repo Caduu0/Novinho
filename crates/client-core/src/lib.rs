@@ -251,6 +251,30 @@ impl Api {
         self.req("DELETE", &format!("/channels/{channel}")).call().map_err(err_text)?;
         Ok(())
     }
+    pub fn delete_category(&self, category: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/categories/{category}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Move um canal para `category` (None = sem categoria) na posição `position` entre os irmãos.
+    pub fn move_channel(&self, channel: Id, category: Option<Id>, position: i32) -> Result<(), String> {
+        self.req("PUT", &format!("/channels/{channel}/move"))
+            .send_json(serde_json::to_value(MoveChannelReq { category_id: category, position }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    pub fn move_category(&self, category: Id, position: i32) -> Result<(), String> {
+        self.req("PUT", &format!("/categories/{category}/move"))
+            .send_json(serde_json::to_value(MoveCategoryReq { position }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Desconecta (`None`) ou move alguém da call.
+    pub fn voice_move(&self, username: &str, channel: Option<Id>) -> Result<(), String> {
+        self.req("POST", "/voice/move")
+            .send_json(serde_json::to_value(VoiceMoveReq { username: username.into(), channel_id: channel }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
     /// Permissões efetivas de quem está logado.
     pub fn my_perms(&self) -> Result<Vec<String>, String> {
         Ok(self.get::<MyPerms>("/me/permissions")?.perms)
@@ -306,7 +330,15 @@ pub fn spawn_gateway(base: &str, token: &str, tx: Sender<GatewayMsg>) {
     thread::spawn(move || {
         let mut backoff = 1u64;
         loop {
-            if let Ok((mut ws, _)) = tungstenite::connect(url.as_str()) {
+            let conn = tungstenite::connect(url.as_str());
+            // Token recusado (conta desativada / sessão apagada): não adianta reconectar.
+            if let Err(tungstenite::Error::Http(r)) = &conn {
+                if r.status().as_u16() == 401 || r.status().as_u16() == 403 {
+                    let _ = tx.send(GatewayMsg::Event(Event::SessionEnded));
+                    return;
+                }
+            }
+            if let Ok((mut ws, _)) = conn {
                 backoff = 1;
                 loop {
                     match ws.read() {

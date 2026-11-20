@@ -228,9 +228,27 @@ export component AdminPanel inherits Rectangle {
                                     background: Theme.bg-darkest;
                                     border-width: Admin.single-menu-open ? (1px * Theme.ui-scale) : 0px;
                                     border-color: Theme.accent;
-                                    Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.single-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    if Admin.single-preset != 4 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.single-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    if Admin.single-preset == 4 : Rectangle {
+                                        x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (34px * Theme.ui-scale); height: parent.height;
+                                        if Admin.single-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        custom := TextInput {
+                                            x: (12px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
+                                            text <=> Admin.single-days;
+                                            input-type: InputType.number;
+                                            color: Theme.text-normal;
+                                            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+                                            vertical-alignment: center;
+                                            single-line: true;
+                                            accepted => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); }
+                                            init => { self.focus(); }
+                                        }
+                                        Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    }
                                     Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
                                     TouchArea {
+                                        x: Admin.single-preset == 4 ? parent.width - (34px * Theme.ui-scale) : 0px;
+                                        width: Admin.single-preset == 4 ? (34px * Theme.ui-scale) : parent.width;
                                         clicked => {
                                             root.dd-x = dd.absolute-position.x - root.absolute-position.x;
                                             root.dd-y = dd.absolute-position.y - root.absolute-position.y + dd.height + (4px * Theme.ui-scale);
@@ -245,12 +263,6 @@ export component AdminPanel inherits Rectangle {
                                 Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                 Button { text: "Convidar"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
                             }
-                        }
-                        if Admin.single-preset == 4 : HorizontalLayout {
-                            spacing: (8px * Theme.ui-scale);
-                            alignment: start;
-                            TextField { text <=> Admin.single-days; placeholder: "dias"; width: (90px * Theme.ui-scale); }
-                            Text { text: "dias (1 a 365)"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                         }
                     }
                 }
@@ -425,7 +437,7 @@ export component AdminPanel inherits Rectangle {
                 MenuItem { label: "7 dias"; check: Admin.single-preset == 1; clicked => { Admin.single-preset = 1; Admin.single-days = "7"; Admin.single-menu-open = false; } }
                 MenuItem { label: "15 dias"; check: Admin.single-preset == 2; clicked => { Admin.single-preset = 2; Admin.single-days = "15"; Admin.single-menu-open = false; } }
                 MenuItem { label: "30 dias"; check: Admin.single-preset == 3; clicked => { Admin.single-preset = 3; Admin.single-days = "30"; Admin.single-menu-open = false; } }
-                MenuItem { label: "Personalizado"; check: Admin.single-preset == 4; clicked => { Admin.single-preset = 4; Admin.single-menu-open = false; } }
+                MenuItem { label: "Personalizado"; check: Admin.single-preset == 4; clicked => { Admin.single-preset = 4; Admin.single-days = ""; Admin.single-menu-open = false; } }
             }
         }
     }

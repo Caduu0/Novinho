@@ -32,6 +32,8 @@ pub enum VoiceCmd {
     SetPtt(bool),
     /// Tecla do push-to-talk (código virtual de tecla do Windows).
     SetPttKey(i32),
+    /// Dispositivos de áudio por nome ("" = padrão do Windows). Vale na hora, mesmo em call.
+    SetDevices { mic: String, speaker: String },
 }
 
 #[derive(Debug, Clone)]
@@ -60,6 +62,27 @@ pub struct VoiceHandle {
 impl VoiceHandle {
     pub fn send(&self, cmd: VoiceCmd) {
         let _ = self.tx.send(cmd);
+    }
+}
+
+/// Nomes dos microfones e das saídas de áudio disponíveis (o primeiro de cada lista é o padrão do Windows).
+pub fn list_devices() -> (Vec<String>, Vec<String>) {
+    match PlatformAudio::new() {
+        Ok(a) => (
+            a.recording_devices().map(|d| d.name).collect(),
+            a.playout_devices().map(|d| d.name).collect(),
+        ),
+        Err(_) => (Vec::new(), Vec::new()),
+    }
+}
+
+/// Aplica os dispositivos escolhidos (índice 0 quando o nome não existe mais = padrão).
+fn apply_devices(audio: &PlatformAudio, mic: &str, speaker: &str) {
+    let rec = audio.recording_devices().find(|d| !mic.is_empty() && d.name == mic).map(|d| d.index).unwrap_or(0);
+    let _ = audio.set_recording_device_by_index(rec);
+    if audio.playout_devices().count() > 0 {
+        let play = audio.playout_devices().find(|d| !speaker.is_empty() && d.name == speaker).map(|d| d.index).unwrap_or(0);
+        let _ = audio.set_playout_device_by_index(play);
     }
 }
 
@@ -98,6 +121,8 @@ struct Engine {
     ptt: bool,
     ptt_vk: i32,
     ptt_down: bool,
+    mic: String,
+    speaker: String,
     /// Último estado aplicado à track (evita chamadas repetidas).
     applied_mute: Option<bool>,
 }
@@ -112,6 +137,8 @@ impl Engine {
             ptt: false,
             ptt_vk: DEFAULT_PTT_VK,
             ptt_down: false,
+            mic: String::new(),
+            speaker: String::new(),
             applied_mute: None,
         }
     }
@@ -175,6 +202,16 @@ impl Engine {
                 self.ptt_down = false;
                 self.apply_mute();
             }
+            VoiceCmd::SetDevices { mic, speaker } => {
+                self.mic = mic;
+                self.speaker = speaker;
+                if let Some(s) = self.session.as_mut() {
+                    // Troca ao vivo: para a captura, muda os dispositivos e volta a capturar.
+                    let _ = s.audio.stop_recording();
+                    apply_devices(&s.audio, &self.mic, &self.speaker);
+                    s.recording = s.audio.start_recording().is_ok();
+                }
+            }
             VoiceCmd::SetPttKey(vk) => {
                 self.ptt_vk = vk;
                 self.ptt_down = false;
@@ -195,10 +232,8 @@ impl Engine {
         if n_rec == 0 {
             return Err("nenhum microfone encontrado".into());
         }
-        let _ = audio.set_recording_device_by_index(0);
-        if n_play > 0 {
-            let _ = audio.set_playout_device_by_index(0);
-        }
+        let _ = n_play;
+        apply_devices(&audio, &self.mic, &self.speaker);
         // Com o AEC embutido do Windows, a captura só inicia depois que a reprodução está
         // ativa, e o WebRTC só liga a reprodução quando chega áudio remoto. Sozinho na sala
         // ninguém ouve você, então tentamos de novo quando alguém entra (try_start_recording).

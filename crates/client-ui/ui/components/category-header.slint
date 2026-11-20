@@ -1,21 +1,39 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Dragger } from "dragger.slint";
+import { Drag } from "../state.slint";
 
 export component CategoryHeader inherits Rectangle {
     in property <string> title;
     in property <bool> collapsed: false;
     in property <bool> can-add: false;
+    in property <string> id;
+    in property <int> drag-kind: 0;
     callback toggled();
     callback add-clicked();
     height: (28px * Theme.ui-scale);
     callback context(length, length);
-    ta := TouchArea {
-        clicked => { root.toggled(); }
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+    if ta.zone != 0 && Drag.kind == 3 && Drag.id != root.id : Rectangle {
+        y: ta.zone == 1 ? 0px : parent.height - self.height;
+        x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
+        height: (3px * Theme.ui-scale);
+        border-radius: (2px * Theme.ui-scale);
+        background: Theme.accent;
+    }
+    if ta.zone != 0 && Drag.kind == 2 : Rectangle {
+        x: (4px * Theme.ui-scale); width: parent.width - (8px * Theme.ui-scale);
+        border-radius: (4px * Theme.ui-scale);
+        background: Theme.accent;
+        opacity: 0.3;
+    }
+    ta := Dragger {
+        drag-kind: root.drag-kind;
+        drag-id: root.id;
+        drag-label: root.title;
+        target-kind: 2;
+        target-id: root.id;
+        tapped => { root.toggled(); }
+        context(x, y) => { root.context(x, y); }
     }
     Path {
         x: (6px * Theme.ui-scale);

@@ -1,0 +1,67 @@
+import { Theme } from "../theme.slint";
+import { Drag } from "../state.slint";
+
+// Área de toque de uma linha: clique, clique direito, arrastar (origem) e soltar (alvo).
+export component Dragger inherits TouchArea {
+    // 0 = não dá para arrastar; 1 pessoa na call, 2 canal, 3 categoria
+    in property <int> drag-kind: 0;
+    in property <string> drag-id;
+    in property <string> drag-label;
+    // 0 = não recebe; 1 canal, 2 categoria
+    in property <int> target-kind: 0;
+    in property <string> target-id;
+    callback tapped(length, length);
+    callback context(length, length);
+    // 0 fora, 1 metade de cima, 2 metade de baixo (só durante um arrasto)
+    out property <int> zone: (root.target-kind != 0 && Drag.active && Drag.x >= root.absolute-position.x && Drag.x < root.absolute-position.x + root.width && Drag.y >= root.absolute-position.y && Drag.y < root.absolute-position.y + root.height) ? (Drag.y < root.absolute-position.y + root.height / 2 ? 1 : 2) : 0;
+    property <length> px;
+    property <length> py;
+    changed zone => {
+        if root.zone != 0 {
+            Drag.hover-kind = root.target-kind;
+            Drag.hover-id = root.target-id;
+            Drag.hover-after = root.zone == 2;
+        } else if Drag.hover-kind == root.target-kind && Drag.hover-id == root.target-id {
+            Drag.hover-kind = 0;
+            Drag.hover-id = "";
+        }
+    }
+    clicked => {
+        if !Drag.was-drag {
+            root.tapped(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        }
+    }
+    moved => {
+        if root.drag-kind != 0 && root.pressed {
+            if !Drag.active && (abs(root.mouse-x - root.px) > (6px * Theme.ui-scale) || abs(root.mouse-y - root.py) > (6px * Theme.ui-scale)) {
+                Drag.kind = root.drag-kind;
+                Drag.id = root.drag-id;
+                Drag.label = root.drag-label;
+                Drag.hover-kind = 0;
+                Drag.hover-id = "";
+                Drag.active = true;
+                Drag.was-drag = true;
+            }
+            if Drag.active {
+                Drag.x = root.absolute-position.x + root.mouse-x;
+                Drag.y = root.absolute-position.y + root.mouse-y;
+            }
+        }
+    }
+    pointer-event(e) => {
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+            root.px = root.mouse-x;
+            root.py = root.mouse-y;
+            Drag.was-drag = false;
+        }
+        if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && Drag.active && Drag.kind == root.drag-kind && Drag.id == root.drag-id {
+            Drag.drop();
+            Drag.active = false;
+            Drag.hover-kind = 0;
+            Drag.hover-id = "";
+        }
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+            root.context(root.absolute-position.x + root.mouse-x, root.absolute-position.y + root.mouse-y);
+        }
+    }
+}

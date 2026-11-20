@@ -1,10 +1,15 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Dragger } from "dragger.slint";
+import { Drag } from "../state.slint";
 
 export component ChannelRow inherits Rectangle {
     in property <string> name;
     in property <bool> voice: false;
     in property <bool> selected: false;
+    in property <string> id;
+    in property <int> drag-kind: 0;
+    // mostra a barra de "soltar aqui" (um canal sendo arrastado) ou realça (pessoa sendo arrastada para a call)
     callback clicked();
     height: Theme.chan-row-h;
     Rectangle {
@@ -42,12 +47,26 @@ export component ChannelRow inherits Rectangle {
         }
     }
     callback context(length, length);
-    ta := TouchArea {
-        clicked => { root.clicked(); }
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.context(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+    if ta.zone != 0 && Drag.kind == 2 && Drag.id != root.id : Rectangle {
+        y: ta.zone == 1 ? 0px : parent.height - self.height;
+        x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
+        height: (3px * Theme.ui-scale);
+        border-radius: (2px * Theme.ui-scale);
+        background: Theme.accent;
+    }
+    if ta.zone != 0 && Drag.kind == 1 && root.voice : Rectangle {
+        x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
+        border-radius: (4px * Theme.ui-scale);
+        background: Theme.accent;
+        opacity: 0.35;
+    }
+    ta := Dragger {
+        drag-kind: root.drag-kind;
+        drag-id: root.id;
+        drag-label: root.name;
+        target-kind: 1;
+        target-id: root.id;
+        tapped => { root.clicked(); }
+        context(x, y) => { root.context(x, y); }
     }
 }

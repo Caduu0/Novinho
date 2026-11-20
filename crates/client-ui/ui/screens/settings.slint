@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { MenuItem } from "../components/menu-item.slint";
 import { Settings, Admin, Perms } from "../state.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
@@ -148,6 +149,7 @@ export component SettingsPage inherits Rectangle {
 
                     // ----- voz e video -----
                     if Settings.page == 1 : VerticalLayout {
+                        init => { Settings.devices-open = 0; Settings.refresh-devices(); }
                         spacing: (14px * Theme.ui-scale);
                         Text { text: "Voz e vídeo"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Rectangle {
@@ -172,10 +174,46 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
-                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Dispositivos de áudio"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Usamos o microfone e a saída padrão do Windows (com cancelamento de eco e ruído)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            SoonBadge { x: parent.width - (80px * Theme.ui-scale); y: (22px * Theme.ui-scale); }
+                            height: dev1.preferred-height; border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            dev1 := VerticalLayout {
+                                padding: (16px * Theme.ui-scale);
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Microfone"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                Text { text: "Entrada usada nas chamadas."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                Rectangle {
+                                    height: (40px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: Theme.bg-darkest;
+                                    border-width: Settings.devices-open == 1 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
+                                    Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.mic == "" ? "Padrão do Windows" : Settings.mic; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                                    Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                    TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 1 ? 0 : 1; } }
+                                }
+                                if Settings.devices-open == 1 : VerticalLayout {
+                                    spacing: (2px * Theme.ui-scale);
+                                    MenuItem { label: "Padrão do Windows"; check: Settings.mic == ""; clicked => { Settings.pick-device(1, ""); Settings.devices-open = 0; } }
+                                    for n in Settings.mics : MenuItem { label: n; check: Settings.mic == n; clicked => { Settings.pick-device(1, n); Settings.devices-open = 0; } }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: dev2.preferred-height; border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            dev2 := VerticalLayout {
+                                padding: (16px * Theme.ui-scale);
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Fone / caixas de som"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                Text { text: "Saída em que você ouve as chamadas."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                Rectangle {
+                                    height: (40px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: Theme.bg-darkest;
+                                    border-width: Settings.devices-open == 2 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
+                                    Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.speaker == "" ? "Padrão do Windows" : Settings.speaker; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                                    Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                    TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 2 ? 0 : 2; } }
+                                }
+                                if Settings.devices-open == 2 : VerticalLayout {
+                                    spacing: (2px * Theme.ui-scale);
+                                    MenuItem { label: "Padrão do Windows"; check: Settings.speaker == ""; clicked => { Settings.pick-device(2, ""); Settings.devices-open = 0; } }
+                                    for n in Settings.speakers : MenuItem { label: n; check: Settings.speaker == n; clicked => { Settings.pick-device(2, n); Settings.devices-open = 0; } }
+                                }
+                            }
                         }
                     }
 

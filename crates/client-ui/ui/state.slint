@@ -22,16 +22,57 @@ export global Perms {
     in property <bool> delete-users: false;
     in property <bool> roles: false;
     in property <bool> logs: false;
+    in property <bool> move-members: false;
     // algum item do menu de usuário está disponível
     out property <bool> any-user-action: edit-users || disable-users || delete-users || roles;
 }
 
 // Menu de contexto aberto com o botão direito (ou o botão ⋯): 0 nenhum, 1 canal, 2 área de canais, 3 usuário
+export global Drag {
+    in-out property <bool> active: false;
+    in-out property <bool> was-drag: false;
+    // 1 pessoa na call (id = usuário), 2 canal, 3 categoria
+    in-out property <int> kind: 0;
+    in-out property <string> id;
+    in-out property <string> label;
+    in-out property <length> x: 0px;
+    in-out property <length> y: 0px;
+    // alvo sob o ponteiro: 1 canal, 2 categoria
+    in-out property <int> hover-kind: 0;
+    in-out property <string> hover-id;
+    in-out property <bool> hover-after: false;
+    callback drop();
+}
+
+export global Profile {
+    in-out property <bool> open: false;
+    in-out property <length> x: 0px;
+    in-out property <length> y: 0px;
+    in-out property <string> username;
+    in-out property <string> name;
+    in-out property <string> initials;
+    in-out property <color> tint;
+    in-out property <bool> online: false;
+    in-out property <string> role;
+}
+
+export struct ToastItem { id: int, text: string, ok: bool }
+
+export global Toasts {
+    in-out property <[ToastItem]> items;
+    callback close(int);
+}
+
 export global Menus {
     in-out property <int> kind: 0;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
     in-out property <string> target;
+    in property <string> target-initials;
+    in property <color> target-tint: #5865f2;
+    in property <string> target-role;
+    in property <bool> target-online: false;
+    in property <bool> can-voice: false;
     in-out property <string> target-name;
     in-out property <bool> target-voice: false;
     in-out property <string> category;
@@ -45,6 +86,8 @@ export global Menus {
     in property <[RoleOpt]> roles;
     // pede ao Rust que prepare o menu do usuário (consulta contas e cargos)
     callback open-user(string, length, length);
+    // desconectar alguém da call (usuário)
+    callback voice-disconnect(string);
 }
 
 export global Admin {
@@ -123,6 +166,14 @@ export global Admin {
 }
 
 export global Settings {
+    // dispositivos de áudio: 0 fechado, 1 lista de microfones aberta, 2 lista de saídas aberta
+    in-out property <int> devices-open: 0;
+    in property <[string]> mics;
+    in property <[string]> speakers;
+    in-out property <string> mic;
+    in-out property <string> speaker;
+    callback refresh-devices();
+    callback pick-device(int, string);
     in-out property <bool> open: false;
     // 0 conta, 1 voz e video, 2 aparencia, 3 notificacoes, 4 administracao
     in-out property <int> page: 0;
