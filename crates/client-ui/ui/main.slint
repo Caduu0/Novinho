@@ -786,12 +786,16 @@ export component MainWindow inherits Window {
                         background: Theme.bg-secondary;
                         bio := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: "Sobre mim: a biografia chega em breve."; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
                     }
-                    if Profile.me : Rectangle { height: (6px * Theme.ui-scale); }
-                    if Profile.me : MenuItem {
-                        icon: 8; label: "Editar perfil";
-                        clicked => { Profile.open = false; Settings.page = 0; Settings.msg = ""; Settings.open = true; }
-                    }
                 }
+            }
+            // lápis para editar o próprio perfil, no canto superior direito
+            if Profile.me : Rectangle {
+                x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
+                width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                border-radius: (16px * Theme.ui-scale);
+                background: pen.has-hover ? #00000099 : #00000066;
+                Icon { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 8; tint: #ffffff; }
+                pen := TouchArea { clicked => { Profile.open = false; Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
             }
             // "Online" no canto direito, na altura do avatar
             Rectangle {

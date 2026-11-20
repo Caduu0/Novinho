@@ -16,7 +16,7 @@ export component ChannelRow inherits Rectangle {
         x: (8px * Theme.ui-scale);
         width: parent.width - (16px * Theme.ui-scale);
         border-radius: (4px * Theme.ui-scale);
-        background: root.selected ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
+        background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
         if root.voice : Icon {
             kind: 5;
             x: (8px * Theme.ui-scale);

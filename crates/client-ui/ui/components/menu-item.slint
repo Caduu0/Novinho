@@ -24,6 +24,6 @@ export component MenuItem inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
-    if root.check : Icon { x: parent.width - (26px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 9; tint: Theme.green; }
+    if root.check : Icon { x: parent.width - (26px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 9; tint: Theme.accent; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
