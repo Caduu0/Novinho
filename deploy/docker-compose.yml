@@ -44,6 +44,7 @@ services:
     restart: unless-stopped
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+      SERVICE_FQDN_LIVEKIT_7880: /
       # mesma configuração do livekit.yaml, embutida (não depende de arquivo na VPS)
       LIVEKIT_CONFIG: |
         port: 7880
@@ -53,7 +54,6 @@ services:
           port_range_end: 50100
           use_external_ip: true
     ports:
-      - "7880:7880/tcp"   # sinalização (Coolify/Traefik faz o TLS em rtc.novinho.caduu.com.br)
       - "7881:7881/tcp"   # fallback TCP
       - "50000-50100:50000-50100/udp"  # mídia (liberar no firewall da VPS)
     mem_limit: 1g
