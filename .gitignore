@@ -4,3 +4,4 @@
 !.env.example
 docs/baseline/*.csv
 .code-review-graph/
+/dist
