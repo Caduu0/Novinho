@@ -63,6 +63,9 @@ component SoonBadge inherits Rectangle {
 
 export component SettingsPage inherits Rectangle {
     background: Theme.bg-primary;
+    property <length> dd-x: 0px;
+    property <length> dd-y: 0px;
+    property <length> dd-w: 0px;
     Rectangle {
         // menu
         Rectangle {
@@ -136,6 +139,13 @@ export component SettingsPage inherits Rectangle {
                         name-field := TextField { text: Settings.display-name; placeholder: "Seu nome"; accepted => { Settings.save-name(self.text); } }
                         Button { width: (160px * Theme.ui-scale); text: "Salvar nome"; enabled: !Settings.busy; clicked => { Settings.save-name(name-field.text); } }
                         Rectangle { height: (6px * Theme.ui-scale); }
+                        Label { text: "SOBRE MIM"; }
+                        Rectangle {
+                            height: (84px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: Theme.bg-darkest;
+                            Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); text: "Conte algo sobre você. A biografia aparece no seu perfil."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            SoonBadge { x: parent.width - (78px * Theme.ui-scale); y: (12px * Theme.ui-scale); }
+                        }
+                        Rectangle { height: (6px * Theme.ui-scale); }
                         Label { text: "ALTERAR SENHA"; }
                         cur-pw := TextField { password: true; placeholder: "Senha atual"; }
                         new-pw := TextField { password: true; placeholder: "Nova senha (mínimo 8 caracteres)"; }
@@ -185,12 +195,7 @@ export component SettingsPage inherits Rectangle {
                                     border-width: Settings.devices-open == 1 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                     Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.mic == "" ? "Padrão do Windows" : Settings.mic; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                     Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                    TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 1 ? 0 : 1; } }
-                                }
-                                if Settings.devices-open == 1 : VerticalLayout {
-                                    spacing: (2px * Theme.ui-scale);
-                                    MenuItem { label: "Padrão do Windows"; check: Settings.mic == ""; clicked => { Settings.pick-device(1, ""); Settings.devices-open = 0; } }
-                                    for n in Settings.mics : MenuItem { label: n; check: Settings.mic == n; clicked => { Settings.pick-device(1, n); Settings.devices-open = 0; } }
+                                    TouchArea { clicked => { root.dd-x = self.absolute-position.x - root.absolute-position.x; root.dd-y = self.absolute-position.y - root.absolute-position.y + self.height + (4px * Theme.ui-scale); root.dd-w = self.width; Settings.devices-open = Settings.devices-open == 1 ? 0 : 1; } }
                                 }
                             }
                         }
@@ -206,12 +211,7 @@ export component SettingsPage inherits Rectangle {
                                     border-width: Settings.devices-open == 2 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                     Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.speaker == "" ? "Padrão do Windows" : Settings.speaker; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                     Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                    TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 2 ? 0 : 2; } }
-                                }
-                                if Settings.devices-open == 2 : VerticalLayout {
-                                    spacing: (2px * Theme.ui-scale);
-                                    MenuItem { label: "Padrão do Windows"; check: Settings.speaker == ""; clicked => { Settings.pick-device(2, ""); Settings.devices-open = 0; } }
-                                    for n in Settings.speakers : MenuItem { label: n; check: Settings.speaker == n; clicked => { Settings.pick-device(2, n); Settings.devices-open = 0; } }
+                                    TouchArea { clicked => { root.dd-x = self.absolute-position.x - root.absolute-position.x; root.dd-y = self.absolute-position.y - root.absolute-position.y + self.height + (4px * Theme.ui-scale); root.dd-w = self.width; Settings.devices-open = Settings.devices-open == 2 ? 0 : 2; } }
                                 }
                             }
                         }
@@ -300,6 +300,30 @@ export component SettingsPage inherits Rectangle {
                 background: close-ta.has-hover ? Theme.bg-hover : transparent;
                 Icon { x: (9px * Theme.ui-scale); y: (9px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
                 close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }
+            }
+        }
+    }
+    // lista de dispositivos (popup)
+    if Settings.devices-open != 0 : Rectangle {
+        x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: root.width; height: root.height;
+        TouchArea { clicked => { Settings.devices-open = 0; } }
+        Rectangle {
+            x: root.dd-x; y: root.dd-y; width: root.dd-w;
+            height: min(dl.preferred-height, max(120px, root.height - root.dd-y - (16px * Theme.ui-scale)));
+            border-radius: (6px * Theme.ui-scale);
+            background: Theme.bg-popup;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            clip: true;
+            TouchArea { }
+            Flickable {
+                content-height: dl.preferred-height;
+                dl := VerticalLayout {
+                    padding: (6px * Theme.ui-scale);
+                    spacing: (2px * Theme.ui-scale);
+                    MenuItem { label: "Padrão do Windows"; check: (Settings.devices-open == 1 ? Settings.mic : Settings.speaker) == ""; clicked => { Settings.pick-device(Settings.devices-open, ""); Settings.devices-open = 0; } }
+                    for n in (Settings.devices-open == 1 ? Settings.mics : Settings.speakers) : MenuItem { label: n; check: (Settings.devices-open == 1 ? Settings.mic : Settings.speaker) == n; clicked => { Settings.pick-device(Settings.devices-open, n); Settings.devices-open = 0; } }
+                }
             }
         }
     }

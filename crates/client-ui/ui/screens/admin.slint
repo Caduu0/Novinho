@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Admin, Perms, Menus } from "../state.slint";
+import { Icon } from "../components/icon.slint";
 import { IconButton } from "../components/icon-button.slint";
 import { MenuItem } from "../components/menu-item.slint";
 import { Button } from "../components/button.slint";
@@ -48,7 +49,7 @@ component SmallButton inherits Rectangle {
 
 global RoleStyle {
     pure public function color(key: string) -> color {
-        return key == "owner" ? Theme.yellow : (key == "admin" ? Theme.accent : Theme.text-muted);
+        return key == "owner" ? Admin.base-colors[0] : (key == "admin" ? Admin.base-colors[1] : Admin.base-colors[2]);
     }
 }
 
@@ -115,6 +116,7 @@ export component AdminPanel inherits Rectangle {
     property <length> dd-y: 0px;
     property <string> role-menu-id;
     property <string> role-menu-name;
+    property <string> role-menu-base;
     property <length> rm-x: 0px;
     property <length> rm-y: 0px;
     Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -343,7 +345,18 @@ export component AdminPanel inherits Rectangle {
                         Rectangle { width: (22px * Theme.ui-scale); Rectangle { y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: r.color; } }
                         Cell { text: r.name; horizontal-stretch: 1; }
                     }
-                    Cell { text: r.members; muted: true; width: (90px * Theme.ui-scale); }
+                    Rectangle {
+                        width: (90px * Theme.ui-scale);
+                        Rectangle {
+                            x: (0px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+                            height: (28px * Theme.ui-scale); width: cnt.preferred-width + (40px * Theme.ui-scale);
+                            border-radius: (14px * Theme.ui-scale);
+                            background: cta.has-hover ? Theme.bg-hover : Theme.bg-active;
+                            Icon { x: (10px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 6; tint: Theme.text-muted; }
+                            cnt := Text { x: (30px * Theme.ui-scale); height: parent.height; text: r.members; color: Theme.text-normal; font-size: (13px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                            cta := TouchArea { clicked => { Admin.open-role-members(r.id); } }
+                        }
+                    }
                     HorizontalLayout {
                         width: (84px * Theme.ui-scale);
                         spacing: (4px * Theme.ui-scale);
@@ -355,13 +368,14 @@ export component AdminPanel inherits Rectangle {
                             clicked => {
                                 root.role-menu-id = r.id;
                                 root.role-menu-name = r.name;
+                                root.role-menu-base = r.base;
                                 root.rm-x = rmore.absolute-position.x - root.absolute-position.x - (170px * Theme.ui-scale);
                                 root.rm-y = rmore.absolute-position.y - root.absolute-position.y + rmore.height + (2px * Theme.ui-scale);
                             }
                         }
                     }
                 }
-                if Admin.roles.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum cargo ainda. Crie o primeiro com \"Criar cargo\"."; muted: true; }
+                if Admin.roles.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum cargo encontrado."; muted: true; }
             }
 
             // ----- logs -----
@@ -412,9 +426,9 @@ export component AdminPanel inherits Rectangle {
             VerticalLayout {
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
-                RoleOption { label: "Dono"; key: "owner"; current: Admin.role-menu-current == "owner"; picked => { Admin.set-role(Admin.role-menu-user, "owner"); Admin.role-menu-user = ""; } }
-                RoleOption { label: "Admin"; key: "admin"; current: Admin.role-menu-current == "admin"; picked => { Admin.set-role(Admin.role-menu-user, "admin"); Admin.role-menu-user = ""; } }
-                RoleOption { label: "Membro"; key: "member"; current: Admin.role-menu-current == "member"; picked => { Admin.set-role(Admin.role-menu-user, "member"); Admin.role-menu-user = ""; } }
+                RoleOption { label: Admin.base-names[0]; key: "owner"; current: Admin.role-menu-current == "owner"; picked => { Admin.set-role(Admin.role-menu-user, "owner"); Admin.role-menu-user = ""; } }
+                RoleOption { label: Admin.base-names[1]; key: "admin"; current: Admin.role-menu-current == "admin"; picked => { Admin.set-role(Admin.role-menu-user, "admin"); Admin.role-menu-user = ""; } }
+                RoleOption { label: Admin.base-names[2]; key: "member"; current: Admin.role-menu-current == "member"; picked => { Admin.set-role(Admin.role-menu-user, "member"); Admin.role-menu-user = ""; } }
             }
         }
     }
@@ -457,12 +471,12 @@ export component AdminPanel inherits Rectangle {
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
                 MenuItem { icon: 8; label: "Editar cargo"; clicked => { Admin.msg = ""; Admin.open-role-editor(root.role-menu-id); root.role-menu-id = ""; } }
-                MenuItem {
+                if root.role-menu-base == "" || root.role-menu-base == "admin" : MenuItem {
                     icon: 3; danger: true; label: "Excluir cargo";
                     clicked => {
                         Admin.confirm-title = "Excluir cargo";
                         Admin.confirm-button = "Excluir";
-                        Admin.confirm-text = "Excluir o cargo \"" + root.role-menu-name + "\"? Ele sai de todas as pessoas que o têm.";
+                        Admin.confirm-text = root.role-menu-base == "admin" ? "Excluir o cargo \"" + root.role-menu-name + "\"? Quem é Admin vira Membro e o cargo some das listas." : "Excluir o cargo \"" + root.role-menu-name + "\"? Ele sai de todas as pessoas que o têm.";
                         Admin.confirm-arg = root.role-menu-id;
                         Admin.confirm = 3;
                         root.role-menu-id = "";

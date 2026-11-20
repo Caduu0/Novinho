@@ -22,7 +22,7 @@ use novinho_client_core::{
 };
 use novinho_client_voice::{keys, VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
-    AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
+    AdminUser, AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
     User, VoiceState,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
@@ -54,6 +54,9 @@ struct State {
     perms: HashSet<String>,
     /// Cargos carregados na aba Cargos (para a busca local).
     roles: Vec<RoleDef>,
+    /// Contas carregadas para a lista de pessoas de um cargo, e o filtro de "adicionar".
+    role_users: Vec<AdminUser>,
+    role_add_q: String,
     cur_guild: Id,
     cur_channel: Id,
 }
@@ -155,12 +158,56 @@ fn collect_look(w: &MainWindow) -> Look {
     }
 }
 
-fn role_label(r: Role) -> &'static str {
-    match r {
-        Role::Owner => "Dono",
-        Role::Admin => "Admin",
-        Role::Member => "Membro",
+/// Nome e cor dos cargos base (dono, admin, membro); o dono pode editá-los.
+static BASE_ROLES: std::sync::Mutex<[(String, String); 3]> = std::sync::Mutex::new([
+    (String::new(), String::new()),
+    (String::new(), String::new()),
+    (String::new(), String::new()),
+]);
+
+fn role_label(r: Role) -> String {
+    let i = match r {
+        Role::Owner => 0,
+        Role::Admin => 1,
+        Role::Member => 2,
+    };
+    let n = BASE_ROLES.lock().unwrap()[i].0.clone();
+    if !n.is_empty() {
+        return n;
     }
+    ["Dono", "Admin", "Membro"][i].to_string()
+}
+
+fn base_role_of(id: Id) -> Option<Role> {
+    match id {
+        1 => Some(Role::Owner),
+        2 => Some(Role::Admin),
+        3 => Some(Role::Member),
+        _ => None,
+    }
+}
+
+fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec<RoleMember> {
+    let base = base_role_of(rid);
+    let q = q.to_lowercase();
+    users
+        .iter()
+        .filter(|u| {
+            let has = match base {
+                Some(r) => u.user.role == r,
+                None => u.roles.contains(&rid),
+            };
+            has == members
+                && (q.is_empty() || u.user.display_name.to_lowercase().contains(&q) || u.user.username.to_lowercase().contains(&q))
+        })
+        .map(|u| RoleMember {
+            username: u.user.username.clone().into(),
+            name: u.user.display_name.clone().into(),
+            initials: initials(&u.user.display_name).into(),
+            tint: rgb(avatar_color(u.user.id)),
+            removable: base != Some(Role::Member),
+        })
+        .collect()
 }
 
 fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
@@ -322,12 +369,7 @@ impl Ctx {
                 s.set_initials(initials(&u.display_name).into());
                 s.set_tint(rgb(avatar_color(u.id)));
                 s.set_role_label(
-                    match u.role {
-                        Role::Owner => "Dono",
-                        Role::Admin => "Admin",
-                        Role::Member => "Membro",
-                    }
-                    .into(),
+                    role_label(u.role).into(),
                 );
                 w.set_username(u.display_name.clone().into());
                 w.set_my_initials(initials(&u.display_name).into());
@@ -404,7 +446,7 @@ impl Ctx {
             for g in group_members(members) {
                 items.push(MemberItem {
                     role: SharedString::new(),
-                    header: format!("{} — {}", g.title, g.members.len()).into(),
+                    header: format!("{} — {}", g.members.first().map(|m| role_label(m.user.role)).filter(|n| !["Dono", "Admin", "Membro"].contains(&n.as_str())).map(|n| n.to_uppercase()).unwrap_or(g.title.clone()), g.members.len()).into(),
                     username: SharedString::new(),
                     name: SharedString::new(),
                     initials: SharedString::new(),
@@ -428,11 +470,18 @@ impl Ctx {
     }
 
     fn push_messages(&self) {
-        let msgs = self.st.lock().unwrap().messages.clone();
+        let (msgs, online) = {
+            let s = self.st.lock().unwrap();
+            let online: HashSet<Id> = s.members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
+            (s.messages.clone(), online)
+        };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             w.set_messages(model(
                 msgs.iter()
                     .map(|m| MessageItem {
+                        username: m.author.username.clone().into(),
+                        role: role_label(m.author.role).into(),
+                        online: online.contains(&m.author.id),
                         author: m.author.display_name.clone().into(),
                         text: m.content.clone().into(),
                         time: hhmm(m.created_at).into(),
@@ -538,6 +587,7 @@ impl Ctx {
     /// Busca as permissões efetivas e liga/desliga os botões administrativos.
     fn refresh_perms(&self) {
         let Some(api) = self.api() else { return };
+        self.load_base_roles(&api);
         let list = api.my_perms().unwrap_or_default();
         self.st.lock().unwrap().perms = list.iter().cloned().collect();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
@@ -556,6 +606,34 @@ impl Ctx {
             p.set_move_members(has("move_members"));
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
+    }
+
+    /// Baixa nome e cor dos cargos base e atualiza a interface.
+    fn load_base_roles(&self, api: &Api) {
+        let Ok(list) = api.base_roles() else { return };
+        let mut names: Vec<String> = ["Dono", "Admin", "Membro"].iter().map(|s| s.to_string()).collect();
+        let mut colors: Vec<slint::Color> = vec![rgb(0xf0b232), rgb(0x8b5cf6), rgb(0x94a3b8)];
+        {
+            let mut b = BASE_ROLES.lock().unwrap();
+            for r in &list {
+                let i = match r.base.as_str() {
+                    "owner" => 0,
+                    "admin" => 1,
+                    "member" => 2,
+                    _ => continue,
+                };
+                names[i] = r.name.clone();
+                colors[i] = parse_hex(&r.color).unwrap_or(colors[i]);
+                b[i] = (r.name.clone(), r.color.clone());
+            }
+        }
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let a = w.global::<Admin>();
+            a.set_base_names(model(names.into_iter().map(SharedString::from).collect()));
+            a.set_base_colors(model(colors));
+        });
+        self.push_members();
+        self.push_channels();
     }
 
     fn close_modal(&self) {
@@ -1099,6 +1177,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.global::<Toasts>().on_close(move |id| remove_toast(&w, id));
     }
     wire_drag(&window, &ctx);
+    wire_role_members(&window, &ctx);
     wire_devices(&window, &ctx);
     wire_look(&window, &ctx);
     wire_settings(&window, &ctx);
@@ -1300,6 +1379,7 @@ fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
         .iter()
         .filter(|r| q.is_empty() || r.name.to_lowercase().contains(q))
         .map(|r| RoleRow {
+            base: r.base.clone().into(),
             id: r.id.to_string().into(),
             name: r.name.clone().into(),
             color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
@@ -1702,6 +1782,8 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     let Ok(rid) = arg.parse::<Id>() else { return };
                     match api.delete_role(rid) {
                         Ok(()) => {
+                            c.load_base_roles(&api);
+                            c.reload_members();
                             c.admin_load(&api, 3);
                             c.notify(true, "Cargo excluído.");
                         }
@@ -1784,6 +1866,7 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 })
                 .collect();
             let a = w.global::<Admin>();
+            a.set_role_locked(role.as_ref().map(|r| r.base == "owner").unwrap_or(false));
             a.set_perm_rows(model(rows));
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
@@ -1817,7 +1900,9 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 match r {
                     Ok(_) => {
                         let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
+                        c.load_base_roles(&api);
                         c.admin_load(&api, 3);
+                        c.admin_load(&api, 1);
                         c.notify(true, "Cargo salvo.");
                     }
                     Err(e) => c.admin_msg(false, e),
@@ -1980,6 +2065,96 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
 }
 
 /// Soltar um item arrastado (pessoa na call, canal ou categoria) sobre outro.
+fn wire_role_members(window: &MainWindow, ctx: &Ctx) {
+    let a = window.global::<Admin>();
+    {
+        let c = ctx.clone();
+        a.on_open_role_members(move |id| {
+            let Ok(rid) = id.parse::<Id>() else { return };
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.list_users() {
+                    Ok(users) => {
+                        let name = c.st.lock().unwrap().roles.iter().find(|r| r.id == rid).map(|r| r.name.clone()).unwrap_or_default();
+                        {
+                            let mut s = c.st.lock().unwrap();
+                            s.role_users = users;
+                            s.role_add_q.clear();
+                        }
+                        c.push_role_members(rid, name, true);
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_role_add_search_changed(move |q| {
+            c.st.lock().unwrap().role_add_q = q.to_string();
+            let Some(w) = c.ui.upgrade() else { return };
+            let Ok(rid) = w.global::<Admin>().get_role_members_id().parse::<Id>() else { return };
+            let rows = role_member_rows(&c.st.lock().unwrap().role_users, rid, q.as_str(), false);
+            w.global::<Admin>().set_role_add_list(model(rows));
+        });
+    }
+    for add in [false, true] {
+        let c = ctx.clone();
+        let handler = move |id: SharedString, username: SharedString| {
+            let (Ok(rid), username) = (id.parse::<Id>(), username.to_string()) else { return };
+            c.admin_task(move |c, api| {
+                let res = match base_role_of(rid) {
+                    Some(r) => api.set_role(&username, if add { r } else { Role::Member }).map(|_| ()),
+                    None => api.assign_role(&username, rid, add).map(|_| ()),
+                };
+                match res {
+                    Ok(()) => {
+                        if let Ok(users) = api.list_users() {
+                            c.st.lock().unwrap().role_users = users;
+                        }
+                        let name = c.st.lock().unwrap().roles.iter().find(|r| r.id == rid).map(|r| r.name.clone()).unwrap_or_default();
+                        c.push_role_members(rid, name, false);
+                        c.admin_load(&api, 3);
+                        c.reload_members();
+                        c.refresh_perms();
+                        c.toast(true, if add { "Pessoa adicionada ao cargo." } else { "Pessoa removida do cargo." });
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        };
+        if add {
+            a.on_role_member_add(handler);
+        } else {
+            a.on_role_member_remove(handler);
+        }
+    }
+}
+
+impl Ctx {
+    /// Mostra a lista de pessoas do cargo `rid` a partir das contas já carregadas.
+    fn push_role_members(&self, rid: Id, name: String, open: bool) {
+        let (members, cands) = {
+            let s = self.st.lock().unwrap();
+            (
+                role_member_rows(&s.role_users, rid, "", true),
+                role_member_rows(&s.role_users, rid, &s.role_add_q, false),
+            )
+        };
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let a = w.global::<Admin>();
+            if open {
+                a.set_role_members_name(name.into());
+                a.set_role_add_open(false);
+                a.set_role_members_id(rid.to_string().into());
+            }
+            a.set_role_members(model(members));
+            a.set_role_add_list(model(cands));
+        });
+    }
+}
+
 fn wire_drag(window: &MainWindow, ctx: &Ctx) {
     let c = ctx.clone();
     window.global::<Drag>().on_drop(move || {

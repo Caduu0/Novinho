@@ -4,7 +4,8 @@
 export struct AdminMember { username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
-export struct RoleRow { id: string, name: string, color: color, members: string, perms: string }
+export struct RoleMember { username: string, name: string, initials: string, tint: color, removable: bool }
+export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string }
 export struct PermRow { key: string, label: string, on: bool }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
@@ -46,6 +47,7 @@ export global Drag {
 
 export global Profile {
     in-out property <bool> open: false;
+    in-out property <bool> me: false;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
     in-out property <string> username;
@@ -125,6 +127,23 @@ export global Admin {
     in-out property <string> role-name;
     in-out property <string> role-color: "#5865f2";
     in-out property <[PermRow]> perm-rows;
+    // o cargo Dono sempre tem todas as permissões (não dá para desmarcar)
+    in-out property <bool> role-locked: false;
+    // nomes e cores dos cargos base (dono, admin, membro), editáveis
+    in property <[string]> base-names: ["Dono", "Admin", "Membro"];
+    in property <[color]> base-colors: [#f0b232, #8b5cf6, #94a3b8];
+    // lista de pessoas de um cargo ("" = fechada)
+    in-out property <string> role-members-id;
+    in-out property <string> role-members-name;
+    in-out property <string> role-members-base;
+    in property <[RoleMember]> role-members;
+    in property <[RoleMember]> role-add-list;
+    in-out property <bool> role-add-open: false;
+    in-out property <string> role-add-search;
+    callback open-role-members(string);
+    callback role-member-remove(string, string);
+    callback role-member-add(string, string);
+    callback role-add-search-changed(string);
     callback search-roles(string);
     callback open-role-editor(string);
     callback save-role(string, string, string);

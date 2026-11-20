@@ -279,6 +279,10 @@ impl Api {
     pub fn my_perms(&self) -> Result<Vec<String>, String> {
         Ok(self.get::<MyPerms>("/me/permissions")?.perms)
     }
+    /// Nome e cor dos cargos base (dono, admin, membro), para qualquer pessoa logada.
+    pub fn base_roles(&self) -> Result<Vec<RoleDef>, String> {
+        self.get("/roles/base")
+    }
     pub fn list_roles(&self) -> Result<Vec<RoleDef>, String> {
         self.get("/admin/roles")
     }
