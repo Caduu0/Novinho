@@ -152,6 +152,58 @@ impl Api {
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
     }
+    pub fn change_password(&self, current: &str, new: &str) -> Result<(), String> {
+        self.req("PUT", "/me/password")
+            .send_json(
+                serde_json::to_value(ChangePasswordReq { current: current.into(), new: new.into() })
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Apaga a própria conta (exige a senha).
+    pub fn delete_me(&self, password: &str) -> Result<(), String> {
+        self.req("DELETE", "/me")
+            .send_json(serde_json::to_value(DeleteMeReq { password: password.into() }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    pub fn overview(&self) -> Result<Overview, String> {
+        self.get("/admin/overview")
+    }
+    pub fn admin_guilds(&self) -> Result<Vec<AdminGuild>, String> {
+        self.get("/admin/guilds")
+    }
+    /// Só o dono do Novinho.
+    pub fn delete_guild(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/guilds/{id}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn admin_invites(&self) -> Result<Vec<AdminInvite>, String> {
+        self.get("/admin/invites")
+    }
+    pub fn revoke_invite(&self, code: &str) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/invites/{code}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Registro de auditoria, mais novo primeiro. `before` = id da última entrada já carregada.
+    pub fn logs(&self, action: Option<&str>, actor: Option<&str>, before: Option<Id>) -> Result<Vec<AuditEntry>, String> {
+        let mut req = self.req("GET", "/admin/logs").query("limit", "50");
+        if let Some(a) = action.filter(|a| !a.is_empty()) {
+            req = req.query("action", a);
+        }
+        if let Some(a) = actor.filter(|a| !a.is_empty()) {
+            req = req.query("actor", a);
+        }
+        if let Some(b) = before {
+            req = req.query("before", &b.to_string());
+        }
+        req.call().map_err(err_text)?.into_json().map_err(|e| e.to_string())
+    }
+    /// Convite de conta com `uses` usos (1 a 100).
+    pub fn create_account_invite_n(&self, uses: i32) -> Result<InviteResp, String> {
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses) })
+    }
     pub fn join_invite(&self, code: &str) -> Result<Guild, String> {
         self.post(&format!("/invites/{code}/join"), &())
     }
