@@ -7,7 +7,7 @@ use axum::{
     },
     response::Response,
 };
-use novinho_proto::{Event, Guild, User};
+use novinho_proto::{Event, Guild, Id, User};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -31,7 +31,44 @@ pub async fn gateway(
     Ok(ws.on_upgrade(move |sock| run(st, user, sock)))
 }
 
-async fn run(st: AppState, user: User, mut sock: WebSocket) {
+async fn run(st: AppState, user: User, sock: WebSocket) {
+    let became_online = st.presence.connect(user.id);
+    run_inner(&st, &user, sock, became_online).await;
+    on_close(&st, &user).await;
+}
+
+async fn guild_ids_of(st: &AppState, user_id: Id) -> Vec<Id> {
+    sqlx::query_as::<_, (i64,)>("SELECT guild_id FROM guild_members WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(&st.db)
+        .await
+        .map(|r| r.into_iter().map(|(g,)| g).collect())
+        .unwrap_or_default()
+}
+
+/// Conexão fechou: se foi a última, o usuário fica offline e sai da voz.
+async fn on_close(st: &AppState, user: &User) {
+    if !st.presence.disconnect(user.id) {
+        return;
+    }
+    let guilds = guild_ids_of(st, user.id).await;
+    if let Some(ch) = st.presence.set_voice(user.id, None) {
+        let gid: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM channels WHERE id = $1")
+            .bind(ch)
+            .fetch_optional(&st.db)
+            .await
+            .ok()
+            .flatten();
+        if let Some((gid,)) = gid {
+            st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: user.clone() });
+        }
+    }
+    for g in guilds {
+        st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false });
+    }
+}
+
+async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_online: bool) {
     // Assina o barramento ANTES de ler as guilds, para não perder MemberJoin no meio.
     let mut rx = st.bus.subscribe();
 
@@ -49,7 +86,21 @@ async fn run(st: AppState, user: User, mut sock: WebSocket) {
         .collect();
     let mut subscribed: HashSet<i64> = guilds.iter().map(|g| g.id).collect();
 
-    let ready = Event::Ready { user: user.clone(), guilds, online: Vec::new() };
+    if became_online {
+        for g in &guilds {
+            st.publish(g.id, None, &Event::PresenceUpdate { user_id: user.id, online: true });
+        }
+    }
+    let gids: Vec<i64> = guilds.iter().map(|g| g.id).collect();
+    let peers: Vec<(i64,)> = sqlx::query_as("SELECT DISTINCT user_id FROM guild_members WHERE guild_id = ANY($1)")
+        .bind(&gids)
+        .fetch_all(&st.db)
+        .await
+        .unwrap_or_default();
+    let online_now = st.presence.online_ids();
+    let online: Vec<Id> = peers.into_iter().map(|(u,)| u).filter(|u| online_now.contains(u)).collect();
+
+    let ready = Event::Ready { user: user.clone(), guilds, online };
     let Ok(bytes) = rmp_serde::to_vec_named(&ready) else { return };
     if sock.send(WsMsg::Binary(bytes.into())).await.is_err() {
         return;

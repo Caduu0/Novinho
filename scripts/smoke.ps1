@@ -95,6 +95,38 @@ if ($novo.category_id -ne $jogos.id) { throw "canal novo deveria estar em Jogos"
 Expect-Fail 400 { Call POST "/guilds/$($g.id)/channels" @{ name = "x"; kind = "text"; category_id = 123 } $a.token }
 "categorias: padrão, criar (só admin do servidor), canal em categoria"
 
+# --- presença online e estado de voz ---
+function Open-Ws($tok) {
+    $w = [System.Net.WebSockets.ClientWebSocket]::new()
+    $w.ConnectAsync([Uri]("ws" + $Base.Substring(4) + "/gateway?token=$tok"), [Threading.CancellationToken]::None).Wait()
+    $bf = New-Object byte[] 65536
+    $null = $w.ReceiveAsync($bf, [Threading.CancellationToken]::None).Result   # Ready
+    $w
+}
+function Close-Ws($w) { try { $w.CloseAsync([System.Net.WebSockets.WebSocketCloseStatus]::NormalClosure, "", [Threading.CancellationToken]::None).Wait() } catch { }; $w.Abort(); Start-Sleep -Milliseconds 700 }
+function Is-Online($tok, $uname) { ((Call GET "/guilds/$($g.id)/members" $null $tok) | Where-Object { $_.user.username -eq $uname }).online }
+$bUser = $b.user.username
+if (Is-Online $a.token $bUser) { throw "bia deveria estar offline sem conexão" }
+$wsb = Open-Ws $b.token
+if (-not (Is-Online $a.token $bUser)) { throw "bia deveria estar online com conexão" }
+$wsb2 = Open-Ws $b.token
+Close-Ws $wsb2
+if (-not (Is-Online $a.token $bUser)) { throw "bia deveria seguir online com 1 conexão restante" }
+$voz = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object kind -eq voice
+Call PUT /voice/state @{ channel_id = $voz.id } $b.token | Out-Null
+$vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
+if (@($vs).Count -ne 1 -or $vs[0].user.username -ne $bUser -or $vs[0].channel_id -ne $voz.id) { throw "voice-states deveria listar bia" }
+$oi = Call POST /admin/invites @{ uses = 1 } $a.token
+$out = Call POST /auth/register @{ username = "fora$(Get-Random -Maximum 9999)"; password = $pw; invite = $oi.code }
+Expect-Fail 404 { Call PUT /voice/state @{ channel_id = $voz.id } $out.token }
+Expect-Fail 404 { Call GET "/guilds/$($g.id)/voice-states" $null $out.token }
+Expect-Fail 400 { Call PUT /voice/state @{ channel_id = ((Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral).id } $b.token }
+Close-Ws $wsb
+if (Is-Online $a.token $bUser) { throw "bia deveria ficar offline ao fechar a última conexão" }
+$vs = Call GET "/guilds/$($g.id)/voice-states" $null $a.token
+if (@($vs).Count -ne 0) { throw "voz deveria ser limpa quando a conexão cai" }
+"presença: online/offline, 2 conexões, voz entra/limpa ao cair, outsider 404, canal de texto 400"
+
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()
@@ -102,12 +134,16 @@ $ws.ConnectAsync([Uri]("ws" + $Base.Substring(4) + "/gateway?token=$($b.token)")
 $buf = New-Object byte[] 65536
 $null = $ws.ReceiveAsync($buf, [Threading.CancellationToken]::None).Result
 Call POST "/channels/$($text.id)/messages" @{ content = "oi bia" } $a.token | Out-Null
-$task = $ws.ReceiveAsync($buf, [Threading.CancellationToken]::None)
-if (-not $task.Wait(5000)) { throw "WS não recebeu MessageCreate" }
-$txt = [Text.Encoding]::UTF8.GetString($buf, 0, $task.Result.Count)
+$txt = ""
+for ($k = 0; $k -lt 5 -and $txt -notmatch "MessageCreate"; $k++) {   # pode vir PresenceUpdate antes
+    $task = $ws.ReceiveAsync($buf, [Threading.CancellationToken]::None)
+    if (-not $task.Wait(5000)) { throw "WS não recebeu MessageCreate" }
+    $txt = [Text.Encoding]::UTF8.GetString($buf, 0, $task.Result.Count)
+}
 if ($txt -notmatch "MessageCreate" -or $txt -notmatch "oi bia") { throw "evento inesperado" }
 "ws recebeu MessageCreate em tempo real"
 $hist = Call GET "/channels/$($text.id)/messages" $null $b.token
 "histórico: $($hist.Count) msg"
 "OK"
+
 

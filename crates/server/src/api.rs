@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, Query, State},
+    http::StatusCode,
     routing::{get, post, put},
     Json, Router,
 };
@@ -29,6 +30,8 @@ pub fn router() -> Router<AppState> {
         .route("/guilds", get(list_guilds).post(create_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
+        .route("/guilds/{id}/voice-states", get(voice_states))
+        .route("/voice/state", put(set_voice_state))
         .route("/guilds/{id}/categories", get(list_categories).post(create_category))
         .route("/channels/{id}/voice-token", post(voice_token))
         .route(
@@ -621,20 +624,93 @@ async fn list_members(
     State(st): State<AppState>,
     Auth(u): Auth,
     Path(gid): Path<Id>,
-) -> AppResult<Json<Vec<User>>> {
+) -> AppResult<Json<Vec<MemberInfo>>> {
     require_member(&st, gid, u.id).await?;
     let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role FROM users u \
-         JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
+        "SELECT u.id, u.username, u.display_name, u.role FROM users u          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
     )
     .bind(gid)
     .fetch_all(&st.db)
     .await?;
+    let online = st.presence.online_ids();
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| User { id, username, display_name, role: Role::parse(&role), avatar: None })
+            .map(|(id, username, display_name, role)| MemberInfo {
+                online: online.contains(&id),
+                user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
+            })
             .collect(),
     ))
+}
+
+async fn voice_states(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+) -> AppResult<Json<Vec<VoiceState>>> {
+    require_member(&st, gid, u.id).await?;
+    let chans: Vec<(i64,)> = sqlx::query_as("SELECT id FROM channels WHERE guild_id = $1 AND kind = 'voice'")
+        .bind(gid)
+        .fetch_all(&st.db)
+        .await?;
+    let chans: Vec<Id> = chans.into_iter().map(|(c,)| c).collect();
+    let pairs = st.presence.voice_in(&chans);
+    let uids: Vec<i64> = pairs.iter().map(|(_, u)| *u).collect();
+    let rows: Vec<(i64, String, String, String)> =
+        sqlx::query_as("SELECT id, username, display_name, role FROM users WHERE id = ANY($1)")
+            .bind(&uids)
+            .fetch_all(&st.db)
+            .await?;
+    let users: std::collections::HashMap<i64, User> = rows
+        .into_iter()
+        .map(|(id, username, display_name, role)| {
+            (id, User { id, username, display_name, role: Role::parse(&role), avatar: None })
+        })
+        .collect();
+    Ok(Json(
+        pairs
+            .into_iter()
+            .filter_map(|(channel_id, uid)| users.get(&uid).map(|user| VoiceState { channel_id, user: user.clone() }))
+            .collect(),
+    ))
+}
+
+async fn guild_of_channel(st: &AppState, cid: Id) -> AppResult<Option<(Id, String)>> {
+    Ok(sqlx::query_as("SELECT guild_id, kind FROM channels WHERE id = $1")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?)
+}
+
+/// Informa em qual canal de voz o usuário está (ou `null` ao sair). A mídia em si vai pelo LiveKit.
+async fn set_voice_state(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<VoiceStateReq>,
+) -> AppResult<StatusCode> {
+    let mut new_guild = None;
+    if let Some(cid) = req.channel_id {
+        let Some((gid, kind)) = guild_of_channel(&st, cid).await? else {
+            return Err(AppError::NotFound);
+        };
+        require_member(&st, gid, u.id).await?;
+        if kind != "voice" {
+            return Err(AppError::BadRequest("canal não é de voz"));
+        }
+        new_guild = Some(gid);
+    }
+    let prev = st.presence.set_voice(u.id, req.channel_id);
+    if let Some(p) = prev {
+        if let Some((pg, _)) = guild_of_channel(&st, p).await? {
+            if Some(pg) != new_guild {
+                st.publish(pg, None, &Event::VoiceUpdate { guild_id: pg, channel_id: None, user: u.clone() });
+            }
+        }
+    }
+    if let (Some(gid), Some(cid)) = (new_guild, req.channel_id) {
+        st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u });
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------- voz (LiveKit) ----------

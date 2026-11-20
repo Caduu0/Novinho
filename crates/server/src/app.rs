@@ -60,6 +60,7 @@ pub struct AppState {
     pub db: PgPool,
     pub ids: Arc<Ids>,
     pub bus: broadcast::Sender<Arc<Outbound>>,
+    pub presence: Arc<crate::presence::Presence>,
 }
 
 impl AppState {

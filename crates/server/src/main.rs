@@ -2,6 +2,7 @@ mod api;
 mod app;
 mod auth;
 mod gateway;
+mod presence;
 
 use std::sync::Arc;
 
@@ -56,6 +57,7 @@ async fn main() {
         db,
         ids: Arc::new(Ids::default()),
         bus,
+        presence: Arc::new(presence::Presence::default()),
     };
 
     let app = Router::new()
