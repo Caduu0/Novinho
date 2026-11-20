@@ -1,0 +1,23 @@
+import { Theme } from "../theme.slint";
+
+// Fundo escurecido + cartao central. Clique fora chama dismiss().
+export component Modal inherits Rectangle {
+    in property <string> title;
+    in property <length> card-width: 440px;
+    callback dismiss();
+    background: #000000b3;
+    TouchArea { clicked => { root.dismiss(); } }
+    Rectangle {
+        width: min(root.card-width, parent.width - 32px);
+        height: lay.preferred-height;
+        border-radius: 8px;
+        background: Theme.bg-primary;
+        TouchArea { }
+        lay := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Text { text: root.title; color: Theme.text-header; font-size: 20px; font-weight: 700; }
+            @children
+        }
+    }
+}

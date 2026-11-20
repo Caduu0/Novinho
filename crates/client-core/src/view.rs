@@ -19,7 +19,9 @@ const PALETTE: [u32; 8] = [
 
 /// Cor RGB determinística do avatar a partir do id do usuário.
 pub fn avatar_color(user_id: i64) -> u32 {
-    PALETTE[user_id.rem_euclid(PALETTE.len() as i64) as usize]
+    // Hash multiplicativo: os bits baixos de um snowflake quase não variam entre ids.
+    let h = (user_id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    PALETTE[(h >> 61) as usize] // 3 bits altos -> 0..8, igual ao tamanho da paleta
 }
 
 #[derive(Debug, Clone)]
@@ -71,6 +73,14 @@ mod tests {
         assert_eq!(avatar_color(7), avatar_color(7));
         assert_ne!(avatar_color(1), avatar_color(2));
         assert_eq!(avatar_color(-3), avatar_color(-3)); // id negativo não pode entrar em pânico
+    }
+
+    #[test]
+    fn color_varies_for_snowflake_like_ids() {
+        // ids reais têm os 20 bits baixos (sequência) quase sempre zerados
+        let colors: std::collections::HashSet<u32> =
+            (1..=12i64).map(|k| avatar_color(k * 29_279_000_000_000_000 + (k << 20))).collect();
+        assert!(colors.len() >= 4, "só {} cores distintas", colors.len());
     }
 
     #[test]

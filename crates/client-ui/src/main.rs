@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicU64, Ordering},
         mpsc, Arc, Mutex,
@@ -11,11 +12,17 @@ use std::{
 };
 
 use novinho_client_core::{
-    clear_session, load_session, save_session, spawn_gateway, Api, GatewayMsg, SavedSession,
+    clear_session, load_session, save_session, spawn_gateway,
+    view::{avatar_color, group_members, initials},
+    Api, GatewayMsg, SavedSession,
 };
 use novinho_client_voice::{VoiceCmd, VoiceEvent, VoiceHandle};
-use novinho_proto::{Channel, ChannelKind, Event, Guild, Id, Message, User};
+use novinho_proto::{
+    Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, User, VoiceState,
+};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel, Weak};
+
+mod win;
 
 slint::include_modules!();
 
@@ -26,7 +33,14 @@ struct State {
     api: Option<Api>,
     user: Option<User>,
     guilds: Vec<Guild>,
+    categories: Vec<Category>,
     channels: Vec<Channel>,
+    members: Vec<MemberInfo>,
+    voice_states: Vec<VoiceState>,
+    /// Nomes de quem está falando agora (vindo do LiveKit).
+    speaking: HashSet<String>,
+    /// Categorias recolhidas (0 = "sem categoria").
+    collapsed: HashSet<Id>,
     messages: Vec<Message>,
     cur_guild: Id,
     cur_channel: Id,
@@ -44,6 +58,14 @@ struct Ctx {
     voice: Arc<Mutex<Option<VoiceHandle>>>,
 }
 
+fn rgb(c: u32) -> slint::Color {
+    slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
+}
+
+fn id_text(id: Id) -> SharedString {
+    if id != 0 { id.to_string().into() } else { SharedString::new() }
+}
+
 fn hhmm(ms: i64) -> String {
     use chrono::TimeZone;
     chrono::Local
@@ -51,6 +73,10 @@ fn hhmm(ms: i64) -> String {
         .single()
         .map(|t| t.format("%H:%M").to_string())
         .unwrap_or_default()
+}
+
+fn model<T: Clone + 'static>(v: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(v))
 }
 
 impl Ctx {
@@ -62,34 +88,39 @@ impl Ctx {
         }
         let (tx, rx) = mpsc::channel();
         let handle = novinho_client_voice::spawn(tx);
-        let ui = self.ui.clone();
+        let me = self.clone();
         thread::spawn(move || {
             for ev in rx {
                 match ev {
                     VoiceEvent::Joined => {
-                        let _ = ui.upgrade_in_event_loop(|w| w.set_in_voice(true));
+                        let me2 = me.clone();
+                        let _ = me.ui.upgrade_in_event_loop(move |w| {
+                            w.set_in_voice(true);
+                            // Aplica o que o usuário já tinha marcado no rodapé.
+                            me2.voice_send(VoiceCmd::SetMuted(w.get_muted()));
+                            me2.voice_send(VoiceCmd::SetDeafened(w.get_deafened()));
+                            me2.voice_send(VoiceCmd::SetPtt(w.get_ptt()));
+                        });
                     }
                     VoiceEvent::Left => {
-                        let _ = ui.upgrade_in_event_loop(|w| {
-                            w.set_in_voice(false);
-                            w.set_peers(ModelRc::new(VecModel::from(Vec::<PeerItem>::new())));
-                        });
+                        let _ = me.ui.upgrade_in_event_loop(|w| w.set_in_voice(false));
+                        me.clear_speaking();
+                        me.tell_server_left_voice();
                     }
                     VoiceEvent::Peers(p) => {
-                        let _ = ui.upgrade_in_event_loop(move |w| {
-                            w.set_peers(ModelRc::new(VecModel::from(
-                                p.into_iter()
-                                    .map(|x| PeerItem { name: x.name.into(), speaking: x.speaking })
-                                    .collect::<Vec<_>>(),
-                            )));
-                        });
+                        let names: HashSet<String> =
+                            p.into_iter().filter(|x| x.speaking).map(|x| x.name).collect();
+                        me.st.lock().unwrap().speaking = names;
+                        me.push_channels();
                     }
                     VoiceEvent::MicReady => {}
                     VoiceEvent::Error(e) => {
-                        let _ = ui.upgrade_in_event_loop(move |w| {
+                        let _ = me.ui.upgrade_in_event_loop(move |w| {
                             w.set_status(e.into());
                             w.set_in_voice(false);
                         });
+                        me.clear_speaking();
+                        me.tell_server_left_voice();
                     }
                 }
             }
@@ -101,6 +132,19 @@ impl Ctx {
     fn voice_send(&self, cmd: VoiceCmd) {
         if let Some(v) = self.voice.lock().unwrap().as_ref() {
             v.send(cmd);
+        }
+    }
+
+    fn clear_speaking(&self) {
+        self.st.lock().unwrap().speaking.clear();
+        self.push_channels();
+    }
+
+    fn tell_server_left_voice(&self) {
+        if let Some(api) = self.api() {
+            thread::spawn(move || {
+                let _ = api.set_voice_state(None);
+            });
         }
     }
 
@@ -125,55 +169,131 @@ impl Ctx {
     fn push_sidebar(&self) {
         let (user, guilds, channels, cg, cc) = {
             let s = self.st.lock().unwrap();
-            (
-                s.user.clone(),
-                s.guilds.clone(),
-                s.channels.clone(),
-                s.cur_guild,
-                s.cur_channel,
-            )
+            (s.user.clone(), s.guilds.clone(), s.channels.clone(), s.cur_guild, s.cur_channel)
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let gname = guilds.iter().find(|g| g.id == cg).map(|g| g.name.clone()).unwrap_or_default();
             let cname = channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default();
-            // Dono e admin podem gerar convite de conta.
-            w.set_is_admin(user.as_ref().is_some_and(|u| u.role.can_invite_accounts()));
-            w.set_username(user.map(|u| u.username).unwrap_or_default().into());
-            w.set_guilds(ModelRc::new(VecModel::from(
+            if let Some(u) = &user {
+                // Dono e admin podem gerar convite de conta.
+                w.set_is_admin(u.role.can_invite_accounts());
+                w.set_username(u.display_name.clone().into());
+                w.set_my_initials(initials(&u.display_name).into());
+                w.set_my_tint(rgb(avatar_color(u.id)));
+            }
+            w.set_guilds(model(
                 guilds
                     .iter()
-                    .map(|g| GuildItem { id: g.id.to_string().into(), name: g.name.clone().into() })
-                    .collect::<Vec<_>>(),
-            )));
-            w.set_channels(ModelRc::new(VecModel::from(
-                channels
+                    .map(|g| GuildItem {
+                        id: g.id.to_string().into(),
+                        name: g.name.clone().into(),
+                        initials: initials(&g.name).into(),
+                        tint: rgb(avatar_color(g.id)),
+                    })
+                    .collect(),
+            ));
+            w.set_current_guild(id_text(cg));
+            w.set_current_channel(id_text(cc));
+            w.set_guild_name(gname.into());
+            w.set_channel_name(cname.into());
+        });
+    }
+
+    /// Categorias, canais e quem está em cada canal de voz.
+    fn push_channels(&self) {
+        let (cats, chans, vs, speaking, collapsed) = {
+            let s = self.st.lock().unwrap();
+            (
+                s.categories.clone(),
+                s.channels.clone(),
+                s.voice_states.clone(),
+                s.speaking.clone(),
+                s.collapsed.clone(),
+            )
+        };
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let known: HashSet<Id> = cats.iter().map(|c| c.id).collect();
+            let cat_of = |c: &Channel| c.category_id.filter(|id| known.contains(id)).unwrap_or(0);
+            let mut items: Vec<CategoryItem> = Vec::new();
+            // Canais sem categoria (dados antigos) nunca somem: ficam num grupo à parte.
+            if chans.iter().any(|c| cat_of(c) == 0) {
+                items.push(CategoryItem {
+                    id: SharedString::new(),
+                    title: "SEM CATEGORIA".into(),
+                    collapsed: collapsed.contains(&0),
+                });
+            }
+            items.extend(cats.iter().map(|c| CategoryItem {
+                id: c.id.to_string().into(),
+                title: c.name.to_uppercase().into(),
+                collapsed: collapsed.contains(&c.id),
+            }));
+            w.set_categories(model(items));
+            w.set_channels(model(
+                chans
                     .iter()
                     .map(|c| ChannelItem {
                         id: c.id.to_string().into(),
                         name: c.name.clone().into(),
                         voice: c.kind == ChannelKind::Voice,
+                        category_id: id_text(cat_of(c)),
                     })
-                    .collect::<Vec<_>>(),
-            )));
-            w.set_current_guild(if cg != 0 { cg.to_string().into() } else { SharedString::new() });
-            w.set_current_channel(if cc != 0 { cc.to_string().into() } else { SharedString::new() });
-            w.set_guild_name(gname.into());
-            w.set_channel_name(cname.into());
+                    .collect(),
+            ));
+            w.set_voice_users(model(
+                vs.iter()
+                    .map(|v| VoiceUserItem {
+                        channel_id: v.channel_id.to_string().into(),
+                        name: v.user.display_name.clone().into(),
+                        initials: initials(&v.user.display_name).into(),
+                        tint: rgb(avatar_color(v.user.id)),
+                        speaking: speaking.contains(&v.user.display_name),
+                    })
+                    .collect(),
+            ));
+        });
+    }
+
+    fn push_members(&self) {
+        let members = self.st.lock().unwrap().members.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let mut items = Vec::new();
+            for g in group_members(members) {
+                items.push(MemberItem {
+                    header: format!("{} — {}", g.title, g.members.len()).into(),
+                    name: SharedString::new(),
+                    initials: SharedString::new(),
+                    tint: rgb(0),
+                    online: false,
+                });
+                for m in g.members {
+                    items.push(MemberItem {
+                        header: SharedString::new(),
+                        name: m.user.display_name.clone().into(),
+                        initials: initials(&m.user.display_name).into(),
+                        tint: rgb(avatar_color(m.user.id)),
+                        online: m.online,
+                    });
+                }
+            }
+            w.set_members(model(items));
         });
     }
 
     fn push_messages(&self) {
         let msgs = self.st.lock().unwrap().messages.clone();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
-            w.set_messages(ModelRc::new(VecModel::from(
+            w.set_messages(model(
                 msgs.iter()
                     .map(|m| MessageItem {
                         author: m.author.display_name.clone().into(),
                         text: m.content.clone().into(),
                         time: hhmm(m.created_at).into(),
+                        initials: initials(&m.author.display_name).into(),
+                        tint: rgb(avatar_color(m.author.id)),
                     })
-                    .collect::<Vec<_>>(),
-            )));
+                    .collect(),
+            ));
         });
     }
 
@@ -193,19 +313,38 @@ impl Ctx {
         }
     }
 
+    fn reload_members(&self) {
+        let (Some(api), guild) = (self.api(), self.st.lock().unwrap().cur_guild) else { return };
+        if guild == 0 {
+            return;
+        }
+        if let Ok(m) = api.members(guild) {
+            self.st.lock().unwrap().members = m;
+            self.push_members();
+        }
+    }
+
     fn load_guild(&self, guild: Id) {
         let Some(api) = self.api() else { return };
         match api.channels(guild) {
             Ok(ch) => {
                 let first_text = ch.iter().find(|c| c.kind == ChannelKind::Text).map(|c| c.id);
+                let cats = api.categories(guild).unwrap_or_default();
+                let members = api.members(guild).unwrap_or_default();
+                let vs = api.voice_states(guild).unwrap_or_default();
                 {
                     let mut s = self.st.lock().unwrap();
                     s.cur_guild = guild;
                     s.channels = ch;
+                    s.categories = cats;
+                    s.members = members;
+                    s.voice_states = vs;
                     s.cur_channel = 0;
                     s.messages.clear();
                 }
                 self.push_sidebar();
+                self.push_channels();
+                self.push_members();
                 self.push_messages();
                 if let Some(c) = first_text {
                     self.load_channel(c);
@@ -213,6 +352,24 @@ impl Ctx {
             }
             Err(e) => self.set_status(e),
         }
+    }
+
+    /// Tela Início (sem servidor selecionado).
+    fn go_home(&self) {
+        {
+            let mut s = self.st.lock().unwrap();
+            s.cur_guild = 0;
+            s.cur_channel = 0;
+            s.channels.clear();
+            s.categories.clear();
+            s.members.clear();
+            s.voice_states.clear();
+            s.messages.clear();
+        }
+        self.push_sidebar();
+        self.push_channels();
+        self.push_members();
+        self.push_messages();
     }
 
     /// Recarrega servidores e mantém a seleção atual quando possível.
@@ -298,15 +455,63 @@ impl Ctx {
                     }
                 };
                 if changed {
-                    self.push_sidebar();
+                    self.push_channels();
                 }
             }
-            _ => {} // presença, voz e categorias: tratados na tela nova (Task 8)
+            Event::CategoryCreate(c) => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    if c.guild_id == s.cur_guild && !s.categories.iter().any(|x| x.id == c.id) {
+                        s.categories.push(c);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    self.push_channels();
+                }
+            }
+            Event::PresenceUpdate { user_id, online } => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    match s.members.iter_mut().find(|m| m.user.id == user_id) {
+                        Some(m) if m.online != online => {
+                            m.online = online;
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if changed {
+                    self.push_members();
+                }
+            }
+            Event::VoiceUpdate { guild_id, channel_id, user } => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    if guild_id == s.cur_guild {
+                        s.voice_states.retain(|v| v.user.id != user.id);
+                        if let Some(channel_id) = channel_id {
+                            s.voice_states.push(VoiceState { channel_id, user });
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    self.push_channels();
+                }
+            }
+            Event::MemberJoin { guild_id, .. } => {
+                if guild_id == self.st.lock().unwrap().cur_guild {
+                    self.reload_members();
+                }
+            }
         }
     }
 }
-
-mod win;
 
 fn main() -> Result<(), slint::PlatformError> {
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.
@@ -318,11 +523,23 @@ fn main() -> Result<(), slint::PlatformError> {
     let window = MainWindow::new()?;
     {
         let w = window.as_weak();
-        window.on_drag_window(move || { if let Some(w) = w.upgrade() { win::begin_drag(w.window()); } });
+        window.on_drag_window(move || {
+            if let Some(w) = w.upgrade() {
+                win::begin_drag(w.window());
+            }
+        });
         let w = window.as_weak();
-        window.on_resize_window(move |e| { if let Some(w) = w.upgrade() { win::begin_resize(w.window(), e); } });
+        window.on_resize_window(move |e| {
+            if let Some(w) = w.upgrade() {
+                win::begin_resize(w.window(), e);
+            }
+        });
         let w = window.as_weak();
-        window.on_minimize(move || { if let Some(w) = w.upgrade() { win::minimize(w.window()); } });
+        window.on_minimize(move || {
+            if let Some(w) = w.upgrade() {
+                win::minimize(w.window());
+            }
+        });
         let w = window.as_weak();
         window.on_toggle_maximize(move || {
             if let Some(w) = w.upgrade() {
@@ -330,7 +547,11 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
         let w = window.as_weak();
-        window.on_close_window(move || { if let Some(w) = w.upgrade() { let _ = w.hide(); } });
+        window.on_close_window(move || {
+            if let Some(w) = w.upgrade() {
+                let _ = w.hide();
+            }
+        });
     }
     let ctx = Ctx {
         ui: window.as_weak(),
@@ -389,10 +610,26 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let c = ctx.clone();
         window.on_select_guild(move |id| {
-            if let Ok(id) = id.parse::<Id>() {
-                let c = c.clone();
-                thread::spawn(move || c.load_guild(id));
+            let c = c.clone();
+            match id.parse::<Id>() {
+                Ok(id) => {
+                    thread::spawn(move || c.load_guild(id));
+                }
+                Err(_) => c.go_home(),
             }
+        });
+    }
+    {
+        let c = ctx.clone();
+        window.on_toggle_category(move |id| {
+            let id = id.parse::<Id>().unwrap_or(0);
+            {
+                let mut s = c.st.lock().unwrap();
+                if !s.collapsed.remove(&id) {
+                    s.collapsed.insert(id);
+                }
+            }
+            c.push_channels();
         });
     }
     {
@@ -417,6 +654,9 @@ fn main() -> Result<(), slint::PlatformError> {
                             let n = name.clone();
                             let _ = c.ui.upgrade_in_event_loop(move |w| w.set_voice_channel_name(n.into()));
                             c.voice().send(VoiceCmd::Join { url: t.url, token: t.token });
+                            if let Err(e) = api.set_voice_state(Some(id)) {
+                                c.set_status(e);
+                            }
                         }
                         Err(e) => c.set_status(e),
                     }
@@ -457,7 +697,10 @@ fn main() -> Result<(), slint::PlatformError> {
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.create_guild(&name) {
-                    Ok(g) => c.reload_all(Some(g.id)),
+                    Ok(g) => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| w.set_modal(0));
+                        c.reload_all(Some(g.id));
+                    }
                     Err(e) => c.set_status(e),
                 }
             });
@@ -472,7 +715,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Some(api) = c.api() else { return };
                 match api.create_guild_invite(guild) {
                     Ok(i) => {
-                        let _ = c.ui.upgrade_in_event_loop(move |w| w.set_invite_code(i.code.into()));
+                        let _ = c.ui.upgrade_in_event_loop(move |w| {
+                            w.set_invite_title("Convidar pessoas".into());
+                            w.set_invite_code(i.code.into());
+                            w.set_modal(2);
+                        });
                     }
                     Err(e) => c.set_status(e),
                 }
@@ -487,7 +734,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 let Some(api) = c.api() else { return };
                 match api.create_account_invite() {
                     Ok(i) => {
-                        let _ = c.ui.upgrade_in_event_loop(move |w| w.set_invite_code(i.code.into()));
+                        let _ = c.ui.upgrade_in_event_loop(move |w| {
+                            w.set_invite_title("Convite de conta".into());
+                            w.set_invite_code(i.code.into());
+                            w.set_modal(2);
+                        });
                     }
                     Err(e) => c.set_status(e),
                 }
@@ -505,7 +756,10 @@ fn main() -> Result<(), slint::PlatformError> {
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.join_invite(&code) {
-                    Ok(g) => c.reload_all(Some(g.id)),
+                    Ok(g) => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| w.set_modal(0));
+                        c.reload_all(Some(g.id));
+                    }
                     Err(e) => c.set_status(e),
                 }
             });
@@ -532,6 +786,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 w.set_logged_in(false);
                 w.set_status("".into());
                 w.set_invite_code("".into());
+                w.set_modal(0);
             }
         });
     }

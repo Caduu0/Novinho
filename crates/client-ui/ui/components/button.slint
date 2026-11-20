@@ -1,0 +1,29 @@
+import { Theme } from "../theme.slint";
+
+// kind: 0 principal, 1 secundario, 2 perigo
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <int> kind: 0;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 40px;
+    border-radius: 4px;
+    background: !root.enabled ? Theme.bg-active
+        : root.kind == 0 ? (ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : root.kind == 2 ? (ta.has-hover ? #d83c3e : Theme.red)
+        : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    Text {
+        text: root.text;
+        font-size: 14px;
+        font-weight: 600;
+        color: root.enabled ? #ffffff : Theme.text-muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        width: 100%;
+        height: 100%;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}

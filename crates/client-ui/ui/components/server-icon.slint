@@ -1,0 +1,44 @@
+import { Theme } from "../theme.slint";
+
+export component ServerIcon inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <color> tint: Theme.accent;
+    callback clicked();
+    callback right-clicked();
+    width: Theme.server-bar-width;
+    height: 48px;
+    Rectangle {
+        x: 0;
+        width: 4px;
+        height: root.selected ? 40px : (ta.has-hover ? 20px : 0px);
+        y: (root.height - self.height) / 2;
+        border-radius: 2px;
+        background: #ffffff;
+    }
+    Rectangle {
+        x: 12px;
+        width: 48px;
+        height: 48px;
+        border-radius: (root.selected || ta.has-hover) ? 16px : 24px;
+        background: (root.selected || ta.has-hover) ? root.tint : Theme.bg-primary;
+        Text {
+            text: root.label;
+            color: #ffffff;
+            font-size: 16px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: 100%;
+            height: 100%;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right) {
+                root.right-clicked();
+            }
+        }
+    }
+}

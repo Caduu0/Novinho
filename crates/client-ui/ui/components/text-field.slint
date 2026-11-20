@@ -1,0 +1,44 @@
+import { Theme } from "../theme.slint";
+
+export component TextField inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder;
+    in property <bool> password: false;
+    in property <bool> enabled: true;
+    in property <bool> read-only: false;
+    callback accepted();
+    public function focus-input() { ti.focus(); }
+    height: 40px;
+    border-radius: 4px;
+    background: Theme.bg-darkest;
+    border-width: 1px;
+    border-color: ti.has-focus ? Theme.accent : transparent;
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { ti.focus(); }
+    }
+    if ti.text == "" : Text {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.placeholder;
+        color: Theme.text-muted;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ti := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: parent.height;
+        color: Theme.text-normal;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        enabled: root.enabled;
+        read-only: root.read-only;
+        input-type: root.password ? InputType.password : InputType.text;
+        selection-background-color: Theme.accent;
+        accepted => { root.accepted(); }
+    }
+}

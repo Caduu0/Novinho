@@ -1,0 +1,45 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export component ChannelRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> voice: false;
+    in property <bool> selected: false;
+    callback clicked();
+    height: 32px;
+    Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        border-radius: 4px;
+        background: root.selected ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
+        if root.voice : Icon {
+            kind: 5;
+            x: 8px;
+            y: 7px;
+            width: 18px;
+            height: 18px;
+            tint: root.selected ? Theme.text-header : Theme.text-muted;
+        }
+        if !root.voice : Text {
+            x: 10px;
+            width: 16px;
+            height: parent.height;
+            text: "#";
+            font-size: 20px;
+            color: root.selected ? Theme.text-header : Theme.text-muted;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 32px;
+            width: parent.width - 40px;
+            height: parent.height;
+            text: root.name;
+            font-size: 15px;
+            color: root.selected ? Theme.text-header : (ta.has-hover ? Theme.text-normal : Theme.text-muted);
+            font-weight: root.selected ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}

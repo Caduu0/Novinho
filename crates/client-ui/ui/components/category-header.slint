@@ -1,0 +1,43 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+export component CategoryHeader inherits Rectangle {
+    in property <string> title;
+    in property <bool> collapsed: false;
+    in property <bool> can-add: false;
+    callback toggled();
+    callback add-clicked();
+    height: 28px;
+    ta := TouchArea { clicked => { root.toggled(); } }
+    Path {
+        x: 6px;
+        y: 10px;
+        width: 8px;
+        height: 8px;
+        viewbox-width: 8;
+        viewbox-height: 8;
+        stroke: ta.has-hover ? Theme.text-header : Theme.text-muted;
+        stroke-width: 1.4px;
+        fill: transparent;
+        commands: root.collapsed ? "M 2 0 L 6 4 L 2 8" : "M 0 2 L 4 6 L 8 2";
+    }
+    Text {
+        x: 20px;
+        width: parent.width - 52px;
+        height: parent.height;
+        text: root.title;
+        font-size: 12px;
+        font-weight: 700;
+        color: ta.has-hover ? Theme.text-header : Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    if root.can-add && ta.has-hover : Rectangle {
+        x: parent.width - 24px;
+        y: 5px;
+        width: 18px;
+        height: 18px;
+        Icon { kind: 4; tint: Theme.text-muted; width: 14px; height: 14px; x: 2px; y: 2px; }
+        TouchArea { clicked => { root.add-clicked(); } }
+    }
+}

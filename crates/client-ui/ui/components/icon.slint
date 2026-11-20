@@ -1,0 +1,35 @@
+import { Theme } from "../theme.slint";
+
+// Icones desenhados (a fonte do sistema nao tem todos os glifos).
+// kind: 0 mic, 1 fone, 2 engrenagem, 3 fechar (X), 4 mais, 5 alto-falante
+export component Icon inherits Rectangle {
+    in property <int> kind;
+    in property <color> tint: Theme.text-muted;
+    in property <bool> slashed: false;
+    width: 18px;
+    height: 18px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tint;
+        stroke-width: 1.4px;
+        fill: transparent;
+        commands: root.kind == 0 ? "M 5.5 3 A 2.5 2.5 0 0 1 10.5 3 L 10.5 7 A 2.5 2.5 0 0 1 5.5 7 Z M 3 7 A 5 5 0 0 0 13 7 M 8 12 L 8 15"
+            : root.kind == 1 ? "M 2 10 L 2 8 A 6 6 0 0 1 14 8 L 14 10 M 2 9 L 4.5 9 L 4.5 14 L 2 14 Z M 14 9 L 11.5 9 L 11.5 14 L 14 14 Z"
+            : root.kind == 2 ? "M 8 5 A 3 3 0 1 0 8.01 5 Z M 8 0.5 L 8 2.5 M 8 13.5 L 8 15.5 M 0.5 8 L 2.5 8 M 13.5 8 L 15.5 8 M 2.7 2.7 L 4.1 4.1 M 11.9 11.9 L 13.3 13.3 M 2.7 13.3 L 4.1 11.9 M 11.9 4.1 L 13.3 2.7"
+            : root.kind == 3 ? "M 3 3 L 13 13 M 13 3 L 3 13"
+            : root.kind == 4 ? "M 8 3 L 8 13 M 3 8 L 13 8"
+            : "M 2 6 L 5 6 L 9 3 L 9 13 L 5 10 L 2 10 Z M 11.5 5.5 A 3.5 3.5 0 0 1 11.5 10.5";
+    }
+    if root.slashed : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: Theme.red;
+        stroke-width: 1.8px;
+        commands: "M 2 14 L 14 2";
+    }
+}
