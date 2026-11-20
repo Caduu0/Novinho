@@ -172,6 +172,33 @@ $acts2 = @(Call GET "/admin/logs?limit=200" $null $a.token | ForEach-Object { $_
 foreach ($need in "guild_delete","invite_revoke") { if ($acts2 -notcontains $need) { throw "audit_log sem $need" } }
 "admin: overview, servidores (apagar so dono), convites (listar/revogar), auditoria"
 
+# --- convite por URL (Marco 3) ---
+$pi = Call POST "/guilds/$($g.id)/invites" @{ uses = 2 } $a.token
+$pv = Call GET "/invites/$($pi.code)/preview"
+if ($pv.guild_name -ne "Amigos" -or $pv.members -lt 2) { throw "preview errado: $($pv | ConvertTo-Json -Compress)" }
+Expect-Fail 404 { Call GET "/invites/naoexiste/preview" }
+Expect-Fail 404 { Call GET "/invites/$($ai.code)/preview" }   # convite de conta nao aparece
+$html = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($pi.code)").Content
+if ($html -notmatch "Amigos" -or $html -notmatch "novinho://invite/$($pi.code)") { throw "pagina do convite sem nome/botao" }
+Expect-Fail 404 { Invoke-WebRequest -UseBasicParsing "$Base/invite/naoexiste" }
+if ((Invoke-WebRequest -UseBasicParsing "$Base/download").StatusCode -ne 200) { throw "/download" }
+$xg = Call POST /guilds @{ name = "<b>x</b>" } $a.token
+$xi = Call POST "/guilds/$($xg.id)/invites" @{ uses = 1 } $a.token
+$xh = (Invoke-WebRequest -UseBasicParsing "$Base/invite/$($xi.code)").Content
+if ($xh -match "<b>x</b>" -or $xh -notmatch "&lt;b&gt;") { throw "nome do servidor nao foi escapado na pagina" }
+# expirado: preview 404 e join 400
+docker exec novinho-test-pg psql -U postgres -d novinho -c "UPDATE invites SET expires_at = 1 WHERE code = '$($pi.code)'" | Out-Null
+Expect-Fail 404 { Call GET "/invites/$($pi.code)/preview" }
+Expect-Fail 400 { Call POST "/invites/$($pi.code)/join" $null $adm.token }
+# sair do servidor: membro sai, dono nao
+$li = Call POST "/guilds/$($g.id)/invites" @{ uses = 1 } $a.token
+Call POST "/invites/$($li.code)/join" $null $adm.token | Out-Null
+Call DELETE "/guilds/$($g.id)/members/me" $null $adm.token | Out-Null
+if (@(Call GET /guilds $null $adm.token | Where-Object { $_.id -eq $g.id }).Count -ne 0) { throw "saiu mas o servidor continua na lista" }
+Expect-Fail 404 { Call DELETE "/guilds/$($g.id)/members/me" $null $adm.token }
+Expect-Fail 409 { Call DELETE "/guilds/$($g.id)/members/me" $null $a.token }
+"convite por URL: preview publico, pagina web (escapada), expiracao, sair do servidor"
+
 # --- tempo real + histórico ---
 $text = (Call GET "/guilds/$($g.id)/channels" $null $a.token) | Where-Object name -eq geral
 $ws = [System.Net.WebSockets.ClientWebSocket]::new()

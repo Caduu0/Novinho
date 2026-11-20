@@ -1,6 +1,7 @@
 use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
+    response::Html,
     routing::{get, post, put},
     Json, Router,
 };
@@ -33,6 +34,10 @@ pub fn router() -> Router<AppState> {
         // Convites de SERVIDOR: qualquer membro; só para quem já tem conta.
         .route("/guilds/{id}/invites", post(create_guild_invite))
         .route("/invites/{code}/join", post(join_invite))
+        .route("/invites/{code}/preview", get(invite_preview))
+        .route("/invite/{code}", get(invite_page))
+        .route("/download", get(download_page))
+        .route("/guilds/{id}/members/me", axum::routing::delete(leave_guild))
         .route("/guilds", get(list_guilds).post(create_guild))
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
@@ -452,6 +457,102 @@ async fn admin_revoke_invite(
 
 // ---------- invites ----------
 
+/// Validade padrão de um convite de servidor.
+const INVITE_TTL_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// Nome e nº de membros do servidor de um convite ainda válido.
+async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT g.name, (SELECT count(*) FROM guild_members m WHERE m.guild_id = g.id) \
+         FROM invites i JOIN guilds g ON g.id = i.guild_id \
+         WHERE i.code = $1 AND i.kind = 'guild' AND i.uses_left > 0 \
+           AND (i.expires_at IS NULL OR i.expires_at > $2)",
+    )
+    .bind(code)
+    .bind(now_ms())
+    .fetch_optional(&st.db)
+    .await?)
+}
+
+/// Público (sem login): o app mostra isto no modal "Aceitar convite".
+async fn invite_preview(
+    State(st): State<AppState>,
+    Path(code): Path<String>,
+) -> AppResult<Json<InvitePreview>> {
+    match invite_info(&st, &code).await? {
+        Some((guild_name, members)) => Ok(Json(InvitePreview { guild_name, members })),
+        None => Err(AppError::NotFound),
+    }
+}
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
+}
+
+fn html_page(body: &str) -> Html<String> {
+    Html(format!(
+        "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Novinho</title>\
+         <style>body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#313338;color:#dbdee1;\
+         font-family:system-ui,sans-serif}}main{{background:#2b2d31;border-radius:8px;padding:32px;max-width:380px;\
+         text-align:center}}h1{{color:#f2f3f5;margin:0 0 8px;font-size:22px}}p{{color:#949ba4}}\
+         a.b{{display:inline-block;margin-top:16px;padding:10px 20px;border-radius:4px;background:#5865f2;\
+         color:#fff;text-decoration:none;font-weight:600}}a.l{{display:block;margin-top:14px;color:#949ba4}}\
+         </style></head><body><main>{body}</main></body></html>"
+    ))
+}
+
+/// Página do link de convite (https://host/invite/{código}).
+async fn invite_page(
+    State(st): State<AppState>,
+    Path(code): Path<String>,
+) -> AppResult<(StatusCode, Html<String>)> {
+    Ok(match invite_info(&st, &code).await? {
+        Some((name, members)) => (
+            StatusCode::OK,
+            html_page(&format!(
+                "<p>Você foi convidado para</p><h1>{}</h1><p>{} membro(s)</p>\
+                 <a class=\"b\" href=\"novinho://invite/{}\">Abrir no Novinho</a>\
+                 <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>",
+                esc(&name),
+                members,
+                esc(&code.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>()),
+            )),
+        ),
+        None => (
+            StatusCode::NOT_FOUND,
+            html_page("<h1>Convite inválido</h1><p>Este convite expirou, acabou os usos ou não existe.</p>"),
+        ),
+    })
+}
+
+async fn download_page() -> Html<String> {
+    html_page("<h1>Novinho</h1><p>O download do app estará disponível aqui em breve.</p>")
+}
+
+/// Sai do servidor. O dono não pode sair (só apagar, pelo painel).
+async fn leave_guild(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(gid): Path<Id>,
+) -> AppResult<StatusCode> {
+    require_member(&st, gid, u.id).await?;
+    let (name, owner): (String, Id) = sqlx::query_as("SELECT name, owner_id FROM guilds WHERE id = $1")
+        .bind(gid)
+        .fetch_one(&st.db)
+        .await?;
+    if owner == u.id {
+        return Err(AppError::Conflict("o dono não pode sair do próprio servidor"));
+    }
+    sqlx::query("DELETE FROM guild_members WHERE guild_id = $1 AND user_id = $2")
+        .bind(gid)
+        .bind(u.id)
+        .execute(&st.db)
+        .await?;
+    audit::record(&st, Some(&u), "guild_leave", &name, "").await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn insert_invite(
     st: &AppState,
     kind: &str,
@@ -464,16 +565,19 @@ async fn insert_invite(
         .take(10)
         .map(char::from)
         .collect();
+    let now = now_ms();
+    let expires_at: Option<i64> = (kind == "guild").then_some(now + INVITE_TTL_MS);
     sqlx::query(
-        "INSERT INTO invites (code, guild_id, created_by, uses_left, created_at, kind) \
-         VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO invites (code, guild_id, created_by, uses_left, created_at, kind, expires_at) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
     )
     .bind(&code)
     .bind(guild_id)
     .bind(creator.id)
     .bind(uses.unwrap_or(1).clamp(1, 100))
-    .bind(now_ms())
+    .bind(now)
     .bind(kind)
+    .bind(expires_at)
     .execute(&st.db)
     .await?;
     audit::record(st, Some(creator), "invite_create", &code, kind).await;
@@ -542,9 +646,11 @@ async fn join_invite(
     let mut tx = st.db.begin().await?;
     let inv: Option<(Option<i64>,)> = sqlx::query_as(
         "UPDATE invites SET uses_left = uses_left - 1 \
-         WHERE code = $1 AND uses_left > 0 AND kind = 'guild' RETURNING guild_id",
+         WHERE code = $1 AND uses_left > 0 AND kind = 'guild' \
+           AND (expires_at IS NULL OR expires_at > $2) RETURNING guild_id",
     )
     .bind(&code)
+    .bind(now_ms())
     .fetch_optional(&mut *tx)
     .await?;
     let Some((Some(gid),)) = inv else {

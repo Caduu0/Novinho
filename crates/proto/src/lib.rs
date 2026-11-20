@@ -224,6 +224,13 @@ pub struct InviteResp {
     pub code: String,
 }
 
+/// O que a página/modal de convite mostra (público, sem login).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InvitePreview {
+    pub guild_name: String,
+    pub members: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoiceTokenResp {
     /// wss://rtc.novinho.caduu.com.br
