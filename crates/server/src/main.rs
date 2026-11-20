@@ -29,7 +29,7 @@ async fn main() {
         .expect("migrations");
 
     // Convite inicial (só vale enquanto não existir nenhum usuário).
-    if let Ok(code) = std::env::var("BOOTSTRAP_INVITE") {
+    if let Some(code) = std::env::var("BOOTSTRAP_INVITE").ok().filter(|c| c.trim().len() >= 8) {
         sqlx::query(
             "INSERT INTO invites (code, uses_left, created_at) \
              SELECT $1, 1, $2 WHERE NOT EXISTS (SELECT 1 FROM users) \

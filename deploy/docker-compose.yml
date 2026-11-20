@@ -14,6 +14,8 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       SERVICE_FQDN_API_8080: /
       PUBLIC_URL: https://novinho.caduu.com.br
+      # convite do primeiro cadastro (vira dono). So vale enquanto nao existir nenhum usuario.
+      BOOTSTRAP_INVITE: ${BOOTSTRAP_INVITE:-}
       # e-mail (opcional): se SMTP_HOST ficar vazio, convite so por link e sem "esqueci a senha"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
