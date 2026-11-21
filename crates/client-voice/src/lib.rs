@@ -12,14 +12,19 @@ use std::{
 
 use livekit::{
     prelude::*,
-    track::{LocalAudioTrack, LocalTrack, TrackSource},
+    options::VideoEncoding,
+    track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, TrackSource},
+    webrtc::video_source::{native::NativeVideoSource, RtcVideoSource, VideoResolution},
     PlatformAudio, Room, RoomEvent, RoomOptions,
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+pub mod capture;
 pub mod keys;
 pub mod screen;
+use capture::Capture;
 use keys::{key_down, DEFAULT_PTT_VK};
+use screen::{max_bitrate, Res, ShareQuality};
 
 #[derive(Debug)]
 pub enum VoiceCmd {
@@ -35,6 +40,11 @@ pub enum VoiceCmd {
     SetPttKey(i32),
     /// Dispositivos de áudio por nome ("" = padrão do Windows). Vale na hora, mesmo em call.
     SetDevices { mic: String, speaker: String },
+    /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
+    StartShare { source_id: u64, monitor: bool, quality: ShareQuality },
+    StopShare,
+    /// Interno: a captura morreu sozinha (janela fechada etc.).
+    ShareEnded(String),
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +53,8 @@ pub struct Peer {
     pub name: String,
     pub speaking: bool,
     pub local: bool,
+    /// Está transmitindo a tela.
+    pub sharing: bool,
 }
 
 #[derive(Debug)]
@@ -53,6 +65,9 @@ pub enum VoiceEvent {
     Left,
     Peers(Vec<Peer>),
     Error(String),
+    ShareStarted,
+    /// Transmissão encerrada; `Some(motivo)` quando não foi pedido pelo usuário.
+    ShareStopped(Option<String>),
 }
 
 #[derive(Clone)]
@@ -89,6 +104,7 @@ fn apply_devices(audio: &PlatformAudio, mic: &str, speaker: &str) {
 
 pub fn spawn(events: Sender<VoiceEvent>) -> VoiceHandle {
     let (tx, rx) = unbounded_channel();
+    let tx2 = tx.clone();
     thread::Builder::new()
         .name("novinho-voice".into())
         .spawn(move || {
@@ -97,7 +113,7 @@ pub fn spawn(events: Sender<VoiceEvent>) -> VoiceHandle {
                 .enable_all()
                 .build()
                 .expect("runtime de voz");
-            rt.block_on(Engine::new(events).run(rx));
+            rt.block_on(Engine::new(events, tx2).run(rx));
         })
         .expect("thread de voz");
     VoiceHandle { tx }
@@ -116,6 +132,9 @@ struct Session {
 
 struct Engine {
     events: Sender<VoiceEvent>,
+    self_tx: UnboundedSender<VoiceCmd>,
+    /// Transmissão de tela em andamento: captura + id da faixa publicada.
+    share: Option<(Capture, TrackSid)>,
     session: Option<Session>,
     muted: bool,
     deafened: bool,
@@ -129,9 +148,11 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(events: Sender<VoiceEvent>) -> Self {
+    fn new(events: Sender<VoiceEvent>, self_tx: UnboundedSender<VoiceCmd>) -> Self {
         Self {
             events,
+            self_tx,
+            share: None,
             session: None,
             muted: false,
             deafened: false,
@@ -218,7 +239,72 @@ impl Engine {
                 self.ptt_down = false;
                 self.apply_mute();
             }
+            VoiceCmd::StartShare { source_id, monitor, quality } => {
+                if let Err(e) = self.start_share(source_id, monitor, quality).await {
+                    self.emit(VoiceEvent::ShareStopped(Some(e)));
+                }
+            }
+            VoiceCmd::StopShare => self.stop_share(None).await,
+            VoiceCmd::ShareEnded(why) => self.stop_share(Some(why)).await,
         }
+    }
+
+    async fn start_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality) -> Result<(), String> {
+        let quality = quality.validate()?;
+        if self.share.is_some() {
+            self.stop_share(None).await;
+        }
+        let Some(s) = &self.session else {
+            return Err("entre numa call para transmitir".into());
+        };
+        let (mw, mh) = match quality.res {
+            Res::P720 => (1280, 720),
+            Res::P1080 => (1920, 1080),
+        };
+        let video = NativeVideoSource::new(VideoResolution { width: mw, height: mh }, true);
+        let tx = self.self_tx.clone();
+        let cap = Capture::start(source_id, monitor, quality, video.clone(), move |why| {
+            let _ = tx.send(VoiceCmd::ShareEnded(why));
+        })?;
+        let track = LocalVideoTrack::create_video_track("tela", RtcVideoSource::Native(video));
+        let publ = s
+            .room
+            .local_participant()
+            .publish_track(
+                LocalTrack::Video(track),
+                TrackPublishOptions {
+                    source: TrackSource::Screenshare,
+                    video_encoding: Some(VideoEncoding {
+                        max_bitrate: max_bitrate(quality),
+                        max_framerate: quality.fps as f64,
+                    }),
+                    simulcast: false,
+                    ..Default::default()
+                },
+            )
+            .await;
+        match publ {
+            Ok(p) => {
+                self.share = Some((cap, p.sid()));
+                self.emit(VoiceEvent::ShareStarted);
+                self.emit_peers();
+                Ok(())
+            }
+            Err(e) => {
+                cap.stop();
+                Err(format!("publicar tela: {e}"))
+            }
+        }
+    }
+
+    async fn stop_share(&mut self, why: Option<String>) {
+        let Some((cap, sid)) = self.share.take() else { return };
+        cap.stop();
+        if let Some(s) = &self.session {
+            let _ = s.room.local_participant().unpublish_track(&sid).await;
+        }
+        self.emit(VoiceEvent::ShareStopped(why));
+        self.emit_peers();
     }
 
     async fn join(&mut self, url: &str, token: &str) -> Result<(), String> {
@@ -257,6 +343,10 @@ impl Engine {
 
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
+        if let Some((cap, _)) = self.share.take() {
+            cap.stop();
+            self.emit(VoiceEvent::ShareStopped(None));
+        }
         match self.session.take() {
             Some(s) => {
                 let _ = s.audio.stop_recording();
@@ -296,7 +386,10 @@ impl Engine {
         if let Some(s) = &self.session {
             for p in s.room.remote_participants().values() {
                 for publ in p.track_publications().values() {
-                    publ.set_subscribed(!self.deafened);
+                    // Vídeo de tela só é assinado ao clicar em Assistir.
+                    if publ.source() != TrackSource::Screenshare {
+                        publ.set_subscribed(!self.deafened);
+                    }
                 }
             }
         }
@@ -320,10 +413,15 @@ impl Engine {
             id: me,
             name: lp.name(),
             local: true,
+            sharing: self.share.is_some(),
         }];
         for p in s.room.remote_participants().values() {
             let id = p.identity().to_string();
-            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false });
+            let sharing = p
+                .track_publications()
+                .values()
+                .any(|t| t.source() == TrackSource::Screenshare);
+            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false, sharing });
         }
         self.emit(VoiceEvent::Peers(peers));
     }
