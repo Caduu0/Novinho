@@ -3,6 +3,8 @@ import { Theme } from "../theme.slint";
 // Volume pessoal de 0 a 200 % (100 % no meio). Arrastar muda o valor; perto de 100 % "gruda".
 export component VolumeSlider inherits Rectangle {
     in-out property <int> value: 100;
+    // limite do controle: 200 para volume (com marca e "grude" nos 100 %), 100 para opacidade
+    in property <int> limit: 200;
     callback changed(int);
     height: (28px * Theme.ui-scale);
     property <length> pad: (8px * Theme.ui-scale);
@@ -14,27 +16,27 @@ export component VolumeSlider inherits Rectangle {
         border-radius: self.height / 2;
         background: Theme.bg-active;
         Rectangle {
-            x: 0px; width: root.track-w * root.value / 200; height: parent.height;
+            x: 0px; width: root.track-w * root.value / root.limit; height: parent.height;
             border-radius: parent.border-radius;
             background: Theme.accent;
         }
     }
     // marca dos 100 %
-    Rectangle {
+    if root.limit == 200 : Rectangle {
         x: root.pad + root.track-w / 2 - (1px * Theme.ui-scale); y: (parent.height - self.height) / 2;
         width: (2px * Theme.ui-scale); height: (10px * Theme.ui-scale);
         background: Theme.text-muted.with-alpha(0.6);
     }
     // bolinha
     Rectangle {
-        x: root.pad + root.track-w * root.value / 200 - self.width / 2;
+        x: root.pad + root.track-w * root.value / root.limit - self.width / 2;
         y: (parent.height - self.height) / 2;
         width: (14px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
         background: #ffffff;
     }
     // balão com o valor enquanto arrasta
     if ta.pressed : Rectangle {
-        x: root.pad + root.track-w * root.value / 200 - self.width / 2;
+        x: root.pad + root.track-w * root.value / root.limit - self.width / 2;
         y: -(30px * Theme.ui-scale);
         width: (46px * Theme.ui-scale); height: (24px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale);
         background: Theme.bg-darkest;
@@ -42,8 +44,8 @@ export component VolumeSlider inherits Rectangle {
     }
     ta := TouchArea {
         function set(x: length) {
-            let raw = min(max(round((x - root.pad) / root.track-w * 200), 0), 200);
-            let v = (raw > 94 && raw < 106) ? 100 : raw;
+            let raw = min(max(round((x - root.pad) / root.track-w * root.limit), 0), root.limit);
+            let v = (root.limit == 200 && raw > 94 && raw < 106) ? 100 : raw;
             if (v != root.value) { root.value = v; root.changed(v); }
         }
         pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.set(self.mouse-x); } }

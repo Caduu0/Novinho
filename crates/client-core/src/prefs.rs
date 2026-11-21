@@ -7,6 +7,10 @@ fn yes() -> bool {
     true
 }
 
+fn full() -> u8 {
+    100
+}
+
 fn default_vk() -> i32 {
     0xA3 // Ctrl direito
 }
@@ -31,6 +35,9 @@ pub struct Prefs {
     /// Canto do overlay: 0 sup. esquerdo, 1 sup. direito, 2 inf. esquerdo, 3 inf. direito.
     #[serde(default)]
     pub overlay_corner: u8,
+    /// Opacidade do overlay em % (0 a 100).
+    #[serde(default = "full")]
+    pub overlay_opacity: u8,
     /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 200; ausente = 100).
     #[serde(default)]
     pub volumes: std::collections::HashMap<String, u32>,
@@ -38,7 +45,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), overlay: true, overlay_corner: 0, volumes: Default::default() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default() }
     }
 }
 

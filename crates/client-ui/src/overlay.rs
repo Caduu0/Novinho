@@ -5,6 +5,7 @@ use slint::{
     winit_030::{
         winit::{
             dpi::PhysicalPosition,
+            platform::windows::WindowExtWindows,
             raw_window_handle::{HasWindowHandle, RawWindowHandle},
         },
         WinitWindowAccessor,
@@ -13,7 +14,7 @@ use slint::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
-    HWND_TOPMOST, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_LAYERED,
+    HWND_TOPMOST, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
@@ -34,8 +35,10 @@ pub fn handle() -> Option<Weak<OverlayWindow>> {
     OVERLAY.lock().unwrap().clone()
 }
 
-fn style(o: &OverlayWindow) {
+fn style(o: &OverlayWindow, opacity: u8) {
     o.window().with_winit_window(|ww| {
+        // Sem botão na barra de tarefas nem miniatura (só aparece o Novinho de verdade).
+        ww.set_skip_taskbar(true);
         if let Ok(h) = ww.window_handle() {
             if let RawWindowHandle::Win32(w) = h.as_raw() {
                 let hwnd = w.hwnd.get() as *mut core::ffi::c_void;
@@ -47,7 +50,9 @@ fn style(o: &OverlayWindow) {
                         ex | (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) as isize,
                     );
                     // COLORREF é 0x00BBGGRR: #010203 => 0x00030201
-                    SetLayeredWindowAttributes(hwnd, 0x0003_0201, 0, LWA_COLORKEY);
+                    // cor-chave some de vez; o resto fica com a opacidade escolhida
+                    let alpha = (opacity.min(100) as u32 * 255 / 100) as u8;
+                    SetLayeredWindowAttributes(hwnd, 0x0003_0201, alpha, LWA_COLORKEY | LWA_ALPHA);
                     SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
             }
@@ -67,20 +72,21 @@ fn place(o: &OverlayWindow, corner: u8) {
 }
 
 /// Mostra (se `visible`) ou esconde o overlay e o põe no canto escolhido.
-pub fn apply(o: &OverlayWindow, visible: bool, corner: u8) {
+pub fn apply(o: &OverlayWindow, visible: bool, corner: u8, opacity: u8) {
     if !visible {
         let _ = o.hide();
         return;
     }
     if o.window().is_visible() {
-        // Já aberto: só reacomoda (o tamanho muda conforme entra/sai gente).
+        // Já aberto: só reacomoda (o tamanho muda conforme entra/sai gente) e reaplica a opacidade.
+        style(o, opacity);
         place(o, corner);
         return;
     }
     if o.show().is_err() {
         return;
     }
-    style(o);
+    style(o, opacity);
     place(o, corner);
     // O tamanho só fecha depois do layout: reposiciona logo em seguida.
     let w = o.as_weak();

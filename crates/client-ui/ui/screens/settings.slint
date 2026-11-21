@@ -7,6 +7,7 @@ import { TextField } from "../components/text-field.slint";
 import { NavItem } from "../components/nav-item.slint";
 import { Switch } from "../components/switch.slint";
 import { Icon } from "../components/icon.slint";
+import { VolumeSlider } from "../components/volume-slider.slint";
 import { AdminPanel } from "admin.slint";
 
 component Label inherits Text {
@@ -200,6 +201,18 @@ export component SettingsPage inherits Rectangle {
                                 Button { width: (74px * Theme.ui-scale); text: "Sup. dir."; kind: Settings.overlay-corner == 1 ? 0 : 1; clicked => { Settings.overlay-corner = 1; Settings.overlay-changed(); } }
                                 Button { width: (74px * Theme.ui-scale); text: "Inf. esq."; kind: Settings.overlay-corner == 2 ? 0 : 1; clicked => { Settings.overlay-corner = 2; Settings.overlay-changed(); } }
                                 Button { width: (74px * Theme.ui-scale); text: "Inf. dir."; kind: Settings.overlay-corner == 3 ? 0 : 1; clicked => { Settings.overlay-corner = 3; Settings.overlay-changed(); } }
+                            }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Opacidade do overlay"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Quanto mais baixo, mais transparente (0% a 100%)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Text { x: parent.width - (62px * Theme.ui-scale); y: 0px; width: (46px * Theme.ui-scale); height: parent.height; text: Settings.overlay-opacity + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; }
+                            VolumeSlider {
+                                x: parent.width - (62px * Theme.ui-scale) - (210px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: (200px * Theme.ui-scale);
+                                limit: 100;
+                                value <=> Settings.overlay-opacity;
+                                changed(v) => { Settings.overlay-changed(); }
                             }
                         }
                         Rectangle {

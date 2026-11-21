@@ -217,6 +217,8 @@ export global Settings {
     in-out property <bool> overlay-on: true;
     // 0 sup. esquerdo, 1 sup. direito, 2 inf. esquerdo, 3 inf. direito
     in-out property <int> overlay-corner: 0;
+    // opacidade do overlay, 0 a 100 %
+    in-out property <int> overlay-opacity: 100;
     callback overlay-changed();
     in-out property <string> ptt-key-name: "Ctrl direito";
     // true enquanto espera o usuário apertar a nova tecla do push-to-talk

@@ -459,9 +459,9 @@ impl Ctx {
                 s.voice_channel,
             )
         };
-        let (ov_on, ov_corner) = {
+        let (ov_on, ov_corner, ov_opacity) = {
             let p = self.prefs.lock().unwrap();
-            (p.overlay, p.overlay_corner)
+            (p.overlay, p.overlay_corner, p.overlay_opacity)
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let known: HashSet<Id> = cats.iter().map(|c| c.id).collect();
@@ -521,7 +521,7 @@ impl Ctx {
             if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
                 let show = ov_on && !call_users.is_empty();
                 o.set_users(model(call_users.clone()));
-                overlay::apply(&o, show, ov_corner);
+                overlay::apply(&o, show, ov_corner, ov_opacity);
             }
             w.global::<Call>().set_users(model(call_users));
         });
@@ -1040,6 +1040,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.global::<Settings>().set_ptt_key_name(keys::vk_name(p.ptt_vk).into());
         window.global::<Settings>().set_overlay_on(p.overlay);
         window.global::<Settings>().set_overlay_corner(p.overlay_corner as i32);
+        window.global::<Settings>().set_overlay_opacity(p.overlay_opacity.min(100) as i32);
     }
     // Links `novinho://invite/…` abertos com o app já rodando chegam pelo pipe.
     {
@@ -1517,6 +1518,7 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                 let mut p = c.prefs.lock().unwrap();
                 p.overlay = s.get_overlay_on();
                 p.overlay_corner = s.get_overlay_corner().clamp(0, 3) as u8;
+                p.overlay_opacity = s.get_overlay_opacity().clamp(0, 100) as u8;
                 save_prefs(&p);
             }
             c.push_channels();
