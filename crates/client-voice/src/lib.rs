@@ -18,6 +18,7 @@ use livekit::{
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 pub mod keys;
+pub mod screen;
 use keys::{key_down, DEFAULT_PTT_VK};
 
 #[derive(Debug)]
