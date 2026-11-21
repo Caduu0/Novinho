@@ -28,6 +28,7 @@ use novinho_proto::{
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod ipc;
+mod overlay;
 mod win;
 
 slint::include_modules!();
@@ -453,6 +454,10 @@ impl Ctx {
                 s.voice_channel,
             )
         };
+        let (ov_on, ov_corner) = {
+            let p = self.prefs.lock().unwrap();
+            (p.overlay, p.overlay_corner)
+        };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let known: HashSet<Id> = cats.iter().map(|c| c.id).collect();
             let cat_of = |c: &Channel| c.category_id.filter(|id| known.contains(id)).unwrap_or(0);
@@ -496,19 +501,24 @@ impl Ctx {
                     })
                     .collect(),
             ));
-            w.global::<Call>().set_users(model(
-                vs.iter()
-                    .filter(|v| vch != 0 && v.channel_id == vch)
-                    .map(|v| CallUser {
-                        username: v.user.username.clone().into(),
-                        name: v.user.display_name.clone().into(),
-                        initials: initials(&v.user.display_name).into(),
-                        tint: rgb(avatar_color(v.user.id)),
-                        speaking: speaking.contains(&v.user.display_name),
-                        live: live.contains(&v.user.display_name),
-                    })
-                    .collect(),
-            ));
+            let call_users: Vec<CallUser> = vs
+                .iter()
+                .filter(|v| vch != 0 && v.channel_id == vch)
+                .map(|v| CallUser {
+                    username: v.user.username.clone().into(),
+                    name: v.user.display_name.clone().into(),
+                    initials: initials(&v.user.display_name).into(),
+                    tint: rgb(avatar_color(v.user.id)),
+                    speaking: speaking.contains(&v.user.display_name),
+                    live: live.contains(&v.user.display_name),
+                })
+                .collect();
+            if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
+                let show = ov_on && !call_users.is_empty();
+                o.set_users(model(call_users.clone()));
+                overlay::apply(&o, show, ov_corner);
+            }
+            w.global::<Call>().set_users(model(call_users));
         });
     }
 
@@ -974,6 +984,7 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
 
     let window = MainWindow::new()?;
+    overlay::init();
     {
         let w = window.as_weak();
         window.on_drag_window(move || {
@@ -1017,6 +1028,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let p = ctx.prefs.lock().unwrap().clone();
         window.set_ptt(p.ptt);
         window.global::<Settings>().set_ptt_key_name(keys::vk_name(p.ptt_vk).into());
+        window.global::<Settings>().set_overlay_on(p.overlay);
+        window.global::<Settings>().set_overlay_corner(p.overlay_corner as i32);
     }
     // Links `novinho://invite/…` abertos com o app já rodando chegam pelo pipe.
     {
@@ -1379,6 +1392,19 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
         s.on_logout(move || c.logout());
         let c = ctx.clone();
         s.on_ptt_changed(move |p| c.set_ptt_pref(p));
+        let c = ctx.clone();
+        let ui = window.as_weak();
+        s.on_overlay_changed(move || {
+            let Some(w) = ui.upgrade() else { return };
+            let s = w.global::<Settings>();
+            {
+                let mut p = c.prefs.lock().unwrap();
+                p.overlay = s.get_overlay_on();
+                p.overlay_corner = s.get_overlay_corner().clamp(0, 3) as u8;
+                save_prefs(&p);
+            }
+            c.push_channels();
+        });
     }
     {
         let c = ctx.clone();

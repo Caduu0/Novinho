@@ -184,6 +184,25 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Overlay da call"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Mostra quem está na call (e quem fala) por cima dos jogos."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.overlay-on; toggled(v) => { Settings.overlay-changed(); } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Canto do overlay"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Onde a lista aparece na tela."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            HorizontalLayout {
+                                x: parent.width - self.preferred-width - (16px * Theme.ui-scale); y: (15px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+                                spacing: (6px * Theme.ui-scale);
+                                Button { width: (74px * Theme.ui-scale); text: "Sup. esq."; kind: Settings.overlay-corner == 0 ? 0 : 1; clicked => { Settings.overlay-corner = 0; Settings.overlay-changed(); } }
+                                Button { width: (74px * Theme.ui-scale); text: "Sup. dir."; kind: Settings.overlay-corner == 1 ? 0 : 1; clicked => { Settings.overlay-corner = 1; Settings.overlay-changed(); } }
+                                Button { width: (74px * Theme.ui-scale); text: "Inf. esq."; kind: Settings.overlay-corner == 2 ? 0 : 1; clicked => { Settings.overlay-corner = 2; Settings.overlay-changed(); } }
+                                Button { width: (74px * Theme.ui-scale); text: "Inf. dir."; kind: Settings.overlay-corner == 3 ? 0 : 1; clicked => { Settings.overlay-corner = 3; Settings.overlay-changed(); } }
+                            }
+                        }
+                        Rectangle {
                             height: dev1.preferred-height; border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
                             dev1 := VerticalLayout {
                                 padding: (16px * Theme.ui-scale);

@@ -213,6 +213,11 @@ export global Settings {
     in property <bool> is-staff: false;
 
     in-out property <bool> ptt: false;
+    // overlay da call por cima dos jogos
+    in-out property <bool> overlay-on: true;
+    // 0 sup. esquerdo, 1 sup. direito, 2 inf. esquerdo, 3 inf. direito
+    in-out property <int> overlay-corner: 0;
+    callback overlay-changed();
     in-out property <string> ptt-key-name: "Ctrl direito";
     // true enquanto espera o usuário apertar a nova tecla do push-to-talk
     in-out property <bool> capturing: false;

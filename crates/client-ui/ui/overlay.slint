@@ -1,0 +1,53 @@
+import { Avatar } from "components/avatar.slint";
+import { CallUser } from "state.slint";
+
+// Janela do overlay: sem borda, sempre por cima, o Rust a torna "transparente ao mouse" e usa
+// #010203 como cor transparente. Mostra quem está na call; quem fala ganha o anel verde.
+export component OverlayWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    background: #010203;
+    title: "Novinho overlay";
+    in property <[CallUser]> users;
+    width: lay.preferred-width;
+    height: lay.preferred-height;
+
+    lay := VerticalLayout {
+        padding: 6px;
+        spacing: 5px;
+        for u in root.users : Rectangle {
+            height: 36px;
+            width: 210px;
+            border-radius: 18px;
+            background: #14151a;
+            opacity: u.speaking ? 1.0 : 0.72;
+            Rectangle {
+                x: 4px;
+                y: 4px;
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: u.speaking ? #23a559 : #14151a;
+                Avatar {
+                    x: 2px;
+                    y: 2px;
+                    width: 24px;
+                    height: 24px;
+                    initials: u.initials;
+                    tint: u.tint;
+                }
+            }
+            Text {
+                x: 40px;
+                width: parent.width - 50px;
+                height: parent.height;
+                text: u.name;
+                color: #ffffff;
+                font-size: 14px;
+                font-weight: u.speaking ? 700 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}

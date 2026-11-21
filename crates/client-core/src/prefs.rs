@@ -3,6 +3,10 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+fn yes() -> bool {
+    true
+}
+
 fn default_vk() -> i32 {
     0xA3 // Ctrl direito
 }
@@ -21,6 +25,12 @@ pub struct Prefs {
     /// Nome da saída (fone/caixa) escolhida ("" = padrão do Windows).
     #[serde(default)]
     pub speaker: String,
+    /// Overlay da call por cima dos jogos.
+    #[serde(default = "yes")]
+    pub overlay: bool,
+    /// Canto do overlay: 0 sup. esquerdo, 1 sup. direito, 2 inf. esquerdo, 3 inf. direito.
+    #[serde(default)]
+    pub overlay_corner: u8,
     /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 200; ausente = 100).
     #[serde(default)]
     pub volumes: std::collections::HashMap<String, u32>,
@@ -28,7 +38,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), volumes: Default::default() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), overlay: true, overlay_corner: 0, volumes: Default::default() }
     }
 }
 
