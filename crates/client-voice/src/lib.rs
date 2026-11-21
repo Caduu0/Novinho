@@ -45,6 +45,8 @@ pub enum VoiceCmd {
     /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
     StartShare { source_id: u64, monitor: bool, quality: ShareQuality },
     StopShare,
+    /// Volume pessoal de alguém (id = identidade; pct 0 a 200, 100 = normal). Só para quem ouve.
+    SetVolume { peer: String, pct: u32 },
     /// Assistir à transmissão de um participante (id = identidade).
     Watch(String),
     Unwatch,
@@ -146,6 +148,8 @@ struct Engine {
     share: Option<(Capture, TrackSid)>,
     /// Quem estamos assistindo e a tarefa que lê os quadros (nasce quando a faixa é assinada).
     watch: Option<(String, Option<tokio::task::JoinHandle<()>>)>,
+    /// Volume pessoal por pessoa (%), aplicado de novo toda vez que a faixa de áudio dela chega.
+    volumes: std::collections::HashMap<String, u32>,
     session: Option<Session>,
     muted: bool,
     deafened: bool,
@@ -165,6 +169,7 @@ impl Engine {
             self_tx,
             share: None,
             watch: None,
+            volumes: Default::default(),
             session: None,
             muted: false,
             deafened: false,
@@ -257,6 +262,10 @@ impl Engine {
                 }
             }
             VoiceCmd::StopShare => self.stop_share(None).await,
+            VoiceCmd::SetVolume { peer, pct } => {
+                self.volumes.insert(peer.clone(), pct.min(200));
+                self.apply_volume(&peer);
+            }
             VoiceCmd::Watch(id) => self.start_watch(id),
             VoiceCmd::Unwatch => self.stop_watch(true),
             VoiceCmd::ShareEnded(why) => self.stop_share(Some(why)).await,
@@ -459,6 +468,22 @@ impl Engine {
         }
     }
 
+    /// Aplica o volume pessoal (se houver) nas faixas de áudio já assinadas de `peer`.
+    fn apply_volume(&self, peer: &str) {
+        let Some(s) = &self.session else { return };
+        let Some(pct) = self.volumes.get(peer) else { return };
+        let parts = s.room.remote_participants();
+        let Some(p) = parts.values().find(|p| p.identity().to_string() == peer) else {
+            return;
+        };
+        for t in p.track_publications().values() {
+            if let Some(RemoteTrack::Audio(a)) = t.track() {
+                // 100 % = 1.0; a libwebrtc aceita de 0.0 a 10.0, usamos até 2.0 (200 %).
+                a.rtc_track().set_volume(*pct as f64 / 100.0);
+            }
+        }
+    }
+
     fn emit_peers(&self) {
         let Some(s) = &self.session else { return };
         let lp = s.room.local_participant();
@@ -523,7 +548,10 @@ impl Engine {
                     }
                 }
                 // Áudio remoto chegando = reprodução ligada = podemos capturar.
-                _ => self.try_start_recording(),
+                _ => {
+                    self.apply_volume(&participant.identity().to_string());
+                    self.try_start_recording()
+                }
             },
             RoomEvent::TrackPublished { publication, participant } => {
                 if publication.source() == TrackSource::Screenshare {

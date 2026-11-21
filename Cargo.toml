@@ -25,3 +25,8 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[patch.crates-io]
+# Cópia local com AudioTrack::set_volume (volume por pessoa); ver vendor/webrtc-sys/NOVINHO.md
+webrtc-sys = { path = "vendor/webrtc-sys" }
+libwebrtc = { path = "vendor/libwebrtc" }

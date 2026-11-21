@@ -75,6 +75,10 @@ export global Menus {
     in property <string> target-role;
     in property <bool> target-online: false;
     in property <bool> can-voice: false;
+    // volume pessoal (só para quem está na call, em outra pessoa da call)
+    in property <bool> can-volume: false;
+    in-out property <int> volume: 100;
+    callback volume-changed(string, int);
     in-out property <string> target-name;
     in-out property <bool> target-voice: false;
     in-out property <string> category;

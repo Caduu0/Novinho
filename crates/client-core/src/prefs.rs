@@ -21,11 +21,14 @@ pub struct Prefs {
     /// Nome da saída (fone/caixa) escolhida ("" = padrão do Windows).
     #[serde(default)]
     pub speaker: String,
+    /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 200; ausente = 100).
+    #[serde(default)]
+    pub volumes: std::collections::HashMap<String, u32>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), volumes: Default::default() }
     }
 }
 

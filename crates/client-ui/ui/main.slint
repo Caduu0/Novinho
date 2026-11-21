@@ -13,6 +13,7 @@ import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
 import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource } from "state.slint";
 import { ShareModal } from "components/share-modal.slint";
+import { VolumeSlider } from "components/volume-slider.slint";
 import { SettingsPage } from "screens/settings.slint";
 
 export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource }
@@ -711,6 +712,14 @@ export component MainWindow inherits Window {
                         Text { x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + Menus.target; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                     }
                     Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+                    if Menus.can-volume : VerticalLayout {
+                        padding-top: (8px * Theme.ui-scale);
+                        padding-bottom: (6px * Theme.ui-scale);
+                        spacing: (2px * Theme.ui-scale);
+                        Text { x: (8px * Theme.ui-scale); text: "Volume do usuário"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                        VolumeSlider { value <=> Menus.volume; changed(v) => { Menus.volume-changed(Menus.target, v); } }
+                        Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+                    }
                     MenuItem {
                         icon: 6; label: "Perfil";
                         clicked => {

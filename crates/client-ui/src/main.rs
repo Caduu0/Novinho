@@ -239,6 +239,9 @@ impl Ctx {
                             me2.voice_send(VoiceCmd::SetDeafened(w.get_deafened()));
                             me2.voice_send(VoiceCmd::SetPttKey(me2.prefs.lock().unwrap().ptt_vk));
                             me2.voice_send(VoiceCmd::SetPtt(w.get_ptt()));
+                            for (peer, pct) in me2.prefs.lock().unwrap().volumes.clone() {
+                                me2.voice_send(VoiceCmd::SetVolume { peer, pct });
+                            }
                         });
                     }
                     VoiceEvent::Left => {
@@ -1268,6 +1271,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_leave_voice(move || c.voice_send(VoiceCmd::Leave));
     }
     wire_share(&window, &ctx);
+    wire_volume(&window, &ctx);
     {
         let c = ctx.clone();
         window.on_logout(move || c.logout());
@@ -1679,6 +1683,9 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             } else {
                 (false, false, false, false)
             };
+            let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
+            let can_volume = me_in_voice && in_voice && !is_self;
+            let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
             let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
@@ -1713,6 +1720,8 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_can_delete(can_delete);
                 m.set_can_roles(can_roles);
                 m.set_can_voice(can_voice);
+                m.set_can_volume(can_volume);
+                m.set_volume(volume);
                 m.set_roles(model(opts));
                 m.set_x(x);
                 m.set_y(y);
@@ -2426,4 +2435,33 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
             }
         });
     }
+}
+
+/// Volume pessoal de cada pessoa (clique direito > Volume do usuário): guarda no PC e aplica na hora.
+fn wire_volume(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<Menus>().on_volume_changed(move |username, pct| {
+        let pct = pct.clamp(0, 200) as u32;
+        let Some(id) = c
+            .st
+            .lock()
+            .unwrap()
+            .members
+            .iter()
+            .find(|m| m.user.username == username.as_str())
+            .map(|m| m.user.id.to_string())
+        else {
+            return;
+        };
+        {
+            let mut p = c.prefs.lock().unwrap();
+            if pct == 100 {
+                p.volumes.remove(&id);
+            } else {
+                p.volumes.insert(id.clone(), pct);
+            }
+            save_prefs(&p);
+        }
+        c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+    });
 }
