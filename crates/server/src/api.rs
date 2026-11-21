@@ -393,9 +393,9 @@ async fn login(
     Json(req): Json<LoginReq>,
 ) -> AppResult<Json<AuthResp>> {
     let row: Option<(i64, String, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id, username, display_name, role, password_hash, disabled FROM users WHERE lower(username) = lower($1)",
+        "SELECT id, username, display_name, role, password_hash, disabled FROM users WHERE lower(username) = lower($1) OR lower(email) = lower($1) ORDER BY (lower(username) = lower($1)) DESC LIMIT 1",
     )
-    .bind(&req.username)
+    .bind(req.username.trim())
     .fetch_optional(&st.db)
     .await?;
     let Some((id, username, display_name, role, hash, disabled)) = row else {

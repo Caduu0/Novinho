@@ -35,6 +35,11 @@ slint::include_modules!();
 
 const DEFAULT_SERVER: &str = "https://novinho.caduu.com.br";
 
+/// Servidor usado no login (o campo some da tela). `NOVINHO_SERVER` serve só para testes locais.
+fn default_server() -> String {
+    std::env::var("NOVINHO_SERVER").ok().filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_SERVER.into())
+}
+
 #[derive(Default)]
 struct State {
     api: Option<Api>,
@@ -1062,7 +1067,7 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     } else {
-        window.set_server_url(DEFAULT_SERVER.into());
+        window.set_server_url(default_server().into());
         // Aberto por um link de convite sem estar logado: convite de conta abre o cadastro.
         if let Some(code) = parse_invite_link(&arg) {
             ctx.offer_invite(code);
