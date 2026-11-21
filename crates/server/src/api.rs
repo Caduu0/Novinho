@@ -969,6 +969,7 @@ async fn set_role(
         .await?;
     target.role = req.role;
     audit::record(&st, Some(&u), "role_change", &target.username, req.role.as_str()).await;
+    roles_changed(&st).await;
     Ok(Json(target))
 }
 
@@ -1592,6 +1593,7 @@ async fn update_role(
     }
     res?;
     audit::record(&st, Some(&u), "role_update", req.name.trim(), &perms.join(",")).await;
+    roles_changed(&st).await;
     Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
 }
 
@@ -1636,6 +1638,7 @@ async fn update_base_role(
         .execute(&st.db)
         .await?;
     audit::record(st, Some(u), "role_update", req.name.trim(), key).await;
+    roles_changed(st).await;
     let all = base_role_defs(st, true).await?;
     all.into_iter().find(|r| r.base == key).map(Json).ok_or(AppError::NotFound)
 }
@@ -1657,6 +1660,7 @@ async fn delete_role(
             sqlx::query("UPDATE users SET role = 'member' WHERE role = 'admin'").execute(&st.db).await?;
             sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
             audit::record(&st, Some(&u), "role_delete", "Admin", "").await;
+            roles_changed(&st).await;
             return Ok(Json(Health { status: "ok".into(), version: String::new() }));
         }
         None => {}
@@ -1665,6 +1669,7 @@ async fn delete_role(
     within(&mine, &old.perms)?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
     audit::record(&st, Some(&u), "role_delete", &old.name, "").await;
+    roles_changed(&st).await;
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -1712,7 +1717,20 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
             .await?;
     }
     audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &role.name).await;
+    roles_changed(&st).await;
     Ok(Json(admin_user_by_id(&st, target.id).await?))
+}
+
+/// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).
+async fn roles_changed(st: &AppState) {
+    let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1")
+        .fetch_optional(&st.db)
+        .await
+        .ok()
+        .flatten();
+    if let Some((gid,)) = gid {
+        st.publish(gid, None, &Event::RolesChanged { guild_id: gid });
+    }
 }
 
 // ---------- desativar conta ----------

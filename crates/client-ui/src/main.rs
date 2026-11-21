@@ -753,6 +753,28 @@ impl Ctx {
                     self.reload_layout(guild_id);
                 }
             }
+            Event::RolesChanged { .. } => {
+                // Cargos/permissões mudaram: atualiza minhas permissões (painel de admin),
+                // meu cargo, a lista de membros e, se aberta, a aba de cargos.
+                let c = self.clone();
+                thread::spawn(move || {
+                    let Some(api) = c.api() else { return };
+                    if let Ok(me) = api.me() {
+                        c.st.lock().unwrap().user = Some(me);
+                    }
+                    c.refresh_perms();
+                    c.reload_members();
+                    c.push_sidebar();
+                    // painel de administração aberto: recarrega a aba atual
+                    let _ = c.ui.upgrade_in_event_loop(|w| {
+                        let st = w.global::<Settings>();
+                        if st.get_open() && st.get_page() == 4 && w.global::<Perms>().get_panel() {
+                            let a = w.global::<Admin>();
+                            a.invoke_load(a.get_tab());
+                        }
+                    });
+                });
+            }
             Event::VoiceForce { channel_id } => match channel_id {
                 None => {
                     self.voice_send(VoiceCmd::Leave);

@@ -487,6 +487,8 @@ pub enum Event {
     ChannelDelete { guild_id: Id, channel_id: Id },
     /// Canais/categorias mudaram de lugar ou foram removidos: recarregar a lista.
     LayoutChanged { guild_id: Id },
+    /// Cargos ou permissões de alguém mudaram: recarregar permissões, membros e cargos.
+    RolesChanged { guild_id: Id },
     /// Um moderador te tirou da call (`None`) ou te levou para outro canal de voz.
     VoiceForce { channel_id: Option<Id> },
     /// A sessão foi encerrada pelo servidor (conta desativada): o cliente deve deslogar.
