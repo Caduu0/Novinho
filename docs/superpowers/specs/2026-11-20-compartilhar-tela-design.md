@@ -35,8 +35,9 @@ escolha de quem transmite.
 
 **Modal "Compartilhar tela"** (abre ao clicar em Transmitir, só dentro de uma call):
 - Duas abas: **Janelas** (janelas abertas no PC) e **Telas** (monitores). A aba Janelas vem
-  selecionada. Se houver uma janela do Discord aberta, ela vem pré-selecionada; senão, a primeira.
-  (Interpretação do assistente do pedido "como no Discord"; ajustar se for outra a intenção.)
+  selecionada e **já com uma janela escolhida** (a primeira da lista que não seja o próprio
+  Novinho), para o modal nunca abrir vazio. Sem rótulo de "padrão". (Pedido do usuário; o
+  nome da janela que ele citou saiu truncado na transcrição, então vale a regra geral acima.)
 - Cada item mostra o título (e miniatura, se for barato de obter).
 - **Resolução:** 720p ou 1080p. **Quadros por segundo:** 15, 30 ou 60. Padrão: 720p e 30 fps.
   As duas escolhas são independentes (qualquer combinação).
