@@ -14,6 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 pub use novinho_proto as proto;
 pub mod invite;
 pub mod prefs;
+pub mod secret;
 pub mod update;
 pub mod view;
 
@@ -370,33 +371,87 @@ pub fn spawn_gateway(base: &str, token: &str, tx: Sender<GatewayMsg>) {
 
 // ---------- sessão salva ----------
 
-#[derive(Serialize, Deserialize)]
+/// Sessão em memória (token em texto puro só aqui; em disco ele vai criptografado).
 pub struct SavedSession {
     pub server: String,
     pub token: String,
 }
 
+/// Formato do arquivo: `token_dpapi` (hex do token protegido). `token` puro só existe em arquivos
+/// de versões antigas; é lido uma vez e regravado já protegido.
+#[derive(Serialize, Deserialize)]
+struct SessionFile {
+    server: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    token_dpapi: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+}
+
 fn session_path() -> Option<PathBuf> {
-    // TODO(fase 4): proteger o token com DPAPI.
     std::env::var_os("APPDATA").map(|p| PathBuf::from(p).join("Novinho").join("session.json"))
 }
 
 pub fn load_session() -> Option<SavedSession> {
-    let s = std::fs::read_to_string(session_path()?).ok()?;
-    serde_json::from_str(s.trim_start_matches('\u{feff}')).ok()
+    let text = std::fs::read_to_string(session_path()?).ok()?;
+    let f: SessionFile = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    if let Some(hex) = f.token_dpapi {
+        let token = String::from_utf8(secret::unprotect(&secret::from_hex(&hex)?)?).ok()?;
+        return Some(SavedSession { server: f.server, token });
+    }
+    // arquivo antigo (token em texto puro): migra para o formato protegido
+    let s = SavedSession { server: f.server, token: f.token? };
+    save_session(&s);
+    Some(s)
 }
 
 pub fn save_session(s: &SavedSession) {
-    if let Some(p) = session_path() {
-        if let Some(dir) = p.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(p, serde_json::to_string(s).unwrap_or_default());
+    let Some(p) = session_path() else { return };
+    // Se o Windows não conseguir proteger, NÃO grava o token em texto puro: é só pedir o login de novo.
+    let Some(enc) = secret::protect(s.token.as_bytes()) else {
+        let _ = std::fs::remove_file(&p);
+        return;
+    };
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
     }
+    let file = SessionFile { server: s.server.clone(), token_dpapi: Some(secret::to_hex(&enc)), token: None };
+    let _ = std::fs::write(p, serde_json::to_string(&file).unwrap_or_default());
 }
 
 pub fn clear_session() {
     if let Some(p) = session_path() {
         let _ = std::fs::remove_file(p);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    /// Único teste que mexe em APPDATA (os outros não leem esta variável).
+    #[test]
+    fn session_is_encrypted_and_old_plaintext_migrates() {
+        let dir = std::env::temp_dir().join(format!("novinho-sess-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Novinho")).unwrap();
+        std::env::set_var("APPDATA", &dir);
+        let file = dir.join("Novinho").join("session.json");
+
+        save_session(&SavedSession { server: "https://x".into(), token: "TOKEN-SECRETO-XYZ".into() });
+        let raw = std::fs::read_to_string(&file).unwrap();
+        assert!(!raw.contains("TOKEN-SECRETO-XYZ"), "o token não pode ir em texto puro");
+        let s = load_session().unwrap();
+        assert_eq!((s.server.as_str(), s.token.as_str()), ("https://x", "TOKEN-SECRETO-XYZ"));
+
+        // arquivo de versão antiga, com o token em texto puro
+        std::fs::write(&file, r#"{"server":"https://y","token":"VELHO-123"}"#).unwrap();
+        assert_eq!(load_session().unwrap().token, "VELHO-123");
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("VELHO-123"), "deve ter sido regravado protegido");
+        assert_eq!(load_session().unwrap().token, "VELHO-123");
+
+        // arquivo adulterado: sem sessão, sem pânico
+        std::fs::write(&file, r#"{"server":"https://y","token_dpapi":"00ff"}"#).unwrap();
+        assert!(load_session().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
