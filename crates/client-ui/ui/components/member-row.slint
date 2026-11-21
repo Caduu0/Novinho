@@ -13,6 +13,8 @@ export component MemberRow inherits Rectangle {
     in property <bool> show-status: true;
     in property <string> id;
     in property <int> drag-kind: 0;
+    in property <bool> live: false;
+    callback watch();
     callback tapped(length, length);
     height: root.compact ? Theme.chan-row-h - (4px * Theme.ui-scale) : Theme.member-row-h;
     Rectangle {
@@ -41,7 +43,7 @@ export component MemberRow inherits Rectangle {
         }
         Text {
             x: root.compact ? (38px * Theme.ui-scale) : (50px * Theme.ui-scale);
-            width: parent.width - self.x - (8px * Theme.ui-scale);
+            width: parent.width - self.x - (root.live ? (62px * Theme.ui-scale) : (8px * Theme.ui-scale));
             height: parent.height;
             text: root.name;
             font-size: (root.compact ? (14px * Theme.ui-scale) : (15px * Theme.ui-scale)) * Theme.font-scale;
@@ -58,4 +60,14 @@ export component MemberRow inherits Rectangle {
         tapped(x, y) => { root.tapped(x, y); }
         context(x, y) => { root.context(x, y); }
     }
+        if root.live : Rectangle {
+            x: parent.width - self.width - (14px * Theme.ui-scale);
+            y: (parent.height - self.height) / 2;
+            width: (50px * Theme.ui-scale);
+            height: (16px * Theme.ui-scale);
+            border-radius: (3px * Theme.ui-scale);
+            background: bta.has-hover ? #d83c3e : Theme.red;
+            Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((10px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+            bta := TouchArea { clicked => { root.watch(); } }
+        }
 }

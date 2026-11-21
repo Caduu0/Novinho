@@ -1,4 +1,4 @@
-﻿# Teste de fumaça da API (precisa do servidor rodando em $Base, banco vazio e BOOTSTRAP_INVITE=boot).
+# Teste de fumaça da API (precisa do servidor rodando em $Base, banco vazio e BOOTSTRAP_INVITE=boot-dev-1234).
 param([string]$Base = "http://127.0.0.1:8080")
 $ErrorActionPreference = "Stop"
 function Call($m, $p, $body, $tok) {
@@ -16,10 +16,10 @@ $pw = "senha-12345"
 
 # --- 1º usuário (convite inicial) vira admin ---
 $u = "ana" + (Get-Random -Maximum 9999)
-$a = Call POST /auth/register @{ username = $u; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot" }
+$a = Call POST /auth/register @{ username = $u; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot-dev-1234" }
 if ($a.user.role -ne "owner") { throw "primeiro usuário deveria ser dono" }
 "1º usuário é dono"
-Expect-Fail 400 { Call POST /auth/register @{ username = "x$u"; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot" } }
+Expect-Fail 400 { Call POST /auth/register @{ username = "x$u"; password = $pw; email = "e$(Get-Random)@t.test"; invite = "boot-dev-1234" } }
 Expect-Fail 401 { Call POST /auth/login @{ username = $u; password = "errada" } }
 
 # --- só admin cria convite de conta ---

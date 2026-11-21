@@ -1,0 +1,88 @@
+import { Theme } from "../theme.slint";
+import { Modal } from "modal.slint";
+import { TabBar } from "tab-bar.slint";
+import { Share } from "../state.slint";
+
+// Seletor em pílulas (uma opção marcada).
+component Seg inherits Rectangle {
+    in property <[string]> opts;
+    in-out property <int> current;
+    height: (34px * Theme.ui-scale);
+    HorizontalLayout {
+        spacing: (6px * Theme.ui-scale);
+        alignment: start;
+        for o[i] in root.opts : Rectangle {
+            width: (84px * Theme.ui-scale);
+            border-radius: (4px * Theme.ui-scale);
+            background: root.current == i ? Theme.accent : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+            Text {
+                text: o; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
+                font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600;
+                color: root.current == i ? #ffffff : Theme.text-header;
+            }
+            ta := TouchArea { clicked => { root.current = i; } }
+        }
+    }
+}
+
+// Linha de uma janela ou tela.
+component SourceRow inherits Rectangle {
+    in property <string> title;
+    in property <bool> selected;
+    callback clicked();
+    height: (36px * Theme.ui-scale);
+    border-radius: (4px * Theme.ui-scale);
+    background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
+    Text {
+        x: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: parent.height;
+        text: root.title; overflow: elide; vertical-alignment: center;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+        font-weight: root.selected ? 700 : 400;
+        color: root.selected ? Theme.text-header : Theme.text-normal;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component ShareModal inherits Modal {
+    title: "Compartilhar tela";
+    ok-text: "Transmitir";
+    ok-enabled: Share.selected != "";
+    msg: Share.msg;
+    ok => { Share.start(); }
+    dismiss => { Share.open = false; }
+
+    TabBar {
+        tabs: ["Janelas", "Telas"];
+        current <=> Share.tab;
+        selected(i) => { Share.selected = i == 0 ? Share.windows[0].id : Share.screens[0].id; }
+    }
+    Rectangle {
+        height: (200px * Theme.ui-scale);
+        background: Theme.bg-secondary;
+        border-radius: (4px * Theme.ui-scale);
+        clip: true;
+        Flickable {
+            content-height: lst.preferred-height;
+            lst := VerticalLayout {
+                width: parent.width;
+                padding: (4px * Theme.ui-scale);
+                alignment: start;
+                if Share.tab == 0 : VerticalLayout {
+                    for w in Share.windows : SourceRow { title: w.title; selected: Share.selected == w.id; clicked => { Share.selected = w.id; } }
+                }
+                if Share.tab == 1 : VerticalLayout {
+                    for s in Share.screens : SourceRow { title: s.title; selected: Share.selected == s.id; clicked => { Share.selected = s.id; } }
+                }
+            }
+        }
+        if (Share.tab == 0 && Share.windows.length == 0) || (Share.tab == 1 && Share.screens.length == 0) : Text {
+            text: Share.tab == 0 ? "Nenhuma janela aberta encontrada." : "Nenhuma tela encontrada.";
+            color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+            horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%;
+        }
+    }
+    Text { text: "RESOLUÇÃO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    Seg { opts: ["720p", "1080p"]; current <=> Share.res; }
+    Text { text: "QUADROS POR SEGUNDO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    Seg { opts: ["15", "30", "60"]; current <=> Share.fps; }
+}

@@ -11,14 +11,15 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource } from "state.slint";
+import { ShareModal } from "components/share-modal.slint";
 import { SettingsPage } from "screens/settings.slint";
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
-export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool }
+export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool }
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool }
 export struct MessageItem { username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color }
@@ -268,6 +269,8 @@ export component MainWindow inherits Window {
                                                     initials: vu.initials;
                                                     tint: vu.tint;
                                                     speaking: vu.speaking;
+                                                    live: vu.live;
+                                                    watch => { Share.watch(vu.name); }
                                                     online: true;
                                                     id: vu.username;
                                                     drag-kind: Perms.move-members ? 1 : 0;
@@ -294,7 +297,7 @@ export component MainWindow inherits Window {
                     }
                     // Voz conectada
                     if root.in-voice : Rectangle {
-                        height: (84px * Theme.ui-scale);
+                        height: (118px * Theme.ui-scale);
                         background: Theme.bg-footer;
                         Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                         Text { x: (12px * Theme.ui-scale); y: (8px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -305,6 +308,14 @@ export component MainWindow inherits Window {
                             kind: root.ptt ? 0 : 1;
                             text: root.ptt ? "Push-to-talk ligado (" + Settings.ptt-key-name + ")" : "Push-to-talk desligado";
                             clicked => { root.ptt = !root.ptt; root.set-ptt(root.ptt); }
+                        }
+                        Button {
+                            x: (12px * Theme.ui-scale); y: (84px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+                            kind: Share.sharing ? 2 : 1;
+                            text: Share.sharing ? "Transmitindo · Parar" : "Transmitir tela";
+                            clicked => {
+                                if Share.sharing { Share.stop(); } else { Share.msg = ""; Share.refresh(); Share.open = true; }
+                            }
                         }
                     }
                     // rodape do usuario
@@ -436,6 +447,36 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                // transmissão que estou assistindo (cobre o chat)
+                if Share.watching != "" : Rectangle {
+                    background: Theme.bg-darkest;
+                    VerticalLayout {
+                        Rectangle {
+                            height: (48px * Theme.ui-scale);
+                            background: Theme.bg-primary;
+                            Text {
+                                x: (16px * Theme.ui-scale); width: parent.width - (200px * Theme.ui-scale); height: parent.height;
+                                text: "Assistindo " + Share.watching; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
+                            }
+                            Button {
+                                x: parent.width - (172px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (160px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                                kind: 1; text: "Parar de assistir";
+                                clicked => { Share.unwatch(); }
+                            }
+                        }
+                        Rectangle {
+                            if Share.has-frame : Image {
+                                width: parent.width; height: parent.height;
+                                source: Share.frame;
+                                image-fit: contain;
+                            }
+                            if !Share.has-frame : Text {
+                                text: "Carregando transmissão…"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+                                horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%;
+                            }
+                        }
+                    }
+                }
             }
 
             // membros
@@ -466,6 +507,9 @@ export component MainWindow inherits Window {
     }
 
     // ---------- modais ----------
+    if Share.open : ShareModal {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+    }
     if root.modal == 1 : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Configurações do servidor";

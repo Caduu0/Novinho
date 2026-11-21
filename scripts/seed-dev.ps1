@@ -1,4 +1,4 @@
-﻿# Semeia o servidor local de desenvolvimento e deixa a sessao do "eduardo" salva para o app abrir logado.
+# Semeia o servidor local de desenvolvimento e deixa a sessao do "eduardo" salva para o app abrir logado.
 param([string]$Base = "http://127.0.0.1:8080")
 $ErrorActionPreference = "Stop"
 function Call($m, $p, $body, $tok) {
@@ -8,7 +8,7 @@ function Call($m, $p, $body, $tok) {
     Invoke-RestMethod @a
 }
 $pw = "senha-12345"
-$e = Call POST /auth/register @{ username = "eduardo"; password = $pw; email = "eduardo@t.test"; invite = "boot" }
+$e = Call POST /auth/register @{ username = "eduardo"; password = $pw; email = "eduardo@t.test"; invite = "boot-dev-1234" }
 Call PATCH /me @{ display_name = "Eduardo Silva Souza" } $e.token | Out-Null
 $g = (Call GET /guilds $null $e.token)[0]   # servidor único, criado no 1º cadastro
 Call PATCH "/guilds/$($g.id)" @{ name = "Amigos do Novinho" } $e.token | Out-Null

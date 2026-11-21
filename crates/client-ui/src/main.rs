@@ -45,6 +45,9 @@ struct State {
     voice_states: Vec<VoiceState>,
     /// Nomes de quem está falando agora (vindo do LiveKit).
     speaking: HashSet<String>,
+    /// Nomes de quem está transmitindo tela na minha call, e nome → id (identidade) no LiveKit.
+    live: HashSet<String>,
+    peer_ids: std::collections::HashMap<String, String>,
     /// Categorias recolhidas (0 = "sem categoria").
     collapsed: HashSet<Id>,
     messages: Vec<Message>,
@@ -244,12 +247,48 @@ impl Ctx {
                         me.tell_server_left_voice();
                     }
                     VoiceEvent::Peers(p) => {
-                        let names: HashSet<String> =
-                            p.into_iter().filter(|x| x.speaking).map(|x| x.name).collect();
-                        me.st.lock().unwrap().speaking = names;
+                        {
+                            let mut st = me.st.lock().unwrap();
+                            st.speaking = p.iter().filter(|x| x.speaking).map(|x| x.name.clone()).collect();
+                            st.live = p.iter().filter(|x| x.sharing && !x.local).map(|x| x.name.clone()).collect();
+                            st.peer_ids = p.iter().map(|x| (x.name.clone(), x.id.clone())).collect();
+                        }
                         me.push_channels();
                     }
                     VoiceEvent::MicReady => {}
+                    VoiceEvent::ShareStarted => {
+                        let _ = me.ui.upgrade_in_event_loop(|w| {
+                            let s = w.global::<Share>();
+                            s.set_sharing(true);
+                            s.set_open(false);
+                        });
+                    }
+                    VoiceEvent::ShareStopped(why) => {
+                        let _ = me.ui.upgrade_in_event_loop(|w| w.global::<Share>().set_sharing(false));
+                        if let Some(why) = why {
+                            me.toast(false, why);
+                        }
+                    }
+                    VoiceEvent::Watching { ok, .. } => {
+                        if !ok {
+                            let _ = me.ui.upgrade_in_event_loop(|w| {
+                                let s = w.global::<Share>();
+                                s.set_watching(SharedString::new());
+                                s.set_has_frame(false);
+                            });
+                        }
+                    }
+                    VoiceEvent::FrameReady => {
+                        if let Some(f) = novinho_client_voice::take_frame() {
+                            let _ = me.ui.upgrade_in_event_loop(move |w| {
+                                let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(f.width, f.height);
+                                buf.make_mut_bytes().copy_from_slice(&f.data);
+                                let s = w.global::<Share>();
+                                s.set_frame(slint::Image::from_rgba8(buf));
+                                s.set_has_frame(true);
+                            });
+                        }
+                    }
                     VoiceEvent::Error(e) => {
                         let _ = me.ui.upgrade_in_event_loop(move |w| {
                             w.set_status(e.into());
@@ -272,7 +311,19 @@ impl Ctx {
     }
 
     fn clear_speaking(&self) {
-        self.st.lock().unwrap().speaking.clear();
+        {
+            let mut st = self.st.lock().unwrap();
+            st.speaking.clear();
+            st.live.clear();
+            st.peer_ids.clear();
+        }
+        let _ = self.ui.upgrade_in_event_loop(|w| {
+            let s = w.global::<Share>();
+            s.set_sharing(false);
+            s.set_open(false);
+            s.set_watching(SharedString::new());
+            s.set_has_frame(false);
+        });
         self.push_channels();
     }
 
@@ -384,13 +435,14 @@ impl Ctx {
 
     /// Categorias, canais e quem está em cada canal de voz.
     fn push_channels(&self) {
-        let (cats, chans, vs, speaking, collapsed) = {
+        let (cats, chans, vs, speaking, live, collapsed) = {
             let s = self.st.lock().unwrap();
             (
                 s.categories.clone(),
                 s.channels.clone(),
                 s.voice_states.clone(),
                 s.speaking.clone(),
+                s.live.clone(),
                 s.collapsed.clone(),
             )
         };
@@ -433,6 +485,7 @@ impl Ctx {
                         initials: initials(&v.user.display_name).into(),
                         tint: rgb(avatar_color(v.user.id)),
                         speaking: speaking.contains(&v.user.display_name),
+                        live: live.contains(&v.user.display_name),
                     })
                     .collect(),
             ));
@@ -1214,6 +1267,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let c = ctx.clone();
         window.on_leave_voice(move || c.voice_send(VoiceCmd::Leave));
     }
+    wire_share(&window, &ctx);
     {
         let c = ctx.clone();
         window.on_logout(move || c.logout());
@@ -2293,6 +2347,83 @@ fn wire_devices(window: &MainWindow, ctx: &Ctx) {
             }
             c.voice_send(VoiceCmd::SetDevices { mic, speaker });
             c.toast(true, if kind == 1 { "Microfone alterado." } else { "Saída de áudio alterada." });
+        });
+    }
+}
+
+/// Compartilhar tela: lista de fontes, iniciar/parar a transmissão e assistir.
+fn wire_share(window: &MainWindow, ctx: &Ctx) {
+    use novinho_client_voice::screen::{list_sources, Res, ShareQuality};
+    let sh = window.global::<Share>();
+    {
+        let c = ctx.clone();
+        sh.on_refresh(move || {
+            let c = c.clone();
+            thread::spawn(move || {
+                let (wins, screens) = list_sources();
+                let item = |s: novinho_client_voice::screen::SourceInfo| ShareSource {
+                    id: s.id.to_string().into(),
+                    title: s.title.into(),
+                };
+                let wins: Vec<ShareSource> = wins.into_iter().map(item).collect();
+                let screens: Vec<ShareSource> = screens.into_iter().map(item).collect();
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let s = w.global::<Share>();
+                    // Abre sempre com algo escolhido: a primeira janela (ou a primeira tela, sem janelas).
+                    let (tab, sel) = match (wins.first(), screens.first()) {
+                        (Some(f), _) => (0, f.id.clone()),
+                        (None, Some(f)) => (1, f.id.clone()),
+                        (None, None) => (0, SharedString::new()),
+                    };
+                    s.set_windows(model(wins));
+                    s.set_screens(model(screens));
+                    s.set_tab(tab);
+                    s.set_selected(sel);
+                });
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        let w = window.as_weak();
+        sh.on_start(move || {
+            let Some(w) = w.upgrade() else { return };
+            let s = w.global::<Share>();
+            let Ok(source_id) = s.get_selected().parse::<u64>() else { return };
+            let quality = ShareQuality {
+                res: if s.get_res() == 1 { Res::P1080 } else { Res::P720 },
+                fps: [15, 30, 60][s.get_fps().clamp(0, 2) as usize],
+            };
+            c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality });
+        });
+    }
+    {
+        let c = ctx.clone();
+        sh.on_stop(move || c.voice_send(VoiceCmd::StopShare));
+    }
+    {
+        let c = ctx.clone();
+        let w = window.as_weak();
+        sh.on_watch(move |name| {
+            let Some(id) = c.st.lock().unwrap().peer_ids.get(name.as_str()).cloned() else { return };
+            if let Some(w) = w.upgrade() {
+                let s = w.global::<Share>();
+                s.set_watching(name);
+                s.set_has_frame(false);
+            }
+            c.voice_send(VoiceCmd::Watch(id));
+        });
+    }
+    {
+        let c = ctx.clone();
+        let w = window.as_weak();
+        sh.on_unwatch(move || {
+            c.voice_send(VoiceCmd::Unwatch);
+            if let Some(w) = w.upgrade() {
+                let s = w.global::<Share>();
+                s.set_watching(SharedString::new());
+                s.set_has_frame(false);
+            }
         });
     }
 }

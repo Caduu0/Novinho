@@ -225,3 +225,34 @@ export global Settings {
     callback appearance-changed();
     callback set-accent-hex(string);
 }
+
+// Compartilhar tela. O Rust preenche as listas (janelas/telas), atende start/stop/watch e entrega os quadros.
+export struct ShareSource { id: string, title: string }
+
+export global Share {
+    // modal "Compartilhar tela" aberto
+    in-out property <bool> open: false;
+    // 0 janelas, 1 telas
+    in-out property <int> tab: 0;
+    in-out property <[ShareSource]> windows;
+    in-out property <[ShareSource]> screens;
+    // id da fonte escolhida na aba atual ("" = nenhuma)
+    in-out property <string> selected;
+    // 0 = 720p, 1 = 1080p
+    in-out property <int> res: 0;
+    // 0 = 15, 1 = 30, 2 = 60
+    in-out property <int> fps: 1;
+    // estou transmitindo
+    in-out property <bool> sharing: false;
+    // nome de quem estou assistindo ("" = ninguém) e o quadro atual
+    in-out property <string> watching;
+    in-out property <image> frame;
+    in-out property <bool> has-frame: false;
+    // aviso (fonte sumiu etc.)
+    in-out property <string> msg;
+    callback refresh();
+    callback start();
+    callback stop();
+    callback watch(string);
+    callback unwatch();
+}
