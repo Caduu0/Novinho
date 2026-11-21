@@ -22,6 +22,8 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 pub mod capture;
 pub mod keys;
 pub mod screen;
+pub mod viewer;
+pub use viewer::{take_frame, VideoFrameRgba};
 use capture::Capture;
 use keys::{key_down, DEFAULT_PTT_VK};
 use screen::{max_bitrate, Res, ShareQuality};
@@ -43,6 +45,9 @@ pub enum VoiceCmd {
     /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
     StartShare { source_id: u64, monitor: bool, quality: ShareQuality },
     StopShare,
+    /// Assistir à transmissão de um participante (id = identidade).
+    Watch(String),
+    Unwatch,
     /// Interno: a captura morreu sozinha (janela fechada etc.).
     ShareEnded(String),
 }
@@ -66,6 +71,10 @@ pub enum VoiceEvent {
     Peers(Vec<Peer>),
     Error(String),
     ShareStarted,
+    /// Há um quadro novo para `take_frame()`.
+    FrameReady,
+    /// Estado de quem estamos assistindo (`ok=false`: parou ou falhou).
+    Watching { peer: String, ok: bool },
     /// Transmissão encerrada; `Some(motivo)` quando não foi pedido pelo usuário.
     ShareStopped(Option<String>),
 }
@@ -135,6 +144,8 @@ struct Engine {
     self_tx: UnboundedSender<VoiceCmd>,
     /// Transmissão de tela em andamento: captura + id da faixa publicada.
     share: Option<(Capture, TrackSid)>,
+    /// Quem estamos assistindo e a tarefa que lê os quadros (nasce quando a faixa é assinada).
+    watch: Option<(String, Option<tokio::task::JoinHandle<()>>)>,
     session: Option<Session>,
     muted: bool,
     deafened: bool,
@@ -153,6 +164,7 @@ impl Engine {
             events,
             self_tx,
             share: None,
+            watch: None,
             session: None,
             muted: false,
             deafened: false,
@@ -245,6 +257,8 @@ impl Engine {
                 }
             }
             VoiceCmd::StopShare => self.stop_share(None).await,
+            VoiceCmd::Watch(id) => self.start_watch(id),
+            VoiceCmd::Unwatch => self.stop_watch(true),
             VoiceCmd::ShareEnded(why) => self.stop_share(Some(why)).await,
         }
     }
@@ -297,6 +311,46 @@ impl Engine {
         }
     }
 
+    /// Assina a faixa de tela de `id` (cancela a anterior). O leitor de quadros nasce em `TrackSubscribed`.
+    fn start_watch(&mut self, id: String) {
+        self.stop_watch(false);
+        let found = self.session.as_ref().and_then(|s| {
+            s.room.remote_participants().values().find(|p| p.identity().to_string() == id).and_then(|p| {
+                p.track_publications().values().find(|t| t.source() == TrackSource::Screenshare).cloned()
+            })
+        });
+        match found {
+            Some(publ) => {
+                publ.set_subscribed(true);
+                self.watch = Some((id, None));
+            }
+            None => self.emit(VoiceEvent::Watching { peer: id, ok: false }),
+        }
+    }
+
+    /// Para de assistir: aborta a leitura, cancela a assinatura e limpa o quadro.
+    fn stop_watch(&mut self, notify: bool) {
+        let Some((id, task)) = self.watch.take() else { return };
+        if let Some(t) = task {
+            t.abort();
+        }
+        if let Some(s) = &self.session {
+            for p in s.room.remote_participants().values() {
+                if p.identity().to_string() == id {
+                    for t in p.track_publications().values() {
+                        if t.source() == TrackSource::Screenshare {
+                            t.set_subscribed(false);
+                        }
+                    }
+                }
+            }
+        }
+        viewer::clear_frame();
+        if notify {
+            self.emit(VoiceEvent::Watching { peer: id, ok: false });
+        }
+    }
+
     async fn stop_share(&mut self, why: Option<String>) {
         let Some((cap, sid)) = self.share.take() else { return };
         cap.stop();
@@ -343,6 +397,7 @@ impl Engine {
 
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
+        self.stop_watch(true);
         if let Some((cap, _)) = self.share.take() {
             cap.stop();
             self.emit(VoiceEvent::ShareStopped(None));
@@ -434,14 +489,50 @@ impl Engine {
                 }
                 self.emit_peers();
             }
-            RoomEvent::ParticipantConnected(_) | RoomEvent::ParticipantDisconnected(_) => {
+            RoomEvent::ParticipantConnected(p) => {
+                // Quem já entra transmitindo: não baixa o vídeo sem o usuário pedir.
+                for t in p.track_publications().values() {
+                    if t.source() == TrackSource::Screenshare {
+                        t.set_subscribed(false);
+                    }
+                }
                 self.emit_peers();
             }
-            // Áudio remoto chegando = reprodução ligada = podemos capturar.
-            RoomEvent::TrackSubscribed { .. } => self.try_start_recording(),
-            // Quem entra depois de ensurdecermos não deve ser ouvido.
-            RoomEvent::TrackPublished { publication, .. } => {
-                if self.deafened {
+            RoomEvent::ParticipantDisconnected(p) => {
+                if self.watch.as_ref().is_some_and(|(id, _)| *id == p.identity().to_string()) {
+                    self.stop_watch(true);
+                }
+                self.emit_peers();
+            }
+            RoomEvent::TrackUnpublished { participant, publication } => {
+                if publication.source() == TrackSource::Screenshare {
+                    if self.watch.as_ref().is_some_and(|(id, _)| *id == participant.identity().to_string()) {
+                        self.stop_watch(true);
+                    }
+                    self.emit_peers();
+                }
+            }
+            RoomEvent::TrackSubscribed { track, publication, participant } => match track {
+                RemoteTrack::Video(v) if publication.source() == TrackSource::Screenshare => {
+                    let id = participant.identity().to_string();
+                    if let Some((wid, task)) = self.watch.as_mut() {
+                        if *wid == id && task.is_none() {
+                            *task = Some(viewer::spawn_reader(v, self.events.clone()));
+                            let _ = self.events.send(VoiceEvent::Watching { peer: id, ok: true });
+                        }
+                    }
+                }
+                // Áudio remoto chegando = reprodução ligada = podemos capturar.
+                _ => self.try_start_recording(),
+            },
+            RoomEvent::TrackPublished { publication, participant } => {
+                if publication.source() == TrackSource::Screenshare {
+                    // Vídeo de tela só vem sob demanda (Assistir).
+                    publication.set_subscribed(false);
+                    let _ = participant;
+                    self.emit_peers();
+                } else if self.deafened {
+                    // Quem entra depois de ensurdecermos não deve ser ouvido.
                     publication.set_subscribed(false);
                 }
             }

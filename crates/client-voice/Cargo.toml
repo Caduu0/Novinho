@@ -6,10 +6,15 @@ publish.workspace = true
 
 [dependencies]
 livekit = { version = "0.12.0", features = ["native-tls"] }
+futures-util = "0.3"
 log = "0.4"
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "rt"] }
 
 [[example]]
 name = "voice_test"
 path = "examples/voice_test.rs"
 
+
+[[example]]
+name = "share_test"
+path = "examples/share_test.rs"
