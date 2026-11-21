@@ -11,7 +11,7 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow } from "state.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
@@ -19,14 +19,15 @@ import { SettingsPage } from "screens/settings.slint";
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
-export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool }
+export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool }
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
-export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool }
-export struct MessageItem { username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color }
+export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool }
+// mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool }
 
 export component MainWindow inherits Window {
     title: "Novinho";
@@ -72,6 +73,11 @@ export component MainWindow inherits Window {
     in property <string> username;
     in property <string> my-initials;
     in property <color> my-tint: Theme.accent;
+    in property <image> my-photo;
+    in property <bool> my-has-photo: false;
+    in-out property <string> compose-text;
+    // id da mensagem que estou editando ("" = escrevendo uma nova)
+    in-out property <string> editing-id;
     in property <string> guild-name;
     in property <string> channel-name;
     in property <string> current-guild;
@@ -89,7 +95,29 @@ export component MainWindow inherits Window {
     in-out property <bool> deafened: false;
     in-out property <bool> ptt <=> Settings.ptt;
 
+    // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
+    public function toggle-mic() {
+        if (root.deafened) {
+            root.deafened = false;
+            root.muted = false;
+            root.set-deafened(false);
+        } else {
+            root.muted = !root.muted;
+        }
+        root.set-muted(root.muted);
+    }
+    // Fone: ensurdecer muta o mic junto; desensurdecer desmuta os dois.
+    public function toggle-deaf() {
+        root.deafened = !root.deafened;
+        root.muted = root.deafened;
+        root.set-deafened(root.deafened);
+        root.set-muted(root.muted);
+    }
+
     function open-profile(username: string, name: string, initials: string, tint: color, online: bool, role: string, x: length, y: length) {
+        Profile.has-photo = false;
+        Profile.bio = "";
+        Profile.has-banner = false;
         Profile.me = username == Settings.username;
         Profile.username = username;
         Profile.name = name;
@@ -100,9 +128,12 @@ export component MainWindow inherits Window {
         Profile.x = x;
         Profile.y = y;
         Profile.open = true;
+        Profile.opened(username);
     }
 
     callback set-muted(bool);
+    callback delete-message(string);
+    callback edit-message(string, string);
     callback set-deafened(bool);
     callback set-ptt(bool);
     callback leave-voice();
@@ -284,6 +315,10 @@ export component MainWindow inherits Window {
                                                     tint: vu.tint;
                                                     speaking: vu.speaking;
                                                     live: vu.live;
+                                                    muted: vu.muted;
+                                                    deaf: vu.deaf;
+                                                    photo: vu.photo;
+                                                    has-photo: vu.has-photo;
                                                     watch => { Share.watch(vu.name); }
                                                     online: true;
                                                     id: vu.username;
@@ -311,18 +346,73 @@ export component MainWindow inherits Window {
                     }
                     // Voz conectada
                     if root.in-voice : Rectangle {
-                        height: (84px * Theme.ui-scale);
-                        background: Theme.bg-footer;
-                        Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
-                        Text { x: (12px * Theme.ui-scale); y: (8px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                        Text { x: (12px * Theme.ui-scale); y: (26px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); text: root.voice-channel-name; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
-                        IconButton { x: parent.width - (40px * Theme.ui-scale); y: (6px * Theme.ui-scale); kind: 3; clicked => { root.leave-voice(); } }
-                        Button {
-                            x: (12px * Theme.ui-scale); y: (50px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (28px * Theme.ui-scale);
-                            kind: Share.sharing ? 2 : 1;
-                            text: Share.sharing ? "Transmitindo · Parar" : "Transmitir tela";
-                            clicked => {
-                                if Share.sharing { Share.stop(); } else { Share.msg = ""; Share.refresh(); Share.open = true; }
+                        height: (104px * Theme.ui-scale);
+                        // cartão arredondado com o estado da call
+                        Rectangle {
+                            x: (8px * Theme.ui-scale); y: (4px * Theme.ui-scale);
+                            width: parent.width - (16px * Theme.ui-scale); height: parent.height - (8px * Theme.ui-scale);
+                            border-radius: (10px * Theme.ui-scale);
+                            background: Theme.bg-footer;
+                            border-width: (1px * Theme.ui-scale);
+                            border-color: Theme.green.with-alpha(0.35);
+                            Rectangle {
+                                x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+                                border-radius: (15px * Theme.ui-scale);
+                                background: Theme.green.with-alpha(0.18);
+                                Icon { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 13; tint: Theme.green; }
+                            }
+                            Text { x: (48px * Theme.ui-scale); y: (9px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                            Text {
+                                x: (48px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale) - (52px * Theme.ui-scale);
+                                text: MicTest.active ? "Teste de microfone: só você se ouve" : root.voice-channel-name;
+                                color: MicTest.active ? Theme.yellow : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
+                            }
+                            // desligar (sair da call)
+                            Rectangle {
+                                x: parent.width - (44px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                                border-radius: (8px * Theme.ui-scale);
+                                background: hang-ta.has-hover ? Theme.red : Theme.bg-darkest;
+                                Icon { x: (7px * Theme.ui-scale); y: (7px * Theme.ui-scale); kind: 11; solid: hang-ta.has-hover; tint: hang-ta.has-hover ? #ffffff : Theme.text-normal; }
+                                hang-ta := TouchArea { clicked => { root.leave-voice(); } }
+                            }
+                            // medidor do microfone durante o teste
+                            if MicTest.active : Rectangle {
+                                x: (12px * Theme.ui-scale); y: (48px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (6px * Theme.ui-scale);
+                                border-radius: (3px * Theme.ui-scale);
+                                background: Theme.bg-darkest;
+                                Rectangle { x: 0px; width: parent.width * MicTest.level / 100; height: parent.height; border-radius: (3px * Theme.ui-scale); background: Theme.green; }
+                            }
+                            // três atalhos só com ícone: testar microfone, câmera e transmitir tela
+                            HorizontalLayout {
+                                x: (12px * Theme.ui-scale); y: (parent.height - (32px * Theme.ui-scale) - (10px * Theme.ui-scale)); width: parent.width - (24px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                                spacing: (6px * Theme.ui-scale);
+                                // testar o microfone: muta tudo e toca a minha voz só para mim
+                                Rectangle {
+                                    border-radius: (8px * Theme.ui-scale);
+                                    background: MicTest.active ? Theme.accent.with-alpha(0.4) : (mt-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
+                                    border-width: MicTest.active ? (1px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.accent;
+                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 12; tint: MicTest.active ? Theme.text-header : Theme.text-normal; }
+                                    mt-ta := TouchArea { clicked => { MicTest.toggle(); } }
+                                }
+                                // câmera
+                                Rectangle {
+                                    border-radius: (8px * Theme.ui-scale);
+                                    background: Call.camera-on ? Theme.green.with-alpha(0.3) : (cam-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
+                                    border-width: Call.camera-on ? (1px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.green;
+                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 18; slashed: !Call.camera-on; tint: Call.camera-on ? Theme.green : Theme.text-normal; }
+                                    cam-ta := TouchArea { clicked => { Call.toggle-camera(); } }
+                                }
+                                // transmitir tela (já ao vivo: abre o mesmo modal para trocar a tela)
+                                Rectangle {
+                                    border-radius: (8px * Theme.ui-scale);
+                                    background: Share.sharing ? Theme.red.with-alpha(0.3) : (shr-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
+                                    border-width: Share.sharing ? (1px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.red;
+                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 10; tint: Share.sharing ? Theme.red : Theme.text-normal; }
+                                    shr-ta := TouchArea { clicked => { Share.msg = ""; Share.refresh(); Share.open = true; } }
+                                }
                             }
                         }
                     }
@@ -332,7 +422,7 @@ export component MainWindow inherits Window {
                         background: Theme.bg-footer;
                         Avatar {
                             x: (8px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-                            initials: root.my-initials; tint: root.my-tint;
+                            initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
                             show-status: true; online: true; ring: Theme.bg-footer;
                         }
                         TouchArea {
@@ -349,26 +439,12 @@ export component MainWindow inherits Window {
                             // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
                             IconButton {
                                 kind: 0; slashed: root.muted;
-                                clicked => {
-                                    if (root.deafened) {
-                                        root.deafened = false;
-                                        root.muted = false;
-                                        root.set-deafened(false);
-                                    } else {
-                                        root.muted = !root.muted;
-                                    }
-                                    root.set-muted(root.muted);
-                                }
+                                clicked => { root.toggle-mic(); }
                             }
                             // Fone: ensurdecer muta o mic junto; desensurdecer desmuta os dois.
                             IconButton {
                                 kind: 1; slashed: root.deafened;
-                                clicked => {
-                                    root.deafened = !root.deafened;
-                                    root.muted = root.deafened;
-                                    root.set-deafened(root.deafened);
-                                    root.set-muted(root.muted);
-                                }
+                                clicked => { root.toggle-deaf(); }
                             }
                             IconButton { kind: 2; clicked => { Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
                         }
@@ -406,11 +482,27 @@ export component MainWindow inherits Window {
                             padding: (16px * Theme.ui-scale);
                             spacing: Theme.msg-gap;
                             alignment: start;
-                            for m in root.messages : HorizontalLayout {
+                            for m in root.messages : Rectangle {
+                              height: msgrow.preferred-height + (6px * Theme.ui-scale);
+                              border-radius: (4px * Theme.ui-scale);
+                              background: m.mention ? Theme.yellow.with-alpha(0.12) : transparent;
+                              if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.yellow; }
+                              // clique direito na mensagem: menu com "Apagar mensagem" (só se eu puder apagar)
+                              if m.can-delete || m.mine : TouchArea {
+                                  pointer-event(e) => {
+                                      if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                                          Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.x = self.absolute-position.x + self.mouse-x; Menus.y = self.absolute-position.y + self.mouse-y;
+                                      }
+                                  }
+                              }
+                              msgrow := HorizontalLayout {
+                                y: (3px * Theme.ui-scale);
+                                padding-left: (8px * Theme.ui-scale);
+                                padding-right: (4px * Theme.ui-scale);
                                 spacing: (12px * Theme.ui-scale);
                                 Rectangle {
                                     width: (40px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); initials: m.initials; tint: m.tint; ring: Theme.bg-primary; }
+                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; }
                                     TouchArea {
                                         pointer-event(e) => {
                                             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.open-profile(m.username, m.author, m.initials, m.tint, m.online, m.role, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
@@ -434,10 +526,12 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                         }
+                                        if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                     }
                                     Text { text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                 }
+                              }
                             }
                         }
                     }
@@ -445,13 +539,59 @@ export component MainWindow inherits Window {
                         height: (20px * Theme.ui-scale);
                         Text { x: (16px * Theme.ui-scale); text: root.status; color: Theme.yellow; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                     }
-                    if root.current-guild != "" : Rectangle {
-                        height: (64px * Theme.ui-scale);
-                        msg := TextField {
-                            x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                            placeholder: root.channel-name != "" ? "Mensagem em #" + root.channel-name : "";
-                            enabled: root.current-channel != "";
-                            accepted => { root.send-message(self.text); self.text = ""; }
+                    if root.current-guild != "" : VerticalLayout {
+                        // sugestões ao digitar @
+                        if Compose.suggestions.length > 0 : Rectangle {
+                            height: Compose.suggestions.length * (38px * Theme.ui-scale) + (12px * Theme.ui-scale);
+                            Rectangle {
+                                x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale);
+                                border-radius: (8px * Theme.ui-scale);
+                                background: Theme.bg-popup;
+                                border-width: (1px * Theme.ui-scale);
+                                border-color: Theme.bg-active;
+                                VerticalLayout {
+                                    padding: (6px * Theme.ui-scale);
+                                    for s in Compose.suggestions : Rectangle {
+                                        height: (38px * Theme.ui-scale);
+                                        border-radius: (6px * Theme.ui-scale);
+                                        background: sg-ta.has-hover ? Theme.bg-hover : transparent;
+                                        Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); initials: s.initials; tint: s.tint; photo: s.photo; has-photo: s.has-photo; ring: Theme.bg-popup; }
+                                        Text { x: (44px * Theme.ui-scale); width: parent.width - (54px * Theme.ui-scale); height: parent.height; vertical-alignment: center; overflow: elide; text: s.name + "  @" + s.username; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                        sg-ta := TouchArea { clicked => { root.compose-text = Compose.pick(root.compose-text, s.username); Compose.text-changed(root.compose-text); msg.focus-input(); } }
+                                    }
+                                }
+                            }
+                        }
+                        if root.editing-id != "" : Rectangle {
+                            height: (30px * Theme.ui-scale);
+                            Text { x: (20px * Theme.ui-scale); height: parent.height; vertical-alignment: center; text: "Editando mensagem  ·  Enter salva"; color: Theme.yellow; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Rectangle {
+                                x: parent.width - (100px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (84px * Theme.ui-scale); height: (24px * Theme.ui-scale);
+                                border-radius: (6px * Theme.ui-scale);
+                                background: ed-x.has-hover ? Theme.bg-active : Theme.bg-hover;
+                                Text { text: "Cancelar"; color: Theme.text-header; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                                ed-x := TouchArea { clicked => { root.editing-id = ""; root.compose-text = ""; } }
+                            }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale);
+                            msg := TextField {
+                                x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (44px * Theme.ui-scale);
+                                text <=> root.compose-text;
+                                placeholder: root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "";
+                                enabled: root.current-channel != "";
+                                edited => { Compose.text-changed(self.text); }
+                                accepted => {
+                                    if Compose.suggestions.length > 0 {
+                                        root.compose-text = Compose.pick(self.text, Compose.suggestions[0].username);
+                                        Compose.text-changed(root.compose-text);
+                                    } else if root.editing-id != "" {
+                                        root.edit-message(root.editing-id, self.text); root.editing-id = ""; root.compose-text = "";
+                                    } else {
+                                        root.send-message(self.text); root.compose-text = ""; Compose.text-changed("");
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -460,25 +600,11 @@ export component MainWindow inherits Window {
                     muted: root.muted;
                     deafened: root.deafened;
                     sharing: Share.sharing;
-                    toggle-mic => {
-                        if (root.deafened) {
-                            root.deafened = false;
-                            root.muted = false;
-                            root.set-deafened(false);
-                        } else {
-                            root.muted = !root.muted;
-                        }
-                        root.set-muted(root.muted);
-                    }
-                    toggle-deaf => {
-                        root.deafened = !root.deafened;
-                        root.muted = root.deafened;
-                        root.set-deafened(root.deafened);
-                        root.set-muted(root.muted);
-                    }
-                    share => {
-                        if Share.sharing { Share.stop(); } else { Share.msg = ""; Share.refresh(); Share.open = true; }
-                    }
+                    toggle-mic => { root.toggle-mic(); }
+                    toggle-deaf => { root.toggle-deaf(); }
+                    // transmitindo: abre o modal para trocar de tela ou mudar a qualidade (sem parar)
+                    share => { Share.msg = ""; Share.refresh(); Share.open = true; }
+                    camera => { Call.toggle-camera(); }
                     leave => { root.leave-voice(); }
                 }
                 // transmissão que estou assistindo (cobre o chat)
@@ -497,7 +623,7 @@ export component MainWindow inherits Window {
                                 x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
                                 border-radius: (6px * Theme.ui-scale);
                                 background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
-                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
+                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; low: Share.stream-volume < 50; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
                                 mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
                             }
                             VolumeSlider {
@@ -547,7 +673,7 @@ export component MainWindow inherits Window {
                                 Text { x: (16px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: parent.height; text: m.header; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; }
                             }
                             if m.header == "" : MemberRow {
-                                name: m.name; initials: m.initials; tint: m.tint; online: m.online;
+                                name: m.name; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo;
                                 tapped(x, y) => { root.open-profile(m.username, m.name, m.initials, m.tint, m.online, m.role, x, y); }
                                 context(x, y) => { Menus.open-user(m.username, x, y); }
                             }
@@ -719,6 +845,42 @@ export component MainWindow inherits Window {
         Text { text: Admin.confirm-text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     }
 
+    // quem pode ver e entrar (canal ou categoria privados): só escolher cargos e pessoas
+    if Access.open : Modal {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        card-max: (560px * Theme.ui-scale);
+        title: "Acesso: " + Access.title;
+        msg: Access.msg;
+        ok-text: "Salvar"; ok-enabled: !Access.busy;
+        ok => { Access.save(); }
+        dismiss => { Access.open = false; }
+        Text {
+            text: "Sem ninguém marcado, todo mundo vê e entra. Marque cargos ou pessoas para deixar só eles. Dono e quem gerencia canais sempre têm acesso.";
+            color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+        }
+        Text { text: "CARGOS"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        for r[i] in Access.roles : Rectangle {
+            height: (40px * Theme.ui-scale);
+            border-radius: (6px * Theme.ui-scale);
+            background: ar-ta.has-hover ? Theme.bg-hover : transparent;
+            Rectangle { x: (10px * Theme.ui-scale); y: (15px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: r.tint; }
+            Text { x: (30px * Theme.ui-scale); width: parent.width - (100px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: r.on; toggled(v) => { Access.roles[i].on = v; Access.toggled(r.kind, r.id, v); } }
+            ar-ta := TouchArea { width: parent.width - (60px * Theme.ui-scale); clicked => { Access.roles[i].on = !r.on; Access.toggled(r.kind, r.id, !r.on); } }
+        }
+        Text { text: "PESSOAS"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        TextField { text <=> Access.search; placeholder: "Buscar pessoa"; edited => { Access.search-changed(self.text); } }
+        for u[i] in Access.users : Rectangle {
+            height: (40px * Theme.ui-scale);
+            border-radius: (6px * Theme.ui-scale);
+            background: au-ta.has-hover ? Theme.bg-hover : transparent;
+            Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: u.name; tint: u.tint; show-status: false; }
+            Text { x: (46px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: parent.height; text: u.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: u.on; toggled(v) => { Access.users[i].on = v; Access.toggled(u.kind, u.id, v); } }
+            au-ta := TouchArea { width: parent.width - (60px * Theme.ui-scale); clicked => { Access.users[i].on = !u.on; Access.toggled(u.kind, u.id, !u.on); } }
+        }
+    }
+
     // menu de contexto (canais, categorias e usuários)
     if Menus.kind != 0 : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
@@ -742,6 +904,7 @@ export component MainWindow inherits Window {
                 if Menus.kind == 1 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
                     MenuItem { icon: 8; label: "Editar canal"; clicked => { root.edit-ch-id = Menus.target; root.edit-ch-name = Menus.target-name; root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
+                    MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("channel", Menus.target, Menus.target-name); } }
                     MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem {
                         icon: 3; danger: true; label: "Excluir canal";
@@ -826,11 +989,17 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                if Menus.kind == 5 : VerticalLayout {
+                    spacing: (2px * Theme.ui-scale);
+                    if Menus.msg-mine : MenuItem { icon: 8; label: "Editar mensagem"; clicked => { root.editing-id = Menus.target; root.compose-text = Menus.msg-text; Compose.text-changed(""); Menus.kind = 0; } }
+                    if Menus.msg-del : MenuItem { icon: 14; danger: true; label: "Apagar mensagem"; clicked => { if root.editing-id == Menus.target { root.editing-id = ""; root.compose-text = ""; } root.delete-message(Menus.target); Menus.kind = 0; } }
+                }
                 if Menus.kind == 4 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
                     Text { height: (26px * Theme.ui-scale); text: "   " + Menus.target-name; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; }
                     MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem { icon: 4; label: "Criar categoria"; clicked => { root.srv-msg = ""; Menus.kind = 0; root.modal = 4; } }
+                    if Menus.target != "" : MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("category", Menus.target, Menus.target-name); } }
                     if Menus.target != "" : MenuItem {
                         icon: 3; danger: true; label: "Excluir categoria";
                         clicked => {
@@ -863,14 +1032,17 @@ export component MainWindow inherits Window {
             clip: true;
             TouchArea { }
             play := VerticalLayout {
-                Rectangle { height: (64px * Theme.ui-scale); background: Profile.tint.darker(0.25); }
+                Rectangle {
+                    height: (64px * Theme.ui-scale); background: Profile.tint.darker(0.25);
+                    if Profile.has-banner : Image { width: 100%; height: 100%; source: Profile.banner; image-fit: cover; }
+                }
                 Rectangle {
                     height: (50px * Theme.ui-scale);
                     Rectangle {
                         x: (14px * Theme.ui-scale); y: -(34px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale);
                         border-radius: (38px * Theme.ui-scale);
                         background: Theme.bg-popup;
-                        Avatar { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (64px * Theme.ui-scale); height: (64px * Theme.ui-scale); initials: Profile.initials; tint: Profile.tint; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
+                        Avatar { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (64px * Theme.ui-scale); height: (64px * Theme.ui-scale); initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
                     }
                 }
                 VerticalLayout {
@@ -878,6 +1050,7 @@ export component MainWindow inherits Window {
                     spacing: (4px * Theme.ui-scale);
                     Text { text: Profile.name; color: Theme.text-header; font-size: (20px) * Theme.font-scale; font-weight: 700; overflow: elide; }
                     Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
+                    if Profile.bio != "" : Text { text: Profile.bio; color: Theme.text-normal; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
                     Rectangle { height: (8px * Theme.ui-scale); }
                     HorizontalLayout {
                         alignment: start;

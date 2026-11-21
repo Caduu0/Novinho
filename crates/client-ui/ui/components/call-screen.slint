@@ -15,13 +15,17 @@ component Tile inherits Rectangle {
     border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
     border-color: Theme.green;
     clip: true;
-    Avatar {
+    // câmera ligada: o vídeo ocupa o quadro inteiro
+    if u.has-cam : Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
+    if !u.has-cam : Avatar {
         width: min(root.width, root.height) * (root.small ? 0.5 : 0.36);
         height: self.width;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 - (root.small ? 0px : (6px * Theme.ui-scale));
         initials: u.initials;
         tint: u.tint;
+        photo: u.photo;
+        has-photo: u.has-photo;
     }
     Rectangle {
         x: (10px * Theme.ui-scale);
@@ -49,6 +53,54 @@ component Tile inherits Rectangle {
             }
         }
     }
+    // ícones de mudo no canto inferior direito (microfone cortado; fone cortado se ensurdecido)
+    if u.muted || u.deaf : Rectangle {
+        x: root.width - self.width - (10px * Theme.ui-scale);
+        y: root.height - self.height - (10px * Theme.ui-scale);
+        width: (u.deaf ? 62px : 32px) * Theme.ui-scale;
+        height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
+        border-radius: (6px * Theme.ui-scale);
+        background: #000000a0;
+        HorizontalLayout {
+            alignment: center;
+            spacing: (6px * Theme.ui-scale);
+            Icon { kind: 0; slashed: true; tint: Theme.red; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if u.deaf : Icon { kind: 1; slashed: true; tint: Theme.red; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+        }
+    }
+    // Quem está transmitindo: a foto inteira vira um convite "AO VIVO · clique para assistir".
+    if u.live && Share.watching != u.name : Rectangle {
+        background: live-ta.has-hover ? #000000b0 : #00000085;
+        VerticalLayout {
+            alignment: center;
+            spacing: (8px * Theme.ui-scale);
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: (root.small ? 64px : 84px) * Theme.ui-scale;
+                    height: (root.small ? 20px : 26px) * Theme.ui-scale;
+                    border-radius: (6px * Theme.ui-scale);
+                    background: Theme.red;
+                    Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 11px : 14px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
+                }
+            }
+            Text {
+                text: root.small ? "Assistir" : "Clique para assistir";
+                color: #ffffff; horizontal-alignment: center;
+                font-size: ((root.small ? 11px : 15px) * Theme.ui-scale) * Theme.font-scale; font-weight: 600;
+            }
+        }
+        live-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.watch(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                    root.right(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+    // selo pequeno (mantido): também leva a assistir
     if u.live : Rectangle {
         x: root.width - self.width - (10px * Theme.ui-scale);
         y: (10px * Theme.ui-scale);
@@ -67,6 +119,7 @@ component BarButton inherits Rectangle {
     in property <bool> slashed: false;
     in property <bool> red: false;
     in property <bool> active: false;
+    in property <bool> solid: false;
     callback clicked();
     width: root.red ? (64px * Theme.ui-scale) : (44px * Theme.ui-scale);
     height: (44px * Theme.ui-scale);
@@ -77,6 +130,7 @@ component BarButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         kind: root.icon;
         slashed: root.slashed;
+        solid: root.solid;
         tint: root.red ? #ffffff : (root.active ? Theme.green : Theme.text-header);
     }
     ta := TouchArea { clicked => { root.clicked(); } }
@@ -86,6 +140,7 @@ export component CallScreen inherits Rectangle {
     in property <bool> muted;
     in property <bool> deafened;
     in property <bool> sharing;
+    callback camera();
     callback toggle-mic();
     callback toggle-deaf();
     callback share();
@@ -166,7 +221,8 @@ export component CallScreen inherits Rectangle {
         padding-top: (14px * Theme.ui-scale);
         BarButton { icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
         BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
+        BarButton { icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
         BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
-        BarButton { icon: 11; red: true; clicked => { root.leave(); } }
+        BarButton { icon: 11; red: true; solid: true; clicked => { root.leave(); } }
     }
 }

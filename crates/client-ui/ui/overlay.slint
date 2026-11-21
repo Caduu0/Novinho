@@ -1,5 +1,6 @@
 import { Avatar } from "components/avatar.slint";
 import { CallUser } from "state.slint";
+import { Icon } from "components/icon.slint";
 
 // Janela do overlay: sem borda, sempre por cima, o Rust a torna "transparente ao mouse" e usa
 // #010203 como cor transparente. Mostra quem está na call; quem fala ganha o anel verde.
@@ -17,7 +18,7 @@ export component OverlayWindow inherits Window {
         spacing: 5px;
         for u in root.users : Rectangle {
             height: 36px;
-            width: 210px;
+            width: 240px;
             border-radius: 18px;
             background: #14151a;
             opacity: u.speaking ? 1.0 : 0.72;
@@ -39,7 +40,7 @@ export component OverlayWindow inherits Window {
             }
             Text {
                 x: 40px;
-                width: parent.width - 50px;
+                width: parent.width - 50px - (u.live ? 46px : 0px) - ((u.muted || u.deaf) ? 18px : 0px) - (u.deaf ? 18px : 0px);
                 height: parent.height;
                 text: u.name;
                 color: #ffffff;
@@ -47,6 +48,29 @@ export component OverlayWindow inherits Window {
                 font-weight: u.speaking ? 700 : 400;
                 vertical-alignment: center;
                 overflow: elide;
+            }
+            // estado: microfone / fone mutados e selo AO VIVO
+            HorizontalLayout {
+                x: 0px;
+                width: parent.width - 10px;
+                height: parent.height;
+                alignment: end;
+                spacing: 4px;
+                if u.muted || u.deaf : Rectangle {
+                    width: 16px;
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 0; slashed: true; tint: #f23f43; }
+                }
+                if u.deaf : Rectangle {
+                    width: 16px;
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 1; slashed: true; tint: #f23f43; }
+                }
+                if u.live : Rectangle {
+                    width: 42px;
+                    Rectangle {
+                        y: (parent.height - 16px) / 2; height: 16px; width: 42px; border-radius: 4px; background: #f23f43;
+                        Text { text: "AO VIVO"; color: #ffffff; font-size: 9px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
             }
         }
     }

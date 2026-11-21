@@ -17,6 +17,7 @@ use crate::auth::{self, Auth};
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
+        .merge(crate::extras::router())
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         .route("/auth/config", get(auth_config))
@@ -39,7 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/me/permissions", get(my_perms))
         .route("/channels/{id}", axum::routing::patch(update_channel).delete(delete_channel))
         // Cada um gerencia a si mesmo.
-        .route("/me", get(me).patch(update_me).delete(delete_me))
+        .route("/me", get(me).patch(update_me))
         .route("/me/password", put(change_password))
         .route("/invites/{code}/preview", get(invite_preview))
         .route("/invite/{code}", get(invite_page))
@@ -111,7 +112,7 @@ async fn base_perm_set(st: &AppState, role: Role) -> AppResult<HashSet<Perm>> {
     })
 }
 
-async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
+pub(crate) async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
     let mut set: HashSet<Perm> = base_perm_set(st, u.role).await?;
     let rows: Vec<(Vec<String>,)> = sqlx::query_as(
         "SELECT r.perms FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1",
@@ -125,13 +126,15 @@ async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
     Ok(set)
 }
 
-async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
+pub(crate) async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
     if perms_of(st, u).await?.contains(&p) { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
 /// Quem tem qualquer permissão administrativa pode ver contas e cargos (precisa deles para agir).
 async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
-    if perms_of(st, u).await?.is_empty() { Err(AppError::Forbidden) } else { Ok(()) }
+    // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
+    let admin = perms_of(st, u).await?.into_iter().any(|p| !matches!(p, Perm::ManageMessages | Perm::AnimatedBanner));
+    if admin { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
 /// `actor` pode mexer na conta `target`? Dono: qualquer uma. Os demais: só membros comuns que
@@ -471,19 +474,6 @@ async fn change_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(Health { status: "ok".into(), version: String::new() }))
-}
-
-async fn delete_me(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Json(req): Json<DeleteMeReq>,
-) -> AppResult<Json<Health>> {
-    if !auth::verify_password(req.password, password_hash_of(&st, u.id).await?).await {
-        return Err(AppError::Unauthorized);
-    }
-    remove_user(&st, u.id, u.role).await?;
-    audit::record(&st, Some(&u), "user_delete", &u.username, "própria conta").await;
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -1066,6 +1056,7 @@ async fn list_channels(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<Channel>>> {
     require_member(&st, gid, u.id).await?;
+    let access = crate::extras::Access::load(&st, &u).await?;
     let rows: Vec<(i64, String, String, Option<i64>, i32)> = sqlx::query_as(
         "SELECT id, name, kind, category_id, position FROM channels WHERE guild_id = $1 ORDER BY position, id",
     )
@@ -1074,6 +1065,7 @@ async fn list_channels(
     .await?;
     Ok(Json(
         rows.into_iter()
+            .filter(|(id, _, _, category_id, _)| access.can_view(*id, *category_id))
             .filter_map(|(id, name, kind, category_id, position)| {
                 ChannelKind::parse(&kind)
                     .map(|kind| Channel { id, guild_id: gid, name, kind, category_id, position })
@@ -1093,8 +1085,10 @@ async fn list_categories(
             .bind(gid)
             .fetch_all(&st.db)
             .await?;
+    let access = crate::extras::Access::load(&st, &u).await?;
     Ok(Json(
         rows.into_iter()
+            .filter(|(id, _, _)| access.can_view_category(*id))
             .map(|(id, name, position)| Category { id, guild_id: gid, name, position })
             .collect(),
     ))
@@ -1211,11 +1205,13 @@ async fn voice_states(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<VoiceState>>> {
     require_member(&st, gid, u.id).await?;
-    let chans: Vec<(i64,)> = sqlx::query_as("SELECT id FROM channels WHERE guild_id = $1 AND kind = 'voice'")
-        .bind(gid)
-        .fetch_all(&st.db)
-        .await?;
-    let chans: Vec<Id> = chans.into_iter().map(|(c,)| c).collect();
+    let access = crate::extras::Access::load(&st, &u).await?;
+    let chans: Vec<(i64, Option<i64>)> =
+        sqlx::query_as("SELECT id, category_id FROM channels WHERE guild_id = $1 AND kind = 'voice'")
+            .bind(gid)
+            .fetch_all(&st.db)
+            .await?;
+    let chans: Vec<Id> = chans.into_iter().filter(|(c, cat)| access.can_view(*c, *cat)).map(|(c, _)| c).collect();
     let pairs = st.presence.voice_in(&chans);
     let uids: Vec<i64> = pairs.iter().map(|(_, u)| *u).collect();
     let rows: Vec<(i64, String, String, String)> =
@@ -1245,6 +1241,12 @@ async fn guild_of_channel(st: &AppState, cid: Id) -> AppResult<Option<(Id, Strin
 }
 
 /// Informa em qual canal de voz o usuário está (ou `null` ao sair). A mídia em si vai pelo LiveKit.
+/// Nome do canal para os logs ("#geral"); se já não existe, o id.
+pub(crate) async fn channel_label(st: &AppState, id: Id) -> String {
+    let r: Option<(String,)> = sqlx::query_as("SELECT name FROM channels WHERE id = $1").bind(id).fetch_optional(&st.db).await.ok().flatten();
+    r.map(|(n,)| n).unwrap_or_else(|| id.to_string())
+}
+
 async fn set_voice_state(
     State(st): State<AppState>,
     Auth(u): Auth,
@@ -1259,9 +1261,18 @@ async fn set_voice_state(
         if kind != "voice" {
             return Err(AppError::BadRequest("canal não é de voz"));
         }
+        crate::extras::require_view(&st, &u, cid).await?;
         new_guild = Some(gid);
     }
     let prev = st.presence.set_voice(u.id, req.channel_id);
+    if prev != req.channel_id {
+        if let Some(p) = prev {
+            audit::record(&st, Some(&u), "voice_leave", &channel_label(&st, p).await, "").await;
+        }
+        if let Some(c) = req.channel_id {
+            audit::record(&st, Some(&u), "voice_join", &channel_label(&st, c).await, "").await;
+        }
+    }
     if let Some(p) = prev {
         if let Some((pg, _)) = guild_of_channel(&st, p).await? {
             if Some(pg) != new_guild {
@@ -1270,7 +1281,7 @@ async fn set_voice_state(
         }
     }
     if let (Some(gid), Some(cid)) = (new_guild, req.channel_id) {
-        st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u });
+        crate::extras::publish_channel(&st, gid, cid, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u }).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1286,6 +1297,9 @@ struct LkVideoGrant {
     can_publish: bool,
     #[serde(rename = "canSubscribe")]
     can_subscribe: bool,
+    /// Cada um publica no próprio perfil se está com o mic/fone mudo (ícone para os outros).
+    #[serde(rename = "canUpdateOwnMetadata")]
+    can_update_own_metadata: bool,
 }
 
 #[derive(serde::Serialize)]
@@ -1320,6 +1334,7 @@ async fn voice_token(
         Some((k,)) if k != "voice" => return Err(AppError::BadRequest("canal não é de voz")),
         Some(_) => {}
     }
+    crate::extras::require_view(&st, &u, cid).await?;
     let now = now_ms() / 1000;
     let claims = LkClaims {
         iss: lk.api_key.clone(),
@@ -1332,6 +1347,7 @@ async fn voice_token(
             room_join: true,
             can_publish: true,
             can_subscribe: true,
+            can_update_own_metadata: true,
         },
     };
     let token = jsonwebtoken::encode(
@@ -1346,7 +1362,7 @@ async fn voice_token(
 // ---------- messages ----------
 
 /// Retorna a guild do canal de texto, se o usuário for membro.
-async fn channel_guild(st: &AppState, channel_id: Id, user_id: Id) -> AppResult<Id> {
+pub(crate) async fn channel_guild(st: &AppState, channel_id: Id, user_id: Id) -> AppResult<Id> {
     let r: Option<(i64, String)> = sqlx::query_as(
         "SELECT c.guild_id, c.kind FROM channels c \
          JOIN guild_members m ON m.guild_id = c.guild_id AND m.user_id = $2 WHERE c.id = $1",
@@ -1375,10 +1391,11 @@ async fn list_messages(
     Query(q): Query<MsgQuery>,
 ) -> AppResult<Json<Vec<Message>>> {
     let gid = channel_guild(&st, cid, u.id).await?;
+    crate::extras::require_view(&st, &u, cid).await?;
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
     // LEFT JOIN: mensagens de contas removidas continuam, com autor "removido".
-    let rows: Vec<(i64, Option<i64>, String, i64, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT m.id, m.author_id, m.content, m.created_at, u.username, u.display_name, u.role \
+    let rows: Vec<(i64, Option<i64>, String, i64, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT m.id, m.author_id, m.content, m.created_at, u.username, u.display_name, u.role, (m.edited_at IS NOT NULL) \
          FROM messages m LEFT JOIN users u ON u.id = m.author_id \
          WHERE m.channel_id = $1 AND m.id < $2 ORDER BY m.id DESC LIMIT $3",
     )
@@ -1389,7 +1406,7 @@ async fn list_messages(
     .await?;
     let mut out: Vec<Message> = rows
         .into_iter()
-        .map(|(id, aid, content, created_at, username, display_name, role)| Message {
+        .map(|(id, aid, content, created_at, username, display_name, role, edited)| Message {
             id,
             channel_id: cid,
             guild_id: gid,
@@ -1402,6 +1419,7 @@ async fn list_messages(
             },
             content,
             created_at,
+            edited,
         })
         .collect();
     out.reverse(); // cronológico
@@ -1415,6 +1433,7 @@ async fn send_message(
     Json(req): Json<SendMessageReq>,
 ) -> AppResult<Json<Message>> {
     let gid = channel_guild(&st, cid, u.id).await?;
+    crate::extras::require_view(&st, &u, cid).await?;
     let content = req.content.trim();
     if content.is_empty() || content.chars().count() > 4000 {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
@@ -1426,6 +1445,7 @@ async fn send_message(
         author: u,
         content: content.to_string(),
         created_at: now_ms(),
+        edited: false,
     };
     sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES ($1,$2,$3,$4,$5)")
         .bind(msg.id)
@@ -1435,7 +1455,7 @@ async fn send_message(
         .bind(msg.created_at)
         .execute(&st.db)
         .await?;
-    st.publish(gid, None, &Event::MessageCreate(msg.clone()));
+    crate::extras::publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;
     Ok(Json(msg))
 }
 
@@ -1451,7 +1471,7 @@ fn parse_perms(list: &[String]) -> AppResult<HashSet<Perm>> {
     list.iter().map(|p| Perm::parse(p).ok_or(AppError::BadRequest("permissão desconhecida"))).collect()
 }
 
-fn valid_color(c: &str) -> bool {
+pub(crate) fn valid_color(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
 }
 
@@ -1812,6 +1832,7 @@ async fn delete_channel(
         .fetch_optional(&st.db)
         .await?;
     let Some((guild_id, name)) = r else { return Err(AppError::NotFound) };
+    sqlx::query("DELETE FROM channel_access WHERE target_kind = 'channel' AND target_id = $1").bind(cid).execute(&st.db).await?;
     audit::record(&st, Some(&u), "channel_delete", &name, "").await;
     st.publish(guild_id, None, &Event::ChannelDelete { guild_id, channel_id: cid });
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
@@ -1957,6 +1978,10 @@ async fn delete_category(
             st.send_to(uid, &Event::VoiceForce { channel_id: None });
         }
     }
+    for (ch,) in &chans {
+        sqlx::query("DELETE FROM channel_access WHERE target_kind = 'channel' AND target_id = $1").bind(ch).execute(&st.db).await?;
+    }
+    sqlx::query("DELETE FROM channel_access WHERE target_kind = 'category' AND target_id = $1").bind(cid).execute(&st.db).await?;
     sqlx::query("DELETE FROM channels WHERE category_id = $1").bind(cid).execute(&st.db).await?;
     sqlx::query("DELETE FROM categories WHERE id = $1").bind(cid).execute(&st.db).await?;
     audit::record(&st, Some(&u), "category_delete", &name, "").await;

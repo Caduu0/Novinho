@@ -53,6 +53,7 @@ async fn on_close(st: &AppState, user: &User) {
     }
     let guilds = guild_ids_of(st, user.id).await;
     if let Some(ch) = st.presence.set_voice(user.id, None) {
+        crate::audit::record(st, Some(user), "voice_leave", &crate::api::channel_label(st, ch).await, "conexão encerrada").await;
         let gid: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM channels WHERE id = $1")
             .bind(ch)
             .fetch_optional(&st.db)
@@ -118,6 +119,11 @@ async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_onlin
                             }
                         }
                         continue;
+                    }
+                    if let Some(set) = &out.only_users {
+                        if !set.contains(&user.id) {
+                            continue;
+                        }
                     }
                     if out.joined_user == Some(user.id) {
                         subscribed.insert(out.guild_id);

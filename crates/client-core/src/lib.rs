@@ -120,6 +120,59 @@ impl Api {
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
         self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
     }
+    /// Edita uma mensagem (só a própria).
+    pub fn edit_message(&self, channel: Id, message: Id, content: &str) -> Result<(), String> {
+        self.req("PATCH", &format!("/channels/{channel}/messages/{message}"))
+            .send_json(serde_json::json!({ "content": content }))
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Apaga uma mensagem (a própria, ou qualquer uma com "Gerenciar mensagens").
+    pub fn delete_message(&self, channel: Id, message: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/channels/{channel}/messages/{message}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Descrição (bio) do perfil de alguém.
+    pub fn get_bio(&self, user: Id) -> Result<String, String> {
+        let v: serde_json::Value = self.get(&format!("/users/{user}/bio"))?;
+        Ok(v["bio"].as_str().unwrap_or_default().to_string())
+    }
+    pub fn set_bio(&self, bio: &str) -> Result<(), String> {
+        self.req("PUT", "/me/bio").send_json(serde_json::json!({ "bio": bio })).map_err(err_text)?;
+        Ok(())
+    }
+    /// Quem pode ver/entrar num canal (`kind` = "channel") ou categoria ("category"). Vazio = todos.
+    pub fn get_access(&self, kind: &str, id: Id) -> Result<Vec<AccessRef>, String> {
+        Ok(self.get::<AccessList>(&format!("/{kind}/{id}/access"))?.subjects)
+    }
+    pub fn set_access(&self, kind: &str, id: Id, subjects: Vec<AccessRef>) -> Result<(), String> {
+        self.req("PUT", &format!("/{kind}/{id}/access"))
+            .send_json(serde_json::to_value(AccessList { subjects }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Envia a foto (`what` = "avatar") ou o banner ("banner") já reduzido (PNG/JPEG); `None` remove.
+    pub fn set_image(&self, what: &str, data: Option<&[u8]>) -> Result<(), String> {
+        let path = format!("/me/{what}");
+        match data {
+            Some(b) => self.req("PUT", &path).set("Content-Type", "application/octet-stream").send_bytes(b).map_err(err_text)?,
+            None => self.req("DELETE", &path).call().map_err(err_text)?,
+        };
+        Ok(())
+    }
+    /// Baixa a foto/banner de alguém. `Ok(None)` = a pessoa não tem.
+    pub fn fetch_image(&self, what: &str, user: Id) -> Result<Option<Vec<u8>>, String> {
+        use std::io::Read;
+        match self.req("GET", &format!("/users/{user}/{what}")).call() {
+            Ok(r) => {
+                let mut buf = Vec::new();
+                r.into_reader().take(4 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                Ok(Some(buf))
+            }
+            Err(ureq::Error::Status(404, _)) => Ok(None),
+            Err(e) => Err(err_text(e)),
+        }
+    }
     pub fn voice_token(&self, channel: Id) -> Result<VoiceTokenResp, String> {
         self.post(&format!("/channels/{channel}/voice-token"), &())
     }
@@ -183,13 +236,6 @@ impl Api {
                 serde_json::to_value(ChangePasswordReq { current: current.into(), new: new.into() })
                     .map_err(|e| e.to_string())?,
             )
-            .map_err(err_text)?;
-        Ok(())
-    }
-    /// Apaga a própria conta (exige a senha).
-    pub fn delete_me(&self, password: &str) -> Result<(), String> {
-        self.req("DELETE", "/me")
-            .send_json(serde_json::to_value(DeleteMeReq { password: password.into() }).map_err(|e| e.to_string())?)
             .map_err(err_text)?;
         Ok(())
     }

@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Modal } from "modal.slint";
 import { TabBar } from "tab-bar.slint";
 import { Share } from "../state.slint";
+import { Button } from "button.slint";
 
 // Seletor em pílulas (uma opção marcada).
 component Seg inherits Rectangle {
@@ -29,28 +30,52 @@ component Seg inherits Rectangle {
 component SourceRow inherits Rectangle {
     in property <string> title;
     in property <bool> selected;
+    // esta é a fonte que estou transmitindo agora
+    in property <bool> live: false;
     callback clicked();
     height: (36px * Theme.ui-scale);
     border-radius: (4px * Theme.ui-scale);
     background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
     Text {
-        x: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: parent.height;
+        x: (12px * Theme.ui-scale); width: parent.width - (root.live ? (110px * Theme.ui-scale) : (24px * Theme.ui-scale)); height: parent.height;
         text: root.title; overflow: elide; vertical-alignment: center;
         font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         font-weight: root.selected ? 700 : 400;
         color: root.selected ? Theme.text-header : Theme.text-normal;
     }
+    if root.live : Rectangle {
+        x: parent.width - self.width - (10px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+        width: (84px * Theme.ui-scale); height: (20px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: Theme.red;
+        Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
 export component ShareModal inherits Modal {
-    title: "Compartilhar tela";
-    ok-text: "Transmitir";
+    title: Share.sharing ? "Você está transmitindo" : "Compartilhar tela";
+    ok-text: Share.sharing ? "Trocar de tela" : "Transmitir";
+    cancel-text: Share.sharing ? "Fechar" : "Cancelar";
     ok-enabled: Share.selected != "";
     msg: Share.msg;
     ok => { Share.start(); }
     dismiss => { Share.open = false; }
 
+    if Share.sharing : Rectangle {
+        height: (44px * Theme.ui-scale);
+        border-radius: (6px * Theme.ui-scale);
+        background: Theme.red.with-alpha(0.14);
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.red.with-alpha(0.5);
+        Rectangle {
+            x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (62px * Theme.ui-scale); height: (22px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: Theme.red;
+            Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
+        }
+        Text {
+            x: (86px * Theme.ui-scale); width: parent.width - (96px * Theme.ui-scale); height: parent.height; vertical-alignment: center; overflow: elide;
+            text: "Escolha outra janela ou tela e toque em Trocar de tela. A transmissão não para.";
+            color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+        }
+    }
     TabBar {
         tabs: ["Janelas", "Telas"];
         current <=> Share.tab;
@@ -68,10 +93,10 @@ export component ShareModal inherits Modal {
                 padding: (4px * Theme.ui-scale);
                 alignment: start;
                 if Share.tab == 0 : VerticalLayout {
-                    for w in Share.windows : SourceRow { title: w.title; selected: Share.selected == w.id; clicked => { Share.selected = w.id; } }
+                    for w in Share.windows : SourceRow { title: w.title; live: Share.sharing && Share.current == w.id; selected: Share.selected == w.id; clicked => { Share.selected = w.id; } }
                 }
                 if Share.tab == 1 : VerticalLayout {
-                    for s in Share.screens : SourceRow { title: s.title; selected: Share.selected == s.id; clicked => { Share.selected = s.id; } }
+                    for s in Share.screens : SourceRow { title: s.title; live: Share.sharing && Share.current == s.id; selected: Share.selected == s.id; clicked => { Share.selected = s.id; } }
                 }
             }
         }
@@ -85,4 +110,6 @@ export component ShareModal inherits Modal {
     Seg { opts: ["720p", "1080p"]; current <=> Share.res; }
     Text { text: "QUADROS POR SEGUNDO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
     Seg { opts: ["15", "30", "60"]; current <=> Share.fps; }
+    if Share.sharing : Text { text: "Dica: trocar só a janela ou a tela mantém quem está assistindo. Mudar a qualidade reinicia a transmissão."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    if Share.sharing : Button { text: "Parar transmissão"; kind: 2; clicked => { Share.stop(); Share.open = false; } }
 }

@@ -82,10 +82,12 @@ pub enum Perm {
     ManageRoles,
     ViewLogs,
     MoveMembers,
+    ManageMessages,
+    AnimatedBanner,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 11] = [
+    pub const ALL: [Perm; 13] = [
         Perm::AdminPanel,
         Perm::ManageServer,
         Perm::ManageChannels,
@@ -97,6 +99,8 @@ impl Perm {
         Perm::ManageRoles,
         Perm::ViewLogs,
         Perm::MoveMembers,
+        Perm::ManageMessages,
+        Perm::AnimatedBanner,
     ];
     pub fn as_str(self) -> &'static str {
         match self {
@@ -111,6 +115,8 @@ impl Perm {
             Perm::ManageRoles => "manage_roles",
             Perm::ViewLogs => "view_logs",
             Perm::MoveMembers => "move_members",
+            Perm::ManageMessages => "manage_messages",
+            Perm::AnimatedBanner => "animated_banner",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -129,6 +135,8 @@ impl Perm {
             Perm::ManageRoles => "Criar cargos e atribuí-los",
             Perm::ViewLogs => "Ver os logs",
             Perm::MoveMembers => "Desconectar e mover pessoas nas chamadas de voz",
+            Perm::ManageMessages => "Gerenciar mensagens (apagar as de qualquer pessoa)",
+            Perm::AnimatedBanner => "Banner animado (usar GIF no perfil)",
         }
     }
     /// Permissões do cargo base.
@@ -283,6 +291,28 @@ pub struct Message {
     pub content: String,
     /// Unix ms.
     pub created_at: i64,
+    /// A mensagem foi editada depois de enviada.
+    #[serde(default)]
+    pub edited: bool,
+}
+
+/// Corpo de PATCH /channels/{id}/messages/{id}.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditMessageReq {
+    pub content: String,
+}
+
+/// Quem pode ver/entrar num canal ou categoria: um cargo (`kind = "role"`, ids 1-3 = cargos base)
+/// ou uma pessoa (`kind = "user"`). Lista vazia = todo mundo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRef {
+    pub kind: String,
+    pub id: Id,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccessList {
+    pub subjects: Vec<AccessRef>,
 }
 
 // ---------- REST ----------
@@ -480,6 +510,11 @@ pub enum Event {
     /// `online`: ids online entre os membros dos servidores do usuário.
     Ready { user: User, guilds: Vec<Guild>, online: Vec<Id> },
     MessageCreate(Message),
+    MessageDelete { guild_id: Id, channel_id: Id, message_id: Id },
+    /// Mensagem editada (já vem com `edited = true`).
+    MessageUpdate(Message),
+    /// Foto ou banner de alguém mudou: os clientes descartam o cache dessa imagem.
+    ProfileUpdate { user_id: Id },
     MemberJoin { guild_id: Id, user: User },
     GuildUpdate(Guild),
     ChannelCreate(Channel),

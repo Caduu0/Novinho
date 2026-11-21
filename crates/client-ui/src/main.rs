@@ -20,13 +20,14 @@ use novinho_client_core::{
     view::{avatar_color, group_members, initials},
     Api, GatewayMsg, SavedSession,
 };
-use novinho_client_voice::{keys, VoiceCmd, VoiceEvent, VoiceHandle};
+use novinho_client_voice::{keys, sound::Sound, Cue, VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
     AdminUser, AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
     User, VoiceState,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
+mod extras;
 mod ipc;
 mod overlay;
 mod win;
@@ -54,6 +55,11 @@ struct State {
     /// Nomes de quem está transmitindo tela na minha call, e nome → id (identidade) no LiveKit.
     live: HashSet<String>,
     peer_ids: std::collections::HashMap<String, String>,
+    /// Nomes de quem está com o microfone mutado / o fone mutado na minha call.
+    muted: HashSet<String>,
+    deaf: HashSet<String>,
+    /// Nomes de quem está com a câmera ligada.
+    cams: HashSet<String>,
     /// Categorias recolhidas (0 = "sem categoria").
     collapsed: HashSet<Id>,
     messages: Vec<Message>,
@@ -239,6 +245,7 @@ impl Ctx {
             for ev in rx {
                 match ev {
                     VoiceEvent::Joined => {
+                        extras::play(Sound::Join);
                         let me2 = me.clone();
                         let _ = me.ui.upgrade_in_event_loop(move |w| {
                             w.set_in_voice(true);
@@ -246,6 +253,7 @@ impl Ctx {
                             me2.voice_send(VoiceCmd::SetMuted(w.get_muted()));
                             me2.voice_send(VoiceCmd::SetDeafened(w.get_deafened()));
                             me2.voice_send(VoiceCmd::SetPttKey(me2.prefs.lock().unwrap().ptt_vk));
+                            me2.voice_send(VoiceCmd::SetMasterVolume(me2.prefs.lock().unwrap().speaker_volume));
                             me2.voice_send(VoiceCmd::SetPtt(w.get_ptt()));
                             for (peer, pct) in me2.prefs.lock().unwrap().volumes.clone() {
                                 me2.voice_send(VoiceCmd::SetVolume { peer, pct });
@@ -253,6 +261,8 @@ impl Ctx {
                         });
                     }
                     VoiceEvent::Left => {
+                        extras::play(Sound::Leave);
+                        extras::stop_mic_test(&me);
                         let _ = me.ui.upgrade_in_event_loop(|w| w.set_in_voice(false));
                         me.clear_speaking();
                         me.tell_server_left_voice();
@@ -263,10 +273,29 @@ impl Ctx {
                             st.speaking = p.iter().filter(|x| x.speaking).map(|x| x.name.clone()).collect();
                             st.live = p.iter().filter(|x| x.sharing && !x.local).map(|x| x.name.clone()).collect();
                             st.peer_ids = p.iter().map(|x| (x.name.clone(), x.id.clone())).collect();
+                            st.muted = p.iter().filter(|x| x.muted || x.deafened).map(|x| x.name.clone()).collect();
+                            st.deaf = p.iter().filter(|x| x.deafened).map(|x| x.name.clone()).collect();
+                            st.cams = p.iter().filter(|x| x.camera).map(|x| x.name.clone()).collect();
                         }
                         me.push_channels();
                     }
                     VoiceEvent::MicReady => {}
+                    VoiceEvent::CameraStarted => {
+                        let _ = me.ui.upgrade_in_event_loop(|w| w.global::<Call>().set_camera_on(true));
+                    }
+                    VoiceEvent::CameraStopped(why) => {
+                        let _ = me.ui.upgrade_in_event_loop(|w| w.global::<Call>().set_camera_on(false));
+                        if let Some(why) = why {
+                            me.toast(false, format!("Câmera: {why}"));
+                        }
+                    }
+                    VoiceEvent::CamFrames => me.apply_cam_frames(),
+                    VoiceEvent::Cue(c) => extras::play(match c {
+                        Cue::PeerJoined => Sound::PeerJoin,
+                        Cue::PeerLeft => Sound::PeerLeave,
+                        Cue::WatcherJoined => Sound::WatchStart,
+                        Cue::WatcherLeft => Sound::WatchStop,
+                    }),
                     VoiceEvent::ShareStarted => {
                         let _ = me.ui.upgrade_in_event_loop(|w| {
                             let s = w.global::<Share>();
@@ -275,7 +304,11 @@ impl Ctx {
                         });
                     }
                     VoiceEvent::ShareStopped(why) => {
-                        let _ = me.ui.upgrade_in_event_loop(|w| w.global::<Share>().set_sharing(false));
+                        let _ = me.ui.upgrade_in_event_loop(|w| {
+                            let s = w.global::<Share>();
+                            s.set_sharing(false);
+                            s.set_current(SharedString::new());
+                        });
                         if let Some(why) = why {
                             me.toast(false, why);
                         }
@@ -327,11 +360,15 @@ impl Ctx {
             st.speaking.clear();
             st.live.clear();
             st.peer_ids.clear();
+            st.muted.clear();
+            st.deaf.clear();
+            st.cams.clear();
             st.voice_channel = 0;
         }
         let _ = self.ui.upgrade_in_event_loop(|w| {
             let s = w.global::<Share>();
             s.set_sharing(false);
+            s.set_current(SharedString::new());
             s.set_open(false);
             s.set_watching(SharedString::new());
             s.set_has_frame(false);
@@ -439,6 +476,14 @@ impl Ctx {
                 w.set_my_tint(rgb(avatar_color(u.id)));
             }
             w.set_current_guild(id_text(cg));
+            if let Some(u) = &user {
+                let (img, has) = extras::photo_of(u.id);
+                w.set_my_photo(img.clone());
+                w.set_my_has_photo(has);
+                let s = w.global::<Settings>();
+                s.set_photo(img);
+                s.set_has_photo(has);
+            }
             w.set_current_channel(id_text(cc));
             w.set_guild_name(gname.into());
             w.set_channel_name(cname.into());
@@ -447,7 +492,7 @@ impl Ctx {
 
     /// Categorias, canais e quem está em cada canal de voz.
     fn push_channels(&self) {
-        let (cats, chans, vs, speaking, live, collapsed, vch) = {
+        let (cats, chans, vs, speaking, live, collapsed, vch, muted, deaf) = {
             let s = self.st.lock().unwrap();
             (
                 s.categories.clone(),
@@ -457,6 +502,8 @@ impl Ctx {
                 s.live.clone(),
                 s.collapsed.clone(),
                 s.voice_channel,
+                s.muted.clone(),
+                s.deaf.clone(),
             )
         };
         let (ov_on, ov_corner, ov_opacity) = {
@@ -503,6 +550,10 @@ impl Ctx {
                         tint: rgb(avatar_color(v.user.id)),
                         speaking: speaking.contains(&v.user.display_name),
                         live: live.contains(&v.user.display_name),
+                        muted: muted.contains(&v.user.display_name),
+                        deaf: deaf.contains(&v.user.display_name),
+                        photo: extras::photo_of(v.user.id).0,
+                        has_photo: extras::photo_of(v.user.id).1,
                     })
                     .collect(),
             ));
@@ -516,6 +567,12 @@ impl Ctx {
                     tint: rgb(avatar_color(v.user.id)),
                     speaking: speaking.contains(&v.user.display_name),
                     live: live.contains(&v.user.display_name),
+                    muted: muted.contains(&v.user.display_name),
+                    deaf: deaf.contains(&v.user.display_name),
+                    photo: extras::photo_of(v.user.id).0,
+                    has_photo: extras::photo_of(v.user.id).1,
+                    cam: extras::cam_of(&v.user.display_name).unwrap_or_default(),
+                    has_cam: extras::cam_of(&v.user.display_name).is_some(),
                 })
                 .collect();
             if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
@@ -549,6 +606,8 @@ impl Ctx {
                     initials: SharedString::new(),
                     tint: rgb(0),
                     online: false,
+                    photo: Default::default(),
+                    has_photo: false,
                 });
                 for m in g.members {
                     items.push(MemberItem {
@@ -559,6 +618,8 @@ impl Ctx {
                         initials: initials(&m.user.display_name).into(),
                         tint: rgb(avatar_color(m.user.id)),
                         online: m.online,
+                        photo: extras::photo_of(m.user.id).0,
+                        has_photo: extras::photo_of(m.user.id).1,
                     });
                 }
             }
@@ -567,15 +628,23 @@ impl Ctx {
     }
 
     fn push_messages(&self) {
-        let (msgs, online) = {
+        let (msgs, online, me_id, me_name, can_manage) = {
             let s = self.st.lock().unwrap();
             let online: HashSet<Id> = s.members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
-            (s.messages.clone(), online)
+            let (id, name) = s.user.as_ref().map(|u| (u.id, u.username.clone())).unwrap_or_default();
+            (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"))
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             w.set_messages(model(
                 msgs.iter()
                     .map(|m| MessageItem {
+                        id: m.id.to_string().into(),
+                        mention: m.author.id != me_id && extras::mentions(&m.content, &me_name),
+                        can_delete: can_manage || m.author.id == me_id,
+                        mine: m.author.id == me_id,
+                        edited: m.edited,
+                        photo: extras::photo_of(m.author.id).0,
+                        has_photo: extras::photo_of(m.author.id).1,
                         username: m.author.username.clone().into(),
                         role: role_label(m.author.role).into(),
                         online: online.contains(&m.author.id),
@@ -614,6 +683,7 @@ impl Ctx {
         if let Ok(m) = api.members(guild) {
             self.st.lock().unwrap().members = m;
             self.push_members();
+            self.want_avatars();
         }
     }
 
@@ -639,6 +709,9 @@ impl Ctx {
                 self.push_channels();
                 self.push_members();
                 self.push_messages();
+                self.want_avatars();
+                let my_id = self.st.lock().unwrap().user.as_ref().map(|u| u.id).unwrap_or(0);
+                self.profile_changed(my_id);
                 if let Some(c) = first_text {
                     self.load_channel(c);
                 }
@@ -687,6 +760,7 @@ impl Ctx {
         self.load_base_roles(&api);
         let list = api.my_perms().unwrap_or_default();
         self.st.lock().unwrap().perms = list.iter().cloned().collect();
+        self.push_messages();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let has = |k: &str| list.iter().any(|p| p == k);
             let p = w.global::<Perms>();
@@ -701,6 +775,7 @@ impl Ctx {
             p.set_roles(has("manage_roles"));
             p.set_logs(has("view_logs"));
             p.set_move_members(has("move_members"));
+            p.set_messages(has("manage_messages"));
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
     }
@@ -776,6 +851,7 @@ impl Ctx {
         let ctx = self.clone();
         thread::spawn(move || {
             ctx.refresh_my_email();
+            ctx.load_my_bio();
             ctx.refresh_perms();
             ctx.reload_all();
             loop {
@@ -815,6 +891,36 @@ impl Ctx {
                     self.push_messages();
                 }
             }
+            Event::MessageDelete { channel_id, message_id, .. } => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    let before = s.messages.len();
+                    if channel_id == s.cur_channel {
+                        s.messages.retain(|x| x.id != message_id);
+                    }
+                    s.messages.len() != before
+                };
+                if changed {
+                    self.push_messages();
+                }
+            }
+            Event::MessageUpdate(m) => {
+                let changed = {
+                    let mut s = self.st.lock().unwrap();
+                    match s.messages.iter_mut().find(|x| x.id == m.id) {
+                        Some(x) => {
+                            x.content = m.content;
+                            x.edited = true;
+                            true
+                        }
+                        None => false,
+                    }
+                };
+                if changed {
+                    self.push_messages();
+                }
+            }
+            Event::ProfileUpdate { user_id } => self.profile_changed(user_id),
             Event::ChannelCreate(c) => {
                 let changed = {
                     let mut s = self.st.lock().unwrap();
@@ -1049,6 +1155,10 @@ fn main() -> Result<(), slint::PlatformError> {
         window.set_ptt(p.ptt);
         window.global::<Settings>().set_ptt_key_name(keys::vk_name(p.ptt_vk).into());
         window.global::<Settings>().set_overlay_on(p.overlay);
+        extras::init_hotkey_names(&window, &p);
+        window.global::<Settings>().set_mic_volume(p.mic_volume.min(200) as i32);
+        window.global::<Settings>().set_speaker_volume(p.speaker_volume.min(300) as i32);
+        novinho_client_voice::set_mic_gain(p.mic_volume);
         window.global::<Settings>().set_overlay_corner(p.overlay_corner as i32);
         window.global::<Settings>().set_overlay_opacity(p.overlay_opacity.min(100) as i32);
     }
@@ -1317,11 +1427,96 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_look(&window, &ctx);
     wire_settings(&window, &ctx);
     wire_admin(&window, &ctx);
+    extras::wire_profile(&window, &ctx);
+    extras::init_sounds(&window, &ctx);
+    {
+        // 1 = volume do microfone (0 a 200), 2 = volume geral de saída (0 a 300)
+        let c = ctx.clone();
+        window.global::<Settings>().on_audio_volume_changed(move |which, v| {
+            let pct = v.clamp(0, if which == 1 { 200 } else { 300 }) as u32;
+            {
+                let mut p = c.prefs.lock().unwrap();
+                if which == 1 {
+                    p.mic_volume = pct;
+                } else {
+                    p.speaker_volume = pct;
+                }
+                save_prefs(&p);
+            }
+            if which == 1 {
+                novinho_client_voice::set_mic_gain(pct);
+            } else {
+                c.voice_send(VoiceCmd::SetMasterVolume(pct));
+            }
+        });
+    }
+    extras::start_banner_animation(&window, &ctx);
+    extras::wire_compose(&window, &ctx);
+    extras::wire_mic_test(&window, &ctx);
+    extras::wire_hotkeys(&window, &ctx);
+    extras::wire_access(&window, &ctx);
     {
         let c = ctx.clone();
-        window.on_set_muted(move |m| c.voice_send(VoiceCmd::SetMuted(m)));
+        window.on_edit_message(move |id, text| {
+            let text = text.trim().to_string();
+            let Ok(mid) = id.parse::<Id>() else { return };
+            let channel = c.st.lock().unwrap().cur_channel;
+            if text.is_empty() || channel == 0 {
+                return;
+            }
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.edit_message(channel, mid, &text) {
+                    Ok(()) => {
+                        // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
+                        if let Some(me) = c.st.lock().unwrap().user.clone() {
+                            let m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true };
+                            c.on_event(Event::MessageUpdate(m));
+                        }
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+    {
         let c = ctx.clone();
-        window.on_set_deafened(move |d| c.voice_send(VoiceCmd::SetDeafened(d)));
+        window.on_delete_message(move |id| {
+            let Ok(mid) = id.parse::<Id>() else { return };
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                let (guild, channel) = {
+                    let s = c.st.lock().unwrap();
+                    (s.cur_guild, s.cur_channel)
+                };
+                match api.delete_message(channel, mid) {
+                    Ok(()) => c.on_event(Event::MessageDelete { guild_id: guild, channel_id: channel, message_id: mid }),
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+    {
+        // sons do mic e do fone: ensurdecer muta o mic junto, então só toca o som do fone
+        static LAST_DEAF: AtomicU64 = AtomicU64::new(0);
+        fn now_ms() -> u64 {
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+        }
+        let c = ctx.clone();
+        window.on_set_muted(move |m| {
+            if now_ms().saturating_sub(LAST_DEAF.load(Ordering::SeqCst)) > 250 {
+                extras::play(if m { Sound::MicMute } else { Sound::MicUnmute });
+            }
+            c.voice_send(VoiceCmd::SetMuted(m));
+        });
+        let c = ctx.clone();
+        window.on_set_deafened(move |d| {
+            LAST_DEAF.store(now_ms(), Ordering::SeqCst);
+            extras::play(if d { Sound::DeafMute } else { Sound::DeafUnmute });
+            c.voice_send(VoiceCmd::SetDeafened(d));
+        });
         let c = ctx.clone();
         window.on_set_ptt(move |p| c.set_ptt_pref(p));
         let c = ctx.clone();
@@ -1330,6 +1525,13 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_share(&window, &ctx);
     wire_volume(&window, &ctx);
     wire_call(&window);
+    {
+        let c = ctx.clone();
+        window.global::<Call>().on_toggle_camera(move || {
+            let on = c.ui.upgrade().map(|w| w.global::<Call>().get_camera_on()).unwrap_or(false);
+            c.voice_send(if on { VoiceCmd::StopCamera } else { VoiceCmd::StartCamera(String::new()) });
+        });
+    }
     {
         let c = ctx.clone();
         window.on_logout(move || c.logout());
@@ -1598,23 +1800,6 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
             }
             c.settings_task(move |c, api| match api.change_password(&cur, &new) {
                 Ok(()) => c.settings_result(true, "Senha alterada."),
-                Err(e) => c.settings_result(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        s.on_delete_account(move |pw| {
-            let pw = pw.to_string();
-            if pw.is_empty() {
-                c.settings_result(false, "Digite sua senha para confirmar.");
-                return;
-            }
-            c.settings_task(move |c, api| match api.delete_me(&pw) {
-                Ok(()) => {
-                    let c2 = c.clone();
-                    let _ = c.ui.upgrade_in_event_loop(move |_| c2.logout());
-                }
                 Err(e) => c.settings_result(false, e),
             });
         });
@@ -2591,6 +2776,7 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
                 res: if s.get_res() == 1 { Res::P1080 } else { Res::P720 },
                 fps: [15, 30, 60][s.get_fps().clamp(0, 2) as usize],
             };
+            s.set_current(s.get_selected());
             c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality });
         });
     }
@@ -2623,7 +2809,7 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
             let s = w.global::<Share>();
             let name = s.get_watching();
             let Some(id) = c.st.lock().unwrap().peer_ids.get(name.as_str()).cloned() else { return };
-            let pct = if s.get_stream_muted() { 0 } else { s.get_stream_volume().clamp(0, 200) as u32 };
+            let pct = if s.get_stream_muted() { 0 } else { s.get_stream_volume().clamp(0, 300) as u32 };
             c.voice_send(VoiceCmd::SetShareVolume { peer: id, pct });
         });
     }
@@ -2645,7 +2831,7 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
 fn wire_volume(window: &MainWindow, ctx: &Ctx) {
     let c = ctx.clone();
     window.global::<Menus>().on_volume_changed(move |username, pct| {
-        let pct = pct.clamp(0, 200) as u32;
+        let pct = pct.clamp(0, 300) as u32;
         let Some(id) = c
             .st
             .lock()

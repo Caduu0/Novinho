@@ -25,6 +25,30 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 pub mod capture;
 pub mod keys;
+/// Volume do microfone (0 a 200 %), aplicado nas amostras antes do WebRTC e no teste de microfone.
+static MIC_GAIN_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+#[cfg(windows)]
+unsafe extern "C" {
+    fn novinho_set_mic_gain(gain: f64);
+}
+
+pub fn set_mic_gain(pct: u32) {
+    let pct = pct.min(200);
+    MIC_GAIN_PCT.store(pct, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(windows)]
+    unsafe {
+        novinho_set_mic_gain(pct as f64 / 100.0)
+    };
+}
+
+pub(crate) fn mic_gain() -> f32 {
+    MIC_GAIN_PCT.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+}
+
+pub mod camera;
+pub mod mic_test;
+pub mod sound;
 pub mod proc_audio;
 pub mod screen;
 pub mod viewer;
@@ -50,15 +74,23 @@ pub enum VoiceCmd {
     /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
     StartShare { source_id: u64, monitor: bool, quality: ShareQuality },
     StopShare,
-    /// Volume pessoal de alguém (id = identidade; pct 0 a 200, 100 = normal). Só para quem ouve.
+    /// Volume geral de tudo que eu ouço (0 a 300, 100 = normal); soma-se ao volume pessoal de cada um.
+    SetMasterVolume(u32),
+    /// Volume pessoal de alguém (id = identidade; pct 0 a 300, 100 = normal). Só para quem ouve.
     SetVolume { peer: String, pct: u32 },
-    /// Volume do SOM DA TRANSMISSÃO de alguém, só para quem assiste (0 = mudo, 100 = normal, até 200).
+    /// Volume do SOM DA TRANSMISSÃO de alguém, só para quem assiste (0 = mudo, 100 = normal, até 300).
     SetShareVolume { peer: String, pct: u32 },
     /// Assistir à transmissão de um participante (id = identidade).
     Watch(String),
     Unwatch,
+    /// Teste de microfone: enquanto ligado, ninguém na call me ouve e eu não ouço a call.
+    SetMicTest(bool),
     /// Interno: a captura morreu sozinha (janela fechada etc.).
     ShareEnded(String),
+    /// Liga a câmera (nome do aparelho; vazio = a primeira).
+    StartCamera(String),
+    StopCamera,
+    CameraEnded(String),
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +101,20 @@ pub struct Peer {
     pub local: bool,
     /// Está transmitindo a tela.
     pub sharing: bool,
+    /// Câmera ligada (publicada).
+    pub camera: bool,
+    /// Microfone mutado (pelo botão) e fone mutado: o que os outros veem como ícone.
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+/// Avisos sonoros de eventos da call (a UI decide o som).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cue {
+    PeerJoined,
+    PeerLeft,
+    WatcherJoined,
+    WatcherLeft,
 }
 
 #[derive(Debug)]
@@ -86,6 +132,13 @@ pub enum VoiceEvent {
     Watching { peer: String, ok: bool },
     /// Transmissão encerrada; `Some(motivo)` quando não foi pedido pelo usuário.
     ShareStopped(Option<String>),
+    /// Alguém entrou/saiu da call ou começou/parou de assistir à minha transmissão.
+    Cue(Cue),
+    /// A câmera ligou / desligou (`Some(motivo)` quando não foi pedido).
+    CameraStarted,
+    CameraStopped(Option<String>),
+    /// Há quadros novos de câmera para `viewer::take_cam_frames()`.
+    CamFrames,
 }
 
 #[derive(Clone)]
@@ -148,6 +201,11 @@ struct Session {
     recording: bool,
 }
 
+struct CamState {
+    cap: camera::Camera,
+    sid: TrackSid,
+}
+
 struct ShareAudio {
     pa: Option<proc_audio::ProcAudio>,
     sid: TrackSid,
@@ -155,6 +213,9 @@ struct ShareAudio {
 }
 
 struct ShareState {
+    /// Fonte de vídeo publicada: ao trocar de tela, a captura nova alimenta a MESMA faixa.
+    video: NativeVideoSource,
+    quality: ShareQuality,
     cap: Capture,
     sid: TrackSid,
     audio: Option<ShareAudio>,
@@ -186,9 +247,17 @@ struct Engine {
     watch: Option<(String, Option<tokio::task::JoinHandle<()>>)>,
     /// Volume pessoal por pessoa (%), aplicado de novo toda vez que a faixa de áudio dela chega.
     volumes: std::collections::HashMap<String, u32>,
+    /// Volume geral de saída (padrão 70 %).
+    master: u32,
+    cam: Option<CamState>,
+    cam_readers: std::collections::HashMap<String, tokio::task::JoinHandle<()>>,
     /// Volume do som da transmissão por pessoa (%), separado do volume da voz.
     share_volumes: std::collections::HashMap<String, u32>,
     session: Option<Session>,
+    /// Quem está assistindo à MINHA transmissão (identidades).
+    watchers: HashSet<String>,
+    /// Teste de microfone em andamento (força mudo + fone mudo, sem mexer nos botões).
+    testing: bool,
     muted: bool,
     deafened: bool,
     ptt: bool,
@@ -208,8 +277,13 @@ impl Engine {
             share: None,
             watch: None,
             volumes: Default::default(),
+            master: 70,
+            cam: None,
+            cam_readers: Default::default(),
             share_volumes: Default::default(),
             session: None,
+            watchers: HashSet::new(),
+            testing: false,
             muted: false,
             deafened: false,
             ptt: false,
@@ -270,10 +344,18 @@ impl Engine {
             VoiceCmd::SetMuted(m) => {
                 self.muted = m;
                 self.apply_mute();
+                self.publish_state();
             }
             VoiceCmd::SetDeafened(d) => {
                 self.deafened = d;
                 self.apply_deafen();
+                self.publish_state();
+            }
+            VoiceCmd::SetMicTest(t) => {
+                self.testing = t;
+                self.apply_mute();
+                self.apply_deafen();
+                self.publish_state();
             }
             VoiceCmd::SetPtt(p) => {
                 self.ptt = p;
@@ -302,21 +384,43 @@ impl Engine {
             }
             VoiceCmd::StopShare => self.stop_share(None).await,
             VoiceCmd::SetShareVolume { peer, pct } => {
-                self.share_volumes.insert(peer.clone(), pct.min(200));
+                self.share_volumes.insert(peer.clone(), pct.min(300));
                 self.apply_volume(&peer);
             }
+            VoiceCmd::SetMasterVolume(pct) => {
+                self.master = pct.min(300);
+                let ids: Vec<String> = match &self.session {
+                    Some(s) => s.room.remote_participants().values().map(|p| p.identity().to_string()).collect(),
+                    None => Vec::new(),
+                };
+                for id in ids {
+                    self.apply_volume(&id);
+                }
+            }
             VoiceCmd::SetVolume { peer, pct } => {
-                self.volumes.insert(peer.clone(), pct.min(200));
+                self.volumes.insert(peer.clone(), pct.min(300));
                 self.apply_volume(&peer);
             }
             VoiceCmd::Watch(id) => self.start_watch(id),
             VoiceCmd::Unwatch => self.stop_watch(true),
             VoiceCmd::ShareEnded(why) => self.stop_share(Some(why)).await,
+            VoiceCmd::StartCamera(dev) => {
+                if let Err(e) = self.start_camera(&dev).await {
+                    self.emit(VoiceEvent::CameraStopped(Some(e)));
+                }
+            }
+            VoiceCmd::StopCamera => self.stop_camera(None).await,
+            VoiceCmd::CameraEnded(why) => self.stop_camera(Some(why)).await,
         }
     }
 
     async fn start_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality) -> Result<(), String> {
         let quality = quality.validate()?;
+        // Já transmitindo com a mesma qualidade: só troca a fonte, sem derrubar a faixa
+        // (quem assiste continua assistindo).
+        if self.share.as_ref().is_some_and(|sh| sh.quality == quality) {
+            return self.switch_share(source_id, monitor, quality).await;
+        }
         if self.share.is_some() {
             self.stop_share(None).await;
         }
@@ -332,7 +436,7 @@ impl Engine {
         let cap = Capture::start(source_id, monitor, quality, video.clone(), move |why| {
             let _ = tx.send(VoiceCmd::ShareEnded(why));
         })?;
-        let track = LocalVideoTrack::create_video_track("tela", RtcVideoSource::Native(video));
+        let track = LocalVideoTrack::create_video_track("tela", RtcVideoSource::Native(video.clone()));
         let publ = s
             .room
             .local_participant()
@@ -353,7 +457,7 @@ impl Engine {
             Ok(p) => {
                 // Áudio só do programa compartilhado. Se falhar, a tela segue sem som.
                 let audio = self.start_share_audio(source_id, monitor).await;
-                self.share = Some(ShareState { cap, sid: p.sid(), audio });
+                self.share = Some(ShareState { video, quality, cap, sid: p.sid(), audio });
                 self.emit(VoiceEvent::ShareStarted);
                 self.emit_peers();
                 Ok(())
@@ -363,6 +467,88 @@ impl Engine {
                 Err(format!("publicar tela: {e}"))
             }
         }
+    }
+
+    async fn start_camera(&mut self, device: &str) -> Result<(), String> {
+        if self.cam.is_some() {
+            return Ok(());
+        }
+        let Some(s) = &self.session else { return Err("entre numa call para ligar a câmera".into()) };
+        let video = NativeVideoSource::new(VideoResolution { width: 1280, height: 720 }, false);
+        let my_id = s.room.local_participant().identity().to_string();
+        let tx = self.self_tx.clone();
+        let cap = camera::Camera::start(device, video.clone(), my_id, self.events.clone(), move |why| {
+            let _ = tx.send(VoiceCmd::CameraEnded(why));
+        })?;
+        let track = LocalVideoTrack::create_video_track("camera", RtcVideoSource::Native(video));
+        let publ = s
+            .room
+            .local_participant()
+            .publish_track(
+                LocalTrack::Video(track),
+                TrackPublishOptions {
+                    source: TrackSource::Camera,
+                    video_encoding: Some(VideoEncoding { max_bitrate: 1_500_000, max_framerate: 30.0 }),
+                    simulcast: false,
+                    ..Default::default()
+                },
+            )
+            .await;
+        match publ {
+            Ok(p) => {
+                self.cam = Some(CamState { cap, sid: p.sid() });
+                self.emit(VoiceEvent::CameraStarted);
+                self.emit_peers();
+                Ok(())
+            }
+            Err(e) => {
+                cap.stop();
+                Err(format!("publicar câmera: {e}"))
+            }
+        }
+    }
+
+    async fn stop_camera(&mut self, why: Option<String>) {
+        let Some(c) = self.cam.take() else { return };
+        c.cap.stop();
+        if let Some(s) = &self.session {
+            let id = s.room.local_participant().identity().to_string();
+            viewer::drop_cam(&id);
+            let _ = s.room.local_participant().unpublish_track(&c.sid).await;
+        }
+        self.emit(VoiceEvent::CameraStopped(why));
+        self.emit_peers();
+    }
+
+    /// Troca a janela/tela que estou transmitindo sem parar a transmissão.
+    async fn switch_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality) -> Result<(), String> {
+        let Some(mut sh) = self.share.take() else { return Err("não estou transmitindo".into()) };
+        let tx = self.self_tx.clone();
+        let new_cap = match Capture::start(source_id, monitor, quality, sh.video.clone(), move |why| {
+            let _ = tx.send(VoiceCmd::ShareEnded(why));
+        }) {
+            Ok(c) => c,
+            Err(e) => {
+                // A transmissão antiga continua como estava.
+                self.share = Some(sh);
+                return Err(e);
+            }
+        };
+        std::mem::replace(&mut sh.cap, new_cap).stop();
+        if let Some(mut a) = sh.audio.take() {
+            a.task.abort();
+            if let Some(pa) = a.pa.take() {
+                pa.stop();
+            }
+            if let Some(s) = &self.session {
+                let _ = s.room.local_participant().unpublish_track(&a.sid).await;
+            }
+        }
+        sh.audio = self.start_share_audio(source_id, monitor).await;
+        self.share = Some(sh);
+        self.emit(VoiceEvent::ShareStarted);
+        self.emit_peers();
+        Ok(())
     }
 
     /// Captura e publica o áudio do programa compartilhado (janela: só ele; tela: tudo menos o Novinho).
@@ -430,9 +616,10 @@ impl Engine {
         match found {
             Some(publ) => {
                 publ.set_subscribed(true);
-                if let (Some(a), false) = (audio_pub, self.deafened) {
+                if let (Some(a), false) = (audio_pub, self.deaf()) {
                     a.set_subscribed(true);
                 }
+                self.tell_watching(&id, true);
                 self.watch = Some((id, None));
             }
             None => self.emit(VoiceEvent::Watching { peer: id, ok: false }),
@@ -445,6 +632,7 @@ impl Engine {
         if let Some(t) = task {
             t.abort();
         }
+        self.tell_watching(&id, false);
         if let Some(s) = &self.session {
             for p in s.room.remote_participants().values() {
                 if p.identity().to_string() == id {
@@ -464,6 +652,7 @@ impl Engine {
 
     async fn stop_share(&mut self, why: Option<String>) {
         let Some(sh) = self.share.take() else { return };
+        self.watchers.clear();
         let audio_sid = sh.audio.as_ref().map(|a| a.sid.clone());
         let sid = sh.sid.clone();
         sh.stop();
@@ -506,6 +695,8 @@ impl Engine {
         self.applied_mute = None;
         self.apply_mute();
         self.apply_deafen();
+        self.watchers.clear();
+        self.publish_state();
         self.emit(VoiceEvent::Joined);
         self.emit_peers();
         Ok(())
@@ -514,6 +705,14 @@ impl Engine {
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
         self.stop_watch(true);
+        if let Some(c) = self.cam.take() {
+            c.cap.stop();
+            self.emit(VoiceEvent::CameraStopped(None));
+        }
+        for (_, t) in self.cam_readers.drain() {
+            t.abort();
+        }
+        viewer::clear_cams();
         if let Some(sh) = self.share.take() {
             sh.stop();
             self.emit(VoiceEvent::ShareStopped(None));
@@ -534,8 +733,39 @@ impl Engine {
         }
     }
 
+    /// Publica no perfil da sala se estou com mic ("m") e/ou fone ("d") mudo, para os outros verem.
+    fn publish_state(&self) {
+        let Some(s) = &self.session else { return };
+        let lp = s.room.local_participant();
+        let meta = format!("{}{}", if self.muted || self.testing { "m" } else { "" }, if self.deaf() { "d" } else { "" });
+        tokio::spawn(async move {
+            let _ = lp.set_metadata(meta).await;
+        });
+        self.emit_peers();
+    }
+
+    /// Avisa quem estou assistindo ("1") ou que parei ("0"), para ele ouvir o aviso sonoro.
+    fn tell_watching(&self, id: &str, on: bool) {
+        let Some(s) = &self.session else { return };
+        let lp = s.room.local_participant();
+        let packet = DataPacket {
+            payload: vec![if on { b'1' } else { b'0' }],
+            topic: Some("watch".into()),
+            reliable: true,
+            destination_identities: vec![ParticipantIdentity(id.to_string())],
+        };
+        tokio::spawn(async move {
+            let _ = lp.publish_data(packet).await;
+        });
+    }
+
+    /// Fone mudo de fato (botão ou teste de microfone).
+    fn deaf(&self) -> bool {
+        self.deafened || self.testing
+    }
+
     fn should_mute(&self) -> bool {
-        self.muted || (self.ptt && !self.ptt_down)
+        self.muted || self.testing || (self.ptt && !self.ptt_down)
     }
 
     fn apply_mute(&mut self) {
@@ -559,11 +789,11 @@ impl Engine {
                 for publ in p.track_publications().values() {
                     // Vídeo de tela só é assinado ao clicar em Assistir.
                     if !is_share(publ.source()) {
-                        publ.set_subscribed(!self.deafened);
+                        publ.set_subscribed(!self.deaf());
                     } else if publ.source() == TrackSource::ScreenshareAudio {
                         // Som da transmissão: só de quem estamos assistindo, e mudo se ensurdecido.
                         let watched = self.watch.as_ref().is_some_and(|(id, _)| *id == p.identity().to_string());
-                        publ.set_subscribed(watched && !self.deafened);
+                        publ.set_subscribed(watched && !self.deaf());
                     }
                 }
             }
@@ -590,10 +820,9 @@ impl Engine {
             if let Some(RemoteTrack::Audio(a)) = t.track() {
                 // O som da transmissão tem volume próprio; a voz usa o volume pessoal da pessoa.
                 let map = if t.source() == TrackSource::ScreenshareAudio { &self.share_volumes } else { &self.volumes };
-                if let Some(pct) = map.get(peer) {
-                    // 100 % = 1.0; a libwebrtc aceita de 0.0 a 10.0, usamos até 2.0 (200 %).
-                    a.rtc_track().set_volume(*pct as f64 / 100.0);
-                }
+                // volume pessoal (padrão 100 %) x volume geral; a libwebrtc aceita de 0.0 a 10.0
+                let personal = map.get(peer).copied().unwrap_or(100) as f64;
+                a.rtc_track().set_volume((personal / 100.0) * (self.master as f64 / 100.0));
             }
         }
     }
@@ -608,6 +837,9 @@ impl Engine {
             name: lp.name(),
             local: true,
             sharing: self.share.is_some(),
+            camera: self.cam.is_some(),
+            muted: self.muted || self.deaf(),
+            deafened: self.deaf(),
         }];
         for p in s.room.remote_participants().values() {
             let id = p.identity().to_string();
@@ -615,7 +847,10 @@ impl Engine {
                 .track_publications()
                 .values()
                 .any(|t| t.source() == TrackSource::Screenshare);
-            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false, sharing });
+            let camera = p.track_publications().values().any(|t| t.source() == TrackSource::Camera);
+            let meta = p.metadata();
+            let deafened = meta.contains('d');
+            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false, sharing, camera, muted: meta.contains('m') || deafened, deafened });
         }
         self.emit(VoiceEvent::Peers(peers));
     }
@@ -635,12 +870,56 @@ impl Engine {
                         t.set_subscribed(false);
                     }
                 }
+                self.emit(VoiceEvent::Cue(Cue::PeerJoined));
                 self.emit_peers();
+                // Quem entra precisa saber como estou (mudo / fone).
+                self.publish_state();
             }
             RoomEvent::ParticipantDisconnected(p) => {
-                if self.watch.as_ref().is_some_and(|(id, _)| *id == p.identity().to_string()) {
+                let id = p.identity().to_string();
+                if let Some(t) = self.cam_readers.remove(&id) {
+                    t.abort();
+                }
+                viewer::drop_cam(&id);
+                self.emit(VoiceEvent::CamFrames);
+                if self.watch.as_ref().is_some_and(|(w, _)| *w == id) {
                     self.stop_watch(true);
                 }
+                if self.watchers.remove(&id) {
+                    self.emit(VoiceEvent::Cue(Cue::WatcherLeft));
+                }
+                self.emit(VoiceEvent::Cue(Cue::PeerLeft));
+                self.emit_peers();
+            }
+            RoomEvent::ParticipantMetadataChanged { .. } => self.emit_peers(),
+            RoomEvent::DataReceived { payload, topic, participant: Some(p), .. } if topic.as_deref() == Some("watch") => {
+                // Só vale se eu estiver transmitindo.
+                let id = p.identity().to_string();
+                if payload.first() == Some(&b'1') {
+                    if self.share.is_some() && self.watchers.insert(id) {
+                        self.emit(VoiceEvent::Cue(Cue::WatcherJoined));
+                    }
+                } else if self.watchers.remove(&id) {
+                    self.emit(VoiceEvent::Cue(Cue::WatcherLeft));
+                }
+            }
+            RoomEvent::TrackUnsubscribed { publication, participant, .. } if publication.source() == TrackSource::Camera => {
+                let id = participant.identity().to_string();
+                if let Some(t) = self.cam_readers.remove(&id) {
+                    t.abort();
+                }
+                viewer::drop_cam(&id);
+                self.emit(VoiceEvent::CamFrames);
+                self.emit_peers();
+            }
+            RoomEvent::TrackPublished { publication, .. } if publication.source() == TrackSource::Camera => self.emit_peers(),
+            RoomEvent::TrackUnpublished { participant, publication } if publication.source() == TrackSource::Camera => {
+                let id = participant.identity().to_string();
+                if let Some(t) = self.cam_readers.remove(&id) {
+                    t.abort();
+                }
+                viewer::drop_cam(&id);
+                self.emit(VoiceEvent::CamFrames);
                 self.emit_peers();
             }
             RoomEvent::TrackUnpublished { participant, publication } => {
@@ -652,6 +931,14 @@ impl Engine {
                 }
             }
             RoomEvent::TrackSubscribed { track, publication, participant } => match track {
+                RemoteTrack::Video(v) if publication.source() == TrackSource::Camera => {
+                    let id = participant.identity().to_string();
+                    if let Some(old) = self.cam_readers.remove(&id) {
+                        old.abort();
+                    }
+                    self.cam_readers.insert(id.clone(), viewer::spawn_cam_reader(id, v, self.events.clone()));
+                    self.emit_peers();
+                }
                 RemoteTrack::Video(v) if publication.source() == TrackSource::Screenshare => {
                     let id = participant.identity().to_string();
                     if let Some((wid, task)) = self.watch.as_mut() {
@@ -672,11 +959,11 @@ impl Engine {
                     // Vídeo e som da tela só vêm sob demanda (Assistir).
                     let watched = self.watch.as_ref().is_some_and(|(id, _)| *id == participant.identity().to_string());
                     // O som chega um instante depois do vídeo: se já estou assistindo, assino.
-                    publication.set_subscribed(watched && !self.deafened && publication.source() == TrackSource::ScreenshareAudio);
+                    publication.set_subscribed(watched && !self.deaf() && publication.source() == TrackSource::ScreenshareAudio);
                     if publication.source() == TrackSource::Screenshare {
                         self.emit_peers();
                     }
-                } else if self.deafened {
+                } else if self.deaf() {
                     // Quem entra depois de ensurdecermos não deve ser ouvido.
                     publication.set_subscribed(false);
                 }

@@ -16,6 +16,10 @@
 
 #include "livekit/adm_proxy.h"
 
+#include <algorithm>
+#include <atomic>
+#include <vector>
+
 #include "api/audio/audio_device.h"
 #include "api/audio/create_audio_device_module.h"
 #include "api/make_ref_counted.h"
@@ -27,6 +31,101 @@
 #include "sdk/android/native_api/audio_device_module/audio_device_android.h"
 #include "sdk/android/native_api/base/init.h"
 #endif
+
+// ---- Novinho: ganho do microfone (0..2x) aplicado antes do processamento do WebRTC ----
+namespace {
+std::atomic<float> g_mic_gain{1.0f};
+
+class GainTransport : public webrtc::AudioTransport {
+ public:
+  ~GainTransport() override = default;
+  void set_inner(webrtc::AudioTransport* t) { inner_ = t; }
+
+  int32_t RecordedDataIsAvailable(const void* audioSamples, size_t nSamples,
+                                  size_t nBytesPerSample, size_t nChannels,
+                                  uint32_t samplesPerSec, uint32_t totalDelayMS,
+                                  int32_t clockDrift, uint32_t currentMicLevel,
+                                  bool keyPressed,
+                                  uint32_t& newMicLevel) override {
+    return RecordedDataIsAvailable(audioSamples, nSamples, nBytesPerSample,
+                                   nChannels, samplesPerSec, totalDelayMS,
+                                   clockDrift, currentMicLevel, keyPressed,
+                                   newMicLevel, std::nullopt);
+  }
+
+  int32_t RecordedDataIsAvailable(
+      const void* audioSamples, size_t nSamples, size_t nBytesPerSample,
+      size_t nChannels, uint32_t samplesPerSec, uint32_t totalDelayMS,
+      int32_t clockDrift, uint32_t currentMicLevel, bool keyPressed,
+      uint32_t& newMicLevel,
+      std::optional<int64_t> estimatedCaptureTimeNS) override {
+    if (!inner_) return 0;
+    const float g = g_mic_gain.load(std::memory_order_relaxed);
+    if (g > 0.999f && g < 1.001f) {
+      return inner_->RecordedDataIsAvailable(
+          audioSamples, nSamples, nBytesPerSample, nChannels, samplesPerSec,
+          totalDelayMS, clockDrift, currentMicLevel, keyPressed, newMicLevel,
+          estimatedCaptureTimeNS);
+    }
+    // nBytesPerSample = bytes de um quadro (todos os canais); amostras de 16 bits
+    const size_t count = nSamples * nBytesPerSample / sizeof(int16_t);
+    buf_.resize(count);
+    const int16_t* in = static_cast<const int16_t*>(audioSamples);
+    for (size_t i = 0; i < count; ++i) {
+      float v = static_cast<float>(in[i]) * g;
+      buf_[i] = static_cast<int16_t>(std::clamp(v, -32768.0f, 32767.0f));
+    }
+    return inner_->RecordedDataIsAvailable(
+        buf_.data(), nSamples, nBytesPerSample, nChannels, samplesPerSec,
+        totalDelayMS, clockDrift, currentMicLevel, keyPressed, newMicLevel,
+        estimatedCaptureTimeNS);
+  }
+
+  int32_t NeedMorePlayData(size_t nSamples, size_t nBytesPerSample,
+                           size_t nChannels, uint32_t samplesPerSec,
+                           void* audioSamples, size_t& nSamplesOut,
+                           int64_t* elapsed_time_ms,
+                           int64_t* ntp_time_ms) override {
+    if (!inner_) {
+      nSamplesOut = 0;
+      return 0;
+    }
+    return inner_->NeedMorePlayData(nSamples, nBytesPerSample, nChannels,
+                                    samplesPerSec, audioSamples, nSamplesOut,
+                                    elapsed_time_ms, ntp_time_ms);
+  }
+
+  void PullRenderData(int bits_per_sample, int sample_rate,
+                      size_t number_of_channels, size_t number_of_frames,
+                      void* audio_data, int64_t* elapsed_time_ms,
+                      int64_t* ntp_time_ms) override {
+    if (inner_) {
+      inner_->PullRenderData(bits_per_sample, sample_rate, number_of_channels,
+                             number_of_frames, audio_data, elapsed_time_ms,
+                             ntp_time_ms);
+    }
+  }
+
+ private:
+  webrtc::AudioTransport* inner_ = nullptr;
+  std::vector<int16_t> buf_;
+};
+
+GainTransport& gain_transport() {
+  static GainTransport g;
+  return g;
+}
+
+webrtc::AudioTransport* WrapTransport(webrtc::AudioTransport* t) {
+  if (!t) return nullptr;
+  gain_transport().set_inner(t);
+  return &gain_transport();
+}
+}  // namespace
+
+extern "C" void novinho_set_mic_gain(double gain) {
+  g_mic_gain.store(static_cast<float>(std::clamp(gain, 0.0, 4.0)));
+}
 
 namespace livekit_ffi {
 
@@ -137,7 +236,7 @@ bool AdmProxy::EnsurePlatformAdmCreated() {
   // WebRTC registered its audio transport before the ADM existed,
   // pass it along so recorded audio actually reaches the pipeline
   if (audio_transport_) {
-    platform_adm_->RegisterAudioCallback(audio_transport_);
+    platform_adm_->RegisterAudioCallback(WrapTransport(audio_transport_));
   }
 
   // Re-apply any device selection made before the ADM existed
@@ -344,7 +443,7 @@ int32_t AdmProxy::RegisterAudioCallback(webrtc::AudioTransport* transport) {
       synthetic_adm_->RegisterAudioCallback(transport);
     }
     if (platform_adm_) {
-      platform_adm_->RegisterAudioCallback(transport);
+      platform_adm_->RegisterAudioCallback(WrapTransport(transport));
     }
     return 0;
   });

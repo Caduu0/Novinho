@@ -1,14 +1,19 @@
 //! Lado espectador: recebe a faixa de tela e guarda só o quadro mais recente (RGBA).
 
-use std::sync::{
-    mpsc::Sender,
-    Mutex,
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+        Mutex,
+    },
+    time::{Duration, Instant},
 };
 
 use futures_util::StreamExt;
 use livekit::webrtc::{
     native::yuv_helper,
-    video_frame::VideoBuffer,
+    video_frame::{I420Buffer, VideoBuffer},
     video_stream::native::NativeVideoStream,
 };
 use livekit::track::RemoteVideoTrack;
@@ -63,6 +68,76 @@ pub fn spawn_reader(track: RemoteVideoTrack, events: Sender<VoiceEvent>) -> Join
             if was_empty && events.send(VoiceEvent::FrameReady).is_err() {
                 break;
             }
+        }
+    })
+}
+
+// ---- câmeras: um quadro mais recente por pessoa (id = identidade no LiveKit) ----
+
+static CAMS: Mutex<Option<HashMap<String, VideoFrameRgba>>> = Mutex::new(None);
+static CAM_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Guarda o quadro da câmera de `id` (reduzido a no máximo 480 de largura) e avisa a UI.
+pub fn store_cam(id: &str, buf: &mut I420Buffer, events: &Sender<VoiceEvent>) {
+    let (mut w, mut h) = (buf.width(), buf.height());
+    if w == 0 || h == 0 {
+        return;
+    }
+    let scaled;
+    let buf: &I420Buffer = if w > 480 {
+        let nw = 480u32;
+        let nh = ((h as u64 * nw as u64 / w as u64) as u32).max(2) & !1;
+        scaled = buf.scale(nw as i32, nh as i32);
+        (w, h) = (nw, nh);
+        &scaled
+    } else {
+        &*buf
+    };
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    let (sy, su, sv) = buf.strides();
+    let (y, u, v) = buf.data();
+    yuv_helper::i420_to_abgr(y, sy, u, su, v, sv, &mut data, w * 4, w as i32, h as i32);
+    if let Ok(mut m) = CAMS.lock() {
+        m.get_or_insert_with(HashMap::new).insert(id.to_string(), VideoFrameRgba { width: w, height: h, data });
+    }
+    if !CAM_PENDING.swap(true, Ordering::SeqCst) {
+        let _ = events.send(VoiceEvent::CamFrames);
+    }
+}
+
+/// Pega (e esvazia) os quadros novos de câmera.
+pub fn take_cam_frames() -> Vec<(String, VideoFrameRgba)> {
+    CAM_PENDING.store(false, Ordering::SeqCst);
+    CAMS.lock().ok().and_then(|mut m| m.as_mut().map(|m| m.drain().collect())).unwrap_or_default()
+}
+
+/// Esquece a câmera de `id` (desligou ou saiu).
+pub fn drop_cam(id: &str) {
+    if let Ok(mut m) = CAMS.lock() {
+        if let Some(m) = m.as_mut() {
+            m.remove(id);
+        }
+    }
+}
+
+pub fn clear_cams() {
+    if let Ok(mut m) = CAMS.lock() {
+        *m = None;
+    }
+}
+
+/// Lê a câmera de outra pessoa (no máximo ~20 quadros por segundo para a interface).
+pub fn spawn_cam_reader(id: String, track: RemoteVideoTrack, events: Sender<VoiceEvent>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut stream = NativeVideoStream::new(track.rtc_track());
+        let mut last = Instant::now() - Duration::from_secs(1);
+        while let Some(frame) = stream.next().await {
+            if last.elapsed() < Duration::from_millis(50) {
+                continue;
+            }
+            last = Instant::now();
+            let mut buf = frame.buffer.to_i420();
+            store_cam(&id, &mut buf, &events);
         }
     })
 }

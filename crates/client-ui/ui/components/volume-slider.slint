@@ -1,10 +1,10 @@
 import { Theme } from "../theme.slint";
 
-// Volume pessoal de 0 a 200 % (100 % no meio). Arrastar muda o valor; perto de 100 % "gruda".
+// Volume pessoal de 0 a 300 % (marca nos 100 %). Arrastar muda o valor; perto de 100 % "gruda".
 export component VolumeSlider inherits Rectangle {
     in-out property <int> value: 100;
-    // limite do controle: 200 para volume (com marca e "grude" nos 100 %), 100 para opacidade
-    in property <int> limit: 200;
+    // limite do controle: 300 para volume (com marca e "grude" nos 100 %), 100 para opacidade
+    in property <int> limit: 300;
     callback changed(int);
     height: (28px * Theme.ui-scale);
     property <length> pad: (8px * Theme.ui-scale);
@@ -22,8 +22,8 @@ export component VolumeSlider inherits Rectangle {
         }
     }
     // marca dos 100 %
-    if root.limit == 200 : Rectangle {
-        x: root.pad + root.track-w / 2 - (1px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+    if root.limit > 100 : Rectangle {
+        x: root.pad + root.track-w * 100 / root.limit - (1px * Theme.ui-scale); y: (parent.height - self.height) / 2;
         width: (2px * Theme.ui-scale); height: (10px * Theme.ui-scale);
         background: Theme.text-muted.with-alpha(0.6);
     }
@@ -45,7 +45,7 @@ export component VolumeSlider inherits Rectangle {
     ta := TouchArea {
         function set(x: length) {
             let raw = min(max(round((x - root.pad) / root.track-w * root.limit), 0), root.limit);
-            let v = (root.limit == 200 && raw > 94 && raw < 106) ? 100 : raw;
+            let v = (root.limit > 100 && raw > 94 && raw < 106) ? 100 : raw;
             if (v != root.value) { root.value = v; root.changed(v); }
         }
         pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { self.set(self.mouse-x); } }

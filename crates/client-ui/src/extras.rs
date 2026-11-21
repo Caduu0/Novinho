@@ -1,0 +1,1004 @@
+//! Recursos novos do app: foto/banner de perfil, atalhos globais, teste de microfone, menções com @
+//! e permissões de acesso a canais.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Mutex, OnceLock,
+    },
+    thread,
+    time::Duration,
+};
+
+use novinho_client_core::{
+    prefs::save_prefs,
+    view::{avatar_color, initials},
+};
+use novinho_client_voice::{keys, mic_test::MicTest as MicLoop, sound::Sound, VoiceCmd};
+use novinho_proto::{AccessRef, Id};
+use slint::{ComponentHandle, Model};
+
+use super::*;
+
+// ---------------------------------------------------------------- imagens (foto e banner)
+
+pub struct Decoded {
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    /// GIF animado: quadros (RGBA, mesmo tamanho) e quanto tempo cada um fica na tela (ms).
+    frames: Vec<Vec<u8>>,
+    delays: Vec<u32>,
+}
+
+/// ('a' foto | 'b' banner, id do usuário) -> imagem (`None` = a pessoa não tem).
+static CACHE: OnceLock<Mutex<HashMap<(char, Id), Option<Arc<Decoded>>>>> = OnceLock::new();
+static PENDING: OnceLock<Mutex<HashSet<(char, Id)>>> = OnceLock::new();
+
+fn cache() -> &'static Mutex<HashMap<(char, Id), Option<Arc<Decoded>>>> {
+    CACHE.get_or_init(Default::default)
+}
+fn pending() -> &'static Mutex<HashSet<(char, Id)>> {
+    PENDING.get_or_init(Default::default)
+}
+
+fn decode(bytes: &[u8]) -> Option<Decoded> {
+    if bytes.starts_with(b"GIF8") {
+        if let Some(d) = decode_gif(bytes) {
+            return Some(d);
+        }
+    }
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    Some(Decoded { w, h, rgba: img.into_raw(), frames: Vec::new(), delays: Vec::new() })
+}
+
+/// GIF: reduz os quadros (o banner é pequeno na tela) e limita a quantidade para poupar memória.
+fn decode_gif(bytes: &[u8]) -> Option<Decoded> {
+    use image::{codecs::gif::GifDecoder, imageops::FilterType, AnimationDecoder, DynamicImage, RgbaImage};
+    const MAX_FRAMES: usize = 48;
+    const TARGET_W: u32 = 400;
+    let dec = GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let all: Vec<image::Frame> = dec.into_frames().collect::<Result<_, _>>().ok()?;
+    if all.is_empty() {
+        return None;
+    }
+    // se tiver quadros demais, pula alguns somando o tempo deles ao quadro mantido
+    let step = all.len().div_ceil(MAX_FRAMES);
+    let mut frames = Vec::new();
+    let mut delays = Vec::new();
+    let (mut w, mut h) = (0, 0);
+    for chunk in all.chunks(step) {
+        let ms: u32 = chunk
+            .iter()
+            .map(|f| {
+                let (n, d) = f.delay().numer_denom_ms();
+                (n / d.max(1)).max(20)
+            })
+            .sum();
+        let buf: &RgbaImage = chunk[0].buffer();
+        let (bw, bh) = buf.dimensions();
+        let tw = bw.min(TARGET_W);
+        let th = ((bh as u64 * tw as u64) / bw.max(1) as u64).max(1) as u32;
+        let small = DynamicImage::ImageRgba8(buf.clone()).resize_exact(tw, th, FilterType::Triangle).to_rgba8();
+        (w, h) = small.dimensions();
+        frames.push(small.into_raw());
+        delays.push(ms);
+    }
+    Some(Decoded { w, h, rgba: frames[0].clone(), frames, delays })
+}
+
+thread_local! {
+    /// Imagens do Slint já montadas (só vivem na thread da interface): (kind, id) -> (ponteiro, imagem).
+    static IMGS: std::cell::RefCell<HashMap<(char, Id), (usize, slint::Image)>> = Default::default();
+}
+
+/// Foto (`'a'`) ou banner (`'b'`) de alguém, se já baixada. Só chamar na thread da interface.
+pub fn image_of(kind: char, id: Id) -> Option<slint::Image> {
+    let d = cache().lock().unwrap().get(&(kind, id)).cloned().flatten()?;
+    let ptr = Arc::as_ptr(&d) as usize;
+    IMGS.with(|m| {
+        let mut m = m.borrow_mut();
+        if let Some((p, img)) = m.get(&(kind, id)) {
+            if *p == ptr {
+                return Some(img.clone());
+            }
+        }
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(d.w, d.h);
+        buf.make_mut_bytes().copy_from_slice(&d.rgba);
+        let img = slint::Image::from_rgba8(buf);
+        m.insert((kind, id), (ptr, img.clone()));
+        Some(img)
+    })
+}
+
+/// (imagem, tem?) pronto para os campos `photo` / `has-photo`.
+pub fn photo_of(id: Id) -> (slint::Image, bool) {
+    match image_of('a', id) {
+        Some(i) => (i, true),
+        None => (slint::Image::default(), false),
+    }
+}
+
+thread_local! {
+    /// Quadros de banners animados já montados para o Slint: id -> (ponteiro, imagens).
+    static ANIM_IMGS: std::cell::RefCell<HashMap<Id, (usize, Vec<slint::Image>)>> = Default::default();
+    static ANIM_START: std::time::Instant = std::time::Instant::now();
+}
+
+/// Quadro atual do banner animado de alguém (`None` se o banner não é animado ou não existe).
+fn banner_frame(id: Id) -> Option<slint::Image> {
+    let d = cache().lock().unwrap().get(&('b', id)).cloned().flatten()?;
+    if d.frames.len() < 2 {
+        return None;
+    }
+    let ptr = Arc::as_ptr(&d) as usize;
+    let total: u32 = d.delays.iter().sum::<u32>().max(1);
+    let mut t = ANIM_START.with(|s| s.elapsed().as_millis() as u32) % total;
+    let mut idx = 0;
+    for (i, ms) in d.delays.iter().enumerate() {
+        if t < *ms {
+            idx = i;
+            break;
+        }
+        t -= *ms;
+    }
+    ANIM_IMGS.with(|m| {
+        let mut m = m.borrow_mut();
+        let entry = m.entry(id).or_insert_with(|| (0, Vec::new()));
+        if entry.0 != ptr || entry.1.len() != d.frames.len() {
+            entry.0 = ptr;
+            entry.1 = d
+                .frames
+                .iter()
+                .map(|f| {
+                    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(d.w, d.h);
+                    buf.make_mut_bytes().copy_from_slice(f);
+                    slint::Image::from_rgba8(buf)
+                })
+                .collect();
+        }
+        entry.1.get(idx).cloned()
+    })
+}
+
+/// Id de quem está no cartão de perfil aberto agora.
+static PROFILE_ID: Mutex<Id> = Mutex::new(0);
+
+/// Relógio dos GIFs: só mexe na tela enquanto o perfil ou as Configurações estão abertos.
+pub fn start_banner_animation(window: &MainWindow, ctx: &Ctx) {
+    let w = window.as_weak();
+    let c = ctx.clone();
+    let timer = Box::leak(Box::new(slint::Timer::default()));
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(70), move || {
+        let Some(w) = w.upgrade() else { return };
+        let p = w.global::<Profile>();
+        if p.get_open() && p.get_has_banner() {
+            if let Some(img) = banner_frame(*PROFILE_ID.lock().unwrap()) {
+                p.set_banner(img);
+            }
+        }
+        let s = w.global::<Settings>();
+        if s.get_open() && s.get_has_banner() {
+            if let Some(img) = banner_frame(c.my_id()) {
+                s.set_banner(img);
+            }
+        }
+    });
+}
+
+/// Descarta as imagens de alguém (mudou a foto/banner).
+pub fn forget(id: Id) {
+    let mut c = cache().lock().unwrap();
+    c.remove(&('a', id));
+    c.remove(&('b', id));
+}
+
+fn fetch_into_cache(api: &Api, kind: char, id: Id) {
+    let what = if kind == 'a' { "avatar" } else { "banner" };
+    let img = api.fetch_image(what, id).ok().map(|o| o.and_then(|b| decode(&b).map(Arc::new)));
+    // erro de rede: não grava (tenta de novo depois); "não tem": grava `None`
+    if let Some(img) = img {
+        cache().lock().unwrap().insert((kind, id), img);
+    }
+}
+
+/// Redimensiona e codifica a imagem escolhida: foto quadrada 256x256, banner 680x272.
+fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
+    use image::{imageops::FilterType, DynamicImage, ImageFormat};
+    // GIF animado: vai como está (só no banner e só com a permissão)
+    if let Ok(raw) = std::fs::read(path) {
+        if raw.starts_with(b"GIF8") {
+            if avatar {
+                return Err("A foto não pode ser GIF (use PNG ou JPEG).".into());
+            }
+            if !can_gif {
+                return Err("Você não tem a permissão \"Banner animado\". Peça a um admin.".into());
+            }
+            if raw.len() > 1900 * 1024 {
+                return Err("GIF grande demais: o máximo é 1,8 MB.".into());
+            }
+            return Ok(raw);
+        }
+    }
+    let img = image::open(path).map_err(|_| "Não consegui abrir essa imagem (use PNG ou JPEG).".to_string())?;
+    let (w, h) = (img.width(), img.height());
+    let (tw, th) = if avatar { (256u32, 256u32) } else { (680, 272) };
+    // corta do centro na proporção do destino
+    let (cw, ch) = if (w as u64) * (th as u64) > (h as u64) * (tw as u64) {
+        (((h as u64) * (tw as u64) / th as u64) as u32, h)
+    } else {
+        (w, ((w as u64) * (th as u64) / tw as u64) as u32)
+    };
+    let (cw, ch) = (cw.max(1), ch.max(1));
+    // (zoom, centro x, centro y) escolhidos na tela de ajuste; sem isso, corta do centro
+    let (zoom, ccx, ccy) = crop.map(|(z, x, y)| (z.clamp(1.0, 8.0), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))).unwrap_or((1.0, 0.5, 0.5));
+    let (rw, rh) = (((cw as f32 / zoom) as u32).clamp(1, cw), ((ch as f32 / zoom) as u32).clamp(1, ch));
+    let x0 = ((ccx * w as f32 - rw as f32 / 2.0).max(0.0) as u32).min(w - rw);
+    let y0 = ((ccy * h as f32 - rh as f32 / 2.0).max(0.0) as u32).min(h - rh);
+    let img = img.crop_imm(x0, y0, rw, rh).resize_exact(tw, th, FilterType::Lanczos3);
+    let jpeg = |img: &DynamicImage, q: u8| -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, q)
+            .encode_image(&DynamicImage::ImageRgb8(img.to_rgb8()))
+            .map_err(|e| e.to_string())?;
+        Ok(out)
+    };
+    if avatar {
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+        let png = png.into_inner();
+        if png.len() <= 480 * 1024 {
+            return Ok(png);
+        }
+        return jpeg(&img, 88);
+    }
+    jpeg(&img, 85)
+}
+
+/// Imagem escolhida e ainda não enviada (caminho, "avatar" | "banner").
+static CROP_SRC: OnceLock<Mutex<Option<(std::path::PathBuf, String)>>> = OnceLock::new();
+fn crop_src() -> &'static Mutex<Option<(std::path::PathBuf, String)>> {
+    CROP_SRC.get_or_init(Default::default)
+}
+
+fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
+    let Some(api) = c.api() else { return };
+    match api.set_image(what, Some(bytes)) {
+        Ok(()) => {
+            c.toast(true, if what == "avatar" { "Foto atualizada." } else { "Banner atualizado." });
+            c.profile_changed(c.my_id());
+        }
+        Err(e) => c.toast(false, e),
+    }
+}
+
+/// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
+fn pick_file() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW};
+    let mut buf = [0u16; 1024];
+    let filter: Vec<u16> = "Imagens (PNG, JPG)\0*.png;*.jpg;*.jpeg\0Todos os arquivos\0*.*\0\0".encode_utf16().collect();
+    let title: Vec<u16> = "Escolha uma imagem\0".encode_utf16().collect();
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return None;
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(std::ffi::OsString::from_wide(&buf[..len]).into())
+}
+
+impl Ctx {
+    fn my_id(&self) -> Id {
+        self.st.lock().unwrap().user.as_ref().map(|u| u.id).unwrap_or(0)
+    }
+
+    /// Baixa (em segundo plano) a foto de quem ainda não temos e redesenha as listas quando chegar.
+    pub fn want_avatars(&self) {
+        let ids: Vec<Id> = {
+            let s = self.st.lock().unwrap();
+            let mut ids: Vec<Id> = s.members.iter().map(|m| m.user.id).collect();
+            if let Some(u) = &s.user {
+                ids.push(u.id);
+            }
+            ids
+        };
+        let todo: Vec<Id> = {
+            let c = cache().lock().unwrap();
+            let mut p = pending().lock().unwrap();
+            ids.into_iter().filter(|id| !c.contains_key(&('a', *id)) && p.insert(('a', *id))).collect()
+        };
+        if todo.is_empty() {
+            return;
+        }
+        let Some(api) = self.api() else { return };
+        let me = self.clone();
+        thread::spawn(move || {
+            for id in &todo {
+                fetch_into_cache(&api, 'a', *id);
+                pending().lock().unwrap().remove(&('a', *id));
+            }
+            me.repaint_people();
+        });
+    }
+
+    /// Redesenha tudo o que mostra foto de gente.
+    pub fn repaint_people(&self) {
+        self.push_members();
+        self.push_channels();
+        self.push_messages();
+        self.push_my_images();
+    }
+
+    /// Minha descrição nas Configurações.
+    pub fn load_my_bio(&self) {
+        let Some(api) = self.api() else { return };
+        let bio = api.get_bio(self.my_id()).unwrap_or_default();
+        let _ = self.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_bio(bio.into()));
+    }
+
+    /// Minha foto (rodapé) e minha foto e banner nas Configurações.
+    pub fn push_my_images(&self) {
+        let id = self.my_id();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let a = image_of('a', id);
+            let b = image_of('b', id);
+            w.set_my_has_photo(a.is_some());
+            w.set_my_photo(a.clone().unwrap_or_default());
+            let s = w.global::<Settings>();
+            s.set_has_photo(a.is_some());
+            s.set_photo(a.unwrap_or_default());
+            s.set_has_banner(b.is_some());
+            s.set_banner(b.unwrap_or_default());
+        });
+    }
+
+    /// Alguém trocou foto/banner: esquece o que tinha e baixa de novo.
+    pub fn profile_changed(&self, id: Id) {
+        forget(id);
+        let me = self.clone();
+        let mine = id == self.my_id();
+        thread::spawn(move || {
+            let Some(api) = me.api() else { return };
+            fetch_into_cache(&api, 'a', id);
+            if mine {
+                fetch_into_cache(&api, 'b', id);
+            }
+            if *PROFILE_ID.lock().unwrap() == id {
+                let bio = api.get_bio(id).unwrap_or_default();
+                let _ = me.ui.upgrade_in_event_loop(move |w| {
+                    let p = w.global::<Profile>();
+                    if p.get_open() {
+                        p.set_bio(bio.into());
+                    }
+                });
+            }
+            me.repaint_people();
+        });
+    }
+}
+
+pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
+    // Cartão de perfil: carrega a foto e o banner de quem foi aberto.
+    {
+        let c = ctx.clone();
+        window.global::<Profile>().on_opened(move |username| {
+            let Some(id) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| m.user.id) else { return };
+            *PROFILE_ID.lock().unwrap() = id;
+            if let Some(w) = c.ui.upgrade() {
+                let p = w.global::<Profile>();
+                if let Some(i) = image_of('a', id) {
+                    p.set_photo(i);
+                    p.set_has_photo(true);
+                }
+                if let Some(i) = image_of('b', id) {
+                    p.set_banner(i);
+                    p.set_has_banner(true);
+                }
+            }
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                if !cache().lock().unwrap().contains_key(&('b', id)) {
+                    fetch_into_cache(&api, 'b', id);
+                }
+                let bio = api.get_bio(id).unwrap_or_default();
+                let bio_name = username.clone();
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let p = w.global::<Profile>();
+                    if p.get_open() && p.get_username().as_str() == bio_name.as_str() {
+                        p.set_bio(bio.into());
+                    }
+                });
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let p = w.global::<Profile>();
+                    if p.get_open() && p.get_username().as_str() == username.as_str() {
+                        let b = image_of('b', id);
+                        p.set_has_banner(b.is_some());
+                        p.set_banner(b.unwrap_or_default());
+                    }
+                });
+            });
+        });
+    }
+    // Configurações: salvar a descrição do perfil.
+    {
+        let c = ctx.clone();
+        window.global::<Settings>().on_save_bio(move |text| {
+            let text = text.trim().to_string();
+            if text.chars().count() > 190 {
+                c.toast(false, "A descrição pode ter no máximo 190 caracteres.");
+                return;
+            }
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.set_bio(&text) {
+                    Ok(()) => c.toast(true, "Descrição atualizada."),
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+    // Configurações: escolher (com tela de zoom/corte), aplicar e remover foto/banner.
+    {
+        let c = ctx.clone();
+        window.global::<Settings>().on_pick_image(move |what| {
+            let what = what.to_string();
+            let c = c.clone();
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
+            thread::spawn(move || {
+                let done = |c: &Ctx| {
+                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
+                };
+                let Some(path) = pick_file() else { return done(&c) };
+                let avatar = what == "avatar";
+                let is_gif = std::fs::read(&path).map(|r| r.starts_with(b"GIF8")).unwrap_or(false);
+                if is_gif {
+                    // GIF animado vai como está, sem tela de corte
+                    let can_gif = c.st.lock().unwrap().perms.contains("animated_banner");
+                    match prepare(&path, avatar, can_gif, None) {
+                        Ok(bytes) => upload_image(&c, &what, &bytes),
+                        Err(e) => c.toast(false, e),
+                    }
+                    return done(&c);
+                }
+                let Ok(img) = image::open(&path) else {
+                    c.toast(false, "Não consegui abrir essa imagem (use PNG ou JPEG).");
+                    return done(&c);
+                };
+                let img = if img.width() > 1100 || img.height() > 1100 { img.thumbnail(1100, 1100) } else { img };
+                let rgba = img.to_rgba8();
+                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                *crop_src().lock().unwrap() = Some((path, what.clone()));
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let s = w.global::<Settings>();
+                    s.set_crop_img(slint::Image::from_rgba8(buf));
+                    s.set_crop_what(what.into());
+                    s.set_crop_open(true);
+                    s.set_busy(false);
+                });
+            });
+        });
+        let c = ctx.clone();
+        window.global::<Settings>().on_crop_apply(move |zoom, cx, cy| {
+            let Some((path, what)) = crop_src().lock().unwrap().take() else { return };
+            let c = c.clone();
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
+            thread::spawn(move || {
+                match prepare(&path, what == "avatar", false, Some((zoom, cx, cy))) {
+                    Ok(bytes) => upload_image(&c, &what, &bytes),
+                    Err(e) => c.toast(false, e),
+                }
+                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
+            });
+        });
+        let c = ctx.clone();
+        window.global::<Settings>().on_remove_image(move |what| {
+            let what = what.to_string();
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.set_image(&what, None) {
+                    Ok(()) => {
+                        c.toast(true, if what == "avatar" { "Foto removida." } else { "Banner removido." });
+                        c.profile_changed(c.my_id());
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+}
+
+// ---------------------------------------------------------------- menções com @
+
+fn is_name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '.' || c == '-'
+}
+
+/// O texto cita `@username` (com limite de palavra, sem diferenciar maiúsculas)?
+pub fn mentions(text: &str, username: &str) -> bool {
+    let lower = text.to_lowercase();
+    let want = format!("@{}", username.to_lowercase());
+    let mut from = 0;
+    while let Some(i) = lower[from..].find(&want) {
+        let start = from + i;
+        let end = start + want.len();
+        let before_ok = lower[..start].chars().next_back().is_none_or(|c| !is_name_char(c));
+        let after_ok = lower[end..].chars().next().is_none_or(|c| !is_name_char(c));
+        if before_ok && after_ok {
+            return true;
+        }
+        from = start + 1;
+        while !lower.is_char_boundary(from) {
+            from += 1;
+        }
+    }
+    false
+}
+
+/// Palavra `@fulano` sendo digitada no fim do texto: devolve (posição do @, o que vem depois).
+fn open_mention(text: &str) -> Option<(usize, String)> {
+    let at = text.rfind('@')?;
+    let before_ok = text[..at].chars().next_back().is_none_or(|c| c.is_whitespace());
+    let rest = &text[at + 1..];
+    if before_ok && rest.chars().all(is_name_char) {
+        Some((at, rest.to_lowercase()))
+    } else {
+        None
+    }
+}
+
+pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<Compose>().on_text_changed(move |text| {
+        let q = open_mention(text.as_str()).map(|(_, q)| q);
+        let found: Vec<(String, String, Id)> = match q {
+            None => Vec::new(),
+            Some(q) => {
+                let s = c.st.lock().unwrap();
+                let mut v: Vec<&MemberInfo> = s
+                    .members
+                    .iter()
+                    .filter(|m| m.user.username.to_lowercase().starts_with(&q) || m.user.display_name.to_lowercase().starts_with(&q) || (q.len() > 1 && m.user.username.to_lowercase().contains(&q)))
+                    .collect();
+                v.sort_by_key(|m| (!m.user.username.to_lowercase().starts_with(&q), !m.online));
+                v.into_iter().take(6).map(|m| (m.user.username.clone(), m.user.display_name.clone(), m.user.id)).collect()
+            }
+        };
+        let Some(w) = c.ui.upgrade() else { return };
+        let opts: Vec<MentionOpt> = found
+            .into_iter()
+            .map(|(username, name, id)| {
+                let (photo, has_photo) = photo_of(id);
+                MentionOpt { username: username.into(), initials: initials(&name).into(), name: name.into(), tint: rgb(avatar_color(id)), photo, has_photo }
+            })
+            .collect();
+        w.global::<Compose>().set_suggestions(model(opts));
+    });
+    window.global::<Compose>().on_pick(|text, username| {
+        let t = text.as_str();
+        match open_mention(t) {
+            Some((at, _)) => format!("{}@{} ", &t[..at], username).into(),
+            None => text,
+        }
+    });
+}
+
+// ---------------------------------------------------------------- teste de microfone
+
+static MIC_LOOP: Mutex<Option<MicLoop>> = Mutex::new(None);
+static MIC_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Para o teste (se estiver rodando) e devolve a call ao normal.
+pub fn stop_mic_test(c: &Ctx) {
+    MIC_GEN.fetch_add(1, Ordering::SeqCst);
+    if let Some(t) = MIC_LOOP.lock().unwrap().take() {
+        t.stop();
+        c.voice_send(VoiceCmd::SetMicTest(false));
+    }
+    let _ = c.ui.upgrade_in_event_loop(|w| {
+        let m = w.global::<MicTest>();
+        m.set_active(false);
+        m.set_level(0);
+    });
+}
+
+pub fn wire_mic_test(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<MicTest>().on_toggle(move || {
+        if MIC_LOOP.lock().unwrap().is_some() {
+            stop_mic_test(&c);
+            return;
+        }
+        let (mic, speaker) = {
+            let p = c.prefs.lock().unwrap();
+            (p.mic.clone(), p.speaker.clone())
+        };
+        let c = c.clone();
+        thread::spawn(move || match MicLoop::start(&mic, &speaker) {
+            Ok(t) => {
+                *MIC_LOOP.lock().unwrap() = Some(t);
+                // ninguém na call me ouve e eu não ouço a call enquanto testo
+                c.voice_send(VoiceCmd::SetMicTest(true));
+                let gen = MIC_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<MicTest>().set_active(true));
+                while MIC_GEN.load(Ordering::SeqCst) == gen {
+                    let level = MIC_LOOP.lock().unwrap().as_ref().map(|t| t.level()).unwrap_or(0) as i32;
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<MicTest>().set_level(level));
+                    thread::sleep(Duration::from_millis(70));
+                }
+            }
+            Err(e) => c.toast(false, format!("Teste de microfone: {e}")),
+        });
+    });
+}
+
+// ---------------------------------------------------------------- atalhos globais
+
+/// Enquanto o usuário escolhe uma tecla nova, os atalhos ficam parados.
+static CAPTURING: AtomicBool = AtomicBool::new(false);
+
+fn hotkey_name(vk: i32) -> String {
+    if vk == 0 { "Nenhum".into() } else { keys::vk_name(vk) }
+}
+
+pub fn init_hotkey_names(window: &MainWindow, p: &novinho_client_core::prefs::Prefs) {
+    let s = window.global::<Settings>();
+    s.set_ptt_key_name(hotkey_name(p.ptt_vk).into());
+    s.set_key_mic_name(hotkey_name(p.key_mic).into());
+    s.set_key_deaf_name(hotkey_name(p.key_deaf).into());
+    s.set_key_overlay_name(hotkey_name(p.key_overlay).into());
+}
+
+pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
+    let s = window.global::<Settings>();
+    {
+        let c = ctx.clone();
+        s.on_capture_hotkey(move |which| {
+            let c = c.clone();
+            CAPTURING.store(true, Ordering::SeqCst);
+            let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_hk_capturing(which));
+            thread::spawn(move || {
+                if let Some(vk) = keys::wait_for_key(Duration::from_secs(8)) {
+                    set_hotkey(&c, which, vk);
+                }
+                CAPTURING.store(false, Ordering::SeqCst);
+                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_hk_capturing(0));
+            });
+        });
+        let c = ctx.clone();
+        s.on_clear_hotkey(move |which| set_hotkey(&c, which, 0));
+    }
+    // vigia as teclas (só acorda rápido se houver algum atalho definido)
+    let c = ctx.clone();
+    thread::spawn(move || {
+        let mut down = [false; 3];
+        loop {
+            let (keys_now, any) = {
+                let p = c.prefs.lock().unwrap();
+                ([p.key_mic, p.key_deaf, p.key_overlay], p.key_mic != 0 || p.key_deaf != 0 || p.key_overlay != 0)
+            };
+            thread::sleep(Duration::from_millis(if any { 25 } else { 300 }));
+            if CAPTURING.load(Ordering::SeqCst) {
+                continue;
+            }
+            for (i, vk) in keys_now.iter().enumerate() {
+                let d = *vk != 0 && keys::key_down(*vk);
+                if d && !down[i] {
+                    match i {
+                        0 => {
+                            let _ = c.ui.upgrade_in_event_loop(|w| w.invoke_toggle_mic());
+                        }
+                        1 => {
+                            let _ = c.ui.upgrade_in_event_loop(|w| w.invoke_toggle_deaf());
+                        }
+                        _ => toggle_overlay(&c),
+                    }
+                }
+                down[i] = d;
+            }
+        }
+    });
+}
+
+fn set_hotkey(c: &Ctx, which: i32, vk: i32) {
+    {
+        let mut p = c.prefs.lock().unwrap();
+        match which {
+            1 => p.ptt_vk = vk,
+            2 => p.key_mic = vk,
+            3 => p.key_deaf = vk,
+            _ => p.key_overlay = vk,
+        }
+        save_prefs(&p);
+    }
+    if which == 1 {
+        c.voice_send(novinho_client_voice::VoiceCmd::SetPttKey(vk));
+    }
+    let name = hotkey_name(vk);
+    let _ = c.ui.upgrade_in_event_loop(move |w| {
+        let s = w.global::<Settings>();
+        match which {
+            1 => s.set_ptt_key_name(name.into()),
+            2 => s.set_key_mic_name(name.into()),
+            3 => s.set_key_deaf_name(name.into()),
+            _ => s.set_key_overlay_name(name.into()),
+        }
+    });
+}
+
+fn toggle_overlay(c: &Ctx) {
+    let on = {
+        let mut p = c.prefs.lock().unwrap();
+        p.overlay = !p.overlay;
+        save_prefs(&p);
+        p.overlay
+    };
+    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_overlay_on(on));
+    c.push_channels();
+    c.toast(true, if on { "Overlay ligado." } else { "Overlay desligado." });
+}
+
+// ---------------------------------------------------------------- sons
+
+/// Sons desligados pelo usuário (mesmos bits de `Prefs::sounds_off`).
+static SOUNDS_OFF: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn sound_bit(s: Sound) -> u8 {
+    match s {
+        Sound::Join | Sound::Leave => 1,
+        Sound::PeerJoin | Sound::PeerLeave => 2,
+        Sound::MicMute | Sound::MicUnmute => 4,
+        Sound::DeafMute | Sound::DeafUnmute => 8,
+        Sound::WatchStart | Sound::WatchStop => 16,
+    }
+}
+
+/// Avisos sonoros: respeita o que o usuário desligou em Configurações > Sons.
+pub fn play(s: Sound) {
+    if SOUNDS_OFF.load(Ordering::Relaxed) & sound_bit(s) == 0 {
+        novinho_client_voice::sound::play(s);
+    }
+}
+
+pub fn init_sounds(window: &MainWindow, ctx: &Ctx) {
+    let off = ctx.prefs.lock().unwrap().sounds_off;
+    SOUNDS_OFF.store(off, Ordering::Relaxed);
+    let st = window.global::<Settings>();
+    st.set_snd_self(off & 1 == 0);
+    st.set_snd_peer(off & 2 == 0);
+    st.set_snd_mic(off & 4 == 0);
+    st.set_snd_deaf(off & 8 == 0);
+    st.set_snd_watch(off & 16 == 0);
+    let c = ctx.clone();
+    let w = window.as_weak();
+    st.on_sounds_changed(move || {
+        let Some(w) = w.upgrade() else { return };
+        let s = w.global::<Settings>();
+        let mut off = 0u8;
+        for (on, bit) in [(s.get_snd_self(), 1u8), (s.get_snd_peer(), 2), (s.get_snd_mic(), 4), (s.get_snd_deaf(), 8), (s.get_snd_watch(), 16)] {
+            if !on {
+                off |= bit;
+            }
+        }
+        SOUNDS_OFF.store(off, Ordering::Relaxed);
+        let mut p = c.prefs.lock().unwrap();
+        p.sounds_off = off;
+        save_prefs(&p);
+    });
+}
+
+// ---------------------------------------------------------------- acesso a canais e categorias
+
+#[derive(Default)]
+struct AccessState {
+    kind: String,
+    target: Id,
+    selected: HashSet<(String, Id)>,
+    roles: Vec<(Id, String, slint::Color)>,
+    users: Vec<(Id, String)>,
+    search: String,
+}
+
+static ACCESS: Mutex<Option<AccessState>> = Mutex::new(None);
+
+fn access_rows(a: &AccessState) -> (Vec<AccessRow>, Vec<AccessRow>) {
+    let q = a.search.to_lowercase();
+    let roles = a
+        .roles
+        .iter()
+        .map(|(id, name, tint)| AccessRow { kind: "role".into(), id: id.to_string().into(), name: name.clone().into(), tint: *tint, on: a.selected.contains(&("role".to_string(), *id)) })
+        .collect();
+    let users = a
+        .users
+        .iter()
+        .filter(|(_, n)| q.is_empty() || n.to_lowercase().contains(&q))
+        .map(|(id, name)| AccessRow { kind: "user".into(), id: id.to_string().into(), name: name.clone().into(), tint: rgb(avatar_color(*id)), on: a.selected.contains(&("user".to_string(), *id)) })
+        .collect();
+    (roles, users)
+}
+
+fn push_access(c: &Ctx) {
+    let (roles, users) = {
+        let g = ACCESS.lock().unwrap();
+        match g.as_ref() {
+            Some(a) => access_rows(a),
+            None => return,
+        }
+    };
+    let _ = c.ui.upgrade_in_event_loop(move |w| {
+        let a = w.global::<Access>();
+        a.set_roles(model(roles));
+        a.set_users(model(users));
+    });
+}
+
+pub fn wire_access(window: &MainWindow, ctx: &Ctx) {
+    let a = window.global::<Access>();
+    {
+        let c = ctx.clone();
+        a.on_open_for(move |kind, target, title| {
+            let (kind, Ok(target)) = (kind.to_string(), target.parse::<Id>()) else { return };
+            let title = title.to_string();
+            let c = c.clone();
+            let _ = c.ui.upgrade_in_event_loop(move |w| {
+                let a = w.global::<Access>();
+                a.set_title(title.into());
+                a.set_msg("".into());
+                a.set_search("".into());
+                a.set_roles(model(Vec::new()));
+                a.set_users(model(Vec::new()));
+                a.set_open(true);
+            });
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                let selected = match api.get_access(&kind, target) {
+                    Ok(v) => v.into_iter().map(|r| (r.kind, r.id)).collect::<HashSet<_>>(),
+                    Err(e) => {
+                        let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Access>().set_msg(e.into()));
+                        return;
+                    }
+                };
+                let mut roles: Vec<(Id, String, slint::Color)> = api
+                    .base_roles()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|r| (r.id, r.name, parse_hex(&r.color).unwrap_or(rgb(0x94a3b8))))
+                    .collect();
+                roles.sort_by_key(|r| r.0);
+                for r in api.list_roles().unwrap_or_default().into_iter().filter(|r| r.base.is_empty()) {
+                    roles.push((r.id, r.name, parse_hex(&r.color).unwrap_or(rgb(0x5865f2))));
+                }
+                let users: Vec<(Id, String)> =
+                    c.st.lock().unwrap().members.iter().map(|m| (m.user.id, m.user.display_name.clone())).collect();
+                *ACCESS.lock().unwrap() = Some(AccessState { kind, target, selected, roles, users, search: String::new() });
+                push_access(&c);
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_toggled(move |kind, id, on| {
+            let Ok(id) = id.parse::<Id>() else { return };
+            if let Some(st) = ACCESS.lock().unwrap().as_mut() {
+                let key = (kind.to_string(), id);
+                if on {
+                    st.selected.insert(key);
+                } else {
+                    st.selected.remove(&key);
+                }
+            }
+            let _ = &c;
+        });
+        let c = ctx.clone();
+        a.on_search_changed(move |q| {
+            if let Some(st) = ACCESS.lock().unwrap().as_mut() {
+                st.search = q.to_string();
+            }
+            push_access(&c);
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_save(move || {
+            let (kind, target, subjects) = {
+                let g = ACCESS.lock().unwrap();
+                let Some(st) = g.as_ref() else { return };
+                let mut s: Vec<AccessRef> = st.selected.iter().map(|(k, i)| AccessRef { kind: k.clone(), id: *i }).collect();
+                s.sort_by_key(|r| (r.kind.clone(), r.id));
+                (st.kind.clone(), st.target, s)
+            };
+            let restricted = !subjects.is_empty();
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.set_access(&kind, target, subjects) {
+                    Ok(()) => {
+                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Access>().set_open(false));
+                        c.toast(true, if restricted { "Acesso atualizado: agora só quem você marcou entra." } else { "Acesso liberado para todo mundo." });
+                    }
+                    Err(e) => {
+                        let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Access>().set_msg(e.into()));
+                    }
+                }
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mention_detection() {
+        assert!(mentions("oi @caduu tudo bem?", "caduu"));
+        assert!(mentions("@Caduu!", "caduu"));
+        assert!(!mentions("email@caduu.com", "caduu"));
+        assert!(!mentions("oi @caduuzinho", "caduu"));
+        assert!(mentions("@x @caduu", "caduu"));
+        assert!(!mentions("sem mencao", "caduu"));
+    }
+
+    #[test]
+    fn open_mention_only_at_the_end() {
+        assert_eq!(open_mention("oi @ca"), Some((3, "ca".into())));
+        assert_eq!(open_mention("@"), Some((0, String::new())));
+        assert_eq!(open_mention("oi @ca tudo"), None);
+        assert_eq!(open_mention("a@b"), None);
+        assert_eq!(open_mention("sem"), None);
+    }
+}
+
+// ---------------------------------------------------------------- câmeras
+
+thread_local! {
+    /// Último quadro de câmera de cada pessoa (pelo nome de exibição). Só na thread da interface.
+    static CAM_IMGS: std::cell::RefCell<HashMap<String, slint::Image>> = Default::default();
+}
+
+/// Quadro da câmera de quem tem esse nome de exibição (só na thread da interface).
+pub fn cam_of(name: &str) -> Option<slint::Image> {
+    CAM_IMGS.with(|m| m.borrow().get(name).cloned())
+}
+
+impl Ctx {
+    /// Chegaram quadros novos de câmera (ou alguém desligou): atualiza os quadrados da call.
+    pub fn apply_cam_frames(&self) {
+        let frames = novinho_client_voice::viewer::take_cam_frames();
+        let (names, on): (HashMap<String, String>, HashSet<String>) = {
+            let s = self.st.lock().unwrap();
+            (s.peer_ids.iter().map(|(n, id)| (id.clone(), n.clone())).collect(), s.cams.clone())
+        };
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            CAM_IMGS.with(|m| {
+                let mut m = m.borrow_mut();
+                for (id, f) in frames {
+                    let Some(name) = names.get(&id) else { continue };
+                    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(f.width, f.height);
+                    buf.make_mut_bytes().copy_from_slice(&f.data);
+                    m.insert(name.clone(), slint::Image::from_rgba8(buf));
+                }
+                m.retain(|n, _| on.contains(n));
+            });
+            let users = w.global::<Call>().get_users();
+            for i in 0..users.row_count() {
+                if let Some(mut row) = users.row_data(i) {
+                    let cam = cam_of(row.name.as_str());
+                    row.has_cam = cam.is_some();
+                    row.cam = cam.unwrap_or_default();
+                    users.set_row_data(i, row);
+                }
+            }
+        });
+    }
+}

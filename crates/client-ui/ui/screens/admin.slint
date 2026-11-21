@@ -396,12 +396,22 @@ export component AdminPanel inherits Rectangle {
                     Cell { head: true; text: "ALVO"; width: (170px * Theme.ui-scale); }
                     Cell { head: true; text: "DETALHE"; horizontal-stretch: 1; }
                 }
-                for l in Admin.logs : DataRow {
-                    Cell { text: l.time; muted: true; width: (100px * Theme.ui-scale); }
-                    Cell { text: l.actor; width: (120px * Theme.ui-scale); }
-                    Cell { text: l.action; width: (110px * Theme.ui-scale); }
-                    Cell { text: l.target; width: (170px * Theme.ui-scale); }
-                    Cell { text: l.detail; muted: true; horizontal-stretch: 1; }
+                // a linha cresce para mostrar a mensagem inteira (antes/depois de edições, texto apagado)
+                for l in Admin.logs : Rectangle {
+                    height: max(Theme.table-row-h, lrow.preferred-height + (14px * Theme.ui-scale));
+                    Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-secondary; }
+                    lrow := HorizontalLayout {
+                        y: (7px * Theme.ui-scale);
+                        padding-left: (12px * Theme.ui-scale);
+                        padding-right: (12px * Theme.ui-scale);
+                        spacing: (12px * Theme.ui-scale);
+                        alignment: start;
+                        Cell { text: l.time; muted: true; width: (100px * Theme.ui-scale); vertical-alignment: top; }
+                        Cell { text: l.actor; width: (120px * Theme.ui-scale); vertical-alignment: top; }
+                        Cell { text: l.action; width: (110px * Theme.ui-scale); vertical-alignment: top; }
+                        Cell { text: l.target; width: (170px * Theme.ui-scale); vertical-alignment: top; }
+                        Cell { text: l.detail; muted: true; horizontal-stretch: 1; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                    }
                 }
                 if Admin.logs.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nada registrado."; muted: true; }
                 if Admin.more-logs : Rectangle {

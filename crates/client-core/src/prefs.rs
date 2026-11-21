@@ -29,6 +29,22 @@ pub struct Prefs {
     /// Nome da saída (fone/caixa) escolhida ("" = padrão do Windows).
     #[serde(default)]
     pub speaker: String,
+    /// Atalhos globais (código virtual de tecla; 0 = sem atalho): mutar o microfone, o fone e o overlay.
+    #[serde(default)]
+    pub key_mic: i32,
+    #[serde(default)]
+    pub key_deaf: i32,
+    #[serde(default)]
+    pub key_overlay: i32,
+    /// Volume do meu microfone em % (0 a 200).
+    #[serde(default = "mic_default")]
+    pub mic_volume: u32,
+    /// Volume geral de tudo que eu ouço em % (0 a 300; padrão 70).
+    #[serde(default = "speaker_default")]
+    pub speaker_volume: u32,
+    /// Sons desligados (bits: 1 você entra/sai, 2 outra pessoa entra/sai, 4 mic, 8 fone, 16 assistindo). 0 = tudo ligado.
+    #[serde(default)]
+    pub sounds_off: u8,
     /// Overlay da call por cima dos jogos.
     #[serde(default = "yes")]
     pub overlay: bool,
@@ -38,14 +54,14 @@ pub struct Prefs {
     /// Opacidade do overlay em % (0 a 100).
     #[serde(default = "full")]
     pub overlay_opacity: u8,
-    /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 200; ausente = 100).
+    /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 300; ausente = 100).
     #[serde(default)]
     pub volumes: std::collections::HashMap<String, u32>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default() }
     }
 }
 
@@ -54,6 +70,14 @@ impl Prefs {
     pub fn parse(s: &str) -> Prefs {
         serde_json::from_str(s.trim_start_matches('\u{feff}')).unwrap_or_default()
     }
+}
+
+fn mic_default() -> u32 {
+    100
+}
+
+fn speaker_default() -> u32 {
+    70
 }
 
 fn path() -> Option<PathBuf> {

@@ -24,6 +24,8 @@ export global Perms {
     in property <bool> roles: false;
     in property <bool> logs: false;
     in property <bool> move-members: false;
+    // apagar mensagens de qualquer pessoa
+    in property <bool> messages: false;
     // algum item do menu de usuário está disponível
     out property <bool> any-user-action: edit-users || disable-users || delete-users || roles;
 }
@@ -48,6 +50,9 @@ export global Drag {
 export global Profile {
     in-out property <bool> open: false;
     in-out property <bool> me: false;
+    // o Rust carrega foto e banner de quem foi aberto
+    callback opened(string);
+    in-out property <string> bio;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
     in-out property <string> username;
@@ -56,6 +61,10 @@ export global Profile {
     in-out property <color> tint;
     in-out property <bool> online: false;
     in-out property <string> role;
+    in-out property <image> photo;
+    in-out property <bool> has-photo: false;
+    in-out property <image> banner;
+    in-out property <bool> has-banner: false;
 }
 
 export struct ToastItem { id: int, text: string, ok: bool }
@@ -86,6 +95,10 @@ export global Menus {
     in property <bool> can-edit: false;
     in property <bool> can-disable: false;
     in property <bool> can-delete: false;
+    // menu da mensagem (clique direito): texto, se é minha, se posso apagar
+    in-out property <string> msg-text;
+    in-out property <bool> msg-mine: false;
+    in-out property <bool> msg-del: false;
     in property <bool> can-roles: false;
     in property <bool> target-disabled: false;
     in property <string> target-email;
@@ -197,6 +210,17 @@ export global Settings {
     in-out property <string> speaker;
     callback refresh-devices();
     callback pick-device(int, string);
+    // sons da call: cada grupo vem ligado (só vale para este usuário, neste PC)
+    in-out property <bool> snd-self: true;
+    in-out property <bool> snd-peer: true;
+    in-out property <bool> snd-mic: true;
+    in-out property <bool> snd-deaf: true;
+    in-out property <bool> snd-watch: true;
+    callback sounds-changed();
+    // volume do microfone (0 a 200) e volume geral de saída (0 a 300)
+    in-out property <int> mic-volume: 100;
+    in-out property <int> speaker-volume: 70;
+    callback audio-volume-changed(int, int);
     in-out property <bool> open: false;
     // 0 conta, 1 voz e video, 2 aparencia, 3 notificacoes, 4 administracao
     in-out property <int> page: 0;
@@ -211,6 +235,27 @@ export global Settings {
     in property <color> tint;
     in property <string> role-label;
     in property <bool> is-staff: false;
+    // foto e banner da minha conta
+    in property <image> photo;
+    in property <bool> has-photo: false;
+    in property <image> banner;
+    in property <bool> has-banner: false;
+    callback pick-image(string);
+    // tela de zoom/corte antes de enviar a foto ou o banner
+    in-out property <bool> crop-open: false;
+    in property <image> crop-img;
+    in property <string> crop-what;
+    callback crop-apply(float, float, float);
+    in-out property <string> bio;
+    callback save-bio(string);
+    callback remove-image(string);
+    // atalhos globais: 2 microfone, 3 fone, 4 overlay (tecla 0 = sem atalho)
+    in-out property <int> hk-capturing: 0;
+    in-out property <string> key-mic-name: "Nenhum";
+    in-out property <string> key-deaf-name: "Nenhum";
+    in-out property <string> key-overlay-name: "Nenhum";
+    callback capture-hotkey(int);
+    callback clear-hotkey(int);
 
     in-out property <bool> ptt: false;
     // overlay da call por cima dos jogos
@@ -227,7 +272,6 @@ export global Settings {
     callback capture-ptt-key();
     callback save-name(string);
     callback change-password(string, string);
-    callback delete-account(string);
     callback ptt-changed(bool);
     callback logout();
     // aparência (por usuário): o Rust salva e aplica
@@ -255,6 +299,8 @@ export global Share {
     in-out property <int> fps: 1;
     // estou transmitindo
     in-out property <bool> sharing: false;
+    // id da janela/tela que estou transmitindo agora (para marcar "AO VIVO" na lista)
+    in-out property <string> current;
     // nome de quem estou assistindo ("" = ninguém) e o quadro atual
     in-out property <string> watching;
     in-out property <image> frame;
@@ -266,7 +312,7 @@ export global Share {
     callback stop();
     callback watch(string);
     callback unwatch();
-    // volume do som da transmissão que assisto (só para mim): 0 a 200 %, mudo à parte
+    // volume do som da transmissão que assisto (só para mim): 0 a 300 %, mudo à parte
     in-out property <int> stream-volume: 100;
     in-out property <bool> stream-muted: false;
     callback stream-volume-changed();
@@ -285,7 +331,7 @@ export global Update {
 }
 
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
-export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool }
+export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, cam: image, has-cam: bool }
 
 export global Call {
     // tela da call aberta (clicar de novo no canal de voz em que já estou)
@@ -295,4 +341,46 @@ export global Call {
     in property <[CallUser]> users;
     // clique direito numa pessoa: abre o menu de usuário (x, y absolutos)
     callback menu(string, length, length);
+    // minha câmera está ligada?
+    in-out property <bool> camera-on: false;
+    callback toggle-camera();
+}
+
+// Teste de microfone (botão no painel "Voz conectada"): ouço a mim mesmo, ninguém na call me ouve.
+export global MicTest {
+    in-out property <bool> active: false;
+    // volume do microfone, 0 a 100
+    in property <int> level: 0;
+    callback toggle();
+}
+
+// Menção com @: sugestões enquanto digito.
+export struct MentionOpt { username: string, name: string, initials: string, tint: color, photo: image, has-photo: bool }
+
+export global Compose {
+    in-out property <[MentionOpt]> suggestions;
+    callback text-changed(string);
+    // devolve o texto novo com o @nome completado
+    callback pick(string, string) -> string;
+}
+
+// Quem pode ver/entrar num canal ou categoria (privado). Lista vazia = todo mundo.
+export struct AccessRow { kind: string, id: string, name: string, tint: color, on: bool }
+
+export global Access {
+    in-out property <bool> open: false;
+    // "channel" ou "category"
+    in-out property <string> kind;
+    in-out property <string> target;
+    in-out property <string> title;
+    in-out property <string> msg;
+    in-out property <string> search;
+    in property <bool> busy: false;
+    in-out property <[AccessRow]> roles;
+    in-out property <[AccessRow]> users;
+    callback open-for(string, string, string);
+    // liga/desliga uma pessoa ou cargo da lista (tipo, id, ligado)
+    callback toggled(string, string, bool);
+    callback search-changed(string);
+    callback save();
 }
