@@ -1,0 +1,172 @@
+import { Theme } from "../theme.slint";
+import { Avatar } from "avatar.slint";
+import { Icon } from "icon.slint";
+import { Call, CallUser, Share } from "../state.slint";
+
+// Um quadro de pessoa: fundo escuro com o bloquinho (avatar) no meio e o nome embaixo.
+component Tile inherits Rectangle {
+    in property <CallUser> u;
+    in property <bool> small: false;
+    callback clicked();
+    callback right(length, length);
+    callback watch();
+    border-radius: (8px * Theme.ui-scale);
+    background: u.tint.darker(0.75);
+    border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
+    border-color: Theme.green;
+    clip: true;
+    Avatar {
+        width: min(root.width, root.height) * (root.small ? 0.5 : 0.36);
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 - (root.small ? 0px : (6px * Theme.ui-scale));
+        initials: u.initials;
+        tint: u.tint;
+    }
+    Rectangle {
+        x: (10px * Theme.ui-scale);
+        y: root.height - self.height - (10px * Theme.ui-scale);
+        width: min(lbl.preferred-width + (20px * Theme.ui-scale), root.width - (20px * Theme.ui-scale));
+        height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
+        border-radius: (6px * Theme.ui-scale);
+        background: #000000a0;
+        lbl := Text {
+            x: (10px * Theme.ui-scale);
+            width: parent.width - (20px * Theme.ui-scale);
+            height: parent.height;
+            text: u.name;
+            color: #ffffff;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: ((root.small ? 12px : 14px) * Theme.ui-scale) * Theme.font-scale;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.right(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    if u.live : Rectangle {
+        x: root.width - self.width - (10px * Theme.ui-scale);
+        y: (10px * Theme.ui-scale);
+        width: (58px * Theme.ui-scale);
+        height: (20px * Theme.ui-scale);
+        border-radius: (4px * Theme.ui-scale);
+        background: bta.has-hover ? #d83c3e : Theme.red;
+        Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        bta := TouchArea { clicked => { root.watch(); } }
+    }
+}
+
+// Botão da barra de baixo.
+component BarButton inherits Rectangle {
+    in property <int> icon;
+    in property <bool> slashed: false;
+    in property <bool> red: false;
+    in property <bool> active: false;
+    callback clicked();
+    width: root.red ? (64px * Theme.ui-scale) : (44px * Theme.ui-scale);
+    height: (44px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale);
+    background: root.red ? (ta.has-hover ? #d83c3e : Theme.red) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        kind: root.icon;
+        slashed: root.slashed;
+        tint: root.red ? #ffffff : (root.active ? Theme.green : Theme.text-header);
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component CallScreen inherits Rectangle {
+    in property <bool> muted;
+    in property <bool> deafened;
+    in property <bool> sharing;
+    callback toggle-mic();
+    callback toggle-deaf();
+    callback share();
+    callback leave();
+    background: #000000;
+
+    property <int> n: Call.users.length;
+    property <length> gap: (10px * Theme.ui-scale);
+    property <length> bar-h: (76px * Theme.ui-scale);
+    property <length> area-w: root.width - 2 * root.gap;
+    property <length> area-h: root.height - root.bar-h - root.gap;
+    property <bool> focused: Call.focus != "" && root.n > 0;
+    property <length> strip-h: (112px * Theme.ui-scale);
+    // grade: 1 e 2 pessoas = uma coluna; 3 e 4 = 2 colunas; 5 e 6 = 3; mais = 4
+    property <int> cols: root.n <= 2 ? 1 : (root.n <= 4 ? 2 : (root.n <= 6 ? 3 : 4));
+    property <int> rows: root.n == 0 ? 1 : floor((root.n + root.cols - 1) / root.cols);
+    property <length> tw: (root.area-w - (root.cols - 1) * root.gap) / root.cols;
+    property <length> th: (root.area-h - (root.rows - 1) * root.gap) / root.rows;
+
+    // grade com todo mundo
+    if !root.focused : Rectangle {
+        x: root.gap;
+        y: root.gap;
+        width: root.area-w;
+        height: root.area-h;
+        for cu[i] in Call.users : Tile {
+            x: mod(i, root.cols) * (root.tw + root.gap);
+            y: floor(i / root.cols) * (root.th + root.gap);
+            width: root.tw;
+            height: root.th;
+            u: cu;
+            clicked => { Call.focus = cu.username; }
+            right(x, y) => { Call.menu(cu.username, x, y); }
+            watch => { Share.watch(cu.name); }
+        }
+    }
+    // destaque: um grande e os outros pequenos embaixo
+    if root.focused : Rectangle {
+        x: root.gap;
+        y: root.gap;
+        width: root.area-w;
+        height: root.area-h;
+        for cu in Call.users : Rectangle {
+            if cu.username == Call.focus : Tile {
+                x: 0px;
+                y: 0px;
+                width: root.area-w;
+                height: root.n > 1 ? root.area-h - root.strip-h - root.gap : root.area-h;
+                u: cu;
+                clicked => { Call.focus = ""; }
+                right(x, y) => { Call.menu(cu.username, x, y); }
+                watch => { Share.watch(cu.name); }
+            }
+        }
+        if root.n > 1 : HorizontalLayout {
+            y: root.area-h - root.strip-h;
+            width: root.area-w;
+            height: root.strip-h;
+            alignment: center;
+            spacing: root.gap;
+            for cu in Call.users : Tile {
+                width: root.strip-h * 1.7;
+                small: true;
+                u: cu;
+                clicked => { Call.focus = cu.username; }
+                right(x, y) => { Call.menu(cu.username, x, y); }
+                watch => { Share.watch(cu.name); }
+            }
+        }
+    }
+    // barra de baixo
+    HorizontalLayout {
+        y: root.height - root.bar-h;
+        height: root.bar-h;
+        width: root.width;
+        alignment: center;
+        spacing: (12px * Theme.ui-scale);
+        padding-top: (14px * Theme.ui-scale);
+        BarButton { icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
+        BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
+        BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
+        BarButton { icon: 11; red: true; clicked => { root.leave(); } }
+    }
+}

@@ -260,3 +260,16 @@ export global Share {
     callback watch(string);
     callback unwatch();
 }
+
+// Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
+export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool }
+
+export global Call {
+    // tela da call aberta (clicar de novo no canal de voz em que já estou)
+    in-out property <bool> open: false;
+    // usuário em destaque ("" = grade com todo mundo)
+    in-out property <string> focus;
+    in property <[CallUser]> users;
+    // clique direito numa pessoa: abre o menu de usuário (x, y absolutos)
+    callback menu(string, length, length);
+}

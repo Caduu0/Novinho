@@ -62,6 +62,8 @@ struct State {
     role_add_q: String,
     cur_guild: Id,
     cur_channel: Id,
+    /// Canal de voz em que estou (0 = nenhum).
+    voice_channel: Id,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -319,6 +321,7 @@ impl Ctx {
             st.speaking.clear();
             st.live.clear();
             st.peer_ids.clear();
+            st.voice_channel = 0;
         }
         let _ = self.ui.upgrade_in_event_loop(|w| {
             let s = w.global::<Share>();
@@ -438,7 +441,7 @@ impl Ctx {
 
     /// Categorias, canais e quem está em cada canal de voz.
     fn push_channels(&self) {
-        let (cats, chans, vs, speaking, live, collapsed) = {
+        let (cats, chans, vs, speaking, live, collapsed, vch) = {
             let s = self.st.lock().unwrap();
             (
                 s.categories.clone(),
@@ -447,6 +450,7 @@ impl Ctx {
                 s.speaking.clone(),
                 s.live.clone(),
                 s.collapsed.clone(),
+                s.voice_channel,
             )
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
@@ -484,6 +488,19 @@ impl Ctx {
                         username: v.user.username.clone().into(),
                         role: role_label(v.user.role).into(),
                         channel_id: v.channel_id.to_string().into(),
+                        name: v.user.display_name.clone().into(),
+                        initials: initials(&v.user.display_name).into(),
+                        tint: rgb(avatar_color(v.user.id)),
+                        speaking: speaking.contains(&v.user.display_name),
+                        live: live.contains(&v.user.display_name),
+                    })
+                    .collect(),
+            ));
+            w.global::<Call>().set_users(model(
+                vs.iter()
+                    .filter(|v| vch != 0 && v.channel_id == vch)
+                    .map(|v| CallUser {
+                        username: v.user.username.clone().into(),
                         name: v.user.display_name.clone().into(),
                         initials: initials(&v.user.display_name).into(),
                         tint: rgb(avatar_color(v.user.id)),
@@ -1127,7 +1144,13 @@ fn main() -> Result<(), slint::PlatformError> {
                     match api.voice_token(id) {
                         Ok(t) => {
                             let n = name.clone();
-                            let _ = c.ui.upgrade_in_event_loop(move |w| w.set_voice_channel_name(n.into()));
+                            let cid = id.to_string();
+                            c.st.lock().unwrap().voice_channel = id;
+                            let _ = c.ui.upgrade_in_event_loop(move |w| {
+                                w.set_voice_channel_name(n.into());
+                                w.set_voice_channel_id(cid.into());
+                            });
+                            c.push_channels();
                             let (mic, speaker) = {
                                 let p = c.prefs.lock().unwrap();
                                 (p.mic.clone(), p.speaker.clone())
@@ -1272,6 +1295,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     wire_share(&window, &ctx);
     wire_volume(&window, &ctx);
+    wire_call(&window);
     {
         let c = ctx.clone();
         window.on_logout(move || c.logout());
@@ -2463,5 +2487,15 @@ fn wire_volume(window: &MainWindow, ctx: &Ctx) {
             save_prefs(&p);
         }
         c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+    });
+}
+
+/// Tela da call: clique direito numa pessoa abre o mesmo menu de usuário da lista de canais.
+fn wire_call(window: &MainWindow) {
+    let w = window.as_weak();
+    window.global::<Call>().on_menu(move |username, x, y| {
+        if let Some(w) = w.upgrade() {
+            w.global::<Menus>().invoke_open_user(username, x, y);
+        }
     });
 }

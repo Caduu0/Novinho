@@ -11,12 +11,13 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser } from "state.slint";
+import { CallScreen } from "components/call-screen.slint";
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
 import { SettingsPage } from "screens/settings.slint";
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -29,6 +30,7 @@ export component MainWindow inherits Window {
     title: "Novinho";
     icon: @image-url("../../../assets/logo-256.png");
     no-frame: true;
+    changed in-voice => { if !root.in-voice { Call.open = false; Call.focus = ""; } }
     preferred-width: 1100px;
     preferred-height: 680px;
     min-width: 760px;
@@ -78,6 +80,7 @@ export component MainWindow inherits Window {
     // voz
     in-out property <bool> in-voice: false;
     in property <string> voice-channel-name;
+    in property <string> voice-channel-id;
     in-out property <bool> muted: false;
     in-out property <bool> deafened: false;
     in-out property <bool> ptt <=> Settings.ptt;
@@ -254,7 +257,14 @@ export component MainWindow inherits Window {
                                                 drag-kind: Perms.channels ? 2 : 0;
                                                 voice: ch.voice;
                                                 selected: ch.id == root.current-channel;
-                                                clicked => { root.select-channel(ch.id); }
+                                                clicked => {
+                                                    if ch.voice && root.in-voice && ch.id == root.voice-channel-id {
+                                                        Call.focus = ""; Call.open = true;
+                                                    } else {
+                                                        Call.open = false;
+                                                        root.select-channel(ch.id);
+                                                    }
+                                                }
                                                 context(x, y) => {
                                                     if Perms.channels {
                                                         Menus.kind = 1; Menus.target = ch.id; Menus.target-name = ch.name;
@@ -441,6 +451,32 @@ export component MainWindow inherits Window {
                             accepted => { root.send-message(self.text); self.text = ""; }
                         }
                     }
+                }
+                // tela da call
+                if Call.open && root.in-voice : CallScreen {
+                    muted: root.muted;
+                    deafened: root.deafened;
+                    sharing: Share.sharing;
+                    toggle-mic => {
+                        if (root.deafened) {
+                            root.deafened = false;
+                            root.muted = false;
+                            root.set-deafened(false);
+                        } else {
+                            root.muted = !root.muted;
+                        }
+                        root.set-muted(root.muted);
+                    }
+                    toggle-deaf => {
+                        root.deafened = !root.deafened;
+                        root.muted = root.deafened;
+                        root.set-deafened(root.deafened);
+                        root.set-muted(root.muted);
+                    }
+                    share => {
+                        if Share.sharing { Share.stop(); } else { Share.msg = ""; Share.refresh(); Share.open = true; }
+                    }
+                    leave => { root.leave-voice(); }
                 }
                 // transmissão que estou assistindo (cobre o chat)
                 if Share.watching != "" : Rectangle {
