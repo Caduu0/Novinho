@@ -979,6 +979,11 @@ impl Ctx {
 fn main() -> Result<(), slint::PlatformError> {
     // Instância única: se já há um Novinho aberto, entrega o link (se houver) a ele e sai.
     let arg = std::env::args().nth(1).unwrap_or_default();
+    // Reiniciado por uma atualização: espera o processo antigo fechar (senão ele "ganha" a instância única).
+    wait_for_old_instance();
+    if let Ok(exe) = std::env::current_exe() {
+        novinho_client_core::update::cleanup_old(&exe);
+    }
     let Some(ipc_rx) = ipc::claim(&arg) else { return Ok(()) };
     ipc::register_protocol();
 
@@ -1333,7 +1338,113 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    wire_update(&window);
     window.run()
+}
+
+/// Se `NOVINHO_WAIT_PID` existe, espera esse processo terminar (no máximo 15 s).
+fn wait_for_old_instance() {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+    };
+    let Some(pid) = std::env::var("NOVINHO_WAIT_PID").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    std::env::remove_var("NOVINHO_WAIT_PID");
+    unsafe {
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, 15_000);
+            CloseHandle(h);
+        }
+    }
+}
+
+/// Atualização automática: confere no começo e a cada 6 h; baixa sob demanda e reinicia com a troca.
+fn wire_update(window: &MainWindow) {
+    use novinho_client_core::update;
+    let rel: Arc<Mutex<Option<update::Release>>> = Arc::new(Mutex::new(None));
+    let u = window.global::<Update>();
+    {
+        let w = window.as_weak();
+        u.on_dismiss(move || {
+            if let Some(w) = w.upgrade() {
+                w.global::<Update>().set_state(0);
+            }
+        });
+    }
+    {
+        let (w, rel) = (window.as_weak(), rel.clone());
+        u.on_apply(move || {
+            let Some(r) = rel.lock().unwrap().clone() else { return };
+            let Ok(exe) = std::env::current_exe() else { return };
+            if let Some(w) = w.upgrade() {
+                let u = w.global::<Update>();
+                u.set_state(2);
+                u.set_progress(0);
+            }
+            let w = w.clone();
+            thread::spawn(move || {
+                let dest = update::staging_path(&exe);
+                let w2 = w.clone();
+                let mut last = 0u64;
+                let res = update::download(&r, &dest, move |done, total| {
+                    let pct = if total > 0 { (done * 100 / total) as i32 } else { 0 };
+                    if pct as u64 != last {
+                        last = pct as u64;
+                        let _ = w2.upgrade_in_event_loop(move |w| w.global::<Update>().set_progress(pct));
+                    }
+                });
+                let _ = w.upgrade_in_event_loop(move |w| {
+                    let u = w.global::<Update>();
+                    match res {
+                        Ok(()) => u.set_state(3),
+                        Err(e) => {
+                            u.set_msg(e.into());
+                            u.set_state(1);
+                        }
+                    }
+                });
+            });
+        });
+    }
+    {
+        let w = window.as_weak();
+        u.on_restart(move || {
+            let Ok(exe) = std::env::current_exe() else { return };
+            match update::swap_in(&exe, &update::staging_path(&exe)) {
+                Ok(_) => {
+                    let _ = std::process::Command::new(&exe).env("NOVINHO_WAIT_PID", std::process::id().to_string()).spawn();
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    if let Some(w) = w.upgrade() {
+                        let u = w.global::<Update>();
+                        u.set_msg(e.into());
+                        u.set_state(1);
+                    }
+                }
+            }
+        });
+    }
+    // verificação periódica
+    let w = window.as_weak();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(10));
+        loop {
+            if let Ok(Some(r)) = update::check() {
+                let v = r.version.clone();
+                *rel.lock().unwrap() = Some(r);
+                let _ = w.upgrade_in_event_loop(move |w| {
+                    let u = w.global::<Update>();
+                    if u.get_state() == 0 {
+                        u.set_version(v.into());
+                        u.set_state(1);
+                    }
+                });
+            }
+            thread::sleep(Duration::from_secs(6 * 3600));
+        }
+    });
 }
 
 impl Ctx {

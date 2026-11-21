@@ -835,7 +835,11 @@ async fn invite_page(
 }
 
 async fn download_page() -> Html<String> {
-    html_page("<h1>Novinho</h1><p>O download do app estará disponível aqui em breve.</p>")
+    html_page(
+        "<h1>Novinho</h1><p>Baixe o app para Windows. Ele se atualiza sozinho depois de instalado.</p>\
+         <p><a class=\"l\" href=\"https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe\">Baixar o instalador (Windows)</a></p>\
+         <p>Se o Windows mostrar um aviso do SmartScreen, clique em “Mais informações” e depois em “Executar assim mesmo”: o app ainda não tem assinatura digital.</p>",
+    )
 }
 
 async fn insert_invite(

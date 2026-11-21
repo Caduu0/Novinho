@@ -14,6 +14,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 pub use novinho_proto as proto;
 pub mod invite;
 pub mod prefs;
+pub mod update;
 pub mod view;
 
 #[derive(Debug, Clone)]

@@ -11,7 +11,7 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update } from "state.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
@@ -19,7 +19,7 @@ import { SettingsPage } from "screens/settings.slint";
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -925,6 +925,36 @@ export component MainWindow inherits Window {
         background: Theme.accent;
         opacity: 0.92;
         dl := Text { x: (12px * Theme.ui-scale); text: Drag.label; color: #ffffff; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    }
+
+    // atualização disponível (faixa no topo, só com a conta aberta)
+    if Update.state != 0 && root.logged-in : Rectangle {
+        width: min(460px * Theme.ui-scale, root.width - (32px * Theme.ui-scale));
+        height: (44px * Theme.ui-scale);
+        x: (root.width - self.width) / 2;
+        y: (48px * Theme.ui-scale);
+        border-radius: (8px * Theme.ui-scale);
+        background: Theme.bg-popup;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.accent;
+        Text {
+            x: (14px * Theme.ui-scale); width: parent.width - (200px * Theme.ui-scale); height: parent.height;
+            text: Update.state == 1 ? "Nova versão " + Update.version + " disponível"
+                : (Update.state == 2 ? "Baixando atualização… " + Update.progress + "%" : "Atualização pronta");
+            color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide;
+        }
+        if Update.state != 2 : Button {
+            x: parent.width - (180px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (140px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+            text: Update.state == 1 ? "Atualizar agora" : "Reiniciar";
+            clicked => { if Update.state == 1 { Update.apply(); } else { Update.restart(); } }
+        }
+        if Update.state == 1 : Rectangle {
+            x: parent.width - (32px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (24px * Theme.ui-scale); height: (24px * Theme.ui-scale);
+            border-radius: (4px * Theme.ui-scale);
+            background: ut.has-hover ? Theme.bg-hover : transparent;
+            Icon { x: (5px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (14px * Theme.ui-scale); height: (14px * Theme.ui-scale); kind: 3; tint: Theme.text-muted; }
+            ut := TouchArea { clicked => { Update.dismiss(); } }
+        }
     }
 
     // avisos (canto inferior direito)

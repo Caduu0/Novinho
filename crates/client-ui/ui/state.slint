@@ -270,6 +270,18 @@ export global Share {
     callback stream-volume-changed();
 }
 
+// Atualização automática do app.
+export global Update {
+    // 0 nada, 1 versão nova disponível, 2 baixando, 3 pronta (falta reiniciar)
+    in-out property <int> state: 0;
+    in-out property <string> version;
+    in-out property <int> progress: 0;
+    in-out property <string> msg;
+    callback apply();
+    callback restart();
+    callback dismiss();
+}
+
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
 export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool }
 

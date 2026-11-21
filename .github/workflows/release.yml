@@ -1,0 +1,54 @@
+name: release
+# Publica uma versão do app: compila, gera o instalador e envia tudo ao repositório PÚBLICO de releases
+# (Caduu0/Novinho-Releases), de onde o app e a página /download baixam.
+# Como lançar: aumente `version` em Cargo.toml, faça commit e rode:  git tag v0.2.0 && git push origin v0.2.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Versão
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "a tag $env:GITHUB_REF_NAME não bate com a versão $v do Cargo.toml"
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Compilar o app
+        run: cargo build --release -p novinho-client-ui
+
+      - name: Instalador
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DAppVersion=${{ steps.ver.outputs.version }} /DSourceExe=..\target\release\novinho.exe installer\novinho.iss
+
+      - name: Arquivos da release
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target\release\novinho.exe out\Novinho.exe
+          Copy-Item dist\Novinho-Setup.exe out\Novinho-Setup.exe
+          $v = "${{ steps.ver.outputs.version }}"
+          $sha = (Get-FileHash out\Novinho.exe -Algorithm SHA256).Hash.ToLower()
+          $url = "https://github.com/Caduu0/Novinho-Releases/releases/download/v$v/Novinho.exe"
+          @{ version = $v; url = $url; sha256 = $sha } | ConvertTo-Json -Compress | Set-Content out\latest.json -Encoding ascii
+          Get-Content out\latest.json
+
+      - name: Publicar em Novinho-Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          gh release create "v$v" out\Novinho.exe out\Novinho-Setup.exe out\latest.json --repo Caduu0/Novinho-Releases --title "Novinho $v" --notes "Novinho $v" --latest

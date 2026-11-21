@@ -1,0 +1,50 @@
+; Instalador do Novinho (Inno Setup 6). Instala por usuário, sem pedir administrador.
+; Compilar: iscc /DAppVersion=0.2.0 /DSourceExe=..\target\release\novinho.exe installer\novinho.iss
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceExe
+  #define SourceExe "..\target\release\novinho.exe"
+#endif
+
+[Setup]
+AppId={{6F1E3A52-8C4B-4D7A-9B21-5A0E7C9D4F13}
+AppName=Novinho
+AppVersion={#AppVersion}
+AppPublisher=Novinho
+DefaultDirName={localappdata}\Programs\Novinho
+DefaultGroupName=Novinho
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir=..\dist
+OutputBaseFilename=Novinho-Setup
+SetupIconFile=..\assets\logo.ico
+UninstallDisplayIcon={app}\Novinho.exe
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupDescription: "Atalhos:"
+
+[Files]
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "Novinho.exe"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\Novinho"; Filename: "{app}\Novinho.exe"
+Name: "{autodesktop}\Novinho"; Filename: "{app}\Novinho.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\Novinho.exe"; Description: "Abrir o Novinho"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; sobras da atualização automática
+Type: files; Name: "{app}\Novinho.old.exe"
+Type: files; Name: "{app}\Novinho.new.exe"
+Type: files; Name: "{app}\Novinho.new.part"
