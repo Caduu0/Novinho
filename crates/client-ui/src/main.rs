@@ -1004,6 +1004,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let window = MainWindow::new()?;
     overlay::init();
+    window.set_app_version(format!("v{} ({})", novinho_client_core::update::CURRENT_VERSION, env!("NOVINHO_COMMIT")).into());
     {
         let w = window.as_weak();
         window.on_drag_window(move || {

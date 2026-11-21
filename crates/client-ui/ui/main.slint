@@ -40,6 +40,8 @@ export component MainWindow inherits Window {
     background: Theme.bg-darkest;
 
     in-out property <bool> logged-in: false;
+    // versão do app, ex.: "v0.1.0 (9239dfa)"
+    in property <string> app-version;
     in-out property <bool> busy: false;
     in-out property <bool> register-mode: false;
     in-out property <bool> forgot-mode: false;
@@ -122,6 +124,7 @@ export component MainWindow inherits Window {
 
     VerticalLayout {
         TitleBar {
+            title: "Novinho  " + root.app-version;
             maximized: root.maximized;
             drag => { root.drag-window(); }
             minimize => { root.minimize(); }
