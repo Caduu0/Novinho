@@ -14,13 +14,18 @@ use livekit::{
     prelude::*,
     options::VideoEncoding,
     track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, TrackSource},
-    webrtc::video_source::{native::NativeVideoSource, RtcVideoSource, VideoResolution},
+    webrtc::{
+        audio_frame::AudioFrame,
+        audio_source::{native::NativeAudioSource, AudioSourceOptions, RtcAudioSource},
+        video_source::{native::NativeVideoSource, RtcVideoSource, VideoResolution},
+    },
     PlatformAudio, Room, RoomEvent, RoomOptions,
 };
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 pub mod capture;
 pub mod keys;
+pub mod proc_audio;
 pub mod screen;
 pub mod viewer;
 pub use viewer::{take_frame, VideoFrameRgba};
@@ -141,11 +146,40 @@ struct Session {
     recording: bool,
 }
 
+struct ShareAudio {
+    pa: Option<proc_audio::ProcAudio>,
+    sid: TrackSid,
+    task: tokio::task::JoinHandle<()>,
+}
+
+struct ShareState {
+    cap: Capture,
+    sid: TrackSid,
+    audio: Option<ShareAudio>,
+}
+
+impl ShareState {
+    fn stop(self) {
+        self.cap.stop();
+        if let Some(mut a) = self.audio {
+            a.task.abort();
+            if let Some(p) = a.pa.take() {
+                p.stop();
+            }
+        }
+    }
+}
+
+/// Faixas de transmissão de tela (vídeo e o áudio dela): só chegam sob demanda (Assistir).
+fn is_share(s: TrackSource) -> bool {
+    s == TrackSource::Screenshare || s == TrackSource::ScreenshareAudio
+}
+
 struct Engine {
     events: Sender<VoiceEvent>,
     self_tx: UnboundedSender<VoiceCmd>,
     /// Transmissão de tela em andamento: captura + id da faixa publicada.
-    share: Option<(Capture, TrackSid)>,
+    share: Option<ShareState>,
     /// Quem estamos assistindo e a tarefa que lê os quadros (nasce quando a faixa é assinada).
     watch: Option<(String, Option<tokio::task::JoinHandle<()>>)>,
     /// Volume pessoal por pessoa (%), aplicado de novo toda vez que a faixa de áudio dela chega.
@@ -308,7 +342,9 @@ impl Engine {
             .await;
         match publ {
             Ok(p) => {
-                self.share = Some((cap, p.sid()));
+                // Áudio só do programa compartilhado. Se falhar, a tela segue sem som.
+                let audio = self.start_share_audio(source_id, monitor).await;
+                self.share = Some(ShareState { cap, sid: p.sid(), audio });
                 self.emit(VoiceEvent::ShareStarted);
                 self.emit_peers();
                 Ok(())
@@ -316,6 +352,55 @@ impl Engine {
             Err(e) => {
                 cap.stop();
                 Err(format!("publicar tela: {e}"))
+            }
+        }
+    }
+
+    /// Captura e publica o áudio do programa compartilhado (janela: só ele; tela: tudo menos o Novinho).
+    async fn start_share_audio(&self, source_id: u64, monitor: bool) -> Option<ShareAudio> {
+        let s = self.session.as_ref()?;
+        let pid = if monitor { None } else { Some(proc_audio::window_pid(source_id)?) };
+        let src = NativeAudioSource::new(AudioSourceOptions::default(), proc_audio::SAMPLE_RATE, proc_audio::CHANNELS, 200);
+        let (tx, mut rx) = unbounded_channel::<Vec<i16>>();
+        let pa = match proc_audio::ProcAudio::start(pid, !monitor, move |c| {
+            let _ = tx.send(c.to_vec());
+        }) {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("áudio da transmissão: {e}");
+                return None;
+            }
+        };
+        let src2 = src.clone();
+        let task = tokio::spawn(async move {
+            while let Some(data) = rx.recv().await {
+                let frame = AudioFrame {
+                    data: data.into(),
+                    sample_rate: proc_audio::SAMPLE_RATE,
+                    num_channels: proc_audio::CHANNELS,
+                    samples_per_channel: proc_audio::SAMPLE_RATE / 100,
+                };
+                if src2.capture_frame(&frame).await.is_err() {
+                    break;
+                }
+            }
+        });
+        let track = LocalAudioTrack::create_audio_track("tela-audio", RtcAudioSource::Native(src));
+        let publ = s
+            .room
+            .local_participant()
+            .publish_track(
+                LocalTrack::Audio(track),
+                TrackPublishOptions { source: TrackSource::ScreenshareAudio, ..Default::default() },
+            )
+            .await;
+        match publ {
+            Ok(p) => Some(ShareAudio { pa: Some(pa), sid: p.sid(), task }),
+            Err(e) => {
+                log::warn!("publicar áudio da transmissão: {e}");
+                task.abort();
+                pa.stop();
+                None
             }
         }
     }
@@ -328,9 +413,17 @@ impl Engine {
                 p.track_publications().values().find(|t| t.source() == TrackSource::Screenshare).cloned()
             })
         });
+        let audio_pub = self.session.as_ref().and_then(|s| {
+            s.room.remote_participants().values().find(|p| p.identity().to_string() == id).and_then(|p| {
+                p.track_publications().values().find(|t| t.source() == TrackSource::ScreenshareAudio).cloned()
+            })
+        });
         match found {
             Some(publ) => {
                 publ.set_subscribed(true);
+                if let (Some(a), false) = (audio_pub, self.deafened) {
+                    a.set_subscribed(true);
+                }
                 self.watch = Some((id, None));
             }
             None => self.emit(VoiceEvent::Watching { peer: id, ok: false }),
@@ -347,7 +440,7 @@ impl Engine {
             for p in s.room.remote_participants().values() {
                 if p.identity().to_string() == id {
                     for t in p.track_publications().values() {
-                        if t.source() == TrackSource::Screenshare {
+                        if is_share(t.source()) {
                             t.set_subscribed(false);
                         }
                     }
@@ -361,10 +454,15 @@ impl Engine {
     }
 
     async fn stop_share(&mut self, why: Option<String>) {
-        let Some((cap, sid)) = self.share.take() else { return };
-        cap.stop();
+        let Some(sh) = self.share.take() else { return };
+        let audio_sid = sh.audio.as_ref().map(|a| a.sid.clone());
+        let sid = sh.sid.clone();
+        sh.stop();
         if let Some(s) = &self.session {
             let _ = s.room.local_participant().unpublish_track(&sid).await;
+            if let Some(a) = audio_sid {
+                let _ = s.room.local_participant().unpublish_track(&a).await;
+            }
         }
         self.emit(VoiceEvent::ShareStopped(why));
         self.emit_peers();
@@ -407,8 +505,8 @@ impl Engine {
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
         self.stop_watch(true);
-        if let Some((cap, _)) = self.share.take() {
-            cap.stop();
+        if let Some(sh) = self.share.take() {
+            sh.stop();
             self.emit(VoiceEvent::ShareStopped(None));
         }
         match self.session.take() {
@@ -451,8 +549,12 @@ impl Engine {
             for p in s.room.remote_participants().values() {
                 for publ in p.track_publications().values() {
                     // Vídeo de tela só é assinado ao clicar em Assistir.
-                    if publ.source() != TrackSource::Screenshare {
+                    if !is_share(publ.source()) {
                         publ.set_subscribed(!self.deafened);
+                    } else if publ.source() == TrackSource::ScreenshareAudio {
+                        // Som da transmissão: só de quem estamos assistindo, e mudo se ensurdecido.
+                        let watched = self.watch.as_ref().is_some_and(|(id, _)| *id == p.identity().to_string());
+                        publ.set_subscribed(watched && !self.deafened);
                     }
                 }
             }
@@ -517,7 +619,7 @@ impl Engine {
             RoomEvent::ParticipantConnected(p) => {
                 // Quem já entra transmitindo: não baixa o vídeo sem o usuário pedir.
                 for t in p.track_publications().values() {
-                    if t.source() == TrackSource::Screenshare {
+                    if is_share(t.source()) {
                         t.set_subscribed(false);
                     }
                 }
@@ -554,11 +656,14 @@ impl Engine {
                 }
             },
             RoomEvent::TrackPublished { publication, participant } => {
-                if publication.source() == TrackSource::Screenshare {
-                    // Vídeo de tela só vem sob demanda (Assistir).
-                    publication.set_subscribed(false);
-                    let _ = participant;
-                    self.emit_peers();
+                if is_share(publication.source()) {
+                    // Vídeo e som da tela só vêm sob demanda (Assistir).
+                    let watched = self.watch.as_ref().is_some_and(|(id, _)| *id == participant.identity().to_string());
+                    // O som chega um instante depois do vídeo: se já estou assistindo, assino.
+                    publication.set_subscribed(watched && !self.deafened && publication.source() == TrackSource::ScreenshareAudio);
+                    if publication.source() == TrackSource::Screenshare {
+                        self.emit_peers();
+                    }
                 } else if self.deafened {
                     // Quem entra depois de ensurdecermos não deve ser ouvido.
                     publication.set_subscribed(false);

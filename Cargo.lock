@@ -3663,6 +3663,8 @@ dependencies = [
  "livekit",
  "log",
  "tokio",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

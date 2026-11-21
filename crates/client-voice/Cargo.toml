@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "novinho-client-voice"
 version.workspace = true
 edition.workspace = true
@@ -10,6 +10,10 @@ futures-util = "0.3"
 log = "0.4"
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "rt"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Threading", "Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
 [[example]]
 name = "voice_test"
 path = "examples/voice_test.rs"
@@ -18,3 +22,4 @@ path = "examples/voice_test.rs"
 [[example]]
 name = "share_test"
 path = "examples/share_test.rs"
+
