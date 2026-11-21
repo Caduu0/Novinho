@@ -2469,8 +2469,24 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
                 let s = w.global::<Share>();
                 s.set_watching(name);
                 s.set_has_frame(false);
+                // cada transmissão começa no volume normal
+                s.set_stream_volume(100);
+                s.set_stream_muted(false);
             }
+            c.voice_send(VoiceCmd::SetShareVolume { peer: id.clone(), pct: 100 });
             c.voice_send(VoiceCmd::Watch(id));
+        });
+    }
+    {
+        let c = ctx.clone();
+        let w = window.as_weak();
+        sh.on_stream_volume_changed(move || {
+            let Some(w) = w.upgrade() else { return };
+            let s = w.global::<Share>();
+            let name = s.get_watching();
+            let Some(id) = c.st.lock().unwrap().peer_ids.get(name.as_str()).cloned() else { return };
+            let pct = if s.get_stream_muted() { 0 } else { s.get_stream_volume().clamp(0, 200) as u32 };
+            c.voice_send(VoiceCmd::SetShareVolume { peer: id, pct });
         });
     }
     {

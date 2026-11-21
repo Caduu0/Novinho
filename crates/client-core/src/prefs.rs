@@ -137,8 +137,8 @@ mod tests {
 
     #[test]
     fn defaults_and_roundtrip() {
-        assert_eq!(Prefs::default(), Prefs { ptt: false, ptt_vk: 0xA3, mic: String::new(), speaker: String::new() });
-        let p = Prefs { ptt: true, ptt_vk: 0x56, mic: "Headset".into(), speaker: "Caixas".into() };
+        assert_eq!(Prefs::default(), Prefs { ptt: false, ptt_vk: 0xA3, ..Prefs::default() });
+        let p = Prefs { ptt: true, ptt_vk: 0x56, mic: "Headset".into(), speaker: "Caixas".into(), ..Prefs::default() };
         assert_eq!(Prefs::parse(&serde_json::to_string(&p).unwrap()), p);
     }
 
@@ -146,6 +146,6 @@ mod tests {
     fn corrupt_or_partial_falls_back() {
         assert_eq!(Prefs::parse(""), Prefs::default());
         assert_eq!(Prefs::parse("{{{"), Prefs::default());
-        assert_eq!(Prefs::parse(r#"{"ptt":true}"#), Prefs { ptt: true, ptt_vk: 0xA3, mic: String::new(), speaker: String::new() });
+        assert_eq!(Prefs::parse(r#"{"ptt":true}"#), Prefs { ptt: true, ptt_vk: 0xA3, ..Prefs::default() });
     }
 }

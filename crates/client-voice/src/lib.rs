@@ -52,6 +52,8 @@ pub enum VoiceCmd {
     StopShare,
     /// Volume pessoal de alguém (id = identidade; pct 0 a 200, 100 = normal). Só para quem ouve.
     SetVolume { peer: String, pct: u32 },
+    /// Volume do SOM DA TRANSMISSÃO de alguém, só para quem assiste (0 = mudo, 100 = normal, até 200).
+    SetShareVolume { peer: String, pct: u32 },
     /// Assistir à transmissão de um participante (id = identidade).
     Watch(String),
     Unwatch,
@@ -184,6 +186,8 @@ struct Engine {
     watch: Option<(String, Option<tokio::task::JoinHandle<()>>)>,
     /// Volume pessoal por pessoa (%), aplicado de novo toda vez que a faixa de áudio dela chega.
     volumes: std::collections::HashMap<String, u32>,
+    /// Volume do som da transmissão por pessoa (%), separado do volume da voz.
+    share_volumes: std::collections::HashMap<String, u32>,
     session: Option<Session>,
     muted: bool,
     deafened: bool,
@@ -204,6 +208,7 @@ impl Engine {
             share: None,
             watch: None,
             volumes: Default::default(),
+            share_volumes: Default::default(),
             session: None,
             muted: false,
             deafened: false,
@@ -296,6 +301,10 @@ impl Engine {
                 }
             }
             VoiceCmd::StopShare => self.stop_share(None).await,
+            VoiceCmd::SetShareVolume { peer, pct } => {
+                self.share_volumes.insert(peer.clone(), pct.min(200));
+                self.apply_volume(&peer);
+            }
             VoiceCmd::SetVolume { peer, pct } => {
                 self.volumes.insert(peer.clone(), pct.min(200));
                 self.apply_volume(&peer);
@@ -573,15 +582,18 @@ impl Engine {
     /// Aplica o volume pessoal (se houver) nas faixas de áudio já assinadas de `peer`.
     fn apply_volume(&self, peer: &str) {
         let Some(s) = &self.session else { return };
-        let Some(pct) = self.volumes.get(peer) else { return };
         let parts = s.room.remote_participants();
         let Some(p) = parts.values().find(|p| p.identity().to_string() == peer) else {
             return;
         };
         for t in p.track_publications().values() {
             if let Some(RemoteTrack::Audio(a)) = t.track() {
-                // 100 % = 1.0; a libwebrtc aceita de 0.0 a 10.0, usamos até 2.0 (200 %).
-                a.rtc_track().set_volume(*pct as f64 / 100.0);
+                // O som da transmissão tem volume próprio; a voz usa o volume pessoal da pessoa.
+                let map = if t.source() == TrackSource::ScreenshareAudio { &self.share_volumes } else { &self.volumes };
+                if let Some(pct) = map.get(peer) {
+                    // 100 % = 1.0; a libwebrtc aceita de 0.0 a 10.0, usamos até 2.0 (200 %).
+                    a.rtc_track().set_volume(*pct as f64 / 100.0);
+                }
             }
         }
     }

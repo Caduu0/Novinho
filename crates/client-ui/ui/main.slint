@@ -488,8 +488,26 @@ export component MainWindow inherits Window {
                             height: (48px * Theme.ui-scale);
                             background: Theme.bg-primary;
                             Text {
-                                x: (16px * Theme.ui-scale); width: parent.width - (200px * Theme.ui-scale); height: parent.height;
+                                x: (16px * Theme.ui-scale); width: parent.width - (470px * Theme.ui-scale); height: parent.height;
                                 text: "Assistindo " + Share.watching; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
+                            }
+                            // som da transmissão: mudo e volume só para mim (0 a 200 %)
+                            Rectangle {
+                                x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                                border-radius: (6px * Theme.ui-scale);
+                                background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
+                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
+                                mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
+                            }
+                            VolumeSlider {
+                                x: parent.width - (412px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (150px * Theme.ui-scale);
+                                value <=> Share.stream-volume;
+                                changed(v) => { Share.stream-muted = false; Share.stream-volume-changed(); }
+                            }
+                            Text {
+                                x: parent.width - (256px * Theme.ui-scale); y: 0px; width: (50px * Theme.ui-scale); height: parent.height;
+                                text: Share.stream-muted ? "Mudo" : Share.stream-volume + "%";
+                                color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
                             }
                             Button {
                                 x: parent.width - (172px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (160px * Theme.ui-scale); height: (32px * Theme.ui-scale);

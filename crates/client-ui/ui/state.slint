@@ -264,6 +264,10 @@ export global Share {
     callback stop();
     callback watch(string);
     callback unwatch();
+    // volume do som da transmissão que assisto (só para mim): 0 a 200 %, mudo à parte
+    in-out property <int> stream-volume: 100;
+    in-out property <bool> stream-muted: false;
+    callback stream-volume-changed();
 }
 
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
