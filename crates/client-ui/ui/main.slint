@@ -297,7 +297,7 @@ export component MainWindow inherits Window {
                     }
                     // Voz conectada
                     if root.in-voice : Rectangle {
-                        height: (118px * Theme.ui-scale);
+                        height: (84px * Theme.ui-scale);
                         background: Theme.bg-footer;
                         Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                         Text { x: (12px * Theme.ui-scale); y: (8px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -305,12 +305,6 @@ export component MainWindow inherits Window {
                         IconButton { x: parent.width - (40px * Theme.ui-scale); y: (6px * Theme.ui-scale); kind: 3; clicked => { root.leave-voice(); } }
                         Button {
                             x: (12px * Theme.ui-scale); y: (50px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (28px * Theme.ui-scale);
-                            kind: root.ptt ? 0 : 1;
-                            text: root.ptt ? "Push-to-talk ligado (" + Settings.ptt-key-name + ")" : "Push-to-talk desligado";
-                            clicked => { root.ptt = !root.ptt; root.set-ptt(root.ptt); }
-                        }
-                        Button {
-                            x: (12px * Theme.ui-scale); y: (84px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (28px * Theme.ui-scale);
                             kind: Share.sharing ? 2 : 1;
                             text: Share.sharing ? "Transmitindo · Parar" : "Transmitir tela";
                             clicked => {

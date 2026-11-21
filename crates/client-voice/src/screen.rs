@@ -86,7 +86,10 @@ fn sources(kind: DesktopCaptureSourceType) -> Vec<SourceInfo> {
                 if title.trim().is_empty() {
                     title = format!("Tela {}", i + 1);
                 }
-            } else if title.trim().is_empty() || title.trim() == "Novinho" {
+            } else if title.trim().is_empty()
+                || title.trim() == "Novinho"
+                || title.to_lowercase().ends_with("novinho.exe")
+            {
                 return None;
             }
             Some(SourceInfo { id: s.id(), title, monitor })
