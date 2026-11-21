@@ -1340,6 +1340,16 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     wire_update(&window);
+    // Sempre abre maximizado.
+    // (a janela de verdade só existe quando o laço de eventos começa; por isso o adiamento)
+    {
+        let w = window.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(50), move || {
+            if let Some(w) = w.upgrade() {
+                w.window().set_maximized(true);
+            }
+        });
+    }
     window.run()
 }
 
