@@ -534,7 +534,16 @@ impl Ctx {
             for g in group_members(members) {
                 items.push(MemberItem {
                     role: SharedString::new(),
-                    header: format!("{} — {}", g.members.first().map(|m| role_label(m.user.role)).filter(|n| !["Dono", "Admin", "Membro"].contains(&n.as_str())).map(|n| n.to_uppercase()).unwrap_or(g.title.clone()), g.members.len()).into(),
+                    header: format!(
+                        "{} — {}",
+                        if g.title == novinho_client_core::view::OFFLINE_TITLE {
+                            g.title.clone()
+                        } else {
+                            g.members.first().map(|m| role_label(m.user.role)).filter(|n| !["Dono", "Admin", "Membro"].contains(&n.as_str())).map(|n| n.to_uppercase()).unwrap_or(g.title.clone())
+                        },
+                        g.members.len()
+                    )
+                    .into(),
                     username: SharedString::new(),
                     name: SharedString::new(),
                     initials: SharedString::new(),

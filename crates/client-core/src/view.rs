@@ -37,14 +37,24 @@ pub fn group_members(mut members: Vec<MemberInfo>) -> Vec<MemberGroup> {
             .cmp(&a.online)
             .then_with(|| a.user.display_name.to_lowercase().cmp(&b.user.display_name.to_lowercase()))
     });
-    [(Role::Owner, "DONO"), (Role::Admin, "ADMIN"), (Role::Member, "MEMBROS")]
+    // Como no Discord: só quem está online fica nos grupos por cargo; todos os offline vão juntos
+    // para um grupo "OFFLINE" no fim.
+    let mut groups: Vec<MemberGroup> = [(Role::Owner, "DONO"), (Role::Admin, "ADMIN"), (Role::Member, "MEMBROS")]
         .into_iter()
         .filter_map(|(role, title)| {
-            let ms: Vec<MemberInfo> = members.iter().filter(|m| m.user.role == role).cloned().collect();
+            let ms: Vec<MemberInfo> = members.iter().filter(|m| m.online && m.user.role == role).cloned().collect();
             (!ms.is_empty()).then(|| MemberGroup { title: title.into(), members: ms })
         })
-        .collect()
+        .collect();
+    let off: Vec<MemberInfo> = members.iter().filter(|m| !m.online).cloned().collect();
+    if !off.is_empty() {
+        groups.push(MemberGroup { title: OFFLINE_TITLE.into(), members: off });
+    }
+    groups
 }
+
+/// Título do grupo dos que estão offline (a interface o reconhece por este texto).
+pub const OFFLINE_TITLE: &str = "OFFLINE";
 
 #[cfg(test)]
 mod tests {
@@ -84,18 +94,28 @@ mod tests {
     }
 
     #[test]
-    fn groups_by_role_online_first_alphabetical() {
+    fn online_by_role_then_one_offline_group() {
         let g = group_members(vec![
             m(1, "Zeca", Role::Owner, true),
             m(2, "Bia", Role::Admin, false),
             m(3, "carlos", Role::Member, false),
             m(4, "Ana", Role::Member, true),
             m(5, "bruno", Role::Member, true),
+            m(6, "Dono Off", Role::Owner, false),
         ]);
         let titles: Vec<_> = g.iter().map(|x| x.title.as_str()).collect();
-        assert_eq!(titles, ["DONO", "ADMIN", "MEMBROS"]);
-        let names: Vec<_> = g[2].members.iter().map(|x| x.user.display_name.as_str()).collect();
-        assert_eq!(names, ["Ana", "bruno", "carlos"]); // online (A-Z) antes dos offline
+        assert_eq!(titles, ["DONO", "MEMBROS", "OFFLINE"]); // ADMIN sem ninguém online some
+        let on: Vec<_> = g[1].members.iter().map(|x| x.user.display_name.as_str()).collect();
+        assert_eq!(on, ["Ana", "bruno"]);
+        let off: Vec<_> = g[2].members.iter().map(|x| x.user.display_name.as_str()).collect();
+        assert_eq!(off, ["Bia", "carlos", "Dono Off"]); // A-Z, de qualquer cargo
+    }
+
+    #[test]
+    fn everyone_offline_is_a_single_group() {
+        let g = group_members(vec![m(1, "Zeca", Role::Owner, false), m(2, "Ana", Role::Member, false)]);
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].title, "OFFLINE");
     }
 
     #[test]
