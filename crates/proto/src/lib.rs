@@ -84,10 +84,11 @@ pub enum Perm {
     MoveMembers,
     ManageMessages,
     AnimatedBanner,
+    MuteMembers,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 13] = [
+    pub const ALL: [Perm; 14] = [
         Perm::AdminPanel,
         Perm::ManageServer,
         Perm::ManageChannels,
@@ -101,6 +102,7 @@ impl Perm {
         Perm::MoveMembers,
         Perm::ManageMessages,
         Perm::AnimatedBanner,
+        Perm::MuteMembers,
     ];
     pub fn as_str(self) -> &'static str {
         match self {
@@ -117,6 +119,7 @@ impl Perm {
             Perm::MoveMembers => "move_members",
             Perm::ManageMessages => "manage_messages",
             Perm::AnimatedBanner => "animated_banner",
+            Perm::MuteMembers => "mute_members",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -136,7 +139,8 @@ impl Perm {
             Perm::ViewLogs => "Ver os logs",
             Perm::MoveMembers => "Desconectar e mover pessoas nas chamadas de voz",
             Perm::ManageMessages => "Gerenciar mensagens (apagar as de qualquer pessoa)",
-            Perm::AnimatedBanner => "Banner animado (usar GIF no perfil)",
+            Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
+            Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
         }
     }
     /// Permissões do cargo base.
@@ -258,6 +262,15 @@ pub struct VoiceMoveReq {
     pub username: String,
     /// `None` = desconectar da call.
     pub channel_id: Option<Id>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VoiceMuteReq {
+    pub username: String,
+    /// `Some(true)` muta o microfone da pessoa para todos; `None` não mexe.
+    pub mic: Option<bool>,
+    /// `Some(true)` muta o fone (a pessoa deixa de ouvir); `None` não mexe.
+    pub deaf: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -526,6 +539,8 @@ pub enum Event {
     RolesChanged { guild_id: Id },
     /// Um moderador te tirou da call (`None`) ou te levou para outro canal de voz.
     VoiceForce { channel_id: Option<Id> },
+    /// Um moderador mutou/desmutou seu microfone e/ou fone (vale para todos na call).
+    VoiceMuteForce { mic: bool, deaf: bool },
     /// A sessão foi encerrada pelo servidor (conta desativada): o cliente deve deslogar.
     SessionEnded,
     CategoryCreate(Category),

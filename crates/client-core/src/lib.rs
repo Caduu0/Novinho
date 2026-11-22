@@ -316,6 +316,13 @@ impl Api {
             .map_err(err_text)?;
         Ok(())
     }
+    /// Muta/desmuta o microfone e/ou o fone de alguém na call, para todos.
+    pub fn voice_mute(&self, username: &str, mic: Option<bool>, deaf: Option<bool>) -> Result<(), String> {
+        self.req("POST", "/voice/mute")
+            .send_json(serde_json::to_value(VoiceMuteReq { username: username.into(), mic, deaf }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
     /// Desconecta (`None`) ou move alguém da call.
     pub fn voice_move(&self, username: &str, channel: Option<Id>) -> Result<(), String> {
         self.req("POST", "/voice/move")

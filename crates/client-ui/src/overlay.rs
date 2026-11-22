@@ -31,6 +31,26 @@ pub fn init() {
     }
 }
 
+/// Jogos (Valorant etc.) retomam o topo da pilha de janelas: reafirma "sempre por cima" de tempos em tempos.
+pub fn keep_on_top() {
+    let t = Box::leak(Box::new(Timer::default()));
+    t.start(TimerMode::Repeated, Duration::from_millis(1000), || {
+        let Some(o) = handle().and_then(|o| o.upgrade()) else { return };
+        if !o.window().is_visible() {
+            return;
+        }
+        o.window().with_winit_window(|ww| {
+            if let Ok(h) = ww.window_handle() {
+                if let RawWindowHandle::Win32(w) = h.as_raw() {
+                    unsafe {
+                        SetWindowPos(w.hwnd.get() as *mut core::ffi::c_void, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    }
+                }
+            }
+        });
+    });
+}
+
 pub fn handle() -> Option<Weak<OverlayWindow>> {
     OVERLAY.lock().unwrap().clone()
 }

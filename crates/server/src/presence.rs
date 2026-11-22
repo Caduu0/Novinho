@@ -12,6 +12,8 @@ struct Inner {
     conns: HashMap<Id, u32>,
     /// user_id -> canal de voz atual.
     voice: HashMap<Id, Id>,
+    /// user_id -> (mic mutado por moderador, fone mutado por moderador).
+    forced: HashMap<Id, (bool, bool)>,
 }
 
 #[derive(Default)]
@@ -53,8 +55,28 @@ impl Presence {
         let mut g = self.inner.lock().unwrap();
         match channel {
             Some(c) => g.voice.insert(user_id, c),
-            None => g.voice.remove(&user_id),
+            None => {
+                g.forced.remove(&user_id);
+                g.voice.remove(&user_id)
+            }
         }
+    }
+
+    /// Mute imposto por moderador; devolve o estado novo (mic, fone).
+    pub fn force_mute(&self, user_id: Id, mic: Option<bool>, deaf: Option<bool>) -> (bool, bool) {
+        let mut g = self.inner.lock().unwrap();
+        let e = g.forced.entry(user_id).or_default();
+        if let Some(m) = mic {
+            e.0 = m;
+        }
+        if let Some(d) = deaf {
+            e.1 = d;
+        }
+        let r = *e;
+        if r == (false, false) {
+            g.forced.remove(&user_id);
+        }
+        r
     }
 
     #[allow(dead_code)] // usado nos testes; útil para o painel admin

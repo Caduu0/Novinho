@@ -940,6 +940,10 @@ export component MainWindow inherits Window {
                         VolumeSlider { value <=> Menus.volume; changed(v) => { Menus.volume-changed(Menus.target, v); } }
                         Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
                     }
+                    if Menus.can-volume : MenuItem {
+                        icon: 5; label: Menus.local-muted ? "Reativar o som para mim" : "Silenciar para mim";
+                        clicked => { Menus.local-mute-toggle(Menus.target); Menus.kind = 0; }
+                    }
                     MenuItem {
                         icon: 6; label: "Perfil";
                         clicked => {
@@ -957,36 +961,17 @@ export component MainWindow inherits Window {
                             Menus.kind = 0;
                         }
                     }
+                    if Menus.can-mute : MenuItem {
+                        icon: 0; danger: true; label: Menus.target-muted ? "Desmutar microfone (todos)" : "Mutar microfone (todos)";
+                        clicked => { Menus.voice-mute(Menus.target, !Menus.target-muted, false); Menus.kind = 0; }
+                    }
+                    if Menus.can-mute : MenuItem {
+                        icon: 1; danger: true; label: Menus.target-deaf ? "Desmutar fone (todos)" : "Mutar fone (todos)";
+                        clicked => { Menus.voice-mute(Menus.target, !Menus.target-deaf, true); Menus.kind = 0; }
+                    }
                     if Menus.can-voice : MenuItem {
-                        icon: 3; label: "Desconectar da call";
+                        icon: 3; danger: true; label: "Desconectar da call";
                         clicked => { Menus.voice-disconnect(Menus.target); Menus.kind = 0; }
-                    }
-                    if Menus.can-disable || Menus.can-delete : Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
-                    if Menus.can-disable : MenuItem {
-                        icon: 3; label: Menus.target-disabled ? "Reativar usuário" : "Desativar usuário";
-                        clicked => {
-                            if Menus.target-disabled {
-                                Admin.set-disabled(Menus.target, false);
-                            } else {
-                                Admin.confirm-title = "Desativar usuário";
-                                Admin.confirm-button = "Desativar";
-                                Admin.confirm-text = "Desativar " + Menus.target-name + "? A pessoa será desconectada agora e não poderá entrar até você reativar.";
-                                Admin.confirm-arg = Menus.target;
-                                Admin.confirm = 4;
-                            }
-                            Menus.kind = 0;
-                        }
-                    }
-                    if Menus.can-delete : MenuItem {
-                        icon: 3; danger: true; label: "Excluir usuário";
-                        clicked => {
-                            Admin.confirm-title = "Excluir usuário";
-                            Admin.confirm-button = "Excluir";
-                            Admin.confirm-text = "Excluir a conta de " + Menus.target-name + " (@" + Menus.target + ")? Não dá para desfazer.";
-                            Admin.confirm-arg = Menus.target;
-                            Menus.kind = 0;
-                            Admin.confirm = 1;
-                        }
                     }
                 }
                 if Menus.kind == 5 : VerticalLayout {
@@ -1050,7 +1035,6 @@ export component MainWindow inherits Window {
                     spacing: (4px * Theme.ui-scale);
                     Text { text: Profile.name; color: Theme.text-header; font-size: (20px) * Theme.font-scale; font-weight: 700; overflow: elide; }
                     Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
-                    if Profile.bio != "" : Text { text: Profile.bio; color: Theme.text-normal; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
                     Rectangle { height: (8px * Theme.ui-scale); }
                     HorizontalLayout {
                         alignment: start;
@@ -1066,7 +1050,7 @@ export component MainWindow inherits Window {
                         height: bio.preferred-height + (24px * Theme.ui-scale);
                         border-radius: (8px * Theme.ui-scale);
                         background: Theme.bg-secondary;
-                        bio := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: "Sobre mim: a biografia chega em breve."; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
+                        bio := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: Profile.bio != "" ? Profile.bio : "Sem descrição ainda."; color: Profile.bio != "" ? Theme.text-normal : Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
                     }
                 }
             }

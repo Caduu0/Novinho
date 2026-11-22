@@ -43,7 +43,7 @@ async fn main() {
         .expect("convite inicial");
     }
 
-    let (bus, _) = broadcast::channel(1024);
+    let (bus, _) = broadcast::channel(4096);
     let livekit = match (
         std::env::var("LIVEKIT_URL"),
         std::env::var("LIVEKIT_API_KEY"),

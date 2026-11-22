@@ -57,11 +57,14 @@ pub struct Prefs {
     /// Volume pessoal de cada pessoa na call (id do usuário → %, 0 a 300; ausente = 100).
     #[serde(default)]
     pub volumes: std::collections::HashMap<String, u32>,
+    /// Pessoas silenciadas só para mim (ids dos usuários); o volume guardado em `volumes` volta ao desfazer.
+    #[serde(default)]
+    pub muted_peers: std::collections::HashSet<String>,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default() }
+        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
     }
 }
 

@@ -267,6 +267,11 @@ struct Engine {
     speaker: String,
     /// Último estado aplicado à track (evita chamadas repetidas).
     applied_mute: Option<bool>,
+    /// Estado "mudo/surdo" que deve estar no perfil da sala (sempre o mais recente) e a trava que
+    /// serializa os envios: sem isso, duas mudanças seguidas podiam chegar fora de ordem e deixar
+    /// o ícone de mutado preso para os outros.
+    meta_latest: std::sync::Arc<std::sync::Mutex<String>>,
+    meta_gate: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Engine {
@@ -292,6 +297,8 @@ impl Engine {
             mic: String::new(),
             speaker: String::new(),
             applied_mute: None,
+            meta_latest: Default::default(),
+            meta_gate: Default::default(),
         }
     }
 
@@ -738,7 +745,12 @@ impl Engine {
         let Some(s) = &self.session else { return };
         let lp = s.room.local_participant();
         let meta = format!("{}{}", if self.muted || self.testing { "m" } else { "" }, if self.deaf() { "d" } else { "" });
+        *self.meta_latest.lock().unwrap() = meta;
+        let (latest, gate) = (self.meta_latest.clone(), self.meta_gate.clone());
         tokio::spawn(async move {
+            // um envio por vez, sempre com o valor mais novo (não importa a ordem em que as tarefas rodam)
+            let _g = gate.lock().await;
+            let meta = latest.lock().unwrap().clone();
             let _ = lp.set_metadata(meta).await;
         });
         self.emit_peers();

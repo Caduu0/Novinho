@@ -55,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/guilds/{id}/voice-states", get(voice_states))
         .route("/voice/state", put(set_voice_state))
         .route("/voice/move", post(voice_move))
+        .route("/voice/mute", post(voice_mute))
         .route("/channels/{id}/move", put(move_channel))
         .route("/roles/base", get(base_roles))
         .route("/categories/{id}", axum::routing::delete(delete_category))
@@ -1874,6 +1875,33 @@ async fn voice_move(
         }
     }
     st.send_to(target.id, &Event::VoiceForce { channel_id: req.channel_id });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+
+/// Muta/desmuta o microfone e/ou o fone de alguém na call, para todos (exige "Mutar pessoas").
+async fn voice_mute(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<VoiceMuteReq>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::MuteMembers).await?;
+    let target = find_user(&st, &req.username).await?;
+    if target.role == Role::Owner && u.role != Role::Owner {
+        return Err(AppError::Forbidden);
+    }
+    if st.presence.voice_of(target.id).is_none() {
+        return Err(AppError::Conflict("a pessoa não está em uma call"));
+    }
+    let (mic, deaf) = st.presence.force_mute(target.id, req.mic, req.deaf);
+    st.send_to(target.id, &Event::VoiceMuteForce { mic, deaf });
+    let what = match (req.mic, req.deaf) {
+        (Some(true), _) => "mutou o microfone",
+        (Some(false), _) => "desmutou o microfone",
+        (_, Some(true)) => "mutou o fone",
+        _ => "desmutou o fone",
+    };
+    audit::record(&st, Some(&u), "voice_mute", &target.username, what).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

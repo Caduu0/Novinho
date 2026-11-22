@@ -43,9 +43,9 @@ fn pending() -> &'static Mutex<HashSet<(char, Id)>> {
     PENDING.get_or_init(Default::default)
 }
 
-fn decode(bytes: &[u8]) -> Option<Decoded> {
+fn decode(bytes: &[u8], target_w: u32) -> Option<Decoded> {
     if bytes.starts_with(b"GIF8") {
-        if let Some(d) = decode_gif(bytes) {
+        if let Some(d) = decode_gif(bytes, target_w) {
             return Some(d);
         }
     }
@@ -55,10 +55,10 @@ fn decode(bytes: &[u8]) -> Option<Decoded> {
 }
 
 /// GIF: reduz os quadros (o banner é pequeno na tela) e limita a quantidade para poupar memória.
-fn decode_gif(bytes: &[u8]) -> Option<Decoded> {
+fn decode_gif(bytes: &[u8], target_w: u32) -> Option<Decoded> {
     use image::{codecs::gif::GifDecoder, imageops::FilterType, AnimationDecoder, DynamicImage, RgbaImage};
     const MAX_FRAMES: usize = 48;
-    const TARGET_W: u32 = 400;
+    let max_w = target_w;
     let dec = GifDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let all: Vec<image::Frame> = dec.into_frames().collect::<Result<_, _>>().ok()?;
     if all.is_empty() {
@@ -79,7 +79,7 @@ fn decode_gif(bytes: &[u8]) -> Option<Decoded> {
             .sum();
         let buf: &RgbaImage = chunk[0].buffer();
         let (bw, bh) = buf.dimensions();
-        let tw = bw.min(TARGET_W);
+        let tw = bw.min(max_w);
         let th = ((bh as u64 * tw as u64) / bw.max(1) as u64).max(1) as u32;
         let small = DynamicImage::ImageRgba8(buf.clone()).resize_exact(tw, th, FilterType::Triangle).to_rgba8();
         (w, h) = small.dimensions();
@@ -123,13 +123,13 @@ pub fn photo_of(id: Id) -> (slint::Image, bool) {
 
 thread_local! {
     /// Quadros de banners animados já montados para o Slint: id -> (ponteiro, imagens).
-    static ANIM_IMGS: std::cell::RefCell<HashMap<Id, (usize, Vec<slint::Image>)>> = Default::default();
+    static ANIM_IMGS: std::cell::RefCell<HashMap<(char, Id), (usize, Vec<slint::Image>)>> = Default::default();
     static ANIM_START: std::time::Instant = std::time::Instant::now();
 }
 
-/// Quadro atual do banner animado de alguém (`None` se o banner não é animado ou não existe).
-fn banner_frame(id: Id) -> Option<slint::Image> {
-    let d = cache().lock().unwrap().get(&('b', id)).cloned().flatten()?;
+/// Quadro atual da foto (`'a'`) ou banner (`'b'`) animado de alguém (`None` se não é animado ou não existe).
+fn anim_frame(kind: char, id: Id) -> Option<slint::Image> {
+    let d = cache().lock().unwrap().get(&(kind, id)).cloned().flatten()?;
     if d.frames.len() < 2 {
         return None;
     }
@@ -146,7 +146,7 @@ fn banner_frame(id: Id) -> Option<slint::Image> {
     }
     ANIM_IMGS.with(|m| {
         let mut m = m.borrow_mut();
-        let entry = m.entry(id).or_insert_with(|| (0, Vec::new()));
+        let entry = m.entry((kind, id)).or_insert_with(|| (0, Vec::new()));
         if entry.0 != ptr || entry.1.len() != d.frames.len() {
             entry.0 = ptr;
             entry.1 = d
@@ -174,15 +174,58 @@ pub fn start_banner_animation(window: &MainWindow, ctx: &Ctx) {
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(70), move || {
         let Some(w) = w.upgrade() else { return };
         let p = w.global::<Profile>();
-        if p.get_open() && p.get_has_banner() {
-            if let Some(img) = banner_frame(*PROFILE_ID.lock().unwrap()) {
-                p.set_banner(img);
+        if p.get_open() {
+            let pid = *PROFILE_ID.lock().unwrap();
+            if p.get_has_banner() {
+                if let Some(img) = anim_frame('b', pid) {
+                    p.set_banner(img);
+                }
+            }
+            if p.get_has_photo() {
+                if let Some(img) = anim_frame('a', pid) {
+                    p.set_photo(img);
+                }
             }
         }
         let s = w.global::<Settings>();
+        let me = c.my_id();
         if s.get_open() && s.get_has_banner() {
-            if let Some(img) = banner_frame(c.my_id()) {
+            if let Some(img) = anim_frame('b', me) {
                 s.set_banner(img);
+            }
+        }
+        if w.get_my_has_photo() {
+            if let Some(img) = anim_frame('a', me) {
+                w.set_my_photo(img.clone());
+                if s.get_open() {
+                    s.set_photo(img);
+                }
+            }
+        }
+        // quadrados da call: foto e banner animados
+        let users = w.global::<Call>().get_users();
+        let n = users.row_count();
+        if n > 0 {
+            let ids: HashMap<String, Id> = c.st.lock().unwrap().members.iter().map(|m| (m.user.username.clone(), m.user.id)).collect();
+            for i in 0..n {
+                let Some(mut row) = users.row_data(i) else { continue };
+                let Some(id) = ids.get(row.username.as_str()).copied() else { continue };
+                let mut changed = false;
+                if row.has_photo {
+                    if let Some(img) = anim_frame('a', id) {
+                        row.photo = img;
+                        changed = true;
+                    }
+                }
+                if row.has_banner {
+                    if let Some(img) = anim_frame('b', id) {
+                        row.banner = img;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    users.set_row_data(i, row);
+                }
             }
         }
     });
@@ -197,7 +240,7 @@ pub fn forget(id: Id) {
 
 fn fetch_into_cache(api: &Api, kind: char, id: Id) {
     let what = if kind == 'a' { "avatar" } else { "banner" };
-    let img = api.fetch_image(what, id).ok().map(|o| o.and_then(|b| decode(&b).map(Arc::new)));
+    let img = api.fetch_image(what, id).ok().map(|o| o.and_then(|b| decode(&b, if kind == 'a' { 192 } else { 400 }).map(Arc::new)));
     // erro de rede: não grava (tenta de novo depois); "não tem": grava `None`
     if let Some(img) = img {
         cache().lock().unwrap().insert((kind, id), img);
@@ -207,14 +250,11 @@ fn fetch_into_cache(api: &Api, kind: char, id: Id) {
 /// Redimensiona e codifica a imagem escolhida: foto quadrada 256x256, banner 680x272.
 fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
     use image::{imageops::FilterType, DynamicImage, ImageFormat};
-    // GIF animado: vai como está (só no banner e só com a permissão)
+    // GIF animado: vai como está (na foto e no banner, só com a permissão)
     if let Ok(raw) = std::fs::read(path) {
         if raw.starts_with(b"GIF8") {
-            if avatar {
-                return Err("A foto não pode ser GIF (use PNG ou JPEG).".into());
-            }
             if !can_gif {
-                return Err("Você não tem a permissão \"Banner animado\". Peça a um admin.".into());
+                return Err("Você não tem a permissão \"GIF animado\". Peça a um admin.".into());
             }
             if raw.len() > 1900 * 1024 {
                 return Err("GIF grande demais: o máximo é 1,8 MB.".into());
@@ -310,12 +350,15 @@ impl Ctx {
             }
             ids
         };
-        let todo: Vec<Id> = {
+        let voice_ids: Vec<Id> = self.st.lock().unwrap().voice_states.iter().map(|v| v.user.id).collect();
+        let (todo, todo_b): (Vec<Id>, Vec<Id>) = {
             let c = cache().lock().unwrap();
             let mut p = pending().lock().unwrap();
-            ids.into_iter().filter(|id| !c.contains_key(&('a', *id)) && p.insert(('a', *id))).collect()
+            let a = ids.into_iter().filter(|id| !c.contains_key(&('a', *id)) && p.insert(('a', *id))).collect();
+            let b = voice_ids.into_iter().filter(|id| !c.contains_key(&('b', *id)) && p.insert(('b', *id))).collect();
+            (a, b)
         };
-        if todo.is_empty() {
+        if todo.is_empty() && todo_b.is_empty() {
             return;
         }
         let Some(api) = self.api() else { return };
@@ -324,6 +367,10 @@ impl Ctx {
             for id in &todo {
                 fetch_into_cache(&api, 'a', *id);
                 pending().lock().unwrap().remove(&('a', *id));
+            }
+            for id in &todo_b {
+                fetch_into_cache(&api, 'b', *id);
+                pending().lock().unwrap().remove(&('b', *id));
             }
             me.repaint_people();
         });

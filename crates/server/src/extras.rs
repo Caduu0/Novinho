@@ -331,13 +331,10 @@ fn image_type(b: &[u8]) -> Option<&'static str> {
 
 async fn save_image(st: &AppState, u: &User, avatar: bool, data: Option<Bytes>, max: usize) -> AppResult<StatusCode> {
     if let Some(b) = &data {
-        let kind = image_type(b).ok_or(AppError::BadRequest("formato inválido (use PNG, JPEG ou GIF no banner)"))?;
+        let kind = image_type(b).ok_or(AppError::BadRequest("formato inválido (use PNG, JPEG ou GIF)"))?;
         if kind == "image/gif" {
-            if avatar {
-                return Err(AppError::BadRequest("a foto não pode ser GIF"));
-            }
-            // GIF no banner: só com a permissão "Banner animado"
-            require(st, u, Perm::AnimatedBanner).await.map_err(|_| AppError::BadRequest("você não tem permissão para usar GIF no banner"))?;
+            // GIF na foto ou no banner: só com a permissão "GIF animado"
+            require(st, u, Perm::AnimatedBanner).await.map_err(|_| AppError::BadRequest("você não tem permissão para usar GIF"))?;
             if b.len() > BANNER_GIF_MAX {
                 return Err(AppError::BadRequest("GIF grande demais (máximo 1,8 MB)"));
             }

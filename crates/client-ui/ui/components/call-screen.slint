@@ -15,6 +15,9 @@ component Tile inherits Rectangle {
     border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
     border-color: Theme.green;
     clip: true;
+    // banner do perfil no fundo (atrás da foto), levemente escurecido
+    if u.has-banner && !u.has-cam : Image { width: 100%; height: 100%; source: u.banner; image-fit: cover; }
+    if u.has-banner && !u.has-cam : Rectangle { width: 100%; height: 100%; background: #00000050; }
     // câmera ligada: o vídeo ocupa o quadro inteiro
     if u.has-cam : Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
     if !u.has-cam : Avatar {

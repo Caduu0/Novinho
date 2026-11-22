@@ -52,21 +52,30 @@ async fn on_close(st: &AppState, user: &User) {
         return;
     }
     let guilds = guild_ids_of(st, user.id).await;
-    if let Some(ch) = st.presence.set_voice(user.id, None) {
-        crate::audit::record(st, Some(user), "voice_leave", &crate::api::channel_label(st, ch).await, "conexão encerrada").await;
-        let gid: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM channels WHERE id = $1")
-            .bind(ch)
-            .fetch_optional(&st.db)
-            .await
-            .ok()
-            .flatten();
-        if let Some((gid,)) = gid {
-            st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: user.clone() });
-        }
-    }
     for g in guilds {
         st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false });
     }
+    // A voz (LiveKit) é outra conexão: uma queda rápida do gateway não pode tirar a pessoa da
+    // lista da call. Espera um pouco; se ela reconectou, o cliente reafirma onde está.
+    let (st, user) = (st.clone(), user.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        if st.presence.online_ids().contains(&user.id) {
+            return;
+        }
+        if let Some(ch) = st.presence.set_voice(user.id, None) {
+            crate::audit::record(&st, Some(&user), "voice_leave", &crate::api::channel_label(&st, ch).await, "conexão encerrada").await;
+            let gid: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM channels WHERE id = $1")
+                .bind(ch)
+                .fetch_optional(&st.db)
+                .await
+                .ok()
+                .flatten();
+            if let Some((gid,)) = gid {
+                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: user.clone() });
+            }
+        }
+    });
 }
 
 async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_online: bool) {

@@ -88,6 +88,14 @@ export global Menus {
     in property <bool> can-volume: false;
     in-out property <int> volume: 100;
     callback volume-changed(string, int);
+    // silenciar alguém só para mim
+    in property <bool> local-muted: false;
+    callback local-mute-toggle(string);
+    // mutar mic/fone de alguém para todos (quem tem a permissão)
+    in property <bool> can-mute: false;
+    in property <bool> target-muted: false;
+    in property <bool> target-deaf: false;
+    callback voice-mute(string, bool, bool);
     in-out property <string> target-name;
     in-out property <bool> target-voice: false;
     in-out property <string> category;
@@ -331,7 +339,7 @@ export global Update {
 }
 
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
-export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, cam: image, has-cam: bool }
+export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, banner: image, has-banner: bool, cam: image, has-cam: bool }
 
 export global Call {
     // tela da call aberta (clicar de novo no canal de voz em que já estou)

@@ -34,6 +34,10 @@ mod win;
 
 slint::include_modules!();
 
+/// Mute imposto por um moderador (mic, fone): enquanto durar, a pessoa não consegue desmutar.
+static FORCED_MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static FORCED_DEAF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 const DEFAULT_SERVER: &str = "https://novinho.caduu.com.br";
 
 /// Servidor usado no login (o campo some da tela). `NOVINHO_SERVER` serve só para testes locais.
@@ -258,11 +262,16 @@ impl Ctx {
                             for (peer, pct) in me2.prefs.lock().unwrap().volumes.clone() {
                                 me2.voice_send(VoiceCmd::SetVolume { peer, pct });
                             }
+                            for peer in me2.prefs.lock().unwrap().muted_peers.clone() {
+                                me2.voice_send(VoiceCmd::SetVolume { peer, pct: 0 });
+                            }
                         });
                     }
                     VoiceEvent::Left => {
                         extras::play(Sound::Leave);
                         extras::stop_mic_test(&me);
+                        FORCED_MIC.store(false, Ordering::SeqCst);
+                        FORCED_DEAF.store(false, Ordering::SeqCst);
                         let _ = me.ui.upgrade_in_event_loop(|w| w.set_in_voice(false));
                         me.clear_speaking();
                         me.tell_server_left_voice();
@@ -571,6 +580,8 @@ impl Ctx {
                     deaf: deaf.contains(&v.user.display_name),
                     photo: extras::photo_of(v.user.id).0,
                     has_photo: extras::photo_of(v.user.id).1,
+                    banner: extras::image_of('b', v.user.id).unwrap_or_default(),
+                    has_banner: extras::image_of('b', v.user.id).is_some(),
                     cam: extras::cam_of(&v.user.display_name).unwrap_or_default(),
                     has_cam: extras::cam_of(&v.user.display_name).is_some(),
                 })
@@ -874,6 +885,13 @@ impl Ctx {
         match ev {
             // Ready chega a cada (re)conexão: ressincroniza o que pode ter se perdido.
             Event::Ready { .. } => {
+                // Reconectou: reafirma ao servidor em que call estou (senão some da lista dos outros).
+                let vc = self.st.lock().unwrap().voice_channel;
+                if vc != 0 {
+                    if let Some(api) = self.api() {
+                        let _ = api.set_voice_state(Some(vc));
+                    }
+                }
                 self.refresh_perms();
                 self.reload_all();
             }
@@ -988,6 +1006,38 @@ impl Ctx {
                     self.toast(true, "Você foi movido para outro canal de voz.");
                 }
             },
+            Event::VoiceMuteForce { mic, deaf } => {
+                let (was_mic, was_deaf) = (FORCED_MIC.swap(mic, Ordering::SeqCst), FORCED_DEAF.swap(deaf, Ordering::SeqCst));
+                let c = self.clone();
+                let _ = self.ui.upgrade_in_event_loop(move |w| {
+                    // fone mutado = não ouve (e o mic vai junto); mic mutado = só o mic
+                    if deaf {
+                        w.set_deafened(true);
+                        w.set_muted(true);
+                        c.voice_send(VoiceCmd::SetDeafened(true));
+                        c.voice_send(VoiceCmd::SetMuted(true));
+                    } else if mic {
+                        w.set_muted(true);
+                        c.voice_send(VoiceCmd::SetMuted(true));
+                    }
+                    // liberou: devolve o que o moderador tinha tirado
+                    if was_deaf && !deaf {
+                        w.set_deafened(false);
+                        c.voice_send(VoiceCmd::SetDeafened(false));
+                    }
+                    if (was_mic || was_deaf) && !mic && !deaf {
+                        w.set_muted(false);
+                        c.voice_send(VoiceCmd::SetMuted(false));
+                    }
+                });
+                if deaf && !was_deaf {
+                    self.toast(false, "Um moderador mutou seu microfone e seu fone.");
+                } else if mic && !was_mic && !deaf {
+                    self.toast(false, "Um moderador mutou seu microfone.");
+                } else if !mic && !deaf && (was_mic || was_deaf) {
+                    self.toast(true, "Um moderador liberou seu áudio.");
+                }
+            }
             Event::SessionEnded => {
                 let c = self.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -1070,6 +1120,8 @@ impl Ctx {
                 };
                 if changed {
                     self.push_channels();
+                    // banner de quem entrou na call (fundo do quadrado)
+                    self.want_avatars();
                 }
             }
             Event::GuildUpdate(g) => {
@@ -1110,6 +1162,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let window = MainWindow::new()?;
     overlay::init();
+    overlay::keep_on_top();
     window.set_app_version(format!("v{}", novinho_client_core::update::CURRENT_VERSION).into());
     {
         let w = window.as_weak();
@@ -1506,6 +1559,13 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let c = ctx.clone();
         window.on_set_muted(move |m| {
+            // mutado por moderador: não deixa desmutar
+            if !m && (FORCED_MIC.load(Ordering::SeqCst) || FORCED_DEAF.load(Ordering::SeqCst)) {
+                c.toast(false, "Um moderador mutou seu microfone.");
+                let _ = c.ui.upgrade_in_event_loop(|w| w.set_muted(true));
+                c.voice_send(VoiceCmd::SetMuted(true));
+                return;
+            }
             if now_ms().saturating_sub(LAST_DEAF.load(Ordering::SeqCst)) > 250 {
                 extras::play(if m { Sound::MicMute } else { Sound::MicUnmute });
             }
@@ -1513,6 +1573,16 @@ fn main() -> Result<(), slint::PlatformError> {
         });
         let c = ctx.clone();
         window.on_set_deafened(move |d| {
+            if !d && FORCED_DEAF.load(Ordering::SeqCst) {
+                c.toast(false, "Um moderador mutou seu fone.");
+                let _ = c.ui.upgrade_in_event_loop(|w| {
+                    w.set_deafened(true);
+                    w.set_muted(true);
+                });
+                c.voice_send(VoiceCmd::SetDeafened(true));
+                c.voice_send(VoiceCmd::SetMuted(true));
+                return;
+            }
             LAST_DEAF.store(now_ms(), Ordering::SeqCst);
             extras::play(if d { Sound::DeafMute } else { Sound::DeafUnmute });
             c.voice_send(VoiceCmd::SetDeafened(d));
@@ -1559,6 +1629,14 @@ fn main() -> Result<(), slint::PlatformError> {
         slint::Timer::single_shot(Duration::from_millis(50), move || {
             if let Some(w) = w.upgrade() {
                 w.window().set_maximized(true);
+            }
+        });
+    }
+    {
+        let w = window.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(300), move || {
+            if let Some(w) = w.upgrade() {
+                win::round_corners(w.window());
             }
         });
     }
@@ -2015,6 +2093,39 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             });
         });
     }
+    {
+        let c = ctx.clone();
+        window.global::<Menus>().on_voice_mute(move |username, on, deaf| {
+            let username = username.to_string();
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                let (mic, dv) = if deaf { (None, Some(on)) } else { (Some(on), None) };
+                if let Err(e) = api.voice_mute(&username, mic, dv) {
+                    c.toast(false, e);
+                }
+            });
+        });
+        // silenciar alguém só para mim: guarda no PC e aplica na hora
+        let c = ctx.clone();
+        window.global::<Menus>().on_local_mute_toggle(move |username| {
+            let Some(id) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| m.user.id.to_string()) else {
+                return;
+            };
+            let pct = {
+                let mut p = c.prefs.lock().unwrap();
+                let pct = if p.muted_peers.remove(&id) {
+                    p.volumes.get(&id).copied().unwrap_or(100)
+                } else {
+                    p.muted_peers.insert(id.clone());
+                    0
+                };
+                save_prefs(&p);
+                pct
+            };
+            c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+        });
+    }
     let c = ctx.clone();
     window.global::<Menus>().on_open_user(move |username, x, y| {
         let username = username.to_string();
@@ -2059,6 +2170,12 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
             let can_volume = me_in_voice && in_voice && !is_self;
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
+            let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
+            let (t_muted, t_deaf) = {
+                let s = c.st.lock().unwrap();
+                (s.muted.contains(&user.display_name), s.deaf.contains(&user.display_name))
+            };
+            let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner);
             let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
             let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
@@ -2094,6 +2211,10 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_can_roles(can_roles);
                 m.set_can_voice(can_voice);
                 m.set_can_volume(can_volume);
+                m.set_local_muted(local_muted);
+                m.set_can_mute(can_mute);
+                m.set_target_muted(t_muted);
+                m.set_target_deaf(t_deaf);
                 m.set_volume(volume);
                 m.set_roles(model(opts));
                 m.set_x(x);
@@ -2852,7 +2973,10 @@ fn wire_volume(window: &MainWindow, ctx: &Ctx) {
             }
             save_prefs(&p);
         }
-        c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+        // silenciado só para mim: o volume guardado vale quando reativar o som
+        if !c.prefs.lock().unwrap().muted_peers.contains(&id) {
+            c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+        }
     });
 }
 
