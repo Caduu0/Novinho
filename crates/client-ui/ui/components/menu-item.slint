@@ -10,7 +10,7 @@ export component MenuItem inherits Rectangle {
     in property <color> dot: transparent;
     callback clicked();
     height: (34px * Theme.ui-scale);
-    border-radius: (4px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale);
     background: ta.has-hover ? Theme.bg-hover : transparent;
     if root.icon >= 0 : Icon { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: root.icon; tint: root.danger ? Theme.red : Theme.text-muted; }
     if root.dot != transparent : Rectangle { x: (10px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: root.dot; }

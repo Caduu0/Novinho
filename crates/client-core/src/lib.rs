@@ -71,19 +71,19 @@ impl Api {
             .map_err(|e| e.to_string())
     }
 
-    pub fn login(&mut self, username: &str, password: &str) -> Result<AuthResp, String> {
+    pub fn login(&mut self, username: &str, password: &str, remember: bool) -> Result<AuthResp, String> {
         let r: AuthResp = self.post(
             "/auth/login",
-            &LoginReq { username: username.into(), password: password.into() },
+            &LoginReq { username: username.into(), password: password.into(), remember },
         )?;
         self.token = Some(r.token.clone());
         Ok(r)
     }
 
-    pub fn register(&mut self, username: &str, email: &str, password: &str, invite: &str) -> Result<AuthResp, String> {
+    pub fn register(&mut self, username: &str, email: &str, password: &str, invite: &str, remember: bool) -> Result<AuthResp, String> {
         let r: AuthResp = self.post(
             "/auth/register",
-            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into() },
+            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into(), remember },
         )?;
         self.token = Some(r.token.clone());
         Ok(r)

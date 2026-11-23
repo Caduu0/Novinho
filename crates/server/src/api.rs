@@ -139,9 +139,17 @@ pub(crate) async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
 }
 
 /// Quem tem qualquer permissão administrativa pode ver contas e cargos (precisa deles para agir).
+/// Painel aberto + uma das abas liberada para o cargo (0 Visão geral … 6 Melhorias).
+/// Basta ter uma das abas listadas.
+async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppResult<()> {
+    let perms = perms_of(st, u).await?;
+    let ok = perms.contains(&Perm::AdminPanel) && tabs.iter().any(|t| Perm::tab(*t).map(|t| perms.contains(&t)).unwrap_or(false));
+    if ok { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
 async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
-    let admin = perms_of(st, u).await?.into_iter().any(|p| !matches!(p, Perm::ManageMessages | Perm::AnimatedBanner));
+    let admin = perms_of(st, u).await?.into_iter().any(|p| !(matches!(p, Perm::ManageMessages | Perm::AnimatedBanner) || p.is_tab()));
     if admin { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
@@ -392,7 +400,7 @@ async fn register(
         role: Role::parse(&role),
         avatar: None,
     };
-    let token = auth::create_session(&st, id).await?;
+    let token = auth::create_session(&st, id, req.remember).await?;
     st.publish(gid, Some(id), &Event::MemberJoin { guild_id: gid, user: user.clone() });
     audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
     audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
@@ -421,7 +429,7 @@ async fn login(
         audit::record(&st, None, "login_fail", &username, "conta desativada").await;
         return Err(AppError::Conflict("conta desativada, fale com um administrador"));
     }
-    let token = auth::create_session(&st, id).await?;
+    let token = auth::create_session(&st, id, req.remember).await?;
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
     audit::record(&st, Some(&user), "login_ok", &user.username, "").await;
     Ok(Json(AuthResp { token, user }))
@@ -668,17 +676,21 @@ async fn list_logs(
 // ---------- painel admin ----------
 
 async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Overview>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[0]).await?;
     let (users, channels, messages): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
     )
     .fetch_one(&st.db)
     .await?;
-    Ok(Json(Overview { users, channels, messages, online: st.presence.online_ids().len() as i64 }))
+    let (invites,): (i64,) = sqlx::query_as("SELECT count(*) FROM invites WHERE uses_left > 0 AND (expires_at IS NULL OR expires_at > $1)")
+        .bind(now_ms())
+        .fetch_one(&st.db)
+        .await?;
+    Ok(Json(Overview { users, channels, messages, online: st.presence.online_ids().len() as i64, invites }))
 }
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[2]).await?;
     let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>)> = sqlx::query_as(
         "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses FROM invites i \
          LEFT JOIN users c ON c.id = i.created_by \
@@ -2109,7 +2121,7 @@ async fn load_improvement(st: &AppState, id: Id) -> AppResult<Improvement> {
 
 /// Todos os pedidos, do mais antigo ao mais novo (ordem de conversa).
 async fn list_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<ImprovementsList>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let rows: Vec<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements ORDER BY created_at, id LIMIT 2000"))
         .fetch_all(&st.db)
         .await?;
@@ -2128,7 +2140,7 @@ async fn add_improvement(
     Auth(u): Auth,
     Json(req): Json<ImprovementReq>,
 ) -> AppResult<Json<Improvement>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let body = req.body.trim().to_string();
     if body.chars().count() > 5000 {
         return Err(AppError::BadRequest("use até 5000 caracteres"));
@@ -2159,7 +2171,7 @@ async fn update_improvement(
     Path(id): Path<Id>,
     Json(req): Json<ImprovementUpdateReq>,
 ) -> AppResult<Json<Improvement>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let cur = load_improvement(&st, id).await?;
     let body = match req.body {
         Some(b) => {
@@ -2192,7 +2204,7 @@ async fn update_improvement(
 
 /// Fecha o lote aberto: todos os pedidos sem lote recebem o próximo número.
 async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<CloseBatchResp>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let (max,): (i32,) = sqlx::query_as("SELECT coalesce(max(batch), 0) FROM improvements").fetch_one(&st.db).await?;
     let batch = max + 1;
     let r = sqlx::query("UPDATE improvements SET batch = $1, sent_at = $2, updated_at = $2 WHERE batch IS NULL")
@@ -2209,7 +2221,7 @@ async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppRes
 
 /// Devolve um pedido já enviado para o lote aberto.
 async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<Improvement>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let r = sqlx::query("UPDATE improvements SET batch = NULL, sent_at = NULL, updated_at = $2 WHERE id = $1")
         .bind(id)
         .bind(now_ms())
@@ -2222,7 +2234,7 @@ async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id):
 }
 
 async fn delete_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<StatusCode> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let r = sqlx::query("DELETE FROM improvements WHERE id = $1").bind(id).execute(&st.db).await?;
     if r.rows_affected() == 0 {
         return Err(AppError::NotFound);
@@ -2245,7 +2257,7 @@ async fn add_improvement_file(
     Query(q): Query<ImpFileQuery>,
     body: axum::body::Bytes,
 ) -> AppResult<Json<Improvement>> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     if body.len() > IMP_FILE_MAX {
         return Err(AppError::BadRequest("print grande demais (máximo 6 MB)"));
     }
@@ -2291,7 +2303,7 @@ async fn delete_improvement_file(
     Auth(u): Auth,
     Path((id, fid)): Path<(Id, Id)>,
 ) -> AppResult<StatusCode> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let r = sqlx::query("DELETE FROM improvement_files WHERE id = $1 AND improvement_id = $2")
         .bind(fid)
         .bind(id)
@@ -2304,7 +2316,7 @@ async fn delete_improvement_file(
 }
 
 async fn get_improvement_file(State(st): State<AppState>, Auth(u): Auth, Path(fid): Path<Id>) -> AppResult<axum::response::Response> {
-    require(&st, &u, Perm::AdminPanel).await?;
+    require_tab(&st, &u, &[6]).await?;
     let r: Option<(String, Vec<u8>)> = sqlx::query_as("SELECT mime, data FROM improvement_files WHERE id = $1")
         .bind(fid)
         .fetch_optional(&st.db)

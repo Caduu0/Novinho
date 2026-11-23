@@ -56,6 +56,66 @@ pub fn group_members(mut members: Vec<MemberInfo>) -> Vec<MemberGroup> {
 /// Título do grupo dos que estão offline (a interface o reconhece por este texto).
 pub const OFFLINE_TITLE: &str = "OFFLINE";
 
+/// Texto bonito de uma linha do log (só visual): (frase, detalhe). A ação crua continua no banco.
+pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String) {
+    let role = |k: &str| match k {
+        "owner" => "Dono".to_string(),
+        "admin" => "Admin".to_string(),
+        "member" => "Membro".to_string(),
+        o => o.to_string(),
+    };
+    let perms = |d: &str| {
+        if matches!(d, "" | "owner" | "admin" | "member") {
+            String::new()
+        } else {
+            match d.split(',').filter(|p| !p.is_empty()).count() {
+                0 => "sem permissões".into(),
+                1 => "1 permissão".into(),
+                n => format!("{n} permissões"),
+            }
+        }
+    };
+    let t = target;
+    let d = detail.to_string();
+    match action {
+        "password_reset_request" => (format!("Pediu redefinição de senha ({t})"), d),
+        "password_reset" => (format!("Redefiniu a senha de {t}"), d),
+        "invite_use" => (format!("Usou o convite {t}"), d),
+        "register" => (format!("Criou a conta {t}"), role(detail)),
+        "login_fail" => (format!("Falhou ao entrar como {t}"), d),
+        "login_ok" => (format!("Entrou como {t}"), d),
+        "user_update" => (format!("Editou a conta de {t}"), d),
+        "user_delete" => (format!("Excluiu a conta de {t}"), role(detail)),
+        "user_disable" => (format!("Desativou a conta de {t}"), d),
+        "user_enable" => (format!("Reativou a conta de {t}"), d),
+        "invite_create" => (format!("Criou o convite {t}"), d),
+        "invite_revoke" => (format!("Revogou o convite {t}"), d),
+        "role_change" => (format!("Mudou o cargo de {t}"), role(detail)),
+        "role_create" => (format!("Criou o cargo {t}"), perms(detail)),
+        "role_update" => (format!("Editou o cargo {t}"), perms(detail)),
+        "role_delete" => (format!("Excluiu o cargo {t}"), d),
+        "role_assign" => (format!("Deu o cargo {detail} a {t}"), String::new()),
+        "role_unassign" => (format!("Tirou o cargo {detail} de {t}"), String::new()),
+        "guild_rename" => (format!("Renomeou o servidor para {t}"), d),
+        "channel_create" => (format!("Criou o canal {t}"), String::new()),
+        "channel_update" => (format!("Editou o canal {t}"), d),
+        "channel_delete" => (format!("Excluiu o canal {t}"), d),
+        "category_delete" => (format!("Excluiu a categoria {t}"), d),
+        "access_update" => (format!("Mudou quem acessa {t}"), d),
+        "voice_join" => (format!("Entrou na call {t}"), d),
+        "voice_leave" => (format!("Saiu da call {t}"), d),
+        "voice_disconnect" => (format!("Desconectou {t} da call"), d),
+        "voice_move" => (format!("Moveu {t} para outra call"), d),
+        "voice_mute" => (format!("Mutou {t}"), d),
+        "message_edit" => (format!("Editou uma mensagem em {t}"), d),
+        "message_delete" => (format!("Apagou uma mensagem em {t}"), d),
+        "improvement_add" => ("Anotou uma melhoria".into(), d),
+        "improvement_batch" => (format!("Fechou o lote {t}"), d),
+        "improvement_delete" => ("Apagou uma melhoria".into(), d),
+        other => (if t.is_empty() { other.to_string() } else { format!("{other} {t}") }, d),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,5 +183,13 @@ mod tests {
         let g = group_members(vec![m(1, "Zeca", Role::Owner, true)]);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].title, "DONO");
+    }
+
+    #[test]
+    fn log_text_is_friendly() {
+        assert_eq!(describe_log("role_create", "Amigo", "a,b").0, "Criou o cargo Amigo");
+        assert_eq!(describe_log("role_create", "Amigo", "a,b").1, "2 permissões");
+        assert_eq!(describe_log("role_assign", "carlos", "Visor").0, "Deu o cargo Visor a carlos");
+        assert_eq!(describe_log("algo_novo", "x", "").0, "algo_novo x");
     }
 }

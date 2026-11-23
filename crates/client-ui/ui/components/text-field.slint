@@ -10,9 +10,9 @@ export component TextField inherits Rectangle {
     callback edited();
     public function focus-input() { ti.focus(); }
     height: (40px * Theme.ui-scale);
-    border-radius: (4px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale);
     background: Theme.bg-darkest;
-    border-width: (1px * Theme.ui-scale);
+    border-width: (2px * Theme.ui-scale);
     border-color: ti.has-focus ? Theme.accent : transparent;
     TouchArea {
         mouse-cursor: MouseCursor.text;
