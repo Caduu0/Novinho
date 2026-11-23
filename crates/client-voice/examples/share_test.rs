@@ -34,7 +34,7 @@ fn main() {
             match rx.recv_timeout(Duration::from_millis(200)) {
                 Ok(VoiceEvent::Joined) if !started => {
                     started = true;
-                    v.send(VoiceCmd::StartShare {
+                    v.send(VoiceCmd::StartShare { cursor: true,
                         source_id: src.id,
                         monitor: true,
                         quality: ShareQuality { res, fps },

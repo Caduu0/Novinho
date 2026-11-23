@@ -45,7 +45,7 @@ export component OverlayWindow inherits Window {
                 width: parent.width - 50px - (u.live ? 46px : 0px) - ((u.muted || u.deaf) ? 18px : 0px) - (u.deaf ? 18px : 0px);
                 height: parent.height;
                 text: u.name;
-                color: #ffffff;
+                color: u.name-color;
                 font-size: 14px;
                 font-weight: u.speaking ? 700 : 400;
                 vertical-alignment: center;
@@ -60,11 +60,11 @@ export component OverlayWindow inherits Window {
                 spacing: 4px;
                 if u.muted || u.deaf : Rectangle {
                     width: 16px;
-                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 0; slashed: true; tint: #f23f43; }
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 0; slashed: true; tint: u.forced ? #f23f43 : #b5bac1; }
                 }
                 if u.deaf : Rectangle {
                     width: 16px;
-                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 1; slashed: true; tint: #f23f43; }
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 1; slashed: true; tint: u.forced ? #f23f43 : #b5bac1; }
                 }
                 if u.live : Rectangle {
                     width: 42px;

@@ -1,5 +1,6 @@
-//! Sons curtinhos e suaves da call (entrar, sair, mutar, assistir). Gerados na hora, sem arquivos:
-//! cada som é um "pum" de poucos milissegundos, tocado pelo Windows na saída padrão.
+//! Sons da call (entrar, sair, mutar, assistir). Gerados na hora, sem arquivos: cada som é feito de
+//! notas de "sino" macio (vários harmônicos que caem em ritmos diferentes), com um eco curtinho,
+//! e tocado pelo Windows na saída padrão. Nada de apitos secos.
 
 use std::sync::OnceLock;
 
@@ -22,27 +23,68 @@ pub enum Sound {
 
 const RATE: u32 = 44_100;
 
-/// Um "pum": seno com deslize de frequência (`f0` → `f1`), ataque rápido e queda suave.
-/// `warm` soma o 2º harmônico, o que dá um timbre mais "redondo" (usado no fone).
-fn blip(f0: f32, f1: f32, ms: u32, volume: f32, warm: f32) -> Vec<i16> {
+/// Uma nota de sino: fundamental + harmônicos, ataque de 5 ms e queda exponencial (os agudos caem
+/// mais rápido). `glide` desliza a frequência (0.3 = sobe 30 % até o fim). `bright` = brilho (0 a 1).
+fn note(freq: f32, ms: u32, glide: f32, bright: f32) -> Vec<f32> {
     let n = (RATE * ms / 1000) as usize;
     let mut out = Vec::with_capacity(n);
-    let mut phase = 0.0f32;
+    let partials = [(1.0f32, 1.0f32), (2.0, 0.42), (3.0, 0.2), (4.2, 0.09)];
+    let mut phases = [0.0f32; 4];
     for i in 0..n {
-        let t = i as f32 / n as f32;
-        let f = f0 + (f1 - f0) * t;
-        phase += 2.0 * std::f32::consts::PI * f / RATE as f32;
-        let attack = (i as f32 / (RATE as f32 * 0.004)).min(1.0);
-        let decay = (-5.0 * t).exp() * (1.0 - t).max(0.0);
-        let s = (phase.sin() + warm * (2.0 * phase).sin()) / (1.0 + warm);
-        out.push((s * attack * decay * volume * i16::MAX as f32) as i16);
+        let t = i as f32 / RATE as f32;
+        let u = i as f32 / n as f32;
+        let f = freq * (1.0 + glide * u);
+        let attack = (i as f32 / (RATE as f32 * 0.005)).min(1.0);
+        // some de vez no fim, sem estalo
+        let tail = ((1.0 - u) * 8.0).min(1.0);
+        let mut s = 0.0;
+        for (k, (mult, amp)) in partials.iter().enumerate() {
+            phases[k] += 2.0 * std::f32::consts::PI * f * mult / RATE as f32;
+            let decay = (-t * (7.0 + 9.0 * k as f32)).exp();
+            let a = if k == 0 { *amp } else { amp * bright };
+            s += phases[k].sin() * a * decay;
+        }
+        out.push(s * attack * tail);
     }
     out
 }
 
+/// Soma `src` em `dst` a partir de `at_ms` (estica `dst` se precisar).
+fn put(dst: &mut Vec<f32>, src: &[f32], at_ms: u32) {
+    let start = (RATE * at_ms / 1000) as usize;
+    if dst.len() < start + src.len() {
+        dst.resize(start + src.len(), 0.0);
+    }
+    for (i, s) in src.iter().enumerate() {
+        dst[start + i] += s;
+    }
+}
+
+/// Eco curtinho (uma repetição mais baixa), dá corpo sem virar reverb.
+fn echo(buf: &mut Vec<f32>, delay_ms: u32, gain: f32) {
+    let copy = buf.clone();
+    let start = (RATE * delay_ms / 1000) as usize;
+    buf.resize(copy.len() + start, 0.0);
+    for (i, s) in copy.iter().enumerate() {
+        buf[start + i] += s * gain;
+    }
+}
+
+/// Ajusta o volume pelo pico (`peak` de 0 a 1 do máximo) e converte para 16 bits.
+fn finish(mut buf: Vec<f32>, peak: f32) -> Vec<i16> {
+    let max = buf.iter().fold(0.0f32, |m, v| m.max(v.abs())).max(1e-6);
+    let k = peak * i16::MAX as f32 / max;
+    // últimos milissegundos descem a zero (nunca termina com estalo)
+    let fade = (RATE as usize / 200).min(buf.len());
+    let len = buf.len();
+    for i in 0..fade {
+        buf[len - 1 - i] *= i as f32 / fade as f32;
+    }
+    buf.iter().map(|v| (v * k) as i16).collect()
+}
+
 /// Junta pedaços de som e embrulha num arquivo WAV (mono, 16 bits) em memória.
-fn wav(parts: &[Vec<i16>]) -> Vec<u8> {
-    let samples: Vec<i16> = parts.iter().flatten().copied().collect();
+fn wav(samples: Vec<i16>) -> Vec<u8> {
     let data_len = (samples.len() * 2) as u32;
     let mut w = Vec::with_capacity(44 + data_len as usize);
     w.extend_from_slice(b"RIFF");
@@ -63,24 +105,36 @@ fn wav(parts: &[Vec<i16>]) -> Vec<u8> {
     w
 }
 
-fn silence(ms: u32) -> Vec<i16> {
-    vec![0; (RATE * ms / 1000) as usize]
+/// Monta um som: lista de (nota, início em ms), eco e volume final.
+fn make(notes: &[(Vec<f32>, u32)], echo_ms: u32, echo_gain: f32, peak: f32) -> Vec<u8> {
+    let mut buf = Vec::new();
+    for (n, at) in notes {
+        put(&mut buf, n, *at);
+    }
+    if echo_ms > 0 {
+        echo(&mut buf, echo_ms, echo_gain);
+    }
+    wav(finish(buf, peak))
 }
 
 fn build(s: Sound) -> Vec<u8> {
     match s {
-        Sound::Join => wav(&[blip(520.0, 780.0, 120, 0.22, 0.0)]),
-        Sound::Leave => wav(&[blip(700.0, 430.0, 120, 0.22, 0.0)]),
-        // entrou: duas notinhas subindo; saiu: duas descendo (bem suaves)
-        Sound::PeerJoin => wav(&[blip(600.0, 640.0, 70, 0.13, 0.3), silence(20), blip(800.0, 860.0, 90, 0.13, 0.3)]),
-        Sound::PeerLeave => wav(&[blip(560.0, 520.0, 70, 0.13, 0.3), silence(20), blip(400.0, 340.0, 100, 0.13, 0.3)]),
-        Sound::MicMute => wav(&[blip(420.0, 300.0, 90, 0.2, 0.0)]),
-        Sound::MicUnmute => wav(&[blip(360.0, 540.0, 90, 0.2, 0.0)]),
-        // fone: dois pumzinhos mais graves e "redondos", para não confundir com o microfone
-        Sound::DeafMute => wav(&[blip(330.0, 260.0, 80, 0.24, 0.6), silence(25), blip(250.0, 190.0, 100, 0.24, 0.6)]),
-        Sound::DeafUnmute => wav(&[blip(220.0, 290.0, 80, 0.24, 0.6), silence(25), blip(300.0, 400.0, 100, 0.24, 0.6)]),
-        Sound::WatchStart => wav(&[blip(640.0, 700.0, 60, 0.16, 0.0)]),
-        Sound::WatchStop => wav(&[blip(520.0, 460.0, 60, 0.16, 0.0)]),
+        // eu entrei: "plim" — duas notas claras subindo (quinta), a segunda brilha mais
+        Sound::Join => make(&[(note(392.0, 110, 0.0, 0.45), 0), (note(523.0, 220, 0.0, 0.45), 85)], 60, 0.16, 0.30),
+        // eu saí: "pum" — duas notas surdas descendo, sem eco
+        Sound::Leave => make(&[(note(440.0, 100, 0.0, 0.25), 0), (note(294.0, 190, 0.0, 0.25), 85)], 0, 0.0, 0.28),
+        // outra pessoa entrou / saiu: o mesmo gesto, bem mais baixinho
+        Sound::PeerJoin => make(&[(note(523.0, 80, 0.0, 0.4), 0), (note(659.0, 150, 0.0, 0.4), 70)], 50, 0.14, 0.16),
+        Sound::PeerLeave => make(&[(note(440.0, 80, 0.0, 0.25), 0), (note(330.0, 140, 0.0, 0.25), 70)], 0, 0.0, 0.15),
+        // microfone: mutar = dois toques curtos descendo e abafados; desmutar = dois subindo e brilhantes
+        Sound::MicMute => make(&[(note(587.0, 60, 0.0, 0.25), 0), (note(392.0, 110, 0.0, 0.25), 50)], 0, 0.0, 0.26),
+        Sound::MicUnmute => make(&[(note(440.0, 60, 0.0, 0.6), 0), (note(659.0, 120, 0.0, 0.6), 50)], 40, 0.12, 0.26),
+        // fone: mesmo gesto, uma oitava mais grave e mais cheio
+        Sound::DeafMute => make(&[(note(392.0, 70, 0.0, 0.2), 0), (note(262.0, 130, 0.0, 0.2), 60)], 0, 0.0, 0.30),
+        Sound::DeafUnmute => make(&[(note(330.0, 70, 0.0, 0.9), 0), (note(494.0, 140, 0.0, 0.9), 60)], 50, 0.14, 0.30),
+        // alguém começou a assistir: dois "dings" subindo; parou: descendo
+        Sound::WatchStart => make(&[(note(440.0, 130, 0.0, 0.5), 0), (note(587.0, 200, 0.0, 0.5), 75)], 60, 0.14, 0.22),
+        Sound::WatchStop => make(&[(note(659.0, 140, 0.0, 0.3), 0), (note(440.0, 180, 0.0, 0.3), 70)], 0, 0.0, 0.22),
     }
 }
 
@@ -97,14 +151,14 @@ fn index(s: Sound) -> usize {
     match s {
         Join => 0,
         Leave => 1,
-        MicMute => 2,
-        MicUnmute => 3,
-        DeafMute => 4,
-        DeafUnmute => 5,
-        WatchStart => 6,
-        WatchStop => 7,
-        PeerJoin => 8,
-        PeerLeave => 9,
+        PeerJoin => 2,
+        PeerLeave => 3,
+        MicMute => 4,
+        MicUnmute => 5,
+        DeafMute => 6,
+        DeafUnmute => 7,
+        WatchStart => 8,
+        WatchStop => 9,
     }
 }
 
@@ -126,6 +180,14 @@ pub fn play(s: Sound) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bank_order_matches_index() {
+        use Sound::*;
+        for s in [Join, Leave, PeerJoin, PeerLeave, MicMute, MicUnmute, DeafMute, DeafUnmute, WatchStart, WatchStop] {
+            assert_eq!(bank()[index(s)], build(s), "{s:?} toca o som errado");
+        }
+    }
 
     #[test]
     fn every_sound_is_a_valid_short_wav() {

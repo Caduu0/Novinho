@@ -97,6 +97,94 @@ pub fn vk_name(vk: i32) -> String {
     s.to_string()
 }
 
+// ---------- atalhos combinados (Ctrl + Alt + Shift + Win + tecla) ----------
+// Um atalho é um número: os 8 bits de baixo são a tecla principal e os de cima dizem quais
+// modificadores precisam estar apertados junto. Números antigos (uma tecla só) continuam valendo.
+pub const MOD_CTRL: i32 = 0x100;
+pub const MOD_ALT: i32 = 0x200;
+pub const MOD_SHIFT: i32 = 0x400;
+pub const MOD_WIN: i32 = 0x800;
+
+/// Qual modificador (bit) uma tecla é; 0 se não for modificador.
+fn mod_bit(vk: i32) -> i32 {
+    match vk {
+        0xA2 | 0xA3 | 0x11 => MOD_CTRL,
+        0xA4 | 0xA5 | 0x12 => MOD_ALT,
+        0xA0 | 0xA1 | 0x10 => MOD_SHIFT,
+        0x5B | 0x5C => MOD_WIN,
+        _ => 0,
+    }
+}
+
+/// O modificador (bit) está apertado, em qualquer um dos lados?
+fn mod_held(bit: i32) -> bool {
+    match bit {
+        MOD_CTRL => key_down(0xA2) || key_down(0xA3),
+        MOD_ALT => key_down(0xA4) || key_down(0xA5),
+        MOD_SHIFT => key_down(0xA0) || key_down(0xA1),
+        MOD_WIN => key_down(0x5B) || key_down(0x5C),
+        _ => false,
+    }
+}
+
+/// O atalho está apertado agora (tecla principal e todos os modificadores)?
+pub fn chord_down(code: i32) -> bool {
+    let main = code & 0xFF;
+    if main == 0 || !key_down(main) {
+        return false;
+    }
+    [MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().all(|b| code & b == 0 || mod_held(*b))
+}
+
+/// Espera o usuário apertar um atalho: uma tecla, ou modificadores + tecla.
+/// Só modificadores (ex.: Ctrl direito) viram o atalho quando soltos. `Esc` ou o tempo esgotado cancelam.
+pub fn wait_for_chord(timeout: Duration) -> Option<i32> {
+    let start = Instant::now();
+    while any_down().is_some() {
+        if start.elapsed() > Duration::from_secs(2) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    // últimas teclas modificadoras vistas (para o caso "só modificadores")
+    let mut seen_mods: Vec<i32> = Vec::new();
+    while start.elapsed() < timeout {
+        let down: Vec<i32> = candidates().filter(|&v| key_down(v)).collect();
+        if let Some(&main) = down.iter().find(|&&v| mod_bit(v) == 0) {
+            if main == 0x1B {
+                return None;
+            }
+            let flags = [MOD_CTRL, MOD_ALT, MOD_SHIFT, MOD_WIN].iter().filter(|b| mod_held(**b)).fold(0, |a, b| a | b);
+            return Some(main | flags);
+        }
+        for v in &down {
+            if !seen_mods.contains(v) {
+                seen_mods.push(*v);
+            }
+        }
+        if down.is_empty() && !seen_mods.is_empty() {
+            // soltou tudo sem apertar tecla comum: o último modificador é a tecla, os outros viram flags
+            let main = *seen_mods.last().unwrap();
+            let flags = seen_mods.iter().map(|v| mod_bit(*v)).filter(|b| *b != mod_bit(main)).fold(0, |a, b| a | b);
+            return Some(main | flags);
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    None
+}
+
+/// Nome do atalho para mostrar: "Ctrl + Alt + V".
+pub fn chord_name(code: i32) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for (b, n) in [(MOD_CTRL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift"), (MOD_WIN, "Win")] {
+        if code & b != 0 {
+            parts.push(n.to_string());
+        }
+    }
+    parts.push(vk_name(code & 0xFF));
+    parts.join(" + ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -111,6 +199,17 @@ mod tests {
         assert_eq!(vk_name(0x65), "Num 5");
         assert_eq!(vk_name(0x05), "Botão lateral 1");
         assert_eq!(vk_name(0xE7), "Tecla 0xE7");
+    }
+
+    #[test]
+    fn chord_names() {
+        assert_eq!(chord_name(0x56), "V");
+        assert_eq!(chord_name(0x56 | MOD_CTRL), "Ctrl + V");
+        assert_eq!(chord_name(0x56 | MOD_CTRL | MOD_ALT | MOD_SHIFT), "Ctrl + Alt + Shift + V");
+        // atalho antigo (uma tecla só) continua valendo
+        assert_eq!(chord_name(DEFAULT_PTT_VK), "Ctrl direito");
+        assert_eq!(mod_bit(0xA2), MOD_CTRL);
+        assert_eq!(mod_bit(0x56), 0);
     }
 
     #[test]

@@ -5,3 +5,6 @@
 docs/baseline/*.csv
 .code-review-graph/
 /dist
+
+# lotes de melhorias gravados pela aba Melhorias do painel admin (textos e prints)
+/melhorias/

@@ -21,9 +21,9 @@ $dan = (Call POST /auth/login @{ username = "dani"; password = $pw }).token
 
 # --- permissões base ---
 $mp = Call GET /me/permissions $null $ed
-if ($mp.perms.Count -ne 11) { throw "dono deveria ter 11 permissões" }
+if ($mp.perms.Count -ne 14) { throw "dono deveria ter 14 permissões" }
 $bp = Call GET /me/permissions $null $bia
-if ($bp.perms -contains "manage_roles" -or $bp.perms.Count -ne 10) { throw "admin: todas menos manage_roles" }
+if ($bp.perms -contains "manage_roles" -or $bp.perms.Count -ne 13) { throw "admin: todas menos manage_roles" }
 if ((Call GET /me/permissions $null $car).perms.Count -ne 0) { throw "membro começa sem permissões" }
 "permissões base ok"
 
@@ -46,7 +46,7 @@ Expect-Fail 403 { Call PATCH "/admin/roles/$($adm.id)" @{ name = "X"; color = "#
 Expect-Fail 400 { Call DELETE "/admin/roles/$($own.id)" $null $ed }
 Expect-Fail 400 { Call DELETE "/admin/roles/$($mem.id)" $null $ed }
 Call PATCH "/admin/roles/$($own.id)" @{ name = "Chefe"; color = "#ffaa00"; perms = @() } $ed | Out-Null
-if ((Call GET /me/permissions $null $ed).perms.Count -ne 11) { throw "dono mantém todas as permissões" }
+if ((Call GET /me/permissions $null $ed).perms.Count -ne 14) { throw "dono mantém todas as permissões" }
 Call PATCH "/admin/roles/$($own.id)" @{ name = "Dono"; color = "#f0b232"; perms = @() } $ed | Out-Null
 Call PATCH "/admin/roles/$($mem.id)" @{ name = "Membro"; color = "#94a3b8"; perms = @("create_invites") } $ed | Out-Null
 if ((Call GET /me/permissions $null $dan).perms -notcontains "create_invites") { throw "membro deveria poder convidar" }

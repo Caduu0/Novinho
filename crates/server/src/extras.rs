@@ -22,8 +22,8 @@ pub fn router() -> Router<AppState> {
         .route("/channels/{id}/messages/{mid}", axum::routing::delete(delete_message).patch(edit_message))
         .route("/channels/{id}/access", get(channel_access_get).put(channel_access_put))
         .route("/categories/{id}/access", get(category_access_get).put(category_access_put))
-        .route("/me/avatar", put(put_avatar).delete(del_avatar))
-        .route("/me/banner", put(put_banner).delete(del_banner))
+        .route("/me/avatar", put(put_avatar).delete(del_avatar).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024 + 4096)))
+        .route("/me/banner", put(put_banner).delete(del_banner).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024 + 4096)))
         .route("/me/bio", put(put_bio))
         .route("/users/{id}/bio", get(get_bio))
         .route("/users/{id}/avatar", get(get_avatar))
@@ -312,10 +312,10 @@ async fn delete_message(
 
 // ---------- foto e banner ----------
 
-const AVATAR_MAX: usize = 512 * 1024;
-const BANNER_MAX: usize = 1536 * 1024;
-/// GIF animado (exige a permissão "Banner animado"); o limite do corpo da requisição é 2 MB.
-const BANNER_GIF_MAX: usize = 1900 * 1024;
+const AVATAR_MAX: usize = 2 * 1024 * 1024;
+const BANNER_MAX: usize = 2 * 1024 * 1024;
+/// GIF animado (exige a permissão "Banner animado"); o limite do corpo da requisição é um pouco acima de 2 MB.
+const BANNER_GIF_MAX: usize = 2 * 1024 * 1024;
 
 fn image_type(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) {
@@ -336,7 +336,7 @@ async fn save_image(st: &AppState, u: &User, avatar: bool, data: Option<Bytes>, 
             // GIF na foto ou no banner: só com a permissão "GIF animado"
             require(st, u, Perm::AnimatedBanner).await.map_err(|_| AppError::BadRequest("você não tem permissão para usar GIF"))?;
             if b.len() > BANNER_GIF_MAX {
-                return Err(AppError::BadRequest("GIF grande demais (máximo 1,8 MB)"));
+                return Err(AppError::BadRequest("GIF grande demais (máximo 2 MB)"));
             }
         } else if b.len() > max {
             return Err(AppError::BadRequest("imagem grande demais"));

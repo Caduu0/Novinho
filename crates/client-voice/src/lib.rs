@@ -12,7 +12,7 @@ use std::{
 
 use livekit::{
     prelude::*,
-    options::VideoEncoding,
+    options::{DegradationPreference, VideoEncoding},
     track::{LocalAudioTrack, LocalTrack, LocalVideoTrack, TrackSource},
     webrtc::{
         audio_frame::AudioFrame,
@@ -24,6 +24,8 @@ use livekit::{
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
 pub mod capture;
+pub mod cursor;
+pub mod ducking;
 pub mod keys;
 /// Volume do microfone (0 a 200 %), aplicado nas amostras antes do WebRTC e no teste de microfone.
 static MIC_GAIN_PCT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
@@ -54,7 +56,7 @@ pub mod screen;
 pub mod viewer;
 pub use viewer::{take_frame, VideoFrameRgba};
 use capture::Capture;
-use keys::{key_down, DEFAULT_PTT_VK};
+use keys::{chord_down, DEFAULT_PTT_VK};
 use screen::{max_bitrate, Res, ShareQuality};
 
 #[derive(Debug)]
@@ -65,6 +67,8 @@ pub enum VoiceCmd {
     SetMuted(bool),
     /// Ensurdecer: cancela a assinatura do áudio dos outros.
     SetDeafened(bool),
+    /// Mute imposto por moderador (microfone, fone): aparece em vermelho para todos.
+    SetForced { mic: bool, deaf: bool },
     /// Push-to-talk: só transmite enquanto a tecla estiver apertada.
     SetPtt(bool),
     /// Tecla do push-to-talk (código virtual de tecla do Windows).
@@ -72,7 +76,7 @@ pub enum VoiceCmd {
     /// Dispositivos de áudio por nome ("" = padrão do Windows). Vale na hora, mesmo em call.
     SetDevices { mic: String, speaker: String },
     /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
-    StartShare { source_id: u64, monitor: bool, quality: ShareQuality },
+    StartShare { source_id: u64, monitor: bool, quality: ShareQuality, cursor: bool },
     StopShare,
     /// Volume geral de tudo que eu ouço (0 a 300, 100 = normal); soma-se ao volume pessoal de cada um.
     SetMasterVolume(u32),
@@ -106,6 +110,8 @@ pub struct Peer {
     /// Microfone mutado (pelo botão) e fone mutado: o que os outros veem como ícone.
     pub muted: bool,
     pub deafened: bool,
+    /// O mudo foi imposto por um moderador (ícones vermelhos em vez de cinza).
+    pub forced: bool,
 }
 
 /// Avisos sonoros de eventos da call (a UI decide o som).
@@ -258,6 +264,8 @@ struct Engine {
     watchers: HashSet<String>,
     /// Teste de microfone em andamento (força mudo + fone mudo, sem mexer nos botões).
     testing: bool,
+    forced_mic: bool,
+    forced_deaf: bool,
     muted: bool,
     deafened: bool,
     ptt: bool,
@@ -291,6 +299,8 @@ impl Engine {
             testing: false,
             muted: false,
             deafened: false,
+            forced_mic: false,
+            forced_deaf: false,
             ptt: false,
             ptt_vk: DEFAULT_PTT_VK,
             ptt_down: false,
@@ -307,6 +317,8 @@ impl Engine {
     }
 
     async fn run(mut self, mut cmds: UnboundedReceiver<VoiceCmd>) {
+        let mut meta_tick = tokio::time::interval(Duration::from_secs(5));
+        meta_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut tick = tokio::time::interval(Duration::from_millis(25));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -326,8 +338,16 @@ impl Engine {
                     Some(ev) => self.on_room_event(ev).await,
                     None => self.leave().await,
                 },
+                _ = meta_tick.tick() => {
+                    // reafirma o estado mudo/fone no perfil: se um envio falhou, os outros não ficam com o ícone errado
+                    if self.session.is_some() {
+                        self.publish_state();
+                        // as sessões de áudio só existem depois que o som começa: marca de novo (sem ducking)
+                        ducking::opt_out_async();
+                    }
+                }
                 _ = async { if need_tick { tick.tick().await; } else { std::future::pending::<()>().await } } => {
-                    let down = key_down(self.ptt_vk);
+                    let down = chord_down(self.ptt_vk);
                     if down != self.ptt_down {
                         self.ptt_down = down;
                         self.apply_mute();
@@ -351,6 +371,11 @@ impl Engine {
             VoiceCmd::SetMuted(m) => {
                 self.muted = m;
                 self.apply_mute();
+                self.publish_state();
+            }
+            VoiceCmd::SetForced { mic, deaf } => {
+                self.forced_mic = mic;
+                self.forced_deaf = deaf;
                 self.publish_state();
             }
             VoiceCmd::SetDeafened(d) => {
@@ -384,8 +409,8 @@ impl Engine {
                 self.ptt_down = false;
                 self.apply_mute();
             }
-            VoiceCmd::StartShare { source_id, monitor, quality } => {
-                if let Err(e) = self.start_share(source_id, monitor, quality).await {
+            VoiceCmd::StartShare { source_id, monitor, quality, cursor } => {
+                if let Err(e) = self.start_share(source_id, monitor, quality, cursor).await {
                     self.emit(VoiceEvent::ShareStopped(Some(e)));
                 }
             }
@@ -421,12 +446,12 @@ impl Engine {
         }
     }
 
-    async fn start_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality) -> Result<(), String> {
+    async fn start_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality, cursor: bool) -> Result<(), String> {
         let quality = quality.validate()?;
         // Já transmitindo com a mesma qualidade: só troca a fonte, sem derrubar a faixa
         // (quem assiste continua assistindo).
         if self.share.as_ref().is_some_and(|sh| sh.quality == quality) {
-            return self.switch_share(source_id, monitor, quality).await;
+            return self.switch_share(source_id, monitor, quality, cursor).await;
         }
         if self.share.is_some() {
             self.stop_share(None).await;
@@ -438,9 +463,10 @@ impl Engine {
             Res::P720 => (1280, 720),
             Res::P1080 => (1920, 1080),
         };
-        let video = NativeVideoSource::new(VideoResolution { width: mw, height: mh }, true);
+        let video = NativeVideoSource::new(VideoResolution { width: mw, height: mh }, false);
         let tx = self.self_tx.clone();
-        let cap = Capture::start(source_id, monitor, quality, video.clone(), move |why| {
+        let my_key = format!("{}#screen", s.room.local_participant().identity());
+        let cap = Capture::start(source_id, monitor, quality, cursor, video.clone(), Some((my_key, self.events.clone())), move |why| {
             let _ = tx.send(VoiceCmd::ShareEnded(why));
         })?;
         let track = LocalVideoTrack::create_video_track("tela", RtcVideoSource::Native(video.clone()));
@@ -456,6 +482,9 @@ impl Engine {
                         max_framerate: quality.fps as f64,
                     }),
                     simulcast: false,
+                    // fluidez primeiro: com pouca banda, baixa a resolução em vez de derrubar os quadros
+                    // (o padrão de tela, "manter resolução", deixava a transmissão em ~2 quadros por segundo)
+                    degradation_preference: Some(DegradationPreference::MaintainFramerate),
                     ..Default::default()
                 },
             )
@@ -528,10 +557,11 @@ impl Engine {
     }
 
     /// Troca a janela/tela que estou transmitindo sem parar a transmissão.
-    async fn switch_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality) -> Result<(), String> {
+    async fn switch_share(&mut self, source_id: u64, monitor: bool, quality: ShareQuality, cursor: bool) -> Result<(), String> {
         let Some(mut sh) = self.share.take() else { return Err("não estou transmitindo".into()) };
         let tx = self.self_tx.clone();
-        let new_cap = match Capture::start(source_id, monitor, quality, sh.video.clone(), move |why| {
+        let my_key = self.session.as_ref().map(|s| format!("{}#screen", s.room.local_participant().identity()));
+        let new_cap = match Capture::start(source_id, monitor, quality, cursor, sh.video.clone(), my_key.map(|k| (k, self.events.clone())), move |why| {
             let _ = tx.send(VoiceCmd::ShareEnded(why));
         }) {
             Ok(c) => c,
@@ -662,13 +692,16 @@ impl Engine {
         self.watchers.clear();
         let audio_sid = sh.audio.as_ref().map(|a| a.sid.clone());
         let sid = sh.sid.clone();
+        viewer::set_self_view(false);
         sh.stop();
         if let Some(s) = &self.session {
+            viewer::drop_cam(&format!("{}#screen", s.room.local_participant().identity()));
             let _ = s.room.local_participant().unpublish_track(&sid).await;
             if let Some(a) = audio_sid {
                 let _ = s.room.local_participant().unpublish_track(&a).await;
             }
         }
+        self.emit(VoiceEvent::CamFrames);
         self.emit(VoiceEvent::ShareStopped(why));
         self.emit_peers();
     }
@@ -712,6 +745,8 @@ impl Engine {
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
         self.stop_watch(true);
+        self.forced_mic = false;
+        self.forced_deaf = false;
         if let Some(c) = self.cam.take() {
             c.cap.stop();
             self.emit(VoiceEvent::CameraStopped(None));
@@ -745,13 +780,19 @@ impl Engine {
         let Some(s) = &self.session else { return };
         let lp = s.room.local_participant();
         let meta = format!("{}{}", if self.muted || self.testing { "m" } else { "" }, if self.deaf() { "d" } else { "" });
+        let meta = format!("{meta}{}{}", if self.forced_mic { "M" } else { "" }, if self.forced_deaf { "D" } else { "" });
         *self.meta_latest.lock().unwrap() = meta;
         let (latest, gate) = (self.meta_latest.clone(), self.meta_gate.clone());
         tokio::spawn(async move {
             // um envio por vez, sempre com o valor mais novo (não importa a ordem em que as tarefas rodam)
             let _g = gate.lock().await;
             let meta = latest.lock().unwrap().clone();
-            let _ = lp.set_metadata(meta).await;
+            for _ in 0..3 {
+                if lp.set_metadata(meta.clone()).await.is_ok() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(400)).await;
+            }
         });
         self.emit_peers();
     }
@@ -852,6 +893,7 @@ impl Engine {
             camera: self.cam.is_some(),
             muted: self.muted || self.deaf(),
             deafened: self.deaf(),
+            forced: self.forced_mic || self.forced_deaf,
         }];
         for p in s.room.remote_participants().values() {
             let id = p.identity().to_string();
@@ -861,8 +903,11 @@ impl Engine {
                 .any(|t| t.source() == TrackSource::Screenshare);
             let camera = p.track_publications().values().any(|t| t.source() == TrackSource::Camera);
             let meta = p.metadata();
-            let deafened = meta.contains('d');
-            peers.push(Peer { speaking: s.speaking.contains(&id), id, name: p.name(), local: false, sharing, camera, muted: meta.contains('m') || deafened, deafened });
+            // Quem está falando não está mudo: se o ícone ficou preso (perfil desatualizado), some na hora.
+            let speaking = s.speaking.contains(&id);
+            let deafened = meta.contains('d') && !speaking;
+            let muted = (meta.contains('m') || meta.contains('d')) && !speaking;
+            peers.push(Peer { speaking, id, name: p.name(), local: false, sharing, camera, muted, deafened, forced: meta.contains('M') || meta.contains('D') });
         }
         self.emit(VoiceEvent::Peers(peers));
     }
@@ -963,6 +1008,7 @@ impl Engine {
                 // Áudio remoto chegando = reprodução ligada = podemos capturar.
                 _ => {
                     self.apply_volume(&participant.identity().to_string());
+                    ducking::opt_out_async();
                     self.try_start_recording()
                 }
             },

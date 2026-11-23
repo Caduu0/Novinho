@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// Repositório público só de releases (sem código).
@@ -16,7 +16,7 @@ pub const MANIFEST_URL: &str = "https://github.com/Caduu0/Novinho-Releases/relea
 /// Versão deste executável.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Release {
     pub version: String,
     pub url: String,
@@ -85,6 +85,11 @@ pub fn check() -> Result<Option<Release>, String> {
         .into_string()
         .map_err(|e| e.to_string())?;
     Ok(pick_release(&body, CURRENT_VERSION))
+}
+
+/// A release em JSON (o mesmo formato do manifesto), para guardar nas preferências.
+pub fn to_manifest(r: &Release) -> String {
+    serde_json::to_string(r).unwrap_or_default()
 }
 
 pub fn sha256_hex(data: &[u8]) -> String {

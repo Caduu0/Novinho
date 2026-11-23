@@ -16,11 +16,20 @@ component Tile inherits Rectangle {
     border-color: Theme.green;
     clip: true;
     // banner do perfil no fundo (atrás da foto), levemente escurecido
-    if u.has-banner && !u.has-cam : Image { width: 100%; height: 100%; source: u.banner; image-fit: cover; }
-    if u.has-banner && !u.has-cam : Rectangle { width: 100%; height: 100%; background: #00000050; }
+    if u.has-banner && !u.has-cam && !u.has-screen : Image { width: 100%; height: 100%; source: u.banner; image-fit: cover; }
+    if u.has-banner && !u.has-cam && !u.has-screen : Rectangle { width: 100%; height: 100%; background: #00000050; }
     // câmera ligada: o vídeo ocupa o quadro inteiro
-    if u.has-cam : Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
-    if !u.has-cam : Avatar {
+    if u.has-cam && !u.has-screen : Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
+    // a minha própria transmissão de tela: aparece só para mim, para eu ver o que e com que qualidade estou mostrando
+    if u.has-screen : Rectangle { width: 100%; height: 100%; background: #000000; }
+    if u.has-screen : Image { width: 100%; height: 100%; source: u.screen; image-fit: contain; }
+    if u.has-screen && u.has-cam : Rectangle {
+        x: root.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
+        width: root.width * 0.24; height: self.width * 0.5625;
+        border-radius: (6px * Theme.ui-scale); clip: true;
+        Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
+    }
+    if !u.has-cam && !u.has-screen : Avatar {
         width: min(root.width, root.height) * (root.small ? 0.5 : 0.36);
         height: self.width;
         x: (root.width - self.width) / 2;
@@ -41,8 +50,8 @@ component Tile inherits Rectangle {
             x: (10px * Theme.ui-scale);
             width: parent.width - (20px * Theme.ui-scale);
             height: parent.height;
-            text: u.name;
-            color: #ffffff;
+            text: u.has-screen ? u.name + "  ·  sua transmissão" : u.name;
+            color: u.name-color;
             vertical-alignment: center;
             overflow: elide;
             font-size: ((root.small ? 12px : 14px) * Theme.ui-scale) * Theme.font-scale;
@@ -67,9 +76,16 @@ component Tile inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: (6px * Theme.ui-scale);
-            Icon { kind: 0; slashed: true; tint: Theme.red; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
-            if u.deaf : Icon { kind: 1; slashed: true; tint: Theme.red; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            Icon { kind: 0; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if u.deaf : Icon { kind: 1; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
         }
+    }
+    // a minha própria transmissão: selo AO VIVO no canto
+    if u.has-screen : Rectangle {
+        x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
+        width: (root.small ? 56px : 72px) * Theme.ui-scale; height: (root.small ? 18px : 22px) * Theme.ui-scale;
+        border-radius: (5px * Theme.ui-scale); background: Theme.red;
+        Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 10px : 12px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
     }
     // Quem está transmitindo: a foto inteira vira um convite "AO VIVO · clique para assistir".
     if u.live && Share.watching != u.name : Rectangle {

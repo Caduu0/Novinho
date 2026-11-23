@@ -11,7 +11,7 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow } from "state.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
@@ -19,15 +19,15 @@ import { SettingsPage } from "screens/settings.slint";
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
-export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool }
+export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, name-color: color, forced: bool }
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
-export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool }
+export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color }
 
 export component MainWindow inherits Window {
     title: "Novinho";
@@ -57,7 +57,7 @@ export component MainWindow inherits Window {
     in-out property <string> server-url: "https://novinho.caduu.com.br";
     in-out property <string> invite-text;
     // 0 nenhum, 1 configurações do servidor (dono/admin)
-    in-out property <int> modal: 0;
+    in-out property <int> modal <=> Admin.modal;
     // modal de configurações do servidor
     in-out property <bool> new-ch-voice: false;
     in-out property <string> new-ch-cat;
@@ -67,8 +67,8 @@ export component MainWindow inherits Window {
     property <[color]> swatches: [#5865f2, #7c3aed, #06b6d4, #10b981, #f43f5e, #f59e0b, #ec4899, #94a3b8];
     property <[string]> swatch-hex: ["#5865f2", "#7c3aed", "#06b6d4", "#10b981", "#f43f5e", "#f59e0b", "#ec4899", "#94a3b8"];
     // edição de canal (clique direito)
-    in-out property <string> edit-ch-id;
-    in-out property <string> edit-ch-name;
+    in-out property <string> edit-ch-id <=> Admin.edit-ch-id;
+    in-out property <string> edit-ch-name <=> Admin.edit-ch-name;
 
     in property <string> username;
     in property <string> my-initials;
@@ -125,6 +125,7 @@ export component MainWindow inherits Window {
         Profile.tint = tint;
         Profile.online = online;
         Profile.role = role;
+        Profile.name-color = role == Admin.base-names[0] ? Admin.base-colors[0] : (role == Admin.base-names[1] ? Admin.base-colors[1] : Admin.base-colors[2]);
         Profile.x = x;
         Profile.y = y;
         Profile.open = true;
@@ -254,12 +255,7 @@ export component MainWindow inherits Window {
                             border-radius: (4px * Theme.ui-scale);
                             background: cfg-ta.has-hover ? Theme.bg-hover : transparent;
                             Icon { kind: 8; x: (7px * Theme.ui-scale); y: (7px * Theme.ui-scale); tint: Theme.text-normal; }
-                            cfg-ta := TouchArea {
-                                clicked => {
-                                    root.srv-msg = "";
-                                    root.modal = 1;
-                                }
-                            }
+                            cfg-ta := TouchArea { clicked => { root.srv-msg = ""; root.modal = 1; } }
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
@@ -290,7 +286,7 @@ export component MainWindow inherits Window {
                                                 id: ch.id;
                                                 drag-kind: Perms.channels ? 2 : 0;
                                                 voice: ch.voice;
-                                                selected: ch.id == root.current-channel;
+                                                selected: ch.voice ? (Call.open && root.in-voice && ch.id == root.voice-channel-id) : (!Call.open && ch.id == root.current-channel);
                                                 clicked => {
                                                     if ch.voice && root.in-voice && ch.id == root.voice-channel-id {
                                                         Call.focus = ""; Call.open = true;
@@ -311,6 +307,8 @@ export component MainWindow inherits Window {
                                                 if ch.voice && vu.channel-id == ch.id : MemberRow {
                                                     compact: true;
                                                     name: vu.name;
+                                                    name-color: vu.name-color;
+                                                    forced: vu.forced;
                                                     initials: vu.initials;
                                                     tint: vu.tint;
                                                     speaking: vu.speaking;
@@ -517,7 +515,7 @@ export component MainWindow inherits Window {
                                         alignment: start;
                                         Rectangle {
                                             width: an.preferred-width;
-                                            an := Text { text: m.author; color: m.tint; font-size: (15px) * Theme.font-scale; font-weight: 700; }
+                                            an := Text { text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
                                             TouchArea {
                                                 mouse-cursor: pointer;
                                                 pointer-event(e) => {
@@ -673,7 +671,7 @@ export component MainWindow inherits Window {
                                 Text { x: (16px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: parent.height; text: m.header; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; }
                             }
                             if m.header == "" : MemberRow {
-                                name: m.name; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo;
+                                name: m.name; name-color: m.name-color; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo;
                                 tapped(x, y) => { root.open-profile(m.username, m.name, m.initials, m.tint, m.online, m.role, x, y); }
                                 context(x, y) => { Menus.open-user(m.username, x, y); }
                             }
@@ -811,8 +809,8 @@ export component MainWindow inherits Window {
             border-radius: (6px * Theme.ui-scale);
             background: mrow.has-hover ? Theme.bg-hover : transparent;
             mrow := TouchArea { }
-            Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; show-status: false; }
-            Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+            Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
+            Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
             Text { x: (50px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; overflow: elide; }
             if m.removable : IconButton { x: parent.width - (42px * Theme.ui-scale); y: (7px * Theme.ui-scale); kind: 3; clicked => { Admin.role-member-remove(Admin.role-members-id, m.username); } }
         }
@@ -827,8 +825,8 @@ export component MainWindow inherits Window {
                 border-radius: (6px * Theme.ui-scale);
                 background: arow.has-hover ? Theme.bg-hover : transparent;
                 arow := TouchArea { clicked => { Admin.role-member-add(Admin.role-members-id, m.username); } }
-                Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; show-status: false; }
-                Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+                Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
+                Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
                 Text { x: (50px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; overflow: elide; }
                 Icon { x: parent.width - (34px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 4; tint: Theme.green; }
             }
@@ -927,8 +925,8 @@ export component MainWindow inherits Window {
                     spacing: (2px * Theme.ui-scale);
                     Rectangle {
                         height: (54px * Theme.ui-scale);
-                        Avatar { x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); initials: Menus.target-initials; tint: Menus.target-tint; show-status: false; }
-                        Text { x: (54px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (19px * Theme.ui-scale); text: Menus.target-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                        Avatar { x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); initials: Menus.target-initials; tint: Menus.target-tint; photo: Menus.target-photo; has-photo: Menus.target-has-photo; show-status: false; }
+                        Text { x: (54px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (19px * Theme.ui-scale); text: Menus.target-name; color: Menus.target-color; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                         Text { x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + Menus.target; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                     }
                     Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
@@ -1033,7 +1031,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     padding-left: (16px * Theme.ui-scale); padding-right: (16px * Theme.ui-scale); padding-bottom: (16px * Theme.ui-scale);
                     spacing: (4px * Theme.ui-scale);
-                    Text { text: Profile.name; color: Theme.text-header; font-size: (20px) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                    Text { text: Profile.name; color: Profile.name-color; font-size: (20px) * Theme.font-scale; font-weight: 700; overflow: elide; }
                     Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
                     Rectangle { height: (8px * Theme.ui-scale); }
                     HorizontalLayout {
@@ -1088,7 +1086,7 @@ export component MainWindow inherits Window {
     }
 
     // atualização disponível (faixa no topo, só com a conta aberta)
-    if Update.state != 0 && root.logged-in : Rectangle {
+    if Update.state == 1 && root.logged-in && !Update.popup : Rectangle {
         width: min(460px * Theme.ui-scale, root.width - (32px * Theme.ui-scale));
         height: (44px * Theme.ui-scale);
         x: (root.width - self.width) / 2;
@@ -1114,6 +1112,101 @@ export component MainWindow inherits Window {
             background: ut.has-hover ? Theme.bg-hover : transparent;
             Icon { x: (5px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (14px * Theme.ui-scale); height: (14px * Theme.ui-scale); kind: 3; tint: Theme.text-muted; }
             ut := TouchArea { clicked => { Update.dismiss(); } }
+        }
+    }
+
+    // pop-up grande de "versão nova" ao abrir o app (X para fechar; o botão atualiza e reabre sozinho)
+    if Update.popup && Update.state == 1 : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #000000b8;
+        TouchArea { clicked => { Update.popup = false; } }
+        Rectangle {
+            width: min(root.width - (32px * Theme.ui-scale), min((900px * Theme.ui-scale), max((440px * Theme.ui-scale), root.width * 0.5)));
+            height: min(root.height - (64px * Theme.ui-scale), min((680px * Theme.ui-scale), max((470px * Theme.ui-scale), root.height * 0.7)));
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            border-radius: (16px * Theme.ui-scale);
+            background: Theme.bg-primary;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.accent.with-alpha(0.5);
+            TouchArea { }
+            // fechar
+            Rectangle {
+                x: parent.width - self.width - (14px * Theme.ui-scale); y: (14px * Theme.ui-scale);
+                width: (34px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+                border-radius: (8px * Theme.ui-scale);
+                background: pxa.has-hover ? Theme.bg-hover : transparent;
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
+                pxa := TouchArea { clicked => { Update.popup = false; } }
+            }
+            VerticalLayout {
+                padding: (32px * Theme.ui-scale);
+                spacing: (18px * Theme.ui-scale);
+                // logo
+                Rectangle {
+                    vertical-stretch: 3;
+                    Image {
+                        source: @image-url("../../../assets/logo-512.png");
+                        width: min(parent.width, parent.height) * 0.8;
+                        height: self.width;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        image-fit: contain;
+                    }
+                }
+                // texto
+                VerticalLayout {
+                    vertical-stretch: 2;
+                    spacing: (10px * Theme.ui-scale);
+                    alignment: center;
+                    Text { text: "Tem novidade no Novinho!"; color: Theme.text-header; font-size: ((28px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; wrap: word-wrap; }
+                    Text { text: "Você está usando uma versão antiga. Atualize agora para não perder nenhuma novidade, correção e melhoria. Leva só alguns segundos e o app reabre sozinho."; color: Theme.text-normal; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: (12px * Theme.ui-scale);
+                        Text { text: Update.current; color: Theme.red; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                        Text { text: "→"; color: Theme.text-muted; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                        Text { text: "v" + Update.version; color: Theme.green; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    }
+                }
+                // botão
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        width: min(parent.width, (360px * Theme.ui-scale));
+                        height: (56px * Theme.ui-scale);
+                        text: "Atualizar agora";
+                        clicked => { Update.popup = false; Update.apply(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // atualização em andamento: tela cheia, no meio, igual ao "Atualizando" do Discord (ninguém segue sem atualizar)
+    if Update.state == 2 || Update.state == 3 : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: Theme.bg-darkest;
+        TouchArea { }
+        VerticalLayout {
+            alignment: center;
+            spacing: (14px * Theme.ui-scale);
+            HorizontalLayout {
+                alignment: center;
+                Image { source: @image-url("../../../assets/logo-256.png"); width: (96px * Theme.ui-scale); height: (96px * Theme.ui-scale); image-fit: contain; }
+            }
+            Text { text: Update.state == 3 ? "Reiniciando o Novinho…" : "Atualizando o Novinho"; color: Theme.text-header; font-size: ((24px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
+            Text { text: Update.state == 3 ? "Quase lá." : "Baixando a versão " + Update.version + ". Não precisa fazer nada, o app reabre sozinho."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min((320px * Theme.ui-scale), root.width - (64px * Theme.ui-scale)); height: (8px * Theme.ui-scale);
+                    border-radius: (4px * Theme.ui-scale);
+                    background: Theme.bg-active;
+                    Rectangle { x: 0; width: parent.width * (Update.state == 3 ? 100 : Update.progress) / 100; height: parent.height; border-radius: (4px * Theme.ui-scale); background: Theme.accent; }
+                }
+            }
+            Text { text: Update.state == 3 ? "" : Update.progress + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
         }
     }
 
