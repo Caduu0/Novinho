@@ -23,13 +23,18 @@ export component Modal inherits Rectangle {
     Rectangle {
         width: min(max(root.card-min, root.width * 0.46), min(root.card-max, root.width - (32px * Theme.ui-scale)));
         height: min(lay.preferred-height, root.height - (32px * Theme.ui-scale));
-        border-radius: (8px * Theme.ui-scale);
+        border-radius: (22px * Theme.ui-scale);
         background: Theme.bg-primary;
+        border-width: (2px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        drop-shadow-blur: (28px * Theme.ui-scale);
+        drop-shadow-color: #00000080;
+        drop-shadow-offset-y: (8px * Theme.ui-scale);
         clip: true;
         TouchArea { }
         lay := VerticalLayout {
-            padding: (16px * Theme.ui-scale);
-            spacing: (12px * Theme.ui-scale);
+            padding: (22px * Theme.ui-scale);
+            spacing: (14px * Theme.ui-scale);
             Text { text: root.title; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
             Flickable {
                 min-height: 0px;

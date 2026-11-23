@@ -6,7 +6,7 @@ export struct AdminMember { photo: image, has-photo: bool, name-color: color, us
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
 export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string }
-export struct PermRow { key: string, label: string, on: bool }
+export struct PermRow { key: string, label: string, on: bool, sub: bool }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
 export struct TabPref { id: int, name: string, shown: bool }
@@ -218,6 +218,8 @@ export global Admin {
     in-out property <string> edit-email;
 
     callback load(int);
+    // atualização silenciosa (sem "ocupado" nem apagar avisos): aba, filtro de ação, filtro de pessoa
+    callback refresh(int, string, string);
     callback set-role(string, string);
     callback create-invite(string, string);
     // convite universal: "Válido por" (0 nunca, 1 1 dia, 2 7 dias, 3 15 dias, 4 30 dias, 5 personalizado)
@@ -406,7 +408,7 @@ export global Compose {
 }
 
 // Quem pode ver/entrar num canal ou categoria (privado). Lista vazia = todo mundo.
-export struct AccessRow { kind: string, id: string, name: string, tint: color, on: bool }
+export struct AccessRow { kind: string, id: string, name: string, tint: color, on: bool, photo: image, has-photo: bool, initials: string }
 
 export global Access {
     in-out property <bool> open: false;

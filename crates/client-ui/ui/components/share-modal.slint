@@ -15,7 +15,7 @@ component Seg inherits Rectangle {
         alignment: start;
         for o[i] in root.opts : Rectangle {
             width: (84px * Theme.ui-scale);
-            border-radius: (4px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale);
             background: root.current == i ? Theme.accent : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
             Text {
                 text: o; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
@@ -35,7 +35,7 @@ component SourceRow inherits Rectangle {
     in property <bool> live: false;
     callback clicked();
     height: (36px * Theme.ui-scale);
-    border-radius: (4px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale);
     background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
     Text {
         x: (12px * Theme.ui-scale); width: parent.width - (root.live ? (110px * Theme.ui-scale) : (24px * Theme.ui-scale)); height: parent.height;
@@ -46,7 +46,7 @@ component SourceRow inherits Rectangle {
     }
     if root.live : Rectangle {
         x: parent.width - self.width - (10px * Theme.ui-scale); y: (parent.height - self.height) / 2;
-        width: (84px * Theme.ui-scale); height: (20px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: Theme.red;
+        width: (84px * Theme.ui-scale); height: (20px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.red;
         Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
     }
     ta := TouchArea { clicked => { root.clicked(); } }
@@ -63,7 +63,7 @@ export component ShareModal inherits Modal {
 
     if Share.sharing : Rectangle {
         height: (44px * Theme.ui-scale);
-        border-radius: (6px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale);
         background: Theme.red.with-alpha(0.14);
         border-width: (1px * Theme.ui-scale);
         border-color: Theme.red.with-alpha(0.5);
@@ -85,7 +85,7 @@ export component ShareModal inherits Modal {
     Rectangle {
         height: (200px * Theme.ui-scale);
         background: Theme.bg-secondary;
-        border-radius: (4px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale);
         clip: true;
         Flickable {
             content-height: lst.preferred-height;

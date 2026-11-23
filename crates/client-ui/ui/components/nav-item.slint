@@ -6,7 +6,7 @@ export component NavItem inherits Rectangle {
     in property <bool> danger: false;
     callback clicked();
     height: (34px * Theme.ui-scale);
-    border-radius: (4px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale);
     background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
     Text {
         x: (10px * Theme.ui-scale);

@@ -863,26 +863,30 @@ fn access_rows(a: &AccessState) -> (Vec<AccessRow>, Vec<AccessRow>) {
     let roles = a
         .roles
         .iter()
-        .map(|(id, name, tint)| AccessRow { kind: "role".into(), id: id.to_string().into(), name: name.clone().into(), tint: *tint, on: a.selected.contains(&("role".to_string(), *id)) })
+        .map(|(id, name, tint)| AccessRow { kind: "role".into(), id: id.to_string().into(), name: name.clone().into(), tint: *tint, on: a.selected.contains(&("role".to_string(), *id)), photo: Default::default(), has_photo: false, initials: SharedString::new() })
         .collect();
     let users = a
         .users
         .iter()
         .filter(|(_, n)| q.is_empty() || n.to_lowercase().contains(&q))
-        .map(|(id, name)| AccessRow { kind: "user".into(), id: id.to_string().into(), name: name.clone().into(), tint: rgb(avatar_color(*id)), on: a.selected.contains(&("user".to_string(), *id)) })
+        .map(|(id, name)| {
+            let (photo, has_photo) = photo_of(*id);
+            AccessRow { kind: "user".into(), id: id.to_string().into(), name: name.clone().into(), tint: rgb(avatar_color(*id)), on: a.selected.contains(&("user".to_string(), *id)), photo, has_photo, initials: initials(name).into() }
+        })
         .collect();
     (roles, users)
 }
 
 fn push_access(c: &Ctx) {
-    let (roles, users) = {
-        let g = ACCESS.lock().unwrap();
-        match g.as_ref() {
-            Some(a) => access_rows(a),
-            None => return,
-        }
-    };
+    // as fotos só podem ser montadas na thread da interface
     let _ = c.ui.upgrade_in_event_loop(move |w| {
+        let (roles, users) = {
+            let g = ACCESS.lock().unwrap();
+            match g.as_ref() {
+                Some(a) => access_rows(a),
+                None => return,
+            }
+        };
         let a = w.global::<Access>();
         a.set_roles(model(roles));
         a.set_users(model(users));

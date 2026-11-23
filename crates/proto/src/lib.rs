@@ -72,6 +72,14 @@ impl Role {
 #[serde(rename_all = "snake_case")]
 pub enum Perm {
     AdminPanel,
+    // abas do painel de administração (só valem junto com AdminPanel)
+    AdminTabOverview,
+    AdminTabMembers,
+    AdminTabInvites,
+    AdminTabRoles,
+    AdminTabLogs,
+    AdminTabChannels,
+    AdminTabImprove,
     ManageServer,
     ManageChannels,
     CreateInvites,
@@ -88,8 +96,15 @@ pub enum Perm {
 }
 
 impl Perm {
-    pub const ALL: [Perm; 14] = [
+    pub const ALL: [Perm; 21] = [
         Perm::AdminPanel,
+        Perm::AdminTabOverview,
+        Perm::AdminTabMembers,
+        Perm::AdminTabInvites,
+        Perm::AdminTabRoles,
+        Perm::AdminTabLogs,
+        Perm::AdminTabChannels,
+        Perm::AdminTabImprove,
         Perm::ManageServer,
         Perm::ManageChannels,
         Perm::CreateInvites,
@@ -107,6 +122,13 @@ impl Perm {
     pub fn as_str(self) -> &'static str {
         match self {
             Perm::AdminPanel => "admin_panel",
+            Perm::AdminTabOverview => "admin_tab_overview",
+            Perm::AdminTabMembers => "admin_tab_members",
+            Perm::AdminTabInvites => "admin_tab_invites",
+            Perm::AdminTabRoles => "admin_tab_roles",
+            Perm::AdminTabLogs => "admin_tab_logs",
+            Perm::AdminTabChannels => "admin_tab_channels",
+            Perm::AdminTabImprove => "admin_tab_improve",
             Perm::ManageServer => "manage_server",
             Perm::ManageChannels => "manage_channels",
             Perm::CreateInvites => "create_invites",
@@ -128,6 +150,13 @@ impl Perm {
     pub fn label(self) -> &'static str {
         match self {
             Perm::AdminPanel => "Ver o painel de administração",
+            Perm::AdminTabOverview => "Aba Visão geral",
+            Perm::AdminTabMembers => "Aba Membros",
+            Perm::AdminTabInvites => "Aba Convites",
+            Perm::AdminTabRoles => "Aba Cargos",
+            Perm::AdminTabLogs => "Aba Logs",
+            Perm::AdminTabChannels => "Aba Canais",
+            Perm::AdminTabImprove => "Aba Melhorias",
             Perm::ManageServer => "Renomear o servidor",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
@@ -142,6 +171,15 @@ impl Perm {
             Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
         }
+    }
+    /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
+    /// 4 Logs, 5 Canais, 6 Melhorias).
+    pub fn tab(i: usize) -> Option<Perm> {
+        Perm::ALL.get(i + 1).copied().filter(|p| p.is_tab())
+    }
+    /// É uma permissão de aba do painel (sub-opção de `AdminPanel`)?
+    pub fn is_tab(self) -> bool {
+        self.as_str().starts_with("admin_tab_")
     }
     /// Permissões do cargo base.
     pub fn base(role: Role) -> Vec<Perm> {
@@ -344,12 +382,22 @@ pub struct RegisterReq {
     /// E-mail da conta (obrigatório; único). Convite único exige o e-mail dele.
     #[serde(default)]
     pub email: String,
+    /// Manter logado por 30 dias (sem o campo = sim, como os clientes antigos).
+    #[serde(default = "default_remember")]
+    pub remember: bool,
+}
+
+fn default_remember() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginReq {
     pub username: String,
     pub password: String,
+    /// Manter logado por 30 dias (sem o campo = sim, como os clientes antigos).
+    #[serde(default = "default_remember")]
+    pub remember: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -443,6 +491,9 @@ pub struct Overview {
     pub channels: i64,
     pub messages: i64,
     pub online: i64,
+    /// Convites de conta ainda utilizáveis (a Visão geral mostra sem precisar da aba Convites).
+    #[serde(default)]
+    pub invites: i64,
 }
 
 
@@ -617,4 +668,27 @@ pub struct ImprovementUpdateReq {
 pub struct CloseBatchResp {
     pub batch: i32,
     pub count: i64,
+}
+
+#[cfg(test)]
+mod tab_perm_tests {
+    use super::*;
+
+    #[test]
+    fn tab_perms_map_to_panel_tabs() {
+        assert_eq!(Perm::tab(0), Some(Perm::AdminTabOverview));
+        assert_eq!(Perm::tab(6), Some(Perm::AdminTabImprove));
+        assert_eq!(Perm::tab(7), None);
+        assert!(!Perm::AdminPanel.is_tab());
+        assert_eq!((0..7).filter_map(Perm::tab).count(), 7);
+        for p in Perm::ALL {
+            assert_eq!(Perm::parse(p.as_str()), Some(p));
+        }
+    }
+
+    #[test]
+    fn login_without_remember_field_defaults_to_remember() {
+        let r: LoginReq = serde_json::from_str(r#"{"username":"a","password":"b"}"#).unwrap();
+        assert!(r.remember);
+    }
 }

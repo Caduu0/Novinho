@@ -17,7 +17,7 @@ use novinho_client_core::{
     load_session,
     prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
     save_session, spawn_gateway,
-    view::{avatar_color, group_members, initials},
+    view::{avatar_color, describe_log, group_members, initials},
     Api, GatewayMsg, SavedSession,
 };
 use novinho_client_voice::{keys, sound::Sound, Cue, VoiceCmd, VoiceEvent, VoiceHandle};
@@ -857,6 +857,16 @@ impl Ctx {
             p.set_messages(has("manage_messages"));
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
+        // abas do painel que o cargo libera
+        let this = self.clone();
+        let perms = self.st.lock().unwrap().perms.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let (order, hidden) = {
+                let p = this.prefs.lock().unwrap();
+                (p.admin_tab_order.clone(), p.admin_tab_hidden.clone())
+            };
+            set_tabs(&w.global::<Admin>(), build_tabs(&order, &hidden, &perms));
+        });
     }
 
     /// Baixa nome e cor dos cargos base e atualiza a interface.
@@ -1314,11 +1324,28 @@ fn main() -> Result<(), slint::PlatformError> {
         let c = ctx.clone();
         thread::spawn(move || {
             let api = Api::new(&saved.server, Some(saved.token));
-            match api.me() {
-                Ok(user) => c.enter(api, user),
-                Err(_) => {
-                    clear_session();
-                    c.set_error("");
+            // Servidor fora do ar / reiniciando não apaga o login salvo: tenta de novo por um tempo.
+            let mut tries = 0;
+            loop {
+                match api.me() {
+                    Ok(user) => {
+                        c.enter(api, user);
+                        break;
+                    }
+                    Err(e) if e.starts_with("sem conexão") || e.starts_with("erro HTTP 5") => {
+                        tries += 1;
+                        if tries >= 10 {
+                            c.set_error("Não consegui falar com o servidor. Seu login continua salvo; tente abrir de novo daqui a pouco.");
+                            break;
+                        }
+                        thread::sleep(std::time::Duration::from_secs(3));
+                    }
+                    Err(_) => {
+                        // sessão vencida ou recusada pelo servidor
+                        clear_session();
+                        c.set_error("");
+                        break;
+                    }
                 }
             }
         });
@@ -1332,7 +1359,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let c = ctx.clone();
-        window.on_submit_auth(move |server, user, email, pass, invite, register| {
+        window.on_submit_auth(move |server, user, email, pass, invite, register, remember| {
             let c = c.clone();
             let (server, user, email, pass, invite) =
                 (server.to_string(), user.to_string(), email.to_string(), pass.to_string(), invite.to_string());
@@ -1343,13 +1370,17 @@ fn main() -> Result<(), slint::PlatformError> {
             thread::spawn(move || {
                 let mut api = Api::new(&server, None);
                 let r = if register {
-                    api.register(&user, &email, &pass, &invite)
+                    api.register(&user, &email, &pass, &invite, remember)
                 } else {
-                    api.login(&user, &pass)
+                    api.login(&user, &pass, remember)
                 };
                 match r {
                     Ok(auth) => {
-                        save_session(&SavedSession { server: api.base.clone(), token: auth.token });
+                        if remember {
+                            save_session(&SavedSession { server: api.base.clone(), token: auth.token });
+                        } else {
+                            clear_session();
+                        }
                         c.enter(api, auth.user);
                     }
                     Err(e) => c.set_error(e),
@@ -2110,13 +2141,19 @@ impl Ctx {
         });
     }
 
+    /// O cargo atual libera a aba `tab` do painel?
+    fn tab_allowed(&self, tab: i32) -> bool {
+        let perms = &self.st.lock().unwrap().perms;
+        perms.contains("admin_panel") && Perm::tab(tab.max(0) as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false)
+    }
+
     /// Carrega os dados de uma aba (chamar dentro de `admin_task`).
     fn admin_load(&self, api: &Api, tab: i32) {
         let r: Result<(), String> = (|| {
             match tab {
                 0 => {
                     let o = api.overview()?;
-                    let n_inv = api.admin_invites()?.len();
+                    let n_inv = o.invites;
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                         let a = w.global::<Admin>();
                         a.set_n_users(o.users.to_string().into());
@@ -2258,12 +2295,16 @@ impl Ctx {
             }
             s.admin_logs
                 .iter()
-                .map(|l| LogRow {
-                    time: dmhm(l.ts).into(),
-                    actor: l.actor_name.clone().into(),
-                    action: l.action.clone().into(),
-                    target: l.target.clone().into(),
-                    detail: l.detail.clone().into(),
+                .map(|l| {
+                    // só o visual: a ação crua (filtro e banco) continua igual
+                    let (phrase, detail) = describe_log(&l.action, &l.target, &l.detail);
+                    LogRow {
+                        time: dmhm(l.ts).into(),
+                        actor: l.actor_name.clone().into(),
+                        action: phrase.into(),
+                        target: SharedString::new(),
+                        detail: detail.into(),
+                    }
                 })
                 .collect()
         };
@@ -2499,47 +2540,60 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
     }
 }
 
+const ADMIN_TAB_NAMES: [&str; 7] = ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias"];
+
+/// Abas do painel na ordem da pessoa, só as que o cargo libera (a lista sai vazia sem o painel).
+fn build_tabs(order: &[i32], hidden: &[i32], perms: &std::collections::HashSet<String>) -> Vec<TabPref> {
+    let n = ADMIN_TAB_NAMES.len() as i32;
+    let allowed = |i: i32| perms.contains("admin_panel") && Perm::tab(i as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false);
+    let mut ids: Vec<i32> = Vec::new();
+    for i in order.iter().copied().chain(0..n) {
+        if (0..n).contains(&i) && !ids.contains(&i) && allowed(i) {
+            ids.push(i);
+        }
+    }
+    let all_hidden = ids.iter().all(|i| hidden.contains(i));
+    ids.into_iter()
+        .map(|id| TabPref { id, name: ADMIN_TAB_NAMES[id as usize].into(), shown: all_hidden || !hidden.contains(&id) })
+        .collect()
+}
+
+/// Aplica a lista, guarda nas preferências e garante que a aba aberta continue visível.
+fn commit_tabs(c: &Ctx, w: &MainWindow, list: Vec<TabPref>) {
+    let a = w.global::<Admin>();
+    {
+        let mut p = c.prefs.lock().unwrap();
+        p.admin_tab_order = list.iter().map(|t| t.id).collect();
+        p.admin_tab_hidden = list.iter().filter(|t| !t.shown).map(|t| t.id).collect();
+        save_prefs(&p);
+    }
+    set_tabs(&a, list);
+}
+
+/// Mostra a lista de abas; se a aberta sumiu (ou o cargo mudou), vai para a primeira liberada.
+fn set_tabs(a: &Admin<'_>, list: Vec<TabPref>) {
+    let cur = a.get_tab();
+    let first = list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(-1);
+    let cur_ok = list.iter().any(|t| t.id == cur && t.shown);
+    a.set_tab_prefs(model(list));
+    if !cur_ok {
+        a.set_tab(first);
+        if first >= 0 {
+            a.invoke_load(first);
+        }
+    }
+}
+
 fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     let a = window.global::<Admin>();
     // abas do painel: ordem e visibilidade escolhidas pela pessoa (guardadas nas preferências)
     {
-        const TAB_NAMES: [&str; 7] = ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias"];
-        fn build(order: &[i32], hidden: &[i32]) -> Vec<TabPref> {
-            let mut ids: Vec<i32> = Vec::new();
-            for i in order.iter().copied().chain(0..TAB_NAMES.len() as i32) {
-                if (0..TAB_NAMES.len() as i32).contains(&i) && !ids.contains(&i) {
-                    ids.push(i);
-                }
-            }
-            let all_hidden = ids.iter().all(|i| hidden.contains(i));
-            ids.into_iter()
-                .map(|id| TabPref { id, name: TAB_NAMES[id as usize].into(), shown: all_hidden || !hidden.contains(&id) })
-                .collect()
-        }
-        // aplica a lista, guarda nas preferências e garante que a aba aberta continue visível
-        fn commit(c: &Ctx, w: &MainWindow, list: Vec<TabPref>) {
-            let a = w.global::<Admin>();
-            {
-                let mut p = c.prefs.lock().unwrap();
-                p.admin_tab_order = list.iter().map(|t| t.id).collect();
-                p.admin_tab_hidden = list.iter().filter(|t| !t.shown).map(|t| t.id).collect();
-                save_prefs(&p);
-            }
-            let cur = a.get_tab();
-            let first = list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(0);
-            let cur_ok = list.iter().any(|t| t.id == cur && t.shown);
-            a.set_tab_prefs(model(list));
-            if !cur_ok {
-                a.set_tab(first);
-                a.invoke_load(first);
-            }
-        }
         let (order, hidden) = {
             let p = ctx.prefs.lock().unwrap();
             (p.admin_tab_order.clone(), p.admin_tab_hidden.clone())
         };
-        let list = build(&order, &hidden);
-        a.set_tab(list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(0));
+        let list = build_tabs(&order, &hidden, &ctx.st.lock().unwrap().perms);
+        a.set_tab(list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(-1));
         a.set_tab_prefs(model(list));
         let c = ctx.clone();
         let w = window.as_weak();
@@ -2552,7 +2606,7 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             }
             let t = list.remove(i as usize);
             list.insert(j as usize, t);
-            commit(&c, &w, list);
+            commit_tabs(&c, &w, list);
         });
         let c = ctx.clone();
         let w = window.as_weak();
@@ -2569,14 +2623,34 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 return;
             }
             t.shown = !t.shown;
-            commit(&c, &w, list);
+            commit_tabs(&c, &w, list);
         });
     }
     {
         let c = ctx.clone();
+        a.on_refresh(move |tab, action, actor| {
+            let Some(api) = c.api() else { return };
+            let c = c.clone();
+            if !c.tab_allowed(tab) {
+                return;
+            }
+            let (action, actor) = (action.to_string(), actor.to_string());
+            thread::spawn(move || {
+                // erros de rede passam em silêncio: a próxima rodada tenta de novo
+                if tab == 4 {
+                    let _ = c.admin_load_logs(&api, &action, &actor, false);
+                } else {
+                    c.admin_load(&api, tab);
+                }
+            });
+        });
+        let c = ctx.clone();
         a.on_load(move |tab| c.admin_task(move |c, api| {
             c.refresh_perms();
-            c.admin_load(&api, tab)
+            // aba que o cargo não libera: o refresh_perms já levou para a primeira liberada
+            if c.tab_allowed(tab) {
+                c.admin_load(&api, tab)
+            }
         }));
     }
     {
@@ -2727,7 +2801,9 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 .map(|p| PermRow {
                     key: p.as_str().into(),
                     label: p.label().into(),
-                    on: role.as_ref().map(|r| r.perms.iter().any(|x| x == p.as_str())).unwrap_or(false),
+                    // cargo novo: só a Visão geral já vem marcada
+                    on: role.as_ref().map(|r| r.perms.iter().any(|x| x == p.as_str())).unwrap_or(*p == Perm::AdminTabOverview),
+                    sub: p.is_tab(),
                 })
                 .collect();
             let a = w.global::<Admin>();
@@ -2749,7 +2825,12 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             let perms: Vec<String> = match c.ui.upgrade() {
                 Some(w) => {
                     use slint::Model;
-                    w.global::<Admin>().get_perm_rows().iter().filter(|r| r.on).map(|r| r.key.to_string()).collect()
+                    {
+                        let rows: Vec<PermRow> = w.global::<Admin>().get_perm_rows().iter().collect();
+                        let panel = rows.iter().any(|r| r.on && r.key == "admin_panel");
+                        // abas só valem com o painel ligado
+                        rows.iter().filter(|r| r.on && (!r.sub || panel)).map(|r| r.key.to_string()).collect()
+                    }
                 }
                 None => return,
             };

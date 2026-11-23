@@ -41,12 +41,18 @@ pub async fn verify_password(pw: String, hash: String) -> bool {
     .unwrap_or(false)
 }
 
-pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<String> {
+/// Validade da sessão: 30 dias com "manter logado", 1 dia sem.
+pub const REMEMBER_MS: i64 = 30 * 24 * 3600 * 1000;
+pub const SHORT_MS: i64 = 24 * 3600 * 1000;
+
+pub async fn create_session(state: &AppState, user_id: i64, remember: bool) -> AppResult<String> {
     let token = new_token();
-    sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at) VALUES ($1, $2, $3)")
+    let now = now_ms();
+    sqlx::query("INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1, $2, $3, $4)")
         .bind(token_hash(&token))
         .bind(user_id)
-        .bind(now_ms())
+        .bind(now)
+        .bind(now + if remember { REMEMBER_MS } else { SHORT_MS })
         .execute(&state.db)
         .await?;
     Ok(token)
@@ -55,9 +61,10 @@ pub async fn create_session(state: &AppState, user_id: i64) -> AppResult<String>
 pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<User> {
     let row: Option<(i64, String, String, String)> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role FROM sessions s \
-         JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND NOT u.disabled",
+         JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND NOT u.disabled AND (s.expires_at IS NULL OR s.expires_at > $2)",
     )
     .bind(token_hash(token))
+    .bind(now_ms())
     .fetch_optional(&state.db)
     .await?;
     row.map(|(id, username, display_name, role)| User {
