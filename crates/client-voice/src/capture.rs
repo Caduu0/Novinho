@@ -19,6 +19,7 @@ use livekit::webrtc::{
 };
 
 use crate::screen::{target_size, ShareQuality};
+use crate::VoiceEvent;
 
 pub struct Capture {
     stop: Arc<AtomicBool>,
@@ -32,7 +33,11 @@ impl Capture {
         source_id: u64,
         monitor: bool,
         quality: ShareQuality,
+        // mostrar o ponteiro do mouse na transmissão
+        cursor: bool,
         video: NativeVideoSource,
+        // (chave da prévia, canal de eventos): a minha própria transmissão aparece para mim
+        preview: Option<(String, std::sync::mpsc::Sender<VoiceEvent>)>,
         on_end: impl FnOnce(String) + Send + 'static,
     ) -> Result<Capture, String> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -41,13 +46,15 @@ impl Capture {
         let thread = thread::Builder::new()
             .name("novinho-capture".into())
             .spawn(move || {
+                // O Windows dorme em passos de ~15,6 ms por padrão: a 30 fps isso dava ~20 quadros reais. Pede 1 ms.
+                let _timer = TimerRes::new();
                 let kind = if monitor {
                     DesktopCaptureSourceType::Screen
                 } else {
                     DesktopCaptureSourceType::Window
                 };
                 let mut opts = DesktopCapturerOptions::new(kind);
-                opts.set_include_cursor(true);
+                opts.set_include_cursor(cursor);
                 let Some(mut cap) = DesktopCapturer::new(opts) else {
                     let _ = ready_tx.send(Err("não foi possível iniciar a captura de tela".into()));
                     return;
@@ -66,11 +73,20 @@ impl Capture {
                             return;
                         }
                         let mut buf = I420Buffer::new(w, h);
+                        // monitor: a captura não traz o ponteiro do mouse, então ele é desenhado aqui (se a pessoa quiser)
+                        let mut with_cursor: Vec<u8> = Vec::new();
+                        let pixels: &[u8] = if monitor && cursor {
+                            with_cursor = frame.data().to_vec();
+                            crate::cursor::draw(&mut with_cursor, w as usize, h as usize, frame.stride() as usize, frame.left(), frame.top());
+                            &with_cursor
+                        } else {
+                            frame.data()
+                        };
                         let (sy, su, sv) = buf.strides();
                         {
                             let (y, u, v) = buf.data_mut();
                             yuv_helper::argb_to_i420(
-                                frame.data(),
+                                pixels,
                                 frame.stride(),
                                 y,
                                 sy,
@@ -85,6 +101,12 @@ impl Capture {
                         let (tw, th) = target_size(quality, w, h);
                         if (tw, th) != (w, h) {
                             buf = buf.scale(tw as i32, th as i32);
+                        }
+                        // ver a minha própria transmissão: só quando pedido; no tamanho e na taxa escolhidos
+                        if let Some((_, events)) = &preview {
+                            if crate::viewer::self_view() {
+                                crate::viewer::store_slot(&buf, events);
+                            }
                         }
                         video.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, buf));
                     }
@@ -128,6 +150,28 @@ impl Capture {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+    }
+}
+
+/// Pede ao Windows temporizador de 1 ms enquanto existir (devolve ao destruir).
+struct TimerRes;
+
+impl TimerRes {
+    fn new() -> Self {
+        #[cfg(windows)]
+        unsafe {
+            windows::Win32::Media::timeBeginPeriod(1);
+        }
+        TimerRes
+    }
+}
+
+impl Drop for TimerRes {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        unsafe {
+            windows::Win32::Media::timeEndPeriod(1);
         }
     }
 }

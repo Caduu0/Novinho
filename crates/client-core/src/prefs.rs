@@ -11,12 +11,31 @@ fn full() -> u8 {
     100
 }
 
+/// Pasta padrão do projeto para gravar os lotes de melhorias.
+pub fn default_improve_path() -> String {
+    r"C:\.Projetos\Novinho".to_string()
+}
+
 fn default_vk() -> i32 {
     0xA3 // Ctrl direito
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Prefs {
+    /// Última versão nova vista no servidor de releases (JSON do manifesto): o pop-up de atualização abre na hora, sem esperar a rede.
+    #[serde(default)]
+    pub update_cache: String,
+    /// Atualizar sozinho ao abrir o app (sem perguntar).
+    #[serde(default)]
+    pub auto_update: bool,
+    /// Ordem das abas do painel admin (ids fixos das abas) e as que estão ocultas.
+    #[serde(default)]
+    pub admin_tab_order: Vec<i32>,
+    #[serde(default)]
+    pub admin_tab_hidden: Vec<i32>,
+    /// Pasta do projeto onde a aba Melhorias grava os lotes (melhorias/lote-N).
+    #[serde(default = "default_improve_path")]
+    pub improve_path: String,
     /// Push-to-talk ligado?
     #[serde(default)]
     pub ptt: bool,
@@ -64,7 +83,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
+        Self { update_cache: String::new(), auto_update: false, admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
     }
 }
 

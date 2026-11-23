@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Admin, Perms, Menus } from "../state.slint";
+import { Admin, Perms, Menus, Access, Improve } from "../state.slint";
 import { Icon } from "../components/icon.slint";
 import { IconButton } from "../components/icon-button.slint";
 import { MenuItem } from "../components/menu-item.slint";
@@ -9,6 +9,8 @@ import { TabBar } from "../components/tab-bar.slint";
 import { DataRow, Cell } from "../components/data-row.slint";
 import { Modal } from "../components/modal.slint";
 import { Avatar } from "../components/avatar.slint";
+import { ImprovePanel } from "improve.slint";
+import { Switch } from "../components/switch.slint";
 
 component StatCard inherits Rectangle {
     in property <string> label;
@@ -114,17 +116,50 @@ export component AdminPanel inherits Rectangle {
     // posição do seletor "Válido por" e do menu ⋯ de cargo (coordenadas da janela)
     property <length> dd-x: 0px;
     property <length> dd-y: 0px;
+    property <length> udd-x: 0px;
+    property <length> udd-y: 0px;
     property <string> role-menu-id;
     property <string> role-menu-name;
     property <string> role-menu-base;
     property <length> rm-x: 0px;
     property <length> rm-y: 0px;
     Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    TabBar {
-        x: (40px * Theme.ui-scale); y: (72px * Theme.ui-scale); width: root.body-w;
-        tabs: ["Visão geral", "Membros", "Convites", "Cargos", "Logs"];
-        current <=> Admin.tab;
-        selected(i) => { Admin.msg = ""; Admin.new-link = ""; Admin.load(i); }
+    // abas na ordem que a pessoa escolheu (as ocultas não aparecem)
+    Rectangle {
+        x: (40px * Theme.ui-scale); y: (72px * Theme.ui-scale); width: root.body-w; height: (40px * Theme.ui-scale);
+        Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+        HorizontalLayout {
+            spacing: (4px * Theme.ui-scale);
+            alignment: start;
+            padding-right: (44px * Theme.ui-scale);
+            for p in Admin.tab-prefs : Rectangle {
+                width: p.shown ? (tl.preferred-width + (28px * Theme.ui-scale)) : 0px;
+                height: parent.height;
+                visible: p.shown;
+                background: tta.has-hover && Admin.tab != p.id ? Theme.bg-hover : transparent;
+                border-radius: (4px * Theme.ui-scale);
+                tl := Text {
+                    x: (14px * Theme.ui-scale);
+                    height: parent.height;
+                    text: p.name;
+                    font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+                    font-weight: Admin.tab == p.id ? 700 : 400;
+                    color: Admin.tab == p.id ? Theme.text-header : Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                if Admin.tab == p.id : Rectangle { y: parent.height - (2px * Theme.ui-scale); height: (2px * Theme.ui-scale); background: Theme.accent; }
+                tta := TouchArea { enabled: p.shown; clicked => { Admin.tab = p.id; Admin.msg = ""; Admin.new-link = ""; Admin.load(p.id); } }
+            }
+        }
+        // personalizar painel: ordem e quais abas aparecem
+        cust := Rectangle {
+            x: parent.width - self.width; y: (4px * Theme.ui-scale);
+            width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+            border-radius: (6px * Theme.ui-scale);
+            background: Admin.tabs-menu-open ? Theme.bg-active : (pcta.has-hover ? Theme.bg-hover : transparent);
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (20px * Theme.ui-scale); height: (20px * Theme.ui-scale); kind: 23; tint: Theme.text-normal; }
+            pcta := TouchArea { clicked => { Admin.tabs-menu-open = !Admin.tabs-menu-open; } }
+        }
     }
     if Admin.msg != "" : Text {
         x: (40px * Theme.ui-scale); y: (118px * Theme.ui-scale); width: root.body-w;
@@ -170,8 +205,8 @@ export component AdminPanel inherits Rectangle {
                     HorizontalLayout {
                         horizontal-stretch: 1;
                         spacing: (10px * Theme.ui-scale);
-                        Avatar { initials: m.initials; tint: m.tint; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
-                        Cell { text: m.disabled ? m.name + "  (desativado)" : m.name; muted: m.disabled; horizontal-stretch: 1; }
+                        Avatar { initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
+                        Cell { text: m.disabled ? m.name + "  (desativado)" : m.name; color: m.disabled ? Theme.text-muted : m.name-color; horizontal-stretch: 1; }
                     }
                     Cell { text: "@" + m.username; muted: true; width: (110px * Theme.ui-scale); }
                     Cell { text: m.email != "" ? m.email : "—"; muted: true; width: (190px * Theme.ui-scale); }
@@ -194,7 +229,7 @@ export component AdminPanel inherits Rectangle {
                         if Perms.any-user-action : more := IconButton {
                             kind: 7;
                             y: (parent.height - self.height) / 2;
-                            clicked => { Menus.open-user(m.username, more.absolute-position.x - (190px * Theme.ui-scale), more.absolute-position.y + more.height); }
+                            clicked => { Menus.open-user-admin(m.username, more.absolute-position.x - (190px * Theme.ui-scale), more.absolute-position.y + more.height); }
                         }
                     }
                 }
@@ -278,9 +313,58 @@ export component AdminPanel inherits Rectangle {
                         Text { text: "Convite universal"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Text { text: "Um link para várias pessoas, com limite de usos. Cada uma informa o próprio e-mail ao criar a conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         HorizontalLayout {
-                            spacing: (10px * Theme.ui-scale);
-                            uses := TextField { text: "1"; placeholder: "Usos (1 a 100)"; width: (140px * Theme.ui-scale); accepted => { Admin.create-invite(self.text); } }
-                            Rectangle { width: (130px * Theme.ui-scale); Button { width: parent.width; text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text); } } }
+                            spacing: (12px * Theme.ui-scale);
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                width: (140px * Theme.ui-scale);
+                                Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                uses := TextField { text: "1"; placeholder: "1 a 100"; accepted => { Admin.create-invite(self.text, Admin.uni-days); } }
+                            }
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                width: (150px * Theme.ui-scale);
+                                Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                udd := Rectangle {
+                                    height: (40px * Theme.ui-scale);
+                                    border-radius: (4px * Theme.ui-scale);
+                                    background: Theme.bg-darkest;
+                                    border-width: Admin.uni-menu-open ? (1px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.accent;
+                                    if Admin.uni-preset != 5 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["Nunca expira", "1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.uni-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    if Admin.uni-preset == 5 : Rectangle {
+                                        width: parent.width - (34px * Theme.ui-scale); height: parent.height;
+                                        if Admin.uni-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        TextInput {
+                                            x: (12px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
+                                            text <=> Admin.uni-days;
+                                            input-type: InputType.number;
+                                            color: Theme.text-normal;
+                                            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+                                            vertical-alignment: center;
+                                            single-line: true;
+                                            accepted => { Admin.create-invite(uses.text, Admin.uni-days); }
+                                            init => { self.focus(); }
+                                        }
+                                        Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    }
+                                    Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                    TouchArea {
+                                        x: Admin.uni-preset == 5 ? parent.width - (34px * Theme.ui-scale) : 0px;
+                                        width: Admin.uni-preset == 5 ? (34px * Theme.ui-scale) : parent.width;
+                                        clicked => {
+                                            root.udd-x = udd.absolute-position.x - root.absolute-position.x;
+                                            root.udd-y = udd.absolute-position.y - root.absolute-position.y + udd.height + (4px * Theme.ui-scale);
+                                            Admin.uni-menu-open = !Admin.uni-menu-open;
+                                        }
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                width: (130px * Theme.ui-scale);
+                                Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text, Admin.uni-days); } }
+                            }
                         }
                     }
                 }
@@ -300,14 +384,14 @@ export component AdminPanel inherits Rectangle {
                         header: true; height: (34px * Theme.ui-scale);
                         Cell { head: true; text: "CÓDIGO"; width: (120px * Theme.ui-scale); }
                         Cell { head: true; text: "PARA"; horizontal-stretch: 1; }
-                        Cell { head: true; text: "USOS"; width: (50px * Theme.ui-scale); }
+                        Cell { head: true; text: "USOS"; width: (70px * Theme.ui-scale); }
                         Cell { head: true; text: "EXPIRA"; width: (100px * Theme.ui-scale); }
                         Rectangle { width: (200px * Theme.ui-scale); }
                     }
                     for i in Admin.invites : DataRow {
                         Cell { text: i.code; width: (120px * Theme.ui-scale); }
                         Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; }
-                        Cell { text: i.uses; width: (50px * Theme.ui-scale); }
+                        Cell { text: i.uses; width: (70px * Theme.ui-scale); }
                         Cell { text: i.expires != "" ? i.expires : "nunca"; muted: true; width: (100px * Theme.ui-scale); }
                         HorizontalLayout {
                             width: (200px * Theme.ui-scale);
@@ -419,6 +503,49 @@ export component AdminPanel inherits Rectangle {
                     Button { width: (180px * Theme.ui-scale); text: "Carregar mais"; kind: 1; enabled: !Admin.busy; clicked => { Admin.more-logs-clicked(); } }
                 }
             }
+
+            // ----- canais e servidor -----
+            if Admin.tab == 5 : VerticalLayout {
+                spacing: (12px * Theme.ui-scale);
+                Text { text: "Servidor e canais"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                Text { text: "Renomear, editar, definir quem acessa ou excluir só pode ser feito aqui. Para criar canais e categorias, use o botão direito na lista de canais."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                if Perms.server : HorizontalLayout {
+                    height: (40px * Theme.ui-scale);
+                    alignment: start;
+                    Button { width: (200px * Theme.ui-scale); text: "Renomear servidor"; kind: 1; clicked => { Admin.msg = ""; Admin.modal = 1; } }
+                }
+                DataRow {
+                    header: true; height: (34px * Theme.ui-scale);
+                    Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
+                    Cell { head: true; text: "TIPO"; width: (90px * Theme.ui-scale); }
+                    Rectangle { width: (270px * Theme.ui-scale); }
+                }
+                for c in Admin.chans : DataRow {
+                    Cell { text: c.category ? c.name : "      " + (c.voice ? "(voz) " : "# ") + c.name; font-weight: c.category ? 700 : 400; horizontal-stretch: 1; }
+                    Cell { text: c.category ? "Categoria" : (c.voice ? "Voz" : "Texto"); muted: true; width: (90px * Theme.ui-scale); }
+                    HorizontalLayout {
+                        width: (270px * Theme.ui-scale);
+                        spacing: (8px * Theme.ui-scale);
+                        alignment: end;
+                        if Perms.channels && !c.category : SmallButton { text: "Editar"; w: (70px * Theme.ui-scale); clicked => { Admin.msg = ""; Admin.edit-ch-id = c.id; Admin.edit-ch-name = c.name; Admin.modal = 3; } }
+                        if Perms.channels && c.id != "" : SmallButton { text: "Acesso"; w: (70px * Theme.ui-scale); clicked => { Access.open-for(c.category ? "category" : "channel", c.id, c.name); } }
+                        if Perms.channels && c.id != "" : SmallButton {
+                            text: "Excluir"; kind: 2; w: (70px * Theme.ui-scale);
+                            clicked => {
+                                Admin.confirm-title = c.category ? "Excluir categoria" : "Excluir canal";
+                                Admin.confirm-button = "Excluir";
+                                Admin.confirm-text = c.category ? "Excluir a categoria \"" + c.name + "\" e todos os canais dentro dela (com as mensagens)? Não dá para desfazer." : "Excluir #" + c.name + "? As mensagens do canal também serão apagadas. Não dá para desfazer.";
+                                Admin.confirm-arg = c.id;
+                                Admin.confirm = c.category ? 5 : 2;
+                            }
+                        }
+                    }
+                }
+                if Admin.chans.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum canal."; muted: true; }
+            }
+
+            // ----- melhorias (caderno de pedidos em lotes) -----
+            if Admin.tab == 6 : ImprovePanel { }
         }
     }
 
@@ -466,6 +593,30 @@ export component AdminPanel inherits Rectangle {
         }
     }
 
+    // seletor "Válido por" do convite universal
+    if Admin.uni-menu-open : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        TouchArea { clicked => { Admin.uni-menu-open = false; } }
+        Rectangle {
+            x: root.udd-x; y: root.udd-y; width: (150px * Theme.ui-scale); height: uddl.preferred-height;
+            border-radius: (6px * Theme.ui-scale);
+            background: Theme.bg-popup;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            TouchArea { }
+            uddl := VerticalLayout {
+                padding: (6px * Theme.ui-scale);
+                spacing: (2px * Theme.ui-scale);
+                MenuItem { label: "Nunca expira"; check: Admin.uni-preset == 0; clicked => { Admin.uni-preset = 0; Admin.uni-days = ""; Admin.uni-menu-open = false; } }
+                MenuItem { label: "1 dia"; check: Admin.uni-preset == 1; clicked => { Admin.uni-preset = 1; Admin.uni-days = "1"; Admin.uni-menu-open = false; } }
+                MenuItem { label: "7 dias"; check: Admin.uni-preset == 2; clicked => { Admin.uni-preset = 2; Admin.uni-days = "7"; Admin.uni-menu-open = false; } }
+                MenuItem { label: "15 dias"; check: Admin.uni-preset == 3; clicked => { Admin.uni-preset = 3; Admin.uni-days = "15"; Admin.uni-menu-open = false; } }
+                MenuItem { label: "30 dias"; check: Admin.uni-preset == 4; clicked => { Admin.uni-preset = 4; Admin.uni-days = "30"; Admin.uni-menu-open = false; } }
+                MenuItem { label: "Personalizado"; check: Admin.uni-preset == 5; clicked => { Admin.uni-preset = 5; Admin.uni-days = ""; Admin.uni-menu-open = false; } }
+            }
+        }
+    }
+
     // menu ⋯ de um cargo
     if root.role-menu-id != "" : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
@@ -494,5 +645,80 @@ export component AdminPanel inherits Rectangle {
                 }
             }
         }
+    }
+
+
+    // menu "personalizar painel"
+    if Admin.tabs-menu-open : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        TouchArea { clicked => { Admin.tabs-menu-open = false; } }
+        Rectangle {
+            x: (40px * Theme.ui-scale) + root.body-w - self.width; y: (114px * Theme.ui-scale);
+            width: (290px * Theme.ui-scale); height: tm.preferred-height;
+            border-radius: (8px * Theme.ui-scale);
+            background: Theme.bg-popup;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            TouchArea { }
+            tm := VerticalLayout {
+                padding: (8px * Theme.ui-scale);
+                spacing: (2px * Theme.ui-scale);
+                Text { height: (28px * Theme.ui-scale); text: "Personalizar painel"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Text { text: "Escolha a ordem das abas e quais aparecem."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                for p[i] in Admin.tab-prefs : Rectangle {
+                    height: (38px * Theme.ui-scale);
+                    border-radius: (6px * Theme.ui-scale);
+                    property <length> py;
+                    background: Admin.tab-drag == i ? Theme.accent.with-alpha(0.28) : (rha.has-hover ? Theme.bg-hover : transparent);
+                    // arrastar a linha com o mouse para mudar a ordem (as setas continuam valendo)
+                    // linha que marca onde a aba vai entrar: acima da linha de destino (subindo) ou abaixo dela (descendo)
+                    if Admin.tab-drag >= 0 && Admin.tab-over == i && Admin.tab-over < Admin.tab-drag : Rectangle { x: 0px; y: -(2px * Theme.ui-scale); width: parent.width; height: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
+                    if Admin.tab-drag >= 0 && Admin.tab-over == i && Admin.tab-over > Admin.tab-drag : Rectangle { x: 0px; y: parent.height - (1px * Theme.ui-scale); width: parent.width; height: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
+                    rha := TouchArea {
+                        mouse-cursor: MouseCursor.grab;
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                                parent.py = self.mouse-y;
+                            }
+                            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && Admin.tab-drag >= 0 {
+                                if Admin.tab-over != Admin.tab-drag { Admin.tab-move(Admin.tab-drag, Admin.tab-over - Admin.tab-drag); }
+                                Admin.tab-drag = -1;
+                                Admin.tab-over = -1;
+                            }
+                        }
+                        moved => {
+                            if self.pressed && (Admin.tab-drag >= 0 || abs(self.mouse-y - parent.py) > (5px * Theme.ui-scale)) {
+                                Admin.tab-drag = i;
+                                Admin.tab-over = max(0, min(Admin.tab-prefs.length - 1, i + round((self.mouse-y - parent.py) / (40px * Theme.ui-scale))));
+                            }
+                        }
+                    }
+                    Switch { x: (8px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: p.shown; toggled(on) => { Admin.tab-toggle(i); } }
+                    Text { x: (60px * Theme.ui-scale); width: parent.width - (130px * Theme.ui-scale); height: parent.height; text: p.name; color: p.shown ? Theme.text-normal : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                    Rectangle {
+                        x: parent.width - (64px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+                        border-radius: (4px * Theme.ui-scale);
+                        background: i > 0 ? (ua.has-hover ? Theme.bg-active : Theme.bg-hover) : transparent;
+                        Text { text: "▲"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: i > 0 ? Theme.text-normal : Theme.bg-active; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; }
+                        ua := TouchArea { enabled: i > 0; clicked => { Admin.tab-move(i, -1); } }
+                    }
+                    Rectangle {
+                        x: parent.width - (32px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+                        border-radius: (4px * Theme.ui-scale);
+                        background: i < Admin.tab-prefs.length - 1 ? (da.has-hover ? Theme.bg-active : Theme.bg-hover) : transparent;
+                        Text { text: "▼"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: i < Admin.tab-prefs.length - 1 ? Theme.text-normal : Theme.bg-active; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; }
+                        da := TouchArea { enabled: i < Admin.tab-prefs.length - 1; clicked => { Admin.tab-move(i, 1); } }
+                    }
+                }
+            }
+        }
+    }
+    // print ampliado (aba Melhorias)
+    if Improve.zoom-open : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #000000e0;
+        TouchArea { clicked => { Improve.zoom-open = false; } }
+        Image { x: (24px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); height: parent.height - (76px * Theme.ui-scale); source: Improve.zoom; image-fit: contain; }
+        Text { x: (24px * Theme.ui-scale); y: parent.height - (40px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); text: Improve.zoom-name + "   ·   clique para fechar"; color: #ffffff; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
     }
 }

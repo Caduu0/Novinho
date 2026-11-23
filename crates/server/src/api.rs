@@ -28,6 +28,13 @@ pub fn router() -> Router<AppState> {
         // Convites de CONTA: só admins do Novinho.
         .route("/admin/invites", get(admin_invites).post(create_account_invite))
         .route("/admin/logs", get(list_logs))
+        .route("/admin/improvements", get(list_improvements).post(add_improvement))
+        .route("/admin/improvements/close", post(close_improvements))
+        .route("/admin/improvements/{id}/reopen", post(reopen_improvement))
+        .route("/admin/improvements/{id}/files", post(add_improvement_file).layer(axum::extract::DefaultBodyLimit::max(7 * 1024 * 1024)))
+        .route("/admin/improvements/{id}/files/{fid}", axum::routing::delete(delete_improvement_file))
+        .route("/admin/improvement-files/{fid}", get(get_improvement_file))
+        .route("/admin/improvements/{id}", axum::routing::delete(delete_improvement).put(update_improvement))
         .route("/admin/overview", get(admin_overview))
         .route("/admin/invites/{code}", axum::routing::delete(admin_revoke_invite))
         .route("/admin/users", get(list_users))
@@ -672,8 +679,8 @@ async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
     require(&st, &u, Perm::AdminPanel).await?;
-    let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at FROM invites i \
+    let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>)> = sqlx::query_as(
+        "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses FROM invites i \
          LEFT JOIN users c ON c.id = i.created_by \
          WHERE i.uses_left > 0 AND (i.expires_at IS NULL OR i.expires_at > $1) \
          ORDER BY i.created_at DESC",
@@ -683,7 +690,8 @@ async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<J
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(code, by, uses_left, created_at, email, expires_at)| AdminInvite {
+            .map(|(code, by, uses_left, created_at, email, expires_at, max_uses)| AdminInvite {
+                max_uses: max_uses.unwrap_or(uses_left),
                 code,
                 created_by_name: by.unwrap_or_else(|| "removido".into()),
                 uses_left,
@@ -837,6 +845,8 @@ async fn insert_invite(
     st: &AppState,
     creator: &User,
     uses: Option<i32>,
+    // Validade em dias do convite universal (None = nunca expira).
+    universal_days: Option<i32>,
     // Convite único de conta: (e-mail, validade em dias).
     single: Option<(&str, i32)>,
 ) -> AppResult<InviteResp> {
@@ -848,11 +858,15 @@ async fn insert_invite(
     let now = now_ms();
     let (uses, expires_at, email) = match single {
         Some((email, days)) => (1, Some(now + days as i64 * 86_400_000), Some(email)),
-        None => (uses.unwrap_or(1).clamp(1, 100), None, None),
+        None => (
+            uses.unwrap_or(1).clamp(1, 100),
+            universal_days.map(|d| now + d.clamp(1, 365) as i64 * 86_400_000),
+            None,
+        ),
     };
     sqlx::query(
-        "INSERT INTO invites (code, created_by, uses_left, created_at, expires_at, email) \
-         VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO invites (code, created_by, uses_left, max_uses, created_at, expires_at, email) \
+         VALUES ($1,$2,$3,$3,$4,$5,$6)",
     )
     .bind(&code)
     .bind(creator.id)
@@ -888,7 +902,7 @@ async fn create_account_invite(
         return Err(AppError::Unavailable("SMTP não configurado neste servidor"));
     }
     let Some(email) = email else {
-        return Ok(Json(insert_invite(&st, &u, req.uses, None).await?));
+        return Ok(Json(insert_invite(&st, &u, req.uses, req.days, None).await?));
     };
     let taken: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM users WHERE lower(email) = $1")
         .bind(&email)
@@ -898,7 +912,7 @@ async fn create_account_invite(
         return Err(AppError::Conflict("já existe uma conta com este e-mail"));
     }
     let days = req.days.unwrap_or(7).clamp(1, 365);
-    let mut resp = insert_invite(&st, &u, None, Some((&email, days))).await?;
+    let mut resp = insert_invite(&st, &u, None, None, Some((&email, days))).await?;
     if req.send {
         if let Some(m) = &st.mailer {
             let server = server_name(&st).await.unwrap_or_else(|_| "Novinho".into());
@@ -1229,7 +1243,12 @@ async fn voice_states(
     Ok(Json(
         pairs
             .into_iter()
-            .filter_map(|(channel_id, uid)| users.get(&uid).map(|user| VoiceState { channel_id, user: user.clone() }))
+            .filter_map(|(channel_id, uid)| {
+                users.get(&uid).map(|user| {
+                    let (forced_mic, forced_deaf) = st.presence.forced_of(uid);
+                    VoiceState { channel_id, user: user.clone(), forced_mic, forced_deaf }
+                })
+            })
             .collect(),
     ))
 }
@@ -1266,6 +1285,11 @@ async fn set_voice_state(
         new_guild = Some(gid);
     }
     let prev = st.presence.set_voice(u.id, req.channel_id);
+    // o cliente repete este aviso de tempos em tempos (para o servidor nunca perder quem está na call):
+    // se nada mudou, não há o que avisar aos outros.
+    if prev == req.channel_id {
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if prev != req.channel_id {
         if let Some(p) = prev {
             audit::record(&st, Some(&u), "voice_leave", &channel_label(&st, p).await, "").await;
@@ -2015,4 +2039,282 @@ async fn delete_category(
     audit::record(&st, Some(&u), "category_delete", &name, "").await;
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
+}
+
+
+// ---------- melhorias (caderno de pedidos do painel admin, em lotes) ----------
+
+const IMP_KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
+const IMP_FILE_MAX: usize = 6 * 1024 * 1024;
+const IMP_FILES_PER_ITEM: i64 = 12;
+
+type ImpRow = (i64, String, String, Option<String>, Option<i32>, Option<i64>, String, i64, i64);
+
+fn clean_kind(k: &str) -> AppResult<String> {
+    let k = if k.trim().is_empty() { "melhoria" } else { k.trim() };
+    if IMP_KINDS.contains(&k) { Ok(k.to_string()) } else { Err(AppError::BadRequest("tipo inválido")) }
+}
+
+fn clean_area(a: Option<String>) -> AppResult<Option<String>> {
+    let a = a.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if a.as_ref().is_some_and(|s| s.chars().count() > 60) {
+        return Err(AppError::BadRequest("use até 60 caracteres na área"));
+    }
+    Ok(a)
+}
+
+async fn load_improvements(st: &AppState, rows: Vec<ImpRow>) -> AppResult<Vec<Improvement>> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
+    let files: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
+        "SELECT id, improvement_id, name, mime, octet_length(data)::bigint FROM improvement_files \
+         WHERE improvement_id = ANY($1) ORDER BY created_at, id",
+    )
+    .bind(&ids)
+    .fetch_all(&st.db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, body, kind, area, batch, sent_at, author, created_at, updated_at)| Improvement {
+            id,
+            body,
+            kind,
+            area,
+            batch,
+            sent_at,
+            author,
+            created_at,
+            updated_at,
+            files: files
+                .iter()
+                .filter(|f| f.1 == id)
+                .map(|f| ImprovementFile { id: f.0, name: f.2.clone(), mime: f.3.clone(), size: f.4 })
+                .collect(),
+        })
+        .collect())
+}
+
+const IMP_COLS: &str = "id, body, kind, area, batch, sent_at, author, created_at, updated_at";
+
+async fn load_improvement(st: &AppState, id: Id) -> AppResult<Improvement> {
+    let r: Option<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements WHERE id = $1"))
+        .bind(id)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some(r) = r else { return Err(AppError::NotFound) };
+    Ok(load_improvements(st, vec![r]).await?.remove(0))
+}
+
+/// Todos os pedidos, do mais antigo ao mais novo (ordem de conversa).
+async fn list_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<ImprovementsList>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let rows: Vec<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements ORDER BY created_at, id LIMIT 2000"))
+        .fetch_all(&st.db)
+        .await?;
+    let (max,): (i32,) = sqlx::query_as("SELECT coalesce(max(batch), 0) FROM improvements").fetch_one(&st.db).await?;
+    let areas: Vec<(String,)> =
+        sqlx::query_as("SELECT DISTINCT area FROM improvements WHERE area IS NOT NULL ORDER BY area").fetch_all(&st.db).await?;
+    Ok(Json(ImprovementsList {
+        items: load_improvements(&st, rows).await?,
+        next_batch: max + 1,
+        areas: areas.into_iter().map(|a| a.0).collect(),
+    }))
+}
+
+async fn add_improvement(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<ImprovementReq>,
+) -> AppResult<Json<Improvement>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let body = req.body.trim().to_string();
+    if body.chars().count() > 5000 {
+        return Err(AppError::BadRequest("use até 5000 caracteres"));
+    }
+    let kind = clean_kind(&req.kind)?;
+    let area = clean_area(req.area)?;
+    let id = st.ids.next();
+    let now = now_ms();
+    let author = if u.display_name.trim().is_empty() { u.username.clone() } else { u.display_name.clone() };
+    sqlx::query(
+        "INSERT INTO improvements (id, body, kind, area, author, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$6)",
+    )
+    .bind(id)
+    .bind(&body)
+    .bind(&kind)
+    .bind(&area)
+    .bind(&author)
+    .bind(now)
+    .execute(&st.db)
+    .await?;
+    audit::record(&st, Some(&u), "improvement_add", &id.to_string(), &kind).await;
+    Ok(Json(load_improvement(&st, id).await?))
+}
+
+async fn update_improvement(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(id): Path<Id>,
+    Json(req): Json<ImprovementUpdateReq>,
+) -> AppResult<Json<Improvement>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let cur = load_improvement(&st, id).await?;
+    let body = match req.body {
+        Some(b) => {
+            let b = b.trim().to_string();
+            if b.chars().count() > 5000 {
+                return Err(AppError::BadRequest("use até 5000 caracteres"));
+            }
+            b
+        }
+        None => cur.body,
+    };
+    let kind = match req.kind {
+        Some(k) => clean_kind(&k)?,
+        None => cur.kind,
+    };
+    let area = match req.area {
+        Some(a) => clean_area(Some(a))?,
+        None => cur.area,
+    };
+    sqlx::query("UPDATE improvements SET body = $2, kind = $3, area = $4, updated_at = $5 WHERE id = $1")
+        .bind(id)
+        .bind(&body)
+        .bind(&kind)
+        .bind(&area)
+        .bind(now_ms())
+        .execute(&st.db)
+        .await?;
+    Ok(Json(load_improvement(&st, id).await?))
+}
+
+/// Fecha o lote aberto: todos os pedidos sem lote recebem o próximo número.
+async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<CloseBatchResp>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let (max,): (i32,) = sqlx::query_as("SELECT coalesce(max(batch), 0) FROM improvements").fetch_one(&st.db).await?;
+    let batch = max + 1;
+    let r = sqlx::query("UPDATE improvements SET batch = $1, sent_at = $2, updated_at = $2 WHERE batch IS NULL")
+        .bind(batch)
+        .bind(now_ms())
+        .execute(&st.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::BadRequest("não há pedidos abertos para marcar como aplicados"));
+    }
+    audit::record(&st, Some(&u), "improvement_batch", &batch.to_string(), &format!("{} pedidos", r.rows_affected())).await;
+    Ok(Json(CloseBatchResp { batch, count: r.rows_affected() as i64 }))
+}
+
+/// Devolve um pedido já enviado para o lote aberto.
+async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<Improvement>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let r = sqlx::query("UPDATE improvements SET batch = NULL, sent_at = NULL, updated_at = $2 WHERE id = $1")
+        .bind(id)
+        .bind(now_ms())
+        .execute(&st.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(Json(load_improvement(&st, id).await?))
+}
+
+async fn delete_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let r = sqlx::query("DELETE FROM improvements WHERE id = $1").bind(id).execute(&st.db).await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    audit::record(&st, Some(&u), "improvement_delete", &id.to_string(), "").await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct ImpFileQuery {
+    #[serde(default)]
+    name: String,
+}
+
+/// Anexa um print (bytes da imagem no corpo; PNG, JPEG, GIF ou WebP).
+async fn add_improvement_file(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(id): Path<Id>,
+    Query(q): Query<ImpFileQuery>,
+    body: axum::body::Bytes,
+) -> AppResult<Json<Improvement>> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    if body.len() > IMP_FILE_MAX {
+        return Err(AppError::BadRequest("print grande demais (máximo 6 MB)"));
+    }
+    let mime = if body.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        "image/png"
+    } else if body.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else if body.starts_with(b"GIF8") {
+        "image/gif"
+    } else if body.len() > 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        return Err(AppError::BadRequest("formato inválido (use PNG, JPEG, GIF ou WebP)"));
+    };
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM improvement_files WHERE improvement_id = $1")
+        .bind(id)
+        .fetch_one(&st.db)
+        .await?;
+    if n >= IMP_FILES_PER_ITEM {
+        return Err(AppError::BadRequest("até 12 prints por pedido"));
+    }
+    let (exists,): (i64,) = sqlx::query_as("SELECT count(*) FROM improvements WHERE id = $1").bind(id).fetch_one(&st.db).await?;
+    if exists == 0 {
+        return Err(AppError::NotFound);
+    }
+    let name: String = q.name.chars().filter(|c| !matches!(c, '/' | '\\')).take(120).collect();
+    let name = if name.trim().is_empty() { "print".to_string() } else { name };
+    sqlx::query("INSERT INTO improvement_files (id, improvement_id, name, mime, data, created_at) VALUES ($1,$2,$3,$4,$5,$6)")
+        .bind(st.ids.next())
+        .bind(id)
+        .bind(&name)
+        .bind(mime)
+        .bind(body.to_vec())
+        .bind(now_ms())
+        .execute(&st.db)
+        .await?;
+    sqlx::query("UPDATE improvements SET updated_at = $2 WHERE id = $1").bind(id).bind(now_ms()).execute(&st.db).await?;
+    Ok(Json(load_improvement(&st, id).await?))
+}
+
+async fn delete_improvement_file(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path((id, fid)): Path<(Id, Id)>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let r = sqlx::query("DELETE FROM improvement_files WHERE id = $1 AND improvement_id = $2")
+        .bind(fid)
+        .bind(id)
+        .execute(&st.db)
+        .await?;
+    if r.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_improvement_file(State(st): State<AppState>, Auth(u): Auth, Path(fid): Path<Id>) -> AppResult<axum::response::Response> {
+    require(&st, &u, Perm::AdminPanel).await?;
+    let r: Option<(String, Vec<u8>)> = sqlx::query_as("SELECT mime, data FROM improvement_files WHERE id = $1")
+        .bind(fid)
+        .fetch_optional(&st.db)
+        .await?;
+    match r {
+        Some((mime, data)) => Ok((
+            [(axum::http::header::CONTENT_TYPE, mime), (axum::http::header::CACHE_CONTROL, "private, max-age=3600".to_string())],
+            data,
+        )
+            .into_response()),
+        None => Err(AppError::NotFound),
+    }
 }

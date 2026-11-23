@@ -28,6 +28,7 @@ use novinho_proto::{
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod extras;
+mod improve;
 mod ipc;
 mod overlay;
 mod win;
@@ -62,6 +63,8 @@ struct State {
     /// Nomes de quem está com o microfone mutado / o fone mutado na minha call.
     muted: HashSet<String>,
     deaf: HashSet<String>,
+    /// Quem está com mudo imposto por moderador (nomes).
+    forced: HashSet<String>,
     /// Nomes de quem está com a câmera ligada.
     cams: HashSet<String>,
     /// Categorias recolhidas (0 = "sem categoria").
@@ -199,6 +202,17 @@ fn role_label(r: Role) -> String {
     ["Dono", "Admin", "Membro"][i].to_string()
 }
 
+/// Cor do cargo (a mesma do painel Cargos), usada no nome da pessoa em todo lugar.
+fn role_color(r: Role) -> slint::Color {
+    let i = match r {
+        Role::Owner => 0,
+        Role::Admin => 1,
+        Role::Member => 2,
+    };
+    let hex = BASE_ROLES.lock().unwrap()[i].1.clone();
+    parse_hex(&hex).unwrap_or_else(|| rgb([0xf0b232, 0x8b5cf6, 0x94a3b8][i]))
+}
+
 fn base_role_of(id: Id) -> Option<Role> {
     match id {
         1 => Some(Role::Owner),
@@ -226,6 +240,9 @@ fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec
             name: u.user.display_name.clone().into(),
             initials: initials(&u.user.display_name).into(),
             tint: rgb(avatar_color(u.user.id)),
+            name_color: role_color(u.user.role),
+            photo: extras::photo_of(u.user.id).0,
+            has_photo: extras::photo_of(u.user.id).1,
             removable: base != Some(Role::Member),
         })
         .collect()
@@ -280,10 +297,11 @@ impl Ctx {
                         {
                             let mut st = me.st.lock().unwrap();
                             st.speaking = p.iter().filter(|x| x.speaking).map(|x| x.name.clone()).collect();
-                            st.live = p.iter().filter(|x| x.sharing && !x.local).map(|x| x.name.clone()).collect();
+                            st.live = p.iter().filter(|x| x.sharing).map(|x| x.name.clone()).collect();
                             st.peer_ids = p.iter().map(|x| (x.name.clone(), x.id.clone())).collect();
                             st.muted = p.iter().filter(|x| x.muted || x.deafened).map(|x| x.name.clone()).collect();
                             st.deaf = p.iter().filter(|x| x.deafened).map(|x| x.name.clone()).collect();
+                            st.forced = p.iter().filter(|x| x.forced).map(|x| x.name.clone()).collect();
                             st.cams = p.iter().filter(|x| x.camera).map(|x| x.name.clone()).collect();
                         }
                         me.push_channels();
@@ -315,6 +333,11 @@ impl Ctx {
                     VoiceEvent::ShareStopped(why) => {
                         let _ = me.ui.upgrade_in_event_loop(|w| {
                             let s = w.global::<Share>();
+                            novinho_client_voice::viewer::set_self_view(false);
+                            if s.get_watching() == w.get_username() {
+                                s.set_watching(SharedString::new());
+                                s.set_has_frame(false);
+                            }
                             s.set_sharing(false);
                             s.set_current(SharedString::new());
                         });
@@ -371,6 +394,7 @@ impl Ctx {
             st.peer_ids.clear();
             st.muted.clear();
             st.deaf.clear();
+            st.forced.clear();
             st.cams.clear();
             st.voice_channel = 0;
         }
@@ -383,6 +407,40 @@ impl Ctx {
             s.set_has_frame(false);
         });
         self.push_channels();
+    }
+
+    /// Heartbeat da call: repete ao servidor em que canal de voz estou e atualiza quem está em cada canal.
+    fn sync_voice(&self) {
+        let Some(api) = self.api() else { return };
+        let (vc, guild) = {
+            let s = self.st.lock().unwrap();
+            (s.voice_channel, s.cur_guild)
+        };
+        if vc != 0 {
+            let _ = api.set_voice_state(Some(vc));
+        }
+        if guild == 0 {
+            return;
+        }
+        if let Ok(vs) = api.voice_states(guild) {
+            let changed = {
+                let mut s = self.st.lock().unwrap();
+                let key = |v: &[VoiceState]| {
+                    let mut k: Vec<(Id, Id)> = v.iter().map(|x| (x.channel_id, x.user.id)).collect();
+                    k.sort();
+                    k
+                };
+                let changed = key(&s.voice_states) != key(&vs);
+                if changed {
+                    s.voice_states = vs;
+                }
+                changed
+            };
+            if changed {
+                self.push_channels();
+                self.want_avatars();
+            }
+        }
     }
 
     fn tell_server_left_voice(&self) {
@@ -501,7 +559,7 @@ impl Ctx {
 
     /// Categorias, canais e quem está em cada canal de voz.
     fn push_channels(&self) {
-        let (cats, chans, vs, speaking, live, collapsed, vch, muted, deaf) = {
+        let (cats, chans, vs, speaking, live, collapsed, vch, muted, deaf, forced) = {
             let s = self.st.lock().unwrap();
             (
                 s.categories.clone(),
@@ -513,6 +571,7 @@ impl Ctx {
                 s.voice_channel,
                 s.muted.clone(),
                 s.deaf.clone(),
+                s.forced.clone(),
             )
         };
         let (ov_on, ov_corner, ov_opacity) = {
@@ -557,10 +616,12 @@ impl Ctx {
                         name: v.user.display_name.clone().into(),
                         initials: initials(&v.user.display_name).into(),
                         tint: rgb(avatar_color(v.user.id)),
+                        name_color: role_color(v.user.role),
                         speaking: speaking.contains(&v.user.display_name),
                         live: live.contains(&v.user.display_name),
                         muted: muted.contains(&v.user.display_name),
                         deaf: deaf.contains(&v.user.display_name),
+                        forced: forced.contains(&v.user.display_name),
                         photo: extras::photo_of(v.user.id).0,
                         has_photo: extras::photo_of(v.user.id).1,
                     })
@@ -574,16 +635,20 @@ impl Ctx {
                     name: v.user.display_name.clone().into(),
                     initials: initials(&v.user.display_name).into(),
                     tint: rgb(avatar_color(v.user.id)),
+                    name_color: role_color(v.user.role),
                     speaking: speaking.contains(&v.user.display_name),
                     live: live.contains(&v.user.display_name),
                     muted: muted.contains(&v.user.display_name),
                     deaf: deaf.contains(&v.user.display_name),
+                    forced: forced.contains(&v.user.display_name),
                     photo: extras::photo_of(v.user.id).0,
                     has_photo: extras::photo_of(v.user.id).1,
                     banner: extras::image_of('b', v.user.id).unwrap_or_default(),
                     has_banner: extras::image_of('b', v.user.id).is_some(),
                     cam: extras::cam_of(&v.user.display_name).unwrap_or_default(),
                     has_cam: extras::cam_of(&v.user.display_name).is_some(),
+                    screen: extras::screen_of(&v.user.display_name).unwrap_or_default(),
+                    has_screen: extras::screen_of(&v.user.display_name).is_some(),
                 })
                 .collect();
             if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
@@ -616,6 +681,7 @@ impl Ctx {
                     name: SharedString::new(),
                     initials: SharedString::new(),
                     tint: rgb(0),
+                    name_color: rgb(0xffffff),
                     online: false,
                     photo: Default::default(),
                     has_photo: false,
@@ -628,6 +694,7 @@ impl Ctx {
                         name: m.user.display_name.clone().into(),
                         initials: initials(&m.user.display_name).into(),
                         tint: rgb(avatar_color(m.user.id)),
+                        name_color: role_color(m.user.role),
                         online: m.online,
                         photo: extras::photo_of(m.user.id).0,
                         has_photo: extras::photo_of(m.user.id).1,
@@ -664,6 +731,7 @@ impl Ctx {
                         time: hhmm(m.created_at).into(),
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
+                        name_color: role_color(m.author.role),
                     })
                     .collect(),
             ));
@@ -865,6 +933,7 @@ impl Ctx {
             ctx.load_my_bio();
             ctx.refresh_perms();
             ctx.reload_all();
+            let mut beat = 0u32;
             loop {
                 if ctx.generation.load(Ordering::SeqCst) != gen {
                     return; // logout: descarta rx, a thread do gateway encerra sozinha
@@ -874,7 +943,14 @@ impl Ctx {
                     Ok(GatewayMsg::Disconnected) => {
                         ctx.set_status("Reconectando…");
                     }
-                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        // a cada ~8 s: reafirma onde estou na call e confere quem está nela, para a lista
+                        // nunca ficar errada (queda curta de rede, aviso perdido)
+                        beat += 1;
+                        if beat % 8 == 0 {
+                            ctx.sync_voice();
+                        }
+                    }
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 }
             }
@@ -1008,6 +1084,7 @@ impl Ctx {
             },
             Event::VoiceMuteForce { mic, deaf } => {
                 let (was_mic, was_deaf) = (FORCED_MIC.swap(mic, Ordering::SeqCst), FORCED_DEAF.swap(deaf, Ordering::SeqCst));
+                self.voice_send(VoiceCmd::SetForced { mic, deaf });
                 let c = self.clone();
                 let _ = self.ui.upgrade_in_event_loop(move |w| {
                     // fone mutado = não ouve (e o mic vai junto); mic mutado = só o mic
@@ -1111,7 +1188,7 @@ impl Ctx {
                     if guild_id == s.cur_guild {
                         s.voice_states.retain(|v| v.user.id != user.id);
                         if let Some(channel_id) = channel_id {
-                            s.voice_states.push(VoiceState { channel_id, user });
+                            s.voice_states.push(VoiceState { channel_id, user, forced_mic: false, forced_deaf: false });
                         }
                         true
                     } else {
@@ -1206,7 +1283,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let p = ctx.prefs.lock().unwrap().clone();
         window.set_ptt(p.ptt);
-        window.global::<Settings>().set_ptt_key_name(keys::vk_name(p.ptt_vk).into());
+        window.global::<Settings>().set_ptt_key_name(keys::chord_name(p.ptt_vk).into());
         window.global::<Settings>().set_overlay_on(p.overlay);
         extras::init_hotkey_names(&window, &p);
         window.global::<Settings>().set_mic_volume(p.mic_volume.min(200) as i32);
@@ -1507,6 +1584,7 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::wire_compose(&window, &ctx);
     extras::wire_mic_test(&window, &ctx);
     extras::wire_hotkeys(&window, &ctx);
+    improve::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     {
         let c = ctx.clone();
@@ -1621,7 +1699,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    wire_update(&window);
+    wire_update(&window, &ctx);
     // Sempre abre maximizado.
     // (a janela de verdade só existe quando o laço de eventos começa; por isso o adiamento)
     {
@@ -1661,10 +1739,77 @@ fn wait_for_old_instance() {
 }
 
 /// Atualização automática: confere no começo e a cada 6 h; baixa sob demanda e reinicia com a troca.
-fn wire_update(window: &MainWindow) {
+/// Baixa a versão nova. Com `auto`, troca o exe e reabre o app sozinho assim que terminar.
+fn do_update(w: Weak<MainWindow>, r: novinho_client_core::update::Release, auto: bool) {
+    use novinho_client_core::update;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let w0 = w.clone();
+    let v = r.version.clone();
+    let _ = w0.upgrade_in_event_loop(move |w| {
+        let u = w.global::<Update>();
+        u.set_version(v.into());
+        u.set_state(2);
+        u.set_progress(0);
+    });
+    thread::spawn(move || {
+        let dest = update::staging_path(&exe);
+        let w2 = w.clone();
+        let mut last = 0u64;
+        let res = update::download(&r, &dest, move |done, total| {
+            let pct = if total > 0 { (done * 100 / total) as i32 } else { 0 };
+            if pct as u64 != last {
+                last = pct as u64;
+                let _ = w2.upgrade_in_event_loop(move |w| w.global::<Update>().set_progress(pct));
+            }
+        });
+        let ok = res.is_ok();
+        let _ = w.upgrade_in_event_loop(move |w| {
+            let u = w.global::<Update>();
+            match res {
+                Ok(()) => u.set_state(3),
+                Err(e) => {
+                    u.set_msg(e.into());
+                    u.set_state(1);
+                }
+            }
+            if ok && auto {
+                u.invoke_restart();
+            }
+        });
+    });
+}
+
+fn wire_update(window: &MainWindow, ctx: &Ctx) {
     use novinho_client_core::update;
     let rel: Arc<Mutex<Option<update::Release>>> = Arc::new(Mutex::new(None));
     let u = window.global::<Update>();
+    u.set_current(format!("v{}", update::CURRENT_VERSION).into());
+    // atualizar sozinho ao abrir: configuração guardada nas preferências
+    u.set_auto(ctx.prefs.lock().unwrap().auto_update);
+    {
+        let c = ctx.clone();
+        u.on_auto_changed(move |on| {
+            let mut p = c.prefs.lock().unwrap();
+            p.auto_update = on;
+            save_prefs(&p);
+        });
+    }
+    let prefs = ctx.prefs.clone();
+    // Pop-up na hora: se da última vez já sabíamos de uma versão nova, mostra já ao abrir (a rede só confirma depois)
+    {
+        let (cached, auto) = {
+            let p = prefs.lock().unwrap();
+            (p.update_cache.clone(), p.auto_update)
+        };
+        if let Some(r) = update::pick_release(&cached, update::CURRENT_VERSION) {
+            u.set_version(r.version.clone().into());
+            *rel.lock().unwrap() = Some(r);
+            if !auto || cfg!(debug_assertions) {
+                u.set_state(1);
+                u.set_popup(true);
+            }
+        }
+    }
     {
         let w = window.as_weak();
         u.on_dismiss(move || {
@@ -1677,35 +1822,7 @@ fn wire_update(window: &MainWindow) {
         let (w, rel) = (window.as_weak(), rel.clone());
         u.on_apply(move || {
             let Some(r) = rel.lock().unwrap().clone() else { return };
-            let Ok(exe) = std::env::current_exe() else { return };
-            if let Some(w) = w.upgrade() {
-                let u = w.global::<Update>();
-                u.set_state(2);
-                u.set_progress(0);
-            }
-            let w = w.clone();
-            thread::spawn(move || {
-                let dest = update::staging_path(&exe);
-                let w2 = w.clone();
-                let mut last = 0u64;
-                let res = update::download(&r, &dest, move |done, total| {
-                    let pct = if total > 0 { (done * 100 / total) as i32 } else { 0 };
-                    if pct as u64 != last {
-                        last = pct as u64;
-                        let _ = w2.upgrade_in_event_loop(move |w| w.global::<Update>().set_progress(pct));
-                    }
-                });
-                let _ = w.upgrade_in_event_loop(move |w| {
-                    let u = w.global::<Update>();
-                    match res {
-                        Ok(()) => u.set_state(3),
-                        Err(e) => {
-                            u.set_msg(e.into());
-                            u.set_state(1);
-                        }
-                    }
-                });
-            });
+            do_update(w.clone(), r, true);
         });
     }
     {
@@ -1727,23 +1844,70 @@ fn wire_update(window: &MainWindow) {
             }
         });
     }
-    // verificação periódica
+    // Atualização obrigatória: ao abrir o app já confere e, havendo versão nova, baixa e reabre sozinho
+    // (todo mundo sempre na última versão). Depois, confere a cada 30 min: fora de uma call atualiza
+    // sozinho; dentro de uma call só avisa, para não derrubar a conversa. Em build de desenvolvimento
+    // (debug) nunca troca o exe sozinho.
     let w = window.as_weak();
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(10));
+        let mut first = true;
         loop {
-            if let Ok(Some(r)) = update::check() {
-                let v = r.version.clone();
-                *rel.lock().unwrap() = Some(r);
-                let _ = w.upgrade_in_event_loop(move |w| {
-                    let u = w.global::<Update>();
-                    if u.get_state() == 0 {
-                        u.set_version(v.into());
-                        u.set_state(1);
+            let res = update::check();
+            match &res {
+                Ok(Some(r)) => {
+                    let mut p = prefs.lock().unwrap();
+                    p.update_cache = update::to_manifest(r);
+                    save_prefs(&p);
+                }
+                Ok(None) => {
+                    // já está atualizado: esquece a versão guardada e some com o aviso que veio dela
+                    {
+                        let mut p = prefs.lock().unwrap();
+                        if !p.update_cache.is_empty() {
+                            p.update_cache.clear();
+                            save_prefs(&p);
+                        }
                     }
-                });
+                    let _ = w.upgrade_in_event_loop(|w| {
+                        let u = w.global::<Update>();
+                        if u.get_state() == 1 {
+                            u.set_state(0);
+                            u.set_popup(false);
+                        }
+                    });
+                }
+                Err(_) => {}
             }
-            thread::sleep(Duration::from_secs(6 * 3600));
+            if let Ok(Some(r)) = res {
+                *rel.lock().unwrap() = Some(r.clone());
+                let (tx, rx) = mpsc::channel();
+                let _ = w.upgrade_in_event_loop(move |w| {
+                    let _ = tx.send((w.global::<Update>().get_state(), w.get_in_voice()));
+                });
+                let (state, in_voice) = rx.recv_timeout(Duration::from_secs(3)).unwrap_or((0, false));
+                if state == 0 || state == 1 {
+                    let auto = prefs.lock().unwrap().auto_update;
+                    if auto && !cfg!(debug_assertions) && !(in_voice && !first) {
+                        // configuração "Atualizar automaticamente": baixa e reabre sozinho
+                        do_update(w.clone(), r, true);
+                    } else {
+                        // senão, avisa: pop-up grande ao abrir o app e faixa depois
+                        let (w2, v, show_popup) = (w.clone(), r.version.clone(), first);
+                        let _ = w2.upgrade_in_event_loop(move |w| {
+                            let u = w.global::<Update>();
+                            if u.get_state() == 0 {
+                                u.set_version(v.into());
+                                u.set_state(1);
+                                if show_popup {
+                                    u.set_popup(true);
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            first = false;
+            thread::sleep(Duration::from_secs(30 * 60));
         }
     });
 }
@@ -1831,7 +1995,7 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_capturing(true));
             thread::spawn(move || {
                 // Esc ou 8 s sem tecla = cancela e mantém a atual.
-                if let Some(vk) = keys::wait_for_key(Duration::from_secs(8)) {
+                if let Some(vk) = keys::wait_for_chord(Duration::from_secs(8)) {
                     {
                         let mut p = c.prefs.lock().unwrap();
                         p.ptt_vk = vk;
@@ -1839,7 +2003,7 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                     }
                     c.voice_send(VoiceCmd::SetPttKey(vk));
                 }
-                let name = keys::vk_name(c.prefs.lock().unwrap().ptt_vk);
+                let name = keys::chord_name(c.prefs.lock().unwrap().ptt_vk);
                 let _ = c.ui.upgrade_in_event_loop(move |w| {
                     let s = w.global::<Settings>();
                     s.set_capturing(false);
@@ -1972,6 +2136,7 @@ impl Ctx {
                         )
                     };
                     let my_perms = self.st.lock().unwrap().perms.clone();
+                    let _ = self.ui.upgrade_in_event_loop(move |w| {
                     let has = |k: &str| my_perms.contains(k);
                     let rows: Vec<AdminMember> = users
                         .into_iter()
@@ -1985,6 +2150,9 @@ impl Ctx {
                                 username: u.username.clone().into(),
                                 initials: initials(&u.display_name).into(),
                                 tint: rgb(avatar_color(u.id)),
+                                name_color: role_color(u.role),
+                                photo: extras::photo_of(u.id).0,
+                                has_photo: extras::photo_of(u.id).1,
                                 name: u.display_name.into(),
                                 role: role_label(u.role).into(),
                                 role_key: u.role.as_str().into(),
@@ -1998,9 +2166,8 @@ impl Ctx {
                             }
                         })
                         .collect();
-                    let _ = self
-                        .ui
-                        .upgrade_in_event_loop(move |w| w.global::<Admin>().set_members(model(rows)));
+                    w.global::<Admin>().set_members(model(rows));
+                    });
                 }
                 2 => {
                     let smtp = api.auth_config().map(|c| c.smtp).unwrap_or(false);
@@ -2014,7 +2181,7 @@ impl Ctx {
                         .map(|i| AdminInviteRow {
                             code: i.code.into(),
                             email: i.email.unwrap_or_default().into(),
-                            uses: i.uses_left.to_string().into(),
+                            uses: format!("{}/{}", (i.max_uses.max(i.uses_left) - i.uses_left), i.max_uses.max(i.uses_left)).into(),
                             expires: i.expires_at.map(|t| expires_in(t - now)).unwrap_or_default().into(),
                         })
                         .collect();
@@ -2033,6 +2200,38 @@ impl Ctx {
                         a.set_roles(model(role_rows(&roles, &q)));
                     });
                 }
+                5 => {
+                    let (cats, chans) = {
+                        let s = self.st.lock().unwrap();
+                        (s.categories.clone(), s.channels.clone())
+                    };
+                    let known: HashSet<Id> = cats.iter().map(|c| c.id).collect();
+                    let mut rows: Vec<ChanRow> = Vec::new();
+                    let mk = |c: &Channel| ChanRow {
+                        id: c.id.to_string().into(),
+                        name: c.name.clone().into(),
+                        voice: c.kind == ChannelKind::Voice,
+                        category: false,
+                        cat_name: SharedString::new(),
+                    };
+                    for c in chans.iter().filter(|c| c.category_id.filter(|i| known.contains(i)).is_none()) {
+                        rows.push(mk(c));
+                    }
+                    for cat in &cats {
+                        rows.push(ChanRow {
+                            id: cat.id.to_string().into(),
+                            name: cat.name.to_uppercase().into(),
+                            voice: false,
+                            category: true,
+                            cat_name: SharedString::new(),
+                        });
+                        for c in chans.iter().filter(|c| c.category_id == Some(cat.id)) {
+                            rows.push(mk(c));
+                        }
+                    }
+                    let _ = self.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_chans(model(rows)));
+                }
+6 => crate::improve::load_blocking(self, api),
                 _ => return self.admin_load_logs(api, "", "", false),
             }
             Ok(())
@@ -2126,10 +2325,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
         });
     }
-    let c = ctx.clone();
-    window.global::<Menus>().on_open_user(move |username, x, y| {
-        let username = username.to_string();
-        let c = c.clone();
+    let open = std::rc::Rc::new(move |c: Ctx, username: String, x: f32, y: f32, admin: bool| {
         thread::spawn(move || {
             let Some(api) = c.api() else { return };
             let (me, perms, member, in_voice) = {
@@ -2141,7 +2337,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             let Some(me) = me else { return };
             let has = |k: &str| perms.contains(k);
             // Contas e cargos só para quem administra; quem não administra vê só o Perfil.
-            let admin_view = has("admin_panel") || has("edit_users") || has("disable_users") || has("delete_users") || has("manage_roles");
+            let admin_view = admin && (has("admin_panel") || has("edit_users") || has("disable_users") || has("delete_users") || has("manage_roles"));
             let found = if admin_view {
                 match (api.list_users(), api.list_roles()) {
                     (Ok(u), Ok(r)) => u.into_iter().find(|u| u.user.username == username).map(|t| (t, r)),
@@ -2171,10 +2367,14 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             let can_volume = me_in_voice && in_voice && !is_self;
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
-            let (t_muted, t_deaf) = {
-                let s = c.st.lock().unwrap();
-                (s.muted.contains(&user.display_name), s.deaf.contains(&user.display_name))
-            };
+            // "Mutar/Desmutar (todos)" olha o mute imposto por moderador (que o servidor guarda), não o que a pessoa fez sozinha
+            let guild = c.st.lock().unwrap().cur_guild;
+            let (t_muted, t_deaf) = api
+                .voice_states(guild)
+                .ok()
+                .and_then(|v| v.into_iter().find(|x| x.user.id == user.id))
+                .map(|x| (x.forced_mic, x.forced_deaf))
+                .unwrap_or((false, false));
             let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner);
             let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
@@ -2201,6 +2401,10 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_target_name(user.display_name.clone().into());
                 m.set_target_initials(initials(&user.display_name).into());
                 m.set_target_tint(rgb(avatar_color(user.id)));
+                m.set_target_color(role_color(user.role));
+                let (ph, has_ph) = extras::photo_of(user.id);
+                m.set_target_photo(ph);
+                m.set_target_has_photo(has_ph);
                 m.set_target_role(role_label(user.role).into());
                 m.set_target_online(online);
                 m.set_target_email(email.into());
@@ -2223,6 +2427,11 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             });
         });
     });
+    let o1 = open.clone();
+    let c1 = ctx.clone();
+    window.global::<Menus>().on_open_user(move |u, x, y| o1(c1.clone(), u.to_string(), x, y, false));
+    let c2 = ctx.clone();
+    window.global::<Menus>().on_open_user_admin(move |u, x, y| open(c2.clone(), u.to_string(), x, y, true));
 }
 
 static NEXT_TOAST: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
@@ -2292,6 +2501,77 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
 
 fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     let a = window.global::<Admin>();
+    // abas do painel: ordem e visibilidade escolhidas pela pessoa (guardadas nas preferências)
+    {
+        const TAB_NAMES: [&str; 7] = ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias"];
+        fn build(order: &[i32], hidden: &[i32]) -> Vec<TabPref> {
+            let mut ids: Vec<i32> = Vec::new();
+            for i in order.iter().copied().chain(0..TAB_NAMES.len() as i32) {
+                if (0..TAB_NAMES.len() as i32).contains(&i) && !ids.contains(&i) {
+                    ids.push(i);
+                }
+            }
+            let all_hidden = ids.iter().all(|i| hidden.contains(i));
+            ids.into_iter()
+                .map(|id| TabPref { id, name: TAB_NAMES[id as usize].into(), shown: all_hidden || !hidden.contains(&id) })
+                .collect()
+        }
+        // aplica a lista, guarda nas preferências e garante que a aba aberta continue visível
+        fn commit(c: &Ctx, w: &MainWindow, list: Vec<TabPref>) {
+            let a = w.global::<Admin>();
+            {
+                let mut p = c.prefs.lock().unwrap();
+                p.admin_tab_order = list.iter().map(|t| t.id).collect();
+                p.admin_tab_hidden = list.iter().filter(|t| !t.shown).map(|t| t.id).collect();
+                save_prefs(&p);
+            }
+            let cur = a.get_tab();
+            let first = list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(0);
+            let cur_ok = list.iter().any(|t| t.id == cur && t.shown);
+            a.set_tab_prefs(model(list));
+            if !cur_ok {
+                a.set_tab(first);
+                a.invoke_load(first);
+            }
+        }
+        let (order, hidden) = {
+            let p = ctx.prefs.lock().unwrap();
+            (p.admin_tab_order.clone(), p.admin_tab_hidden.clone())
+        };
+        let list = build(&order, &hidden);
+        a.set_tab(list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(0));
+        a.set_tab_prefs(model(list));
+        let c = ctx.clone();
+        let w = window.as_weak();
+        a.on_tab_move(move |i, d| {
+            let Some(w) = w.upgrade() else { return };
+            let mut list: Vec<TabPref> = w.global::<Admin>().get_tab_prefs().iter().collect();
+            let j = i + d;
+            if i < 0 || j < 0 || i as usize >= list.len() || j as usize >= list.len() {
+                return;
+            }
+            let t = list.remove(i as usize);
+            list.insert(j as usize, t);
+            commit(&c, &w, list);
+        });
+        let c = ctx.clone();
+        let w = window.as_weak();
+        a.on_tab_toggle(move |i| {
+            let Some(w) = w.upgrade() else { return };
+            let mut list: Vec<TabPref> = w.global::<Admin>().get_tab_prefs().iter().collect();
+            if list.get_mut(i as usize).is_none() {
+                return;
+            }
+            // sempre sobra pelo menos uma aba
+            let others = list.iter().enumerate().filter(|(k, t)| *k != i as usize && t.shown).count();
+            let t = &mut list[i as usize];
+            if t.shown && others == 0 {
+                return;
+            }
+            t.shown = !t.shown;
+            commit(&c, &w, list);
+        });
+    }
     {
         let c = ctx.clone();
         a.on_load(move |tab| c.admin_task(move |c, api| {
@@ -2367,6 +2647,12 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                             c.notify(true, "Cargo excluído.");
                         }
                         Err(e) => c.notify(false, e),
+                    }
+                }
+                6 => crate::improve::close_batch(c, &api),
+                7 => {
+                    if let Ok(id) = arg.parse::<Id>() {
+                        crate::improve::delete(c, &api, id);
                     }
                 }
                 5 => {
@@ -2491,9 +2777,10 @@ fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     }
     {
         let c = ctx.clone();
-        a.on_create_invite(move |uses| {
+        a.on_create_invite(move |uses, days| {
+            let days = days.trim().parse::<i32>().ok().filter(|d| *d > 0).map(|d| d.clamp(1, 365));
             let uses = uses.trim().parse::<i32>().unwrap_or(1).clamp(1, 100);
-            c.admin_task(move |c, api| match api.create_account_invite_n(uses) {
+            c.admin_task(move |c, api| match api.create_account_invite_n(uses, days) {
                 Ok(i) => {
                     let link = invite_link(&api.base, &i.code);
                     let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
@@ -2714,14 +3001,13 @@ fn wire_role_members(window: &MainWindow, ctx: &Ctx) {
 impl Ctx {
     /// Mostra a lista de pessoas do cargo `rid` a partir das contas já carregadas.
     fn push_role_members(&self, rid: Id, name: String, open: bool) {
-        let (members, cands) = {
+        let (users, q) = {
             let s = self.st.lock().unwrap();
-            (
-                role_member_rows(&s.role_users, rid, "", true),
-                role_member_rows(&s.role_users, rid, &s.role_add_q, false),
-            )
+            (s.role_users.clone(), s.role_add_q.clone())
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let members = role_member_rows(&users, rid, "", true);
+            let cands = role_member_rows(&users, rid, &q, false);
             let a = w.global::<Admin>();
             if open {
                 a.set_role_members_name(name.into());
@@ -2898,7 +3184,7 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
                 fps: [15, 30, 60][s.get_fps().clamp(0, 2) as usize],
             };
             s.set_current(s.get_selected());
-            c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality });
+            c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality, cursor: s.get_cursor() });
         });
     }
     {
@@ -2909,6 +3195,16 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         let w = window.as_weak();
         sh.on_watch(move |name| {
+            // a minha própria transmissão: abre igual à de outra pessoa (só quando eu clico)
+            if c.st.lock().unwrap().user.as_ref().is_some_and(|u| u.display_name == name.as_str()) {
+                if let Some(w) = w.upgrade() {
+                    let s = w.global::<Share>();
+                    s.set_watching(name);
+                    s.set_has_frame(false);
+                }
+                novinho_client_voice::viewer::set_self_view(true);
+                return;
+            }
             let Some(id) = c.st.lock().unwrap().peer_ids.get(name.as_str()).cloned() else { return };
             if let Some(w) = w.upgrade() {
                 let s = w.global::<Share>();
@@ -2938,6 +3234,7 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         let w = window.as_weak();
         sh.on_unwatch(move || {
+            novinho_client_voice::viewer::set_self_view(false);
             c.voice_send(VoiceCmd::Unwatch);
             if let Some(w) = w.upgrade() {
                 let s = w.global::<Share>();

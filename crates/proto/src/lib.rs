@@ -255,6 +255,11 @@ pub struct MemberInfo {
 pub struct VoiceState {
     pub channel_id: Id,
     pub user: User,
+    /// Mutado por um moderador (microfone / fone). Só vem na consulta REST.
+    #[serde(default)]
+    pub forced_mic: bool,
+    #[serde(default)]
+    pub forced_deaf: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -447,6 +452,9 @@ pub struct AdminInvite {
     pub code: String,
     pub created_by_name: String,
     pub uses_left: i32,
+    /// Total de usos quando foi criado (0 = desconhecido).
+    #[serde(default)]
+    pub max_uses: i32,
     pub created_at: i64,
     /// Convite único: e-mail do destinatário (`None` = universal).
     #[serde(default)]
@@ -547,4 +555,66 @@ pub enum Event {
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.
     VoiceUpdate { guild_id: Id, channel_id: Option<Id>, user: User },
+}
+
+/// Print anexado a um pedido de melhoria (os bytes vêm de `GET /admin/improvement-files/{id}`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImprovementFile {
+    pub id: Id,
+    pub name: String,
+    pub mime: String,
+    pub size: i64,
+}
+
+/// Pedido de melhoria do próprio Novinho (caderno do painel admin, em lotes).
+/// `kind`: bug | novo | visual | melhoria. `batch` nulo = lote aberto.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Improvement {
+    pub id: Id,
+    pub body: String,
+    pub kind: String,
+    #[serde(default)]
+    pub area: Option<String>,
+    #[serde(default)]
+    pub batch: Option<i32>,
+    #[serde(default)]
+    pub sent_at: Option<i64>,
+    pub author: String,
+    #[serde(default)]
+    pub files: Vec<ImprovementFile>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImprovementsList {
+    pub items: Vec<Improvement>,
+    pub next_batch: i32,
+    pub areas: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImprovementReq {
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub area: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImprovementUpdateReq {
+    #[serde(default)]
+    pub body: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub area: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CloseBatchResp {
+    pub batch: i32,
+    pub count: i64,
 }

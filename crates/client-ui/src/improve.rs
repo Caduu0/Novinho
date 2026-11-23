@@ -1,0 +1,687 @@
+//! Aba Melhorias do painel admin: caderno de pedidos de melhoria em lotes (mesmo modelo do Bobcon).
+//! Os pedidos e os prints ficam no servidor; daqui sai o lote (textos + prints) para uma pasta do
+//! projeto e o prompt que abre o Claude.
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use novinho_proto::{Id, Improvement, ImprovementFile, ImprovementsList};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+
+use super::*;
+
+const KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
+const KIND_LABEL: [&str; 4] = ["Bug", "Novo", "Visual", "Melhoria"];
+const MAX_PRINT: usize = 6 * 1024 * 1024;
+
+struct PendingPrint {
+    id: u64,
+    name: String,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+struct St {
+    list: Option<ImprovementsList>,
+    expanded: HashSet<i32>,
+    pending: Vec<PendingPrint>,
+    next_pending: u64,
+}
+
+static ST: OnceLock<Mutex<St>> = OnceLock::new();
+static FILES: OnceLock<Mutex<HashMap<Id, Arc<Vec<u8>>>>> = OnceLock::new();
+
+fn st() -> &'static Mutex<St> {
+    ST.get_or_init(Default::default)
+}
+fn files() -> &'static Mutex<HashMap<Id, Arc<Vec<u8>>>> {
+    FILES.get_or_init(Default::default)
+}
+
+thread_local! {
+    /// Miniaturas já montadas (só na thread da interface): id do print -> imagem.
+    static THUMBS: RefCell<HashMap<Id, slint::Image>> = Default::default();
+    static PTHUMBS: RefCell<HashMap<u64, slint::Image>> = Default::default();
+}
+
+fn kind_index(k: &str) -> i32 {
+    KINDS.iter().position(|x| *x == k).unwrap_or(3) as i32
+}
+fn kind_name(i: i32) -> &'static str {
+    KINDS.get(i as usize).copied().unwrap_or("melhoria")
+}
+
+/// Imagem do Slint a partir dos bytes (reduzida para no máximo `max` px no lado maior).
+fn to_image(bytes: &[u8], max: u32) -> Option<slint::Image> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let img = if img.width() > max || img.height() > max { img.thumbnail(max, max) } else { img };
+    let rgba = img.to_rgba8();
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(rgba.width(), rgba.height());
+    buf.make_mut_bytes().copy_from_slice(rgba.as_raw());
+    Some(slint::Image::from_rgba8(buf))
+}
+
+fn file_row(f: &ImprovementFile) -> ImpFile {
+    let thumb = THUMBS.with(|t| {
+        if let Some(i) = t.borrow().get(&f.id) {
+            return Some(i.clone());
+        }
+        let bytes = files().lock().unwrap().get(&f.id).cloned()?;
+        let img = to_image(&bytes, 360)?;
+        t.borrow_mut().insert(f.id, img.clone());
+        Some(img)
+    });
+    ImpFile {
+        id: f.id.to_string().into(),
+        name: f.name.clone().into(),
+        has_thumb: thumb.is_some(),
+        thumb: thumb.unwrap_or_default(),
+    }
+}
+
+fn item_row(it: &Improvement) -> ImpItem {
+    ImpItem {
+        id: it.id.to_string().into(),
+        body: it.body.clone().into(),
+        kind: kind_index(&it.kind),
+        area: it.area.clone().unwrap_or_default().into(),
+        time: format_local(it.created_at, "%H:%M").into(),
+        batch: it.batch.unwrap_or(0),
+        files: ModelRc::new(VecModel::from(it.files.iter().map(file_row).collect::<Vec<_>>())),
+    }
+}
+
+fn format_local(ms: i64, fmt: &str) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_millis_opt(ms).single().map(|t| t.format(fmt).to_string()).unwrap_or_default()
+}
+
+fn day_label(ms: i64) -> String {
+    let key = |m: i64| format_local(m, "%Y-%m-%d");
+    let now = chrono::Local::now().timestamp_millis();
+    if key(ms) == key(now) {
+        "Hoje".into()
+    } else if key(ms) == key(now - 86_400_000) {
+        "Ontem".into()
+    } else {
+        format_local(ms, "%d/%m/%Y")
+    }
+}
+
+fn plural(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "pedido" } else { "pedidos" })
+}
+
+/// Monta a tela a partir do que está guardado (só na thread da interface).
+pub fn apply(w: &MainWindow) {
+    let im = w.global::<Improve>();
+    let (list, expanded, pending) = {
+        let s = st().lock().unwrap();
+        (s.list.clone(), s.expanded.clone(), s.pending.iter().map(|p| (p.id, p.name.clone(), p.bytes.clone())).collect::<Vec<_>>())
+    };
+    let pend_rows: Vec<ImpFile> = pending
+        .iter()
+        .map(|(id, name, bytes)| {
+            let thumb = PTHUMBS.with(|t| {
+                if let Some(i) = t.borrow().get(id) {
+                    return Some(i.clone());
+                }
+                let img = to_image(bytes, 360)?;
+                t.borrow_mut().insert(*id, img.clone());
+                Some(img)
+            });
+            ImpFile { id: id.to_string().into(), name: name.clone().into(), has_thumb: thumb.is_some(), thumb: thumb.unwrap_or_default() }
+        })
+        .collect();
+    im.set_pending(model(pend_rows));
+    let Some(list) = list else { return };
+    let mut rows: Vec<ImpRow> = Vec::new();
+    let mut sent: BTreeMap<i32, Vec<&Improvement>> = BTreeMap::new();
+    let mut open: Vec<&Improvement> = Vec::new();
+    for it in &list.items {
+        match it.batch {
+            Some(n) => sent.entry(n).or_default().push(it),
+            None => open.push(it),
+        }
+    }
+    for (n, its) in &sent {
+        let when = its.first().and_then(|i| i.sent_at).map(|t| format!(" · {}", day_label(t))).unwrap_or_default();
+        let exp = expanded.contains(n);
+        rows.push(ImpRow { rk: 2, label: format!("Lote {n} aplicado · {}{when}", plural(its.len())).into(), batch: *n, expanded: exp, it: ImpItem::default() });
+        if exp {
+            for it in its {
+                rows.push(ImpRow { rk: 1, label: SharedString::new(), batch: *n, expanded: false, it: item_row(it) });
+            }
+        }
+    }
+    let mut last = String::new();
+    for it in &open {
+        let day = format_local(it.created_at, "%Y-%m-%d");
+        if day != last {
+            rows.push(ImpRow { rk: 0, label: day_label(it.created_at).into(), batch: 0, expanded: false, it: ImpItem::default() });
+            last = day;
+        }
+        rows.push(ImpRow { rk: 1, label: SharedString::new(), batch: 0, expanded: false, it: item_row(it) });
+    }
+    if !open.is_empty() {
+        rows.push(ImpRow { rk: 3, label: format!("Lote {} aberto · {}", list.next_batch, plural(open.len())).into(), batch: 0, expanded: false, it: ImpItem::default() });
+    }
+    im.set_rows(model(rows));
+    im.set_open_count(open.len() as i32);
+    im.set_next_batch(list.next_batch);
+    im.set_loading(false);
+}
+
+fn apply_async(c: &Ctx) {
+    let _ = c.ui.upgrade_in_event_loop(|w| apply(&w));
+}
+
+/// Baixa os prints que ainda não temos (miniaturas e ampliação).
+fn fetch_missing(c: &Ctx, api: &Api) {
+    let ids: Vec<Id> = {
+        let s = st().lock().unwrap();
+        let have = files().lock().unwrap();
+        s.list.iter().flat_map(|l| l.items.iter()).flat_map(|i| i.files.iter()).map(|f| f.id).filter(|id| !have.contains_key(id)).collect()
+    };
+    if ids.is_empty() {
+        return;
+    }
+    for id in ids {
+        if let Ok(b) = api.fetch_improvement_file(id) {
+            files().lock().unwrap().insert(id, Arc::new(b));
+        }
+    }
+    apply_async(c);
+}
+
+/// Carrega os pedidos (chamar numa thread).
+pub fn load_blocking(c: &Ctx, api: &Api) {
+    match api.improvements() {
+        Ok(l) => {
+            st().lock().unwrap().list = Some(l);
+            apply_async(c);
+            fetch_missing(c, api);
+        }
+        Err(e) => {
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Improve>().set_loading(false));
+            c.toast(false, e);
+        }
+    }
+}
+
+fn set_busy(c: &Ctx, on: bool) {
+    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Improve>().set_busy(on));
+}
+
+fn guess_ok(bytes: &[u8]) -> bool {
+    image::guess_format(bytes).is_ok()
+}
+
+fn push_pending(c: &Ctx, name: String, bytes: Vec<u8>) -> Result<(), String> {
+    if bytes.len() > MAX_PRINT {
+        return Err("Print grande demais (máximo 6 MB).".into());
+    }
+    if !guess_ok(&bytes) {
+        return Err("Formato inválido (use PNG, JPEG, GIF ou WebP).".into());
+    }
+    {
+        let mut s = st().lock().unwrap();
+        if s.pending.len() >= 12 {
+            return Err("Até 12 prints por pedido.".into());
+        }
+        s.next_pending += 1;
+        let id = s.next_pending;
+        s.pending.push(PendingPrint { id, name, bytes });
+    }
+    apply_async(c);
+    Ok(())
+}
+
+fn stamp_name() -> String {
+    format!("print-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S%3f"))
+}
+
+/// Imagem na área de transferência, já em PNG.
+fn clipboard_png() -> Option<Vec<u8>> {
+    let img = arboard::Clipboard::new().ok()?.get_image().ok()?;
+    let rgba = image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    rgba.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+fn ext_of(f: &ImprovementFile) -> &'static str {
+    match f.mime.as_str() {
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => "png",
+    }
+}
+
+fn print_name(item: usize, file: usize, f: &ImprovementFile) -> String {
+    format!("pedido-{:02}-print-{}.{}", item + 1, file + 1, ext_of(f))
+}
+
+fn head(it: &Improvement) -> String {
+    let k = KIND_LABEL[kind_index(&it.kind) as usize];
+    match &it.area {
+        Some(a) if !a.is_empty() => format!("{k} · {a}"),
+        _ => k.to_string(),
+    }
+}
+
+fn lote_markdown(items: &[Improvement], batch: i32) -> String {
+    let mut out = vec![
+        format!("# Melhorias do Novinho — lote {batch}"),
+        String::new(),
+        format!("Gerado em {} · {}.", chrono::Local::now().format("%d/%m/%Y %H:%M"), plural(items.len())),
+        String::new(),
+    ];
+    for (i, it) in items.iter().enumerate() {
+        out.push(format!("## {}. [{}]", i + 1, head(it)));
+        out.push(String::new());
+        out.push(if it.body.is_empty() { "_(sem texto, veja os prints)_".to_string() } else { it.body.clone() });
+        out.push(String::new());
+        for (k, f) in it.files.iter().enumerate() {
+            out.push(format!("![print {} do pedido {}]({})", k + 1, i + 1, print_name(i, k, f)));
+            out.push(String::new());
+        }
+    }
+    out.join("\n")
+}
+
+fn clip(s: &str, n: usize) -> String {
+    if s.chars().count() > n {
+        format!("{}…", s.chars().take(n).collect::<String>().trim_end())
+    } else {
+        s.to_string()
+    }
+}
+
+fn build_prompt(items: &[Improvement], batch: i32, with_files: bool, clip_len: usize) -> String {
+    let resumo = if clip_len == 0 {
+        String::new()
+    } else {
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| {
+                let body = it.body.split_whitespace().collect::<Vec<_>>().join(" ");
+                let body = if body.is_empty() { "(só print)".to_string() } else { clip(&body, clip_len) };
+                let prints = if it.files.is_empty() { String::new() } else { format!(" ({} {})", it.files.len(), if it.files.len() == 1 { "print" } else { "prints" }) };
+                format!("{}. [{}] {body}{prints}", i + 1, head(it))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let onde = if with_files {
+        format!("Leia primeiro a pasta melhorias/lote-{batch}/ deste projeto: lote.md tem os textos completos e os arquivos pedido-NN-print-N.png são os prints (abra e olhe cada um, eles mostram exatamente o que eu quero).")
+    } else {
+        "Os textos completos estão abaixo. Se existirem prints, eles não foram gravados na pasta do projeto (confira o destino na aba Melhorias).".to_string()
+    };
+    [
+        format!("Aplique no Novinho (este projeto) o lote {batch} de melhorias que anotei na aba Melhorias do painel admin."),
+        String::new(),
+        onde,
+        String::new(),
+        format!("{} no lote{}", plural(items.len()), if clip_len == 0 { "." } else { ":" }),
+        resumo,
+        String::new(),
+        "Como trabalhar:".to_string(),
+        "- ANTES de começar qualquer coisa, rode `git pull` para garantir que o código local está igual ao do GitHub (se houver mudanças não salvas, use `git pull --rebase --autostash`).".to_string(),
+        "- Siga as convenções do projeto (migrations só aditivas, testes, versão).".to_string(),
+        "- Faça um pedido por vez. Se algum estiver ambíguo, escolha a opção mais simples e me avise.".to_string(),
+        "- No fim, diga por número o que foi feito e o que ficou de fora.".to_string(),
+    ]
+    .join("\n")
+}
+
+fn pct(s: &str) -> String {
+    s.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// O app do Claude aceita ~14 mil caracteres no link; passou disso, o resumo encurta (o lote.md continua completo).
+fn fit_prompt(items: &[Improvement], batch: i32, with_files: bool) -> String {
+    for n in [usize::MAX, 280, 120, 50] {
+        let p = build_prompt(items, batch, with_files, n);
+        if pct(&p).len() <= 11000 {
+            return p;
+        }
+    }
+    build_prompt(items, batch, with_files, 0)
+}
+
+fn open_url(url: &str) {
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+}
+
+/// Grava o lote, copia o prompt e (se pedido) abre o Claude.
+fn ask(c: &Ctx, mode: i32) {
+    let Some(api) = c.api() else { return };
+    let (open, next): (Vec<Improvement>, i32) = {
+        let s = st().lock().unwrap();
+        match &s.list {
+            Some(l) => (l.items.iter().filter(|i| i.batch.is_none()).cloned().collect(), l.next_batch),
+            None => (Vec::new(), 1),
+        }
+    };
+    if open.is_empty() {
+        c.toast(false, "Nenhum pedido aberto. Escreva um primeiro.");
+        return;
+    }
+    set_busy(c, true);
+    let c = c.clone();
+    thread::spawn(move || {
+        let path = c.prefs.lock().unwrap().improve_path.clone();
+        let root = std::path::PathBuf::from(&path);
+        let mut saved = false;
+        let mut note = String::new();
+        if root.is_dir() {
+            let dir = root.join("melhorias").join(format!("lote-{next}"));
+            let res: Result<(), String> = (|| {
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                std::fs::write(dir.join("lote.md"), lote_markdown(&open, next)).map_err(|e| e.to_string())?;
+                for (i, it) in open.iter().enumerate() {
+                    for (k, f) in it.files.iter().enumerate() {
+                        let cached = files().lock().unwrap().get(&f.id).cloned();
+                        let bytes = match cached {
+                            Some(b) => b,
+                            None => {
+                                let b = Arc::new(api.fetch_improvement_file(f.id)?);
+                                files().lock().unwrap().insert(f.id, b.clone());
+                                b
+                            }
+                        };
+                        std::fs::write(dir.join(print_name(i, k, f)), bytes.as_slice()).map_err(|e| e.to_string())?;
+                    }
+                }
+                Ok(())
+            })();
+            match res {
+                Ok(()) => saved = true,
+                Err(e) => note = format!(" Não consegui gravar a pasta: {e}."),
+            }
+        } else {
+            note = " A pasta do projeto não existe: confira em Destino. O prompt segue sem os prints.".into();
+        }
+        let prompt = fit_prompt(&open, next, saved);
+        let copied = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(prompt.clone())).is_ok();
+        let where_ = if saved { format!("Lote {next} gravado em melhorias/lote-{next}.") } else { format!("Prompt do lote {next} pronto.{note}") };
+        match mode {
+            2 => c.toast(copied, format!("{where_} {}", if copied { "Prompt copiado." } else { "Não consegui copiar o prompt." })),
+            m => {
+                let url = if m == 0 {
+                    format!("claude://code/new?q={}&folder={}", pct(&prompt), pct(&path))
+                } else {
+                    format!("claude://claude.ai/new?q={}", pct(&prompt))
+                };
+                open_url(&url);
+                c.toast(true, format!("{where_} Abrindo o Claude{}.", if copied { " (prompt também copiado)" } else { "" }));
+            }
+        }
+        set_busy(&c, false);
+    });
+}
+
+/// Fecha o lote aberto (chamar numa thread, com a confirmação já dada).
+pub fn close_batch(c: &Ctx, api: &Api) {
+    match api.close_improvements() {
+        Ok(r) => {
+            c.toast(true, format!("Lote {} fechado.", r.batch));
+            load_blocking(c, api);
+        }
+        Err(e) => c.toast(false, e),
+    }
+}
+
+/// Exclui um pedido (chamar numa thread, com a confirmação já dada).
+pub fn delete(c: &Ctx, api: &Api, id: Id) {
+    match api.delete_improvement(id) {
+        Ok(()) => {
+            c.toast(true, "Pedido excluído.");
+            load_blocking(c, api);
+        }
+        Err(e) => c.toast(false, e),
+    }
+}
+
+fn confirm(w: &MainWindow, kind: i32, title: &str, text: &str, button: &str, arg: &str) {
+    let a = w.global::<Admin>();
+    a.set_confirm_title(title.into());
+    a.set_confirm_button(button.into());
+    a.set_confirm_text(text.into());
+    a.set_confirm_arg(arg.into());
+    a.set_confirm(kind);
+}
+
+fn upload_files(c: &Ctx, api: &Api, id: Id, prints: &[(String, Vec<u8>)]) {
+    for (name, bytes) in prints {
+        if let Err(e) = api.add_improvement_file(id, name, bytes) {
+            c.toast(false, e);
+        }
+    }
+}
+
+pub fn wire(window: &MainWindow, ctx: &Ctx) {
+    let im = window.global::<Improve>();
+    im.set_path(ctx.prefs.lock().unwrap().improve_path.clone().into());
+
+    let c = ctx.clone();
+    im.on_send(move || {
+        let Some(w) = c.ui.upgrade() else { return };
+        let im = w.global::<Improve>();
+        if im.get_busy() {
+            return;
+        }
+        let (body, kind, area) = (im.get_body().to_string(), kind_name(im.get_kind()), im.get_area().to_string());
+        let prints: Vec<(String, Vec<u8>)> = {
+            let s = st().lock().unwrap();
+            s.pending.iter().map(|p| (p.name.clone(), p.bytes.clone())).collect()
+        };
+        if body.trim().is_empty() && prints.is_empty() {
+            return;
+        }
+        let Some(api) = c.api() else { return };
+        im.set_busy(true);
+        let c = c.clone();
+        thread::spawn(move || {
+            match api.add_improvement(&body, kind, &area) {
+                Ok(it) => {
+                    upload_files(&c, &api, it.id, &prints);
+                    st().lock().unwrap().pending.clear();
+                    let _ = c.ui.upgrade_in_event_loop(|w| {
+                        let im = w.global::<Improve>();
+                        im.set_body("".into());
+                        im.set_area("".into());
+                    });
+                    load_blocking(&c, &api);
+                }
+                Err(e) => c.toast(false, e),
+            }
+            set_busy(&c, false);
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_attach(move || {
+        let c = c.clone();
+        thread::spawn(move || {
+            let Some(path) = extras::pick_file() else { return };
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(stamp_name);
+            match std::fs::read(&path) {
+                Ok(b) => {
+                    if let Err(e) = push_pending(&c, name, b) {
+                        c.toast(false, e);
+                    }
+                }
+                Err(e) => c.toast(false, e.to_string()),
+            }
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_paste(move || match clipboard_png() {
+        Some(png) => {
+            if let Err(e) = push_pending(&c, stamp_name(), png) {
+                c.toast(false, e);
+            }
+            true
+        }
+        None => false,
+    });
+
+    let c = ctx.clone();
+    im.on_paste_edit(move |id| {
+        let Some(png) = clipboard_png() else { return false };
+        let (Some(api), Ok(id)) = (c.api(), id.parse::<Id>()) else { return false };
+        let c = c.clone();
+        thread::spawn(move || {
+            upload_files(&c, &api, id, &[(stamp_name(), png)]);
+            load_blocking(&c, &api);
+        });
+        true
+    });
+
+    let c = ctx.clone();
+    im.on_drop_pending(move |id| {
+        if let Ok(id) = id.parse::<u64>() {
+            st().lock().unwrap().pending.retain(|p| p.id != id);
+            PTHUMBS.with(|t| t.borrow_mut().remove(&id));
+            apply_async(&c);
+        }
+    });
+
+    let c = ctx.clone();
+    im.on_save_edit(move || {
+        let Some(w) = c.ui.upgrade() else { return };
+        let im = w.global::<Improve>();
+        let (Ok(id), Some(api)) = (im.get_edit_id().parse::<Id>(), c.api()) else { return };
+        let (body, kind, area) = (im.get_edit_body().to_string(), kind_name(im.get_edit_kind()), im.get_edit_area().to_string());
+        im.set_edit_id("".into());
+        let c = c.clone();
+        thread::spawn(move || {
+            match api.update_improvement(id, &body, kind, &area) {
+                Ok(_) => load_blocking(&c, &api),
+                Err(e) => c.toast(false, e),
+            }
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_attach_to(move |id| {
+        let (Ok(id), Some(api)) = (id.parse::<Id>(), c.api()) else { return };
+        let c = c.clone();
+        thread::spawn(move || {
+            let Some(path) = extras::pick_file() else { return };
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(stamp_name);
+            match std::fs::read(&path) {
+                Ok(b) if b.len() <= MAX_PRINT && guess_ok(&b) => {
+                    upload_files(&c, &api, id, &[(name, b)]);
+                    load_blocking(&c, &api);
+                }
+                Ok(_) => c.toast(false, "Use uma imagem PNG, JPEG, GIF ou WebP de até 6 MB."),
+                Err(e) => c.toast(false, e.to_string()),
+            }
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_remove_file(move |item, file| {
+        let (Ok(item), Ok(file), Some(api)) = (item.parse::<Id>(), file.parse::<Id>(), c.api()) else { return };
+        let c = c.clone();
+        thread::spawn(move || {
+            match api.delete_improvement_file(item, file) {
+                Ok(()) => load_blocking(&c, &api),
+                Err(e) => c.toast(false, e),
+            }
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_ask_delete(move |id| {
+        if let Some(w) = c.ui.upgrade() {
+            confirm(&w, 7, "Excluir pedido", "Excluir este pedido? Os prints dele também serão apagados.", "Excluir", id.as_str());
+        }
+    });
+
+    let c = ctx.clone();
+    im.on_ask_close(move || {
+        if let Some(w) = c.ui.upgrade() {
+            let n = w.global::<Improve>().get_open_count();
+            let text = format!("Marcar {n} {} como aplicados? Eles vão para o histórico do lote.", if n == 1 { "pedido" } else { "pedidos" });
+            confirm(&w, 6, "Marcar como aplicado", &text, "Marcar como aplicado", "");
+        }
+    });
+
+    let c = ctx.clone();
+    im.on_reopen(move |id| {
+        let (Ok(id), Some(api)) = (id.parse::<Id>(), c.api()) else { return };
+        let c = c.clone();
+        thread::spawn(move || {
+            match api.reopen_improvement(id) {
+                Ok(_) => {
+                    c.toast(true, "Pedido voltou para o lote aberto.");
+                    load_blocking(&c, &api);
+                }
+                Err(e) => c.toast(false, e),
+            }
+        });
+    });
+
+    let c = ctx.clone();
+    im.on_copy(move |id| {
+        let body = id
+            .parse::<Id>()
+            .ok()
+            .and_then(|id| st().lock().unwrap().list.as_ref().and_then(|l| l.items.iter().find(|i| i.id == id).map(|i| i.body.clone())))
+            .unwrap_or_default();
+        let ok = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(body)).is_ok();
+        c.toast(ok, if ok { "Texto copiado." } else { "Não foi possível copiar." });
+    });
+
+    let c = ctx.clone();
+    im.on_toggle_batch(move |n| {
+        {
+            let mut s = st().lock().unwrap();
+            if !s.expanded.remove(&n) {
+                s.expanded.insert(n);
+            }
+        }
+        if let Some(w) = c.ui.upgrade() {
+            apply(&w);
+        }
+    });
+
+    let c = ctx.clone();
+    im.on_ask(move |mode| ask(&c, mode));
+
+    let c = ctx.clone();
+    im.on_open_zoom(move |id, name| {
+        let Ok(id) = id.parse::<Id>() else { return };
+        let bytes = files().lock().unwrap().get(&id).cloned();
+        let Some(bytes) = bytes else {
+            c.toast(false, "O print ainda está carregando.");
+            return;
+        };
+        let (Some(w), Some(img)) = (c.ui.upgrade(), to_image(&bytes, 2400)) else { return };
+        let im = w.global::<Improve>();
+        im.set_zoom(img);
+        im.set_zoom_name(name);
+        im.set_zoom_open(true);
+    });
+
+    let c = ctx.clone();
+    im.on_save_path(move |p| {
+        let mut pr = c.prefs.lock().unwrap();
+        let p = p.trim();
+        pr.improve_path = if p.is_empty() { novinho_client_core::prefs::default_improve_path() } else { p.to_string() };
+        save_prefs(&pr);
+        drop(pr);
+        c.toast(true, "Destino salvo.");
+    });
+}

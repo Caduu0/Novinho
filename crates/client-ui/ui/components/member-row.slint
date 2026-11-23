@@ -18,8 +18,10 @@ export component MemberRow inherits Rectangle {
     // foto de perfil e estado de mudo (microfone / fone) para quem está na call
     in property <image> photo;
     in property <bool> has-photo: false;
+    in property <color> name-color: Theme.text-normal;
     in property <bool> muted: false;
     in property <bool> deaf: false;
+    in property <bool> forced: false;
     property <length> right-pad: root.live ? (66px * Theme.ui-scale) : (10px * Theme.ui-scale);
     property <length> icons-w: (root.deaf ? 36px : (root.muted ? 18px : 0px)) * Theme.ui-scale;
     callback watch();
@@ -57,7 +59,7 @@ export component MemberRow inherits Rectangle {
             height: parent.height;
             text: root.name;
             font-size: (root.compact ? (14px * Theme.ui-scale) : (15px * Theme.ui-scale)) * Theme.font-scale;
-            color: root.online || root.compact ? Theme.text-normal : Theme.offline;
+            color: root.online || root.compact ? root.name-color : root.name-color.with-alpha(0.45);
             vertical-alignment: center;
             overflow: elide;
         }
@@ -71,8 +73,8 @@ export component MemberRow inherits Rectangle {
         height: (16px * Theme.ui-scale);
         alignment: end;
         spacing: (2px * Theme.ui-scale);
-        Icon { kind: 0; slashed: true; tint: Theme.red; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
-        if root.deaf : Icon { kind: 1; slashed: true; tint: Theme.red; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        Icon { kind: 0; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        if root.deaf : Icon { kind: 1; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
     }
     ta := Dragger {
         drag-kind: root.drag-kind;

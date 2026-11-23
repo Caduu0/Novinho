@@ -79,13 +79,18 @@ static CAM_PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Guarda o quadro da câmera de `id` (reduzido a no máximo 480 de largura) e avisa a UI.
 pub fn store_cam(id: &str, buf: &mut I420Buffer, events: &Sender<VoiceEvent>) {
+    store_scaled(id, buf, events, 480);
+}
+
+/// Como `store_cam`, mas com largura máxima própria (a prévia da minha tela usa mais, para eu ver a qualidade).
+pub fn store_scaled(id: &str, buf: &mut I420Buffer, events: &Sender<VoiceEvent>, max_w: u32) {
     let (mut w, mut h) = (buf.width(), buf.height());
     if w == 0 || h == 0 {
         return;
     }
     let scaled;
-    let buf: &I420Buffer = if w > 480 {
-        let nw = 480u32;
+    let buf: &I420Buffer = if w > max_w {
+        let nw = max_w;
         let nh = ((h as u64 * nw as u64 / w as u64) as u32).max(2) & !1;
         scaled = buf.scale(nw as i32, nh as i32);
         (w, h) = (nw, nh);
@@ -140,4 +145,43 @@ pub fn spawn_cam_reader(id: String, track: RemoteVideoTrack, events: Sender<Voic
             store_cam(&id, &mut buf, &events);
         }
     })
+}
+
+// ---- ver a minha própria transmissão (igual a assistir outra pessoa; só quando eu peço) ----
+
+static SELF_VIEW: AtomicBool = AtomicBool::new(false);
+
+/// Liga/desliga a visão da minha própria transmissão. Desligada, nenhum quadro é convertido (custo zero).
+pub fn set_self_view(on: bool) {
+    SELF_VIEW.store(on, Ordering::SeqCst);
+    if !on {
+        clear_frame();
+    }
+}
+
+pub fn self_view() -> bool {
+    SELF_VIEW.load(Ordering::Relaxed)
+}
+
+/// Guarda o quadro que estou transmitindo (já no tamanho e na taxa escolhidos) para a interface mostrar.
+pub fn store_slot(buf: &I420Buffer, events: &Sender<VoiceEvent>) {
+    let (w, h) = (buf.width(), buf.height());
+    if w == 0 || h == 0 {
+        return;
+    }
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    let (sy, su, sv) = buf.strides();
+    let (y, u, v) = buf.data();
+    yuv_helper::i420_to_abgr(y, sy, u, su, v, sv, &mut data, w * 4, w as i32, h as i32);
+    let was_empty = match SLOT.lock() {
+        Ok(mut s) => {
+            let e = s.is_none();
+            *s = Some(VideoFrameRgba { width: w, height: h, data });
+            e
+        }
+        Err(_) => false,
+    };
+    if was_empty {
+        let _ = events.send(VoiceEvent::FrameReady);
+    }
 }

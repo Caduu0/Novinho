@@ -79,6 +79,11 @@ impl Presence {
         r
     }
 
+    /// Mute imposto por moderador (mic, fone).
+    pub fn forced_of(&self, user_id: Id) -> (bool, bool) {
+        self.inner.lock().unwrap().forced.get(&user_id).copied().unwrap_or_default()
+    }
+
     #[allow(dead_code)] // usado nos testes; útil para o painel admin
     pub fn voice_of(&self, user_id: Id) -> Option<Id> {
         self.inner.lock().unwrap().voice.get(&user_id).copied()

@@ -143,10 +143,10 @@ impl Api {
     }
     /// Quem pode ver/entrar num canal (`kind` = "channel") ou categoria ("category"). Vazio = todos.
     pub fn get_access(&self, kind: &str, id: Id) -> Result<Vec<AccessRef>, String> {
-        Ok(self.get::<AccessList>(&format!("/{kind}/{id}/access"))?.subjects)
+        Ok(self.get::<AccessList>(&format!("/{}/{id}/access", access_plural(kind)))?.subjects)
     }
     pub fn set_access(&self, kind: &str, id: Id, subjects: Vec<AccessRef>) -> Result<(), String> {
-        self.req("PUT", &format!("/{kind}/{id}/access"))
+        self.req("PUT", &format!("/{}/{id}/access", access_plural(kind)))
             .send_json(serde_json::to_value(AccessList { subjects }).map_err(|e| e.to_string())?)
             .map_err(err_text)?;
         Ok(())
@@ -264,8 +264,8 @@ impl Api {
         req.call().map_err(err_text)?.into_json().map_err(|e| e.to_string())
     }
     /// Convite de conta com `uses` usos (1 a 100).
-    pub fn create_account_invite_n(&self, uses: i32) -> Result<InviteResp, String> {
-        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days: None, send: false })
+    pub fn create_account_invite_n(&self, uses: i32, days: Option<i32>) -> Result<InviteResp, String> {
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days, send: false })
     }
     /// Dados públicos de um convite (sem login): nome do servidor e nº de membros.
     pub fn invite_preview(&self, code: &str) -> Result<InvitePreview, String> {
@@ -366,6 +366,54 @@ impl Api {
             .send_json(serde_json::to_value(SetDisabledReq { disabled }).map_err(|e| e.to_string())?)
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn improvements(&self) -> Result<ImprovementsList, String> {
+        self.get("/admin/improvements")
+    }
+    pub fn add_improvement(&self, body: &str, kind: &str, area: &str) -> Result<Improvement, String> {
+        let v = serde_json::to_value(ImprovementReq {
+            body: body.into(),
+            kind: kind.into(),
+            area: Some(area.to_string()).filter(|a| !a.trim().is_empty()),
+        })
+        .map_err(|e| e.to_string())?;
+        self.req("POST", "/admin/improvements").send_json(v).map_err(err_text)?.into_json().map_err(|e| e.to_string())
+    }
+    pub fn update_improvement(&self, id: Id, body: &str, kind: &str, area: &str) -> Result<Improvement, String> {
+        let v = serde_json::to_value(ImprovementUpdateReq { body: Some(body.into()), kind: Some(kind.into()), area: Some(area.into()) })
+            .map_err(|e| e.to_string())?;
+        self.req("PUT", &format!("/admin/improvements/{id}")).send_json(v).map_err(err_text)?.into_json().map_err(|e| e.to_string())
+    }
+    pub fn delete_improvement(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/improvements/{id}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn close_improvements(&self) -> Result<CloseBatchResp, String> {
+        self.req("POST", "/admin/improvements/close").send_bytes(&[]).map_err(err_text)?.into_json().map_err(|e| e.to_string())
+    }
+    pub fn reopen_improvement(&self, id: Id) -> Result<Improvement, String> {
+        self.req("POST", &format!("/admin/improvements/{id}/reopen")).send_bytes(&[]).map_err(err_text)?.into_json().map_err(|e| e.to_string())
+    }
+    /// Anexa um print (bytes de PNG/JPEG/GIF/WebP) a um pedido.
+    pub fn add_improvement_file(&self, id: Id, name: &str, data: &[u8]) -> Result<Improvement, String> {
+        let enc: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_' { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+        self.req("POST", &format!("/admin/improvements/{id}/files?name={enc}"))
+            .set("Content-Type", "application/octet-stream")
+            .send_bytes(data)
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
+    pub fn delete_improvement_file(&self, id: Id, file: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/improvements/{id}/files/{file}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn fetch_improvement_file(&self, file: Id) -> Result<Vec<u8>, String> {
+        use std::io::Read;
+        let r = self.req("GET", &format!("/admin/improvement-files/{file}")).call().map_err(err_text)?;
+        let mut buf = Vec::new();
+        r.into_reader().take(8 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
     }
 }
 
@@ -507,4 +555,9 @@ mod session_tests {
         assert!(load_session().is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// "channel" -> "channels", "category" -> "categories" (as rotas de acesso são no plural).
+fn access_plural(kind: &str) -> &'static str {
+    if kind == "category" { "categories" } else { "channels" }
 }

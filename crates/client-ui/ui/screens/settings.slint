@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
-import { Settings, Admin, Perms, MicTest } from "../state.slint";
+import { Settings, Admin, Perms, MicTest, Update } from "../state.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -216,6 +216,12 @@ export component SettingsPage inherits Rectangle {
                             alignment: space-between;
                             Text { text: "Minha conta"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                             Button { width: (150px * Theme.ui-scale); height: (34px * Theme.ui-scale); text: "Alterar senha"; kind: 1; clicked => { root.pw-err = ""; root.em = 5; } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (8px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Atualizar automaticamente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Ao abrir o Novinho, baixa e instala a versão nova sozinho, sem perguntar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Update.auto; toggled(v) => { Update.auto-changed(v); } }
                         }
                         Rectangle {
                             height: (250px * Theme.ui-scale);

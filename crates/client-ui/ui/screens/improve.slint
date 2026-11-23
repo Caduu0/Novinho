@@ -1,0 +1,328 @@
+import { Theme } from "../theme.slint";
+import { Improve, ImpItem, ImpFile } from "../state.slint";
+import { Icon } from "../components/icon.slint";
+import { TextField } from "../components/text-field.slint";
+
+// Botão pequeno da aba Melhorias. kind: 0 neutro, 1 principal, 2 perigo
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <int> kind: 0;
+    in property <bool> enabled: true;
+    in property <int> icon: -1;
+    callback clicked();
+    height: (30px * Theme.ui-scale);
+    width: lbl.preferred-width + (root.icon >= 0 ? (44px * Theme.ui-scale) : (24px * Theme.ui-scale));
+    border-radius: (6px * Theme.ui-scale);
+    background: !root.enabled ? Theme.bg-active
+        : root.kind == 1 ? (ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : root.kind == 2 ? (ta.has-hover ? Theme.red : transparent)
+        : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    border-width: root.kind == 2 ? (1px * Theme.ui-scale) : 0px;
+    border-color: Theme.red;
+    if root.icon >= 0 : Icon { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: root.icon; tint: root.kind == 1 ? #ffffff : Theme.text-normal; }
+    lbl := Text {
+        x: root.icon >= 0 ? (32px * Theme.ui-scale) : (12px * Theme.ui-scale);
+        height: parent.height;
+        text: root.text;
+        font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+        font-weight: 600;
+        vertical-alignment: center;
+        color: !root.enabled ? Theme.text-muted : (root.kind == 1 ? #ffffff : (root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header));
+    }
+    ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// Etiqueta de tipo: 0 Bug, 1 Novo, 2 Visual, 3 Melhoria
+global KindStyle {
+    pure public function color(k: int) -> color {
+        return k == 0 ? Theme.red : (k == 1 ? Theme.green : (k == 2 ? #8b5cf6 : Theme.yellow));
+    }
+    pure public function label(k: int) -> string {
+        return ["Bug", "Novo", "Visual", "Melhoria"][k];
+    }
+}
+
+component KindChip inherits Rectangle {
+    in property <int> k;
+    in property <bool> selected: false;
+    in property <bool> pickable: true;
+    callback clicked();
+    height: (26px * Theme.ui-scale);
+    width: t.preferred-width + (24px * Theme.ui-scale);
+    border-radius: (13px * Theme.ui-scale);
+    background: root.selected || !root.pickable ? KindStyle.color(root.k).with-alpha(0.18) : (ta.has-hover ? Theme.bg-hover : transparent);
+    border-width: root.pickable ? (1px * Theme.ui-scale) : 0px;
+    border-color: root.selected ? KindStyle.color(root.k) : Theme.bg-active;
+    t := Text {
+        x: (12px * Theme.ui-scale);
+        height: parent.height;
+        text: KindStyle.label(root.k);
+        font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+        font-weight: 700;
+        vertical-alignment: center;
+        color: root.selected || !root.pickable ? KindStyle.color(root.k) : Theme.text-muted;
+    }
+    ta := TouchArea { enabled: root.pickable; clicked => { root.clicked(); } }
+}
+
+// Miniatura de print (clicar amplia); com `removable`, mostra o X.
+component Thumb inherits Rectangle {
+    in property <ImpFile> f;
+    in property <length> w: (128px * Theme.ui-scale);
+    in property <bool> removable: false;
+    callback open();
+    callback remove();
+    width: root.w;
+    height: root.w * 0.75;
+    border-radius: (8px * Theme.ui-scale);
+    background: Theme.bg-darkest;
+    clip: true;
+    if root.f.has-thumb : Image { width: 100%; height: 100%; source: root.f.thumb; image-fit: cover; }
+    if !root.f.has-thumb : Text { text: "…"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: Theme.text-muted; }
+    TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    if root.removable : Rectangle {
+        x: parent.width - self.width - (4px * Theme.ui-scale); y: (4px * Theme.ui-scale);
+        width: (22px * Theme.ui-scale); height: (22px * Theme.ui-scale);
+        border-radius: (11px * Theme.ui-scale);
+        background: rta.has-hover ? Theme.red : #000000b0;
+        Icon { x: (3px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 3; tint: #ffffff; }
+        rta := TouchArea { clicked => { root.remove(); } }
+    }
+}
+
+// Campo de texto de várias linhas.
+component Area inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder;
+    in property <length> min-h: (64px * Theme.ui-scale);
+    callback send();
+    callback paste() -> bool;
+    callback submit-on-enter() -> bool;
+    height: max(root.min-h, ti.preferred-height + (20px * Theme.ui-scale));
+    border-radius: (6px * Theme.ui-scale);
+    background: Theme.bg-darkest;
+    border-width: (1px * Theme.ui-scale);
+    border-color: ti.has-focus ? Theme.accent : transparent;
+    if ti.text == "" : Text { x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    ti := TextInput {
+        x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale);
+        width: parent.width - (24px * Theme.ui-scale);
+        color: Theme.text-normal;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+        single-line: false;
+        wrap: word-wrap;
+        key-pressed(e) => {
+            if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
+                root.send();
+                return accept;
+            }
+            if e.modifiers.control && e.text == "v" && root.paste() {
+                return accept;
+            }
+            return reject;
+        }
+    }
+}
+
+// Um pedido: balão à direita, com os botões embaixo.
+component Bubble inherits Rectangle {
+    in property <ImpItem> it;
+    in property <bool> muted: false;
+    property <bool> editing: Improve.edit-id == root.it.id;
+    height: col.preferred-height;
+    opacity: root.muted ? 0.7 : 1;
+    col := VerticalLayout {
+        spacing: (4px * Theme.ui-scale);
+        HorizontalLayout {
+            alignment: end;
+            Rectangle {
+                width: min(root.width, (560px * Theme.ui-scale));
+                height: inner.preferred-height + (40px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale);
+                background: Theme.accent.with-alpha(0.12);
+                border-width: (1px * Theme.ui-scale);
+                border-color: Theme.accent.with-alpha(0.35);
+                inner := VerticalLayout {
+                    y: (11px * Theme.ui-scale);
+                    padding-left: (14px * Theme.ui-scale);
+                    padding-right: (14px * Theme.ui-scale);
+                    spacing: (8px * Theme.ui-scale);
+                    if !root.editing : VerticalLayout {
+                        spacing: (8px * Theme.ui-scale);
+                        if root.it.files.length > 0 : HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: start;
+                            for f in root.it.files : Thumb { f: f; w: root.it.files.length == 1 ? (256px * Theme.ui-scale) : (128px * Theme.ui-scale); open => { Improve.open-zoom(f.id, f.name); } }
+                        }
+                        if root.it.body != "" : Text { text: root.it.body; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: end;
+                            KindChip { k: root.it.kind; pickable: false; }
+                            if root.it.area != "" : Rectangle {
+                                height: (26px * Theme.ui-scale); width: ar.preferred-width + (20px * Theme.ui-scale);
+                                border-radius: (13px * Theme.ui-scale); background: Theme.bg-hover;
+                                ar := Text { x: (10px * Theme.ui-scale); height: parent.height; text: root.it.area; color: Theme.text-normal; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                            }
+                            Text { text: root.it.time; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                        }
+                    }
+                    if root.editing : VerticalLayout {
+                        spacing: (8px * Theme.ui-scale);
+                        Area { text <=> Improve.edit-body; placeholder: "Texto do pedido"; min-h: (80px * Theme.ui-scale); submit-on-enter => { return false; } paste => { return Improve.paste-edit(root.it.id); } }
+                        HorizontalLayout {
+                            spacing: (6px * Theme.ui-scale);
+                            alignment: start;
+                            for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.edit-kind == k; clicked => { Improve.edit-kind = k; } }
+                        }
+                        TextField { text <=> Improve.edit-area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
+                        if root.it.files.length > 0 : HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: start;
+                            for f in root.it.files : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { Improve.open-zoom(f.id, f.name); } remove => { Improve.remove-file(root.it.id, f.id); } }
+                        }
+                        HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            Btn { icon: 19; text: "Adicionar print"; clicked => { Improve.attach-to(root.it.id); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Btn { text: "Cancelar"; clicked => { Improve.edit-id = ""; } }
+                            Btn { text: "Salvar"; kind: 1; clicked => { Improve.save-edit(); } }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.editing : HorizontalLayout {
+            alignment: end;
+            spacing: (6px * Theme.ui-scale);
+            if root.it.batch > 0 : Btn { text: "Reabrir"; clicked => { Improve.reopen(root.it.id); } }
+            Btn { text: "Copiar"; clicked => { Improve.copy(root.it.id); } }
+            Btn { icon: 8; text: "Editar"; clicked => { Improve.edit-body = root.it.body; Improve.edit-kind = root.it.kind; Improve.edit-area = root.it.area; Improve.edit-id = root.it.id; } }
+            Btn { icon: 14; text: "Excluir"; kind: 2; clicked => { Improve.ask-delete(root.it.id); } }
+        }
+    }
+}
+
+// Aba Melhorias: caderno de pedidos em lotes (modelo do Bobcon).
+export component ImprovePanel inherits Rectangle {
+    height: lay.preferred-height;
+    lay := VerticalLayout {
+        spacing: (12px * Theme.ui-scale);
+        // cabeçalho
+        VerticalLayout {
+            spacing: (6px * Theme.ui-scale);
+            Text { text: "Melhorias Internas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+            Text { text: "Anote o que melhorar no Novinho, com prints. Quando juntar o suficiente, peça tudo de uma vez ao Claude."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: (8px * Theme.ui-scale);
+                alignment: start;
+                Btn { kind: 1; icon: 12; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } }
+                Btn { text: "Chat do Claude"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(1); } }
+                Btn { text: "Só gravar e copiar"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(2); } }
+                Btn { text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } }
+            }
+            if Improve.dest-open : Rectangle {
+                height: dest.preferred-height + (24px * Theme.ui-scale);
+                border-radius: (8px * Theme.ui-scale);
+                background: Theme.bg-secondary;
+                dest := VerticalLayout {
+                    y: (12px * Theme.ui-scale);
+                    padding-left: (14px * Theme.ui-scale);
+                    padding-right: (14px * Theme.ui-scale);
+                    spacing: (8px * Theme.ui-scale);
+                    Text { text: "Pasta do projeto no seu computador"; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                    TextField { text <=> Improve.path; placeholder: "C:\\.Projetos\\Novinho"; }
+                    Text { text: "O lote é gravado em melhorias/lote-N dentro dela (textos e prints) e o Claude Code abre nessa pasta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    HorizontalLayout { alignment: end; Btn { kind: 1; text: "Salvar"; clicked => { Improve.save-path(Improve.path); Improve.dest-open = false; } } }
+                }
+            }
+        }
+
+        if Improve.loading : Text { text: "Carregando…"; color: Theme.text-muted; }
+
+        for r in Improve.rows : VerticalLayout {
+            // dia
+            if r.rk == 0 : HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    height: (22px * Theme.ui-scale); width: dl.preferred-width + (24px * Theme.ui-scale);
+                    border-radius: (11px * Theme.ui-scale); background: Theme.bg-secondary;
+                    dl := Text { x: (12px * Theme.ui-scale); height: parent.height; text: r.label; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                }
+            }
+            // pedido
+            if r.rk == 1 : Bubble { it: r.it; muted: r.it.batch > 0; }
+            // lote aplicado (recolhível)
+            if r.rk == 2 : Rectangle {
+                height: (40px * Theme.ui-scale);
+                border-radius: (8px * Theme.ui-scale);
+                background: bh.has-hover ? Theme.bg-hover : Theme.bg-secondary;
+                Rectangle { x: (12px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); border-radius: (9px * Theme.ui-scale); background: Theme.green.with-alpha(0.25); Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 9; tint: Theme.green; } }
+                Text { x: (40px * Theme.ui-scale); width: parent.width - (70px * Theme.ui-scale); height: parent.height; text: r.label; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Text { x: parent.width - (28px * Theme.ui-scale); height: parent.height; text: r.expanded ? "▴" : "▾"; color: Theme.text-muted; vertical-alignment: center; }
+                bh := TouchArea { clicked => { Improve.toggle-batch(r.batch); } }
+            }
+            // barra do lote aberto
+            if r.rk == 3 : HorizontalLayout {
+                spacing: (10px * Theme.ui-scale);
+                height: (34px * Theme.ui-scale);
+                Rectangle { Rectangle { y: parent.height / 2; height: (1px * Theme.ui-scale); background: Theme.bg-active; } }
+                Text { text: r.label; color: Theme.accent; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Btn { icon: 9; text: "Marcar como aplicado"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.ask-close(); } }
+                Rectangle { Rectangle { y: parent.height / 2; height: (1px * Theme.ui-scale); background: Theme.bg-active; } }
+            }
+        }
+
+        if Improve.open-count == 0 && !Improve.loading : Rectangle {
+            height: (110px * Theme.ui-scale);
+            border-radius: (12px * Theme.ui-scale);
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            VerticalLayout {
+                alignment: center;
+                spacing: (4px * Theme.ui-scale);
+                Text { text: "Nenhum pedido no lote " + Improve.next-batch; color: Theme.text-header; font-weight: 700; horizontal-alignment: center; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
+                Text { text: "Escreva a primeira melhoria abaixo. Cole prints com Ctrl+V."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+            }
+        }
+
+        // compositor
+        Rectangle {
+            height: comp.preferred-height + (24px * Theme.ui-scale);
+            border-radius: (12px * Theme.ui-scale);
+            background: Theme.bg-secondary;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            comp := VerticalLayout {
+                y: (12px * Theme.ui-scale);
+                padding-left: (12px * Theme.ui-scale);
+                padding-right: (12px * Theme.ui-scale);
+                spacing: (8px * Theme.ui-scale);
+                if Improve.pending.length > 0 : HorizontalLayout {
+                    spacing: (8px * Theme.ui-scale);
+                    alignment: start;
+                    for f in Improve.pending : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { } remove => { Improve.drop-pending(f.id); } }
+                }
+                Area {
+                    text <=> Improve.body;
+                    placeholder: "O que melhorar no Novinho? Cole um print com Ctrl+V.";
+                    submit-on-enter => { return true; }
+                    send => { Improve.send(); }
+                    paste => { return Improve.paste(); }
+                }
+                HorizontalLayout {
+                    spacing: (6px * Theme.ui-scale);
+                    for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.kind == k; clicked => { Improve.kind = k; } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: (8px * Theme.ui-scale);
+                    TextField { text <=> Improve.area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
+                    Btn { icon: 19; text: "Print"; y: (parent.height - self.height) / 2; clicked => { Improve.attach(); } }
+                    Btn { icon: 12; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
+                }
+                Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            }
+        }
+    }
+}

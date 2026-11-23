@@ -3,6 +3,7 @@ import { Modal } from "modal.slint";
 import { TabBar } from "tab-bar.slint";
 import { Share } from "../state.slint";
 import { Button } from "button.slint";
+import { Switch } from "switch.slint";
 
 // Seletor em pílulas (uma opção marcada).
 component Seg inherits Rectangle {
@@ -110,6 +111,11 @@ export component ShareModal inherits Modal {
     Seg { opts: ["720p", "1080p"]; current <=> Share.res; }
     Text { text: "QUADROS POR SEGUNDO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
     Seg { opts: ["15", "30", "60"]; current <=> Share.fps; }
+    HorizontalLayout {
+        spacing: (10px * Theme.ui-scale);
+        Switch { checked <=> Share.cursor; y: (parent.height - self.height) / 2; }
+        Text { text: "Mostrar o ponteiro do mouse na transmissão"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    }
     if Share.sharing : Text { text: "Dica: trocar só a janela ou a tela mantém quem está assistindo. Mudar a qualidade reinicia a transmissão."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     if Share.sharing : Button { text: "Parar transmissão"; kind: 2; clicked => { Share.stop(); Share.open = false; } }
 }

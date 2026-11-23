@@ -256,8 +256,8 @@ fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, crop: Option<(f3
             if !can_gif {
                 return Err("Você não tem a permissão \"GIF animado\". Peça a um admin.".into());
             }
-            if raw.len() > 1900 * 1024 {
-                return Err("GIF grande demais: o máximo é 1,8 MB.".into());
+            if raw.len() > 2 * 1024 * 1024 {
+                return Err("GIF grande demais: o máximo é 2 MB.".into());
             }
             return Ok(raw);
         }
@@ -315,11 +315,11 @@ fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
 }
 
 /// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
-fn pick_file() -> Option<std::path::PathBuf> {
+pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW};
     let mut buf = [0u16; 1024];
-    let filter: Vec<u16> = "Imagens (PNG, JPG)\0*.png;*.jpg;*.jpeg\0Todos os arquivos\0*.*\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = "Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0".encode_utf16().collect();
     let title: Vec<u16> = "Escolha uma imagem\0".encode_utf16().collect();
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -695,7 +695,7 @@ pub fn wire_mic_test(window: &MainWindow, ctx: &Ctx) {
 static CAPTURING: AtomicBool = AtomicBool::new(false);
 
 fn hotkey_name(vk: i32) -> String {
-    if vk == 0 { "Nenhum".into() } else { keys::vk_name(vk) }
+    if vk == 0 { "Nenhum".into() } else { keys::chord_name(vk) }
 }
 
 pub fn init_hotkey_names(window: &MainWindow, p: &novinho_client_core::prefs::Prefs) {
@@ -715,7 +715,7 @@ pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
             CAPTURING.store(true, Ordering::SeqCst);
             let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_hk_capturing(which));
             thread::spawn(move || {
-                if let Some(vk) = keys::wait_for_key(Duration::from_secs(8)) {
+                if let Some(vk) = keys::wait_for_chord(Duration::from_secs(8)) {
                     set_hotkey(&c, which, vk);
                 }
                 CAPTURING.store(false, Ordering::SeqCst);
@@ -739,7 +739,7 @@ pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
                 continue;
             }
             for (i, vk) in keys_now.iter().enumerate() {
-                let d = *vk != 0 && keys::key_down(*vk);
+                let d = *vk != 0 && keys::chord_down(*vk);
                 if d && !down[i] {
                     match i {
                         0 => {
@@ -1018,6 +1018,15 @@ pub fn cam_of(name: &str) -> Option<slint::Image> {
     CAM_IMGS.with(|m| m.borrow().get(name).cloned())
 }
 
+thread_local! {
+    /// Prévia da minha própria transmissão de tela (pelo meu nome de exibição). Só na thread da interface.
+    static SCREEN_IMGS: std::cell::RefCell<HashMap<String, slint::Image>> = Default::default();
+}
+
+pub fn screen_of(name: &str) -> Option<slint::Image> {
+    SCREEN_IMGS.with(|m| m.borrow().get(name).cloned())
+}
+
 impl Ctx {
     /// Chegaram quadros novos de câmera (ou alguém desligou): atualiza os quadrados da call.
     pub fn apply_cam_frames(&self) {
@@ -1030,19 +1039,33 @@ impl Ctx {
             CAM_IMGS.with(|m| {
                 let mut m = m.borrow_mut();
                 for (id, f) in frames {
-                    let Some(name) = names.get(&id) else { continue };
+                    let is_screen = id.ends_with("#screen");
+                    let base = id.trim_end_matches("#screen");
+                    let Some(name) = names.get(base) else { continue };
                     let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(f.width, f.height);
                     buf.make_mut_bytes().copy_from_slice(&f.data);
-                    m.insert(name.clone(), slint::Image::from_rgba8(buf));
+                    let img = slint::Image::from_rgba8(buf);
+                    if is_screen {
+                        SCREEN_IMGS.with(|s| s.borrow_mut().insert(name.clone(), img));
+                    } else {
+                        m.insert(name.clone(), img);
+                    }
                 }
                 m.retain(|n, _| on.contains(n));
             });
+            // a prévia da tela só vale enquanto eu transmito
+            if !w.global::<Share>().get_sharing() {
+                SCREEN_IMGS.with(|s| s.borrow_mut().clear());
+            }
             let users = w.global::<Call>().get_users();
             for i in 0..users.row_count() {
                 if let Some(mut row) = users.row_data(i) {
                     let cam = cam_of(row.name.as_str());
                     row.has_cam = cam.is_some();
                     row.cam = cam.unwrap_or_default();
+                    let scr = screen_of(row.name.as_str());
+                    row.has_screen = scr.is_some();
+                    row.screen = scr.unwrap_or_default();
                     users.set_row_data(i, row);
                 }
             }
