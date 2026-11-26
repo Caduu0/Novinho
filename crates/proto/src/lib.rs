@@ -3,6 +3,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod files;
+pub use files::*;
+
 /// ID snowflake (63 bits úteis). Clientes são todos Rust, então i64 em JSON é seguro.
 pub type Id = i64;
 
@@ -80,6 +83,8 @@ pub enum Perm {
     AdminTabLogs,
     AdminTabChannels,
     AdminTabImprove,
+    AdminTabGallery,
+    AdminTabTrash,
     ManageServer,
     ManageChannels,
     CreateInvites,
@@ -94,10 +99,11 @@ pub enum Perm {
     AnimatedBanner,
     MuteMembers,
     CustomBackground,
+    IgnoreLimits,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 22] = [
+    pub const ALL: [Perm; 25] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -107,6 +113,8 @@ impl Perm {
         Perm::AdminTabLogs,
         Perm::AdminTabChannels,
         Perm::AdminTabImprove,
+        Perm::AdminTabGallery,
+        Perm::AdminTabTrash,
         Perm::ManageServer,
         Perm::ManageChannels,
         Perm::CreateInvites,
@@ -121,6 +129,7 @@ impl Perm {
         Perm::AnimatedBanner,
         Perm::MuteMembers,
         Perm::CustomBackground,
+        Perm::IgnoreLimits,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -133,6 +142,8 @@ impl Perm {
             Perm::AdminTabLogs => "admin_tab_logs",
             Perm::AdminTabChannels => "admin_tab_channels",
             Perm::AdminTabImprove => "admin_tab_improve",
+            Perm::AdminTabGallery => "admin_tab_gallery",
+            Perm::AdminTabTrash => "admin_tab_trash",
             Perm::ManageServer => "manage_server",
             Perm::ManageChannels => "manage_channels",
             Perm::CreateInvites => "create_invites",
@@ -147,6 +158,7 @@ impl Perm {
             Perm::AnimatedBanner => "animated_banner",
             Perm::MuteMembers => "mute_members",
             Perm::CustomBackground => "custom_background",
+            Perm::IgnoreLimits => "ignore_limits",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -162,6 +174,8 @@ impl Perm {
             Perm::AdminTabLogs => "Aba Logs",
             Perm::AdminTabChannels => "Aba Canais",
             Perm::AdminTabImprove => "Aba Melhorias",
+            Perm::AdminTabGallery => "Aba Galeria (imagens e arquivos de todos os canais)",
+            Perm::AdminTabTrash => "Aba Lixeira (recuperar imagens e arquivos)",
             Perm::ManageServer => "Renomear o servidor",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
@@ -176,10 +190,11 @@ impl Perm {
             Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
             Perm::CustomBackground => "Plano de fundo personalizado (trocar o fundo do Novinho)",
+            Perm::IgnoreLimits => "Ignorar limites (anexos de até 25 MB e de qualquer tipo)",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
-    /// 4 Logs, 5 Canais, 6 Melhorias).
+    /// 4 Logs, 5 Canais, 6 Melhorias, 7 Galeria, 8 Lixeira).
     pub fn tab(i: usize) -> Option<Perm> {
         Perm::ALL.get(i + 1).copied().filter(|p| p.is_tab())
     }
@@ -191,7 +206,11 @@ impl Perm {
     pub fn base(role: Role) -> Vec<Perm> {
         match role {
             Role::Owner => Perm::ALL.to_vec(),
-            Role::Admin => Perm::ALL.into_iter().filter(|p| *p != Perm::ManageRoles).collect(),
+            // Galeria, Lixeira e "Ignorar limites" o dono libera à mão
+            Role::Admin => Perm::ALL
+                .into_iter()
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::IgnoreLimits))
+                .collect(),
             Role::Member => Vec::new(),
         }
     }
@@ -356,6 +375,8 @@ pub struct Message {
     /// A mensagem foi editada depois de enviada.
     #[serde(default)]
     pub edited: bool,
+    #[serde(default)]
+    pub attachment: Option<Attachment>,
 }
 
 /// Corpo de PATCH /channels/{id}/messages/{id}.
@@ -692,9 +713,14 @@ mod tab_perm_tests {
     fn tab_perms_map_to_panel_tabs() {
         assert_eq!(Perm::tab(0), Some(Perm::AdminTabOverview));
         assert_eq!(Perm::tab(6), Some(Perm::AdminTabImprove));
-        assert_eq!(Perm::tab(7), None);
+        assert_eq!(Perm::tab(7), Some(Perm::AdminTabGallery));
+        assert_eq!(Perm::tab(8), Some(Perm::AdminTabTrash));
+        assert_eq!(Perm::tab(9), None);
+        for p in [Perm::AdminTabGallery, Perm::AdminTabTrash, Perm::IgnoreLimits] {
+            assert!(!Perm::base(Role::Admin).contains(&p) && Perm::base(Role::Owner).contains(&p));
+        }
         assert!(!Perm::AdminPanel.is_tab());
-        assert_eq!((0..7).filter_map(Perm::tab).count(), 7);
+        assert_eq!((0..9).filter_map(Perm::tab).count(), 9);
         for p in Perm::ALL {
             assert_eq!(Perm::parse(p.as_str()), Some(p));
         }

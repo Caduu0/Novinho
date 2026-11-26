@@ -124,6 +124,9 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "improvement_add" => ("Anotou uma melhoria".into(), d),
         "improvement_batch" => (format!("Fechou o lote {t}"), d),
         "improvement_delete" => ("Apagou uma melhoria".into(), d),
+        "media_trash" => (format!("Moveu {t} para a Lixeira"), d),
+        "media_restore" => (format!("Recuperou {t} da Lixeira"), d),
+        "media_purge" => (format!("Apagou de vez {t}"), d),
         other => (if t.is_empty() { other.to_string() } else { format!("{other} {t}") }, d),
     }
 }

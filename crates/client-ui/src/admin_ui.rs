@@ -230,6 +230,7 @@ impl Ctx {
                     let _ = self.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_chans(model(rows)));
                 }
 6 => crate::improve::load_blocking(self, api),
+                7 | 8 => return self.load_media(api, tab == 8),
                 _ => return self.admin_load_logs(api, "", "", false),
             }
             Ok(())
@@ -241,11 +242,21 @@ impl Ctx {
 
     pub(super) fn admin_load_logs(&self, api: &Api, action: &str, actor: &str, more: bool) -> Result<(), String> {
         let before = if more { self.st.lock().unwrap().admin_logs.last().map(|l| l.id) } else { None };
+        let category = LOG_CATEGORY.load(Ordering::SeqCst);
         let page = api.logs(
             Some(action).filter(|s| !s.trim().is_empty()),
             Some(actor).filter(|s| !s.trim().is_empty()),
             before,
+            match category {
+                1 => Some("admin"),
+                2 => Some("activity"),
+                _ => None,
+            },
         )?;
+        // trocou de subaba enquanto esta resposta vinha: ela já não vale
+        if LOG_CATEGORY.load(Ordering::SeqCst) != category {
+            return Ok(());
+        }
         let has_more = page.len() >= 50;
         let rows: Vec<LogRow> = {
             let mut s = self.st.lock().unwrap();
@@ -281,7 +292,11 @@ impl Ctx {
     }
 }
 
-pub(super) const ADMIN_TAB_NAMES: [&str; 7] = ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias"];
+pub(super) const ADMIN_TAB_NAMES: [&str; 9] =
+    ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias", "Galeria", "Lixeira"];
+
+/// Subaba dos Logs: 0 todos, 1 administrativos, 2 atividade.
+pub(super) static LOG_CATEGORY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
 /// Abas do painel na ordem da pessoa, só as que o cargo libera (a lista sai vazia sem o painel).
 pub(super) fn build_tabs(order: &[i32], hidden: &[i32], perms: &std::collections::HashSet<String>) -> Vec<TabPref> {
@@ -465,6 +480,11 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     }
                 }
                 6 => crate::improve::close_batch(c, &api),
+                8 => {
+                    if let Ok(id) = arg.parse::<Id>() {
+                        crate::gallery::purge(c, id);
+                    }
+                }
                 7 => {
                     if let Ok(id) = arg.parse::<Id>() {
                         crate::improve::delete(c, &api, id);
@@ -728,6 +748,18 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 }
                 Err(e) => c.admin_msg(false, e),
             });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_log_category(move |category| {
+            LOG_CATEGORY.store(category, Ordering::SeqCst);
+            let Some(w) = c.ui.upgrade() else { return };
+            let a = w.global::<Admin>();
+            // a lista da subaba anterior some na hora
+            a.set_logs(model(Vec::new()));
+            a.set_more_logs(false);
+            a.invoke_search_logs(a.get_log_action(), a.get_log_actor());
         });
     }
     {

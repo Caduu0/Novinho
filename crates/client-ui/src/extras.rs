@@ -319,18 +319,29 @@ fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
 
 /// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
 pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
+    open_dialog("Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
+}
+
+/// O mesmo, para anexar qualquer tipo de arquivo.
+pub(crate) fn pick_any_file() -> Option<std::path::PathBuf> {
+    open_dialog("Todos os arquivos\0*.*\0\0", "Anexar arquivo\0")
+}
+
+fn open_dialog(filter: &str, title: &str) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW};
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
+    };
     let mut buf = [0u16; 1024];
-    let filter: Vec<u16> = "Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0".encode_utf16().collect();
-    let title: Vec<u16> = "Escolha uma imagem\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let title: Vec<u16> = title.encode_utf16().collect();
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
     ofn.lpstrFilter = filter.as_ptr();
     ofn.lpstrFile = buf.as_mut_ptr();
     ofn.nMaxFile = buf.len() as u32;
     ofn.lpstrTitle = title.as_ptr();
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
     if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
         return None;
     }

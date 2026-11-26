@@ -29,8 +29,10 @@ use novinho_proto::{
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod admin_ui;
+mod attach;
 mod desktop;
 mod extras;
+mod gallery;
 mod improve;
 
 mod ipc;
@@ -810,10 +812,12 @@ impl Ctx {
             let (id, name) = s.user.as_ref().map(|u| (u.id, u.username.clone())).unwrap_or_default();
             (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"))
         };
+        self.want_attachments(&msgs);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             w.set_messages(model(
                 msgs.iter()
-                    .map(|m| MessageItem {
+                    .map(|m| {
+                        let mut item = MessageItem {
                         id: m.id.to_string().into(),
                         mention: m.author.id != me_id && extras::mentions(&m.content, &me_name),
                         can_delete: can_manage || m.author.id == me_id,
@@ -830,6 +834,10 @@ impl Ctx {
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
                         name_color: role_color(m.author.role),
+                            ..Default::default()
+                        };
+                        attach::fill_item(&mut item, m.attachment.as_ref());
+                        item
                     })
                     .collect(),
             ));
@@ -840,10 +848,16 @@ impl Ctx {
         let Some(api) = self.api() else { return };
         match api.messages(channel) {
             Ok(m) => {
-                {
+                let switched = {
                     let mut s = self.st.lock().unwrap();
+                    let switched = s.cur_channel != channel;
                     s.cur_channel = channel;
                     s.messages = m;
+                    switched
+                };
+                // um anexo escolhido num canal nunca vai para outro
+                if switched {
+                    attach::clear_pending(self);
                 }
                 self.push_sidebar();
                 self.push_messages();
@@ -884,6 +898,7 @@ impl Ctx {
                     s.cur_channel = 0;
                     s.messages.clear();
                 }
+                attach::clear_pending(self);
                 self.push_sidebar();
                 self.push_channels();
                 self.push_members();
@@ -1153,7 +1168,8 @@ impl Ctx {
                     match s.messages.iter_mut().find(|x| x.id == m.id) {
                         Some(x) => {
                             x.content = m.content;
-                            x.edited = true;
+                            x.edited = m.edited;
+                            x.attachment = m.attachment;
                             true
                         }
                         None => false,
@@ -1257,6 +1273,8 @@ impl Ctx {
                         if was {
                             s.cur_channel = 0;
                             s.messages.clear();
+                            // `clear_pending` não usa esta trava
+                            attach::clear_pending(self);
                         }
                         let next = s.channels.iter().find(|c| c.kind == ChannelKind::Text).map(|c| c.id);
                         (s.channels.len() != before, was, next)
@@ -1602,7 +1620,7 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_send_message(move |text| {
             let text = text.trim().to_string();
             let channel = c.st.lock().unwrap().cur_channel;
-            if text.is_empty() || channel == 0 {
+            if channel == 0 || c.send_pending(channel, text.clone()) || text.is_empty() {
                 return;
             }
             let c = c.clone();
@@ -1799,14 +1817,20 @@ fn main() -> Result<(), slint::PlatformError> {
     improve::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);
+    attach::wire(&window, &ctx);
+    gallery::wire(&window, &ctx);
 
     {
         let c = ctx.clone();
         window.on_edit_message(move |id, text| {
             let text = text.trim().to_string();
             let Ok(mid) = id.parse::<Id>() else { return };
-            let channel = c.st.lock().unwrap().cur_channel;
-            if text.is_empty() || channel == 0 {
+            let (channel, attachment) = {
+                let s = c.st.lock().unwrap();
+                (s.cur_channel, s.messages.iter().find(|m| m.id == mid).and_then(|m| m.attachment.clone()))
+            };
+            // com anexo, o texto pode ficar vazio
+            if (text.is_empty() && attachment.is_none()) || channel == 0 {
                 return;
             }
             let c = c.clone();
@@ -1816,7 +1840,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(()) => {
                         // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
                         if let Some(me) = c.st.lock().unwrap().user.clone() {
-                            let m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true };
+                            let m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment };
                             c.on_event(Event::MessageUpdate(m));
                         }
                     }
@@ -2140,6 +2164,11 @@ impl Ctx {
             w.global::<Settings>().set_account_window(0);
             w.global::<Theme>().set_wallpaper_on(false);
             w.global::<Admin>().set_log_open(false);
+            w.global::<Admin>().set_log_category(0);
+            admin_ui::LOG_CATEGORY.store(0, Ordering::SeqCst);
+            w.global::<Files>().set_view_open(false);
+            w.global::<Gallery>().set_items(model(Vec::new()));
+            attach::clear_pending(self);
             w.set_status("".into());
 
             w.set_modal(0);

@@ -11,7 +11,8 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, Gallery, MediaRow } from "state.slint";
+import { AttachmentView } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
 
@@ -21,7 +22,7 @@ import { SettingsPage } from "screens/settings.slint";
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, Gallery, MediaRow }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -29,7 +30,7 @@ export struct VoiceUserItem { username: string, role: string, channel-id: string
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, has-att: bool, att-id: string, att-image: bool, att-removed: bool, att-gif: bool, att-name: string, att-size: string, att-thumb: image, att-has-thumb: bool, att-w: float, att-h: float }
 
 // Linha de permissão do editor de cargo (sub-row = aba do painel, recuada).
 component PermLine inherits Rectangle {
@@ -584,6 +585,7 @@ export component MainWindow inherits Window {
                                 }
                                 VerticalLayout {
                                     spacing: (2px * Theme.ui-scale);
+                                    alignment: start;
                                     HorizontalLayout {
                                         spacing: (8px * Theme.ui-scale);
                                         alignment: start;
@@ -601,7 +603,19 @@ export component MainWindow inherits Window {
                                         if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                     }
-                                    Text { text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    if m.text != "" : Text { text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    if m.has-att : AttachmentView {
+                                        image: m.att-image; removed: m.att-removed; gif: m.att-gif;
+                                        name: m.att-name; size: m.att-size;
+                                        thumb: m.att-thumb; has-thumb: m.att-has-thumb;
+                                        thumb-w: m.att-w; thumb-h: m.att-h;
+                                        open => { Files.open(m.att-id); }
+                                        menu(x, y) => {
+                                            if m.can-delete || m.mine {
+                                                Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.x = x; Menus.y = y;
+                                            }
+                                        }
+                                    }
                                 }
                               }
                             }
@@ -645,13 +659,49 @@ export component MainWindow inherits Window {
                                 ed-x := TouchArea { clicked => { root.editing-id = ""; root.compose-text = ""; } }
                             }
                         }
+                        // prévia do anexo escolhido (só em mensagem nova)
+                        if (Files.pending || Files.busy) && root.editing-id == "" : Rectangle {
+                            height: (64px * Theme.ui-scale);
+                            Rectangle {
+                                x: (16px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (56px * Theme.ui-scale);
+                                border-radius: (14px * Theme.ui-scale);
+                                background: Theme.bg-secondary;
+                                if Files.busy : Text { x: (16px * Theme.ui-scale); height: parent.height; vertical-alignment: center; text: "Preparando o anexo…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                                if Files.pending : Rectangle {
+                                    Rectangle {
+                                        x: (8px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (44px * Theme.ui-scale); height: self.width;
+                                        border-radius: (10px * Theme.ui-scale); background: Theme.bg-darkest; clip: true;
+                                        if Files.pending-has-thumb : Image { width: 100%; height: 100%; source: Files.pending-thumb; image-fit: contain; }
+                                        if !Files.pending-has-thumb : Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (24px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
+                                    }
+                                    Text { x: (62px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (240px * Theme.ui-scale); text: Files.pending-name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                    Text { x: (62px * Theme.ui-scale); y: (31px * Theme.ui-scale); text: Files.sending ? "Enviando…" : Files.pending-size; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Button {
+                                        x: parent.width - (160px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (100px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+                                        text: "Enviar"; enabled: !Files.sending;
+                                        clicked => { root.send-message(root.compose-text); root.compose-text = ""; Compose.text-changed(""); }
+                                    }
+                                    Rectangle {
+                                        x: parent.width - (48px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                        border-radius: self.width / 2;
+                                        background: px-ta.has-hover ? Theme.bg-hover : transparent;
+                                        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 3; }
+                                        px-ta := TouchArea { enabled: !Files.sending; mouse-cursor: MouseCursor.pointer; clicked => { Files.cancel(); } }
+                                    }
+                                }
+                            }
+                        }
                         Rectangle {
                             height: (64px * Theme.ui-scale);
+                            property <int> focus-tick: Files.focus-tick;
+                            changed focus-tick => { msg.focus-input(); }
                             msg := TextField {
                                 x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (44px * Theme.ui-scale);
                                 text <=> root.compose-text;
                                 placeholder: root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "";
                                 enabled: root.current-channel != "";
+                                right-space: (44px * Theme.ui-scale);
+                                intercept-paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
                                 edited => { Compose.text-changed(self.text); }
                                 accepted => {
                                     if Compose.suggestions.length > 0 {
@@ -663,6 +713,14 @@ export component MainWindow inherits Window {
                                         root.send-message(self.text); root.compose-text = ""; Compose.text-changed("");
                                     }
                                 }
+                            }
+                            // anexar: botão no canto direito da caixa
+                            if root.editing-id == "" && root.current-channel != "" : Rectangle {
+                                x: parent.width - (58px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                border-radius: (12px * Theme.ui-scale);
+                                background: att-ta.has-hover ? Theme.bg-hover : transparent;
+                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 27; tint: att-ta.has-hover ? Theme.text-header : Theme.text-muted; }
+                                att-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.pick(); } }
                             }
                         }
                     }
@@ -734,6 +792,30 @@ export component MainWindow inherits Window {
     if Settings.open : SettingsPage {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
+    // arrastando um arquivo por cima do chat
+    if Files.dropping : Rectangle {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        background: #000000a0;
+        Text { width: 100%; height: 100%; text: "Solte para anexar (um arquivo por mensagem)"; color: #ffffff; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    }
+
+    // imagem ampliada (chat, Galeria e Lixeira); clicar fora fecha
+    if Files.view-open : Rectangle {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        background: #000000e6;
+        TouchArea { clicked => { Files.view-open = false; } scroll-event(e) => { return accept; } }
+        if !Files.view-loading : Image { x: (24px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; image-fit: contain; }
+        if Files.view-loading : Text { width: 100%; height: 100%; text: "Carregando…"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
+        Text { x: (24px * Theme.ui-scale); y: parent.height - (66px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); text: Files.view-name; overflow: elide; color: #ffffff; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+        HorizontalLayout {
+            x: (parent.width - self.width) / 2; y: parent.height - (44px * Theme.ui-scale);
+            width: (250px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+            spacing: (10px * Theme.ui-scale);
+            Button { text: "Salvar"; height: (36px * Theme.ui-scale); clicked => { Files.view-save(); } }
+            Button { text: "Fechar"; kind: 1; height: (36px * Theme.ui-scale); clicked => { Files.view-open = false; } }
+        }
+    }
+
     if root.modal == 1 : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Configurações do servidor";

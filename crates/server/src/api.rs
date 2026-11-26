@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::notify::router())
         .merge(crate::site::router())
         .merge(crate::improvements::router())
+        .merge(crate::media::router())
 
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
@@ -149,7 +150,9 @@ pub(crate) async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppR
 
 async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
-    let use_only = |p: Perm| matches!(p, Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground) || p.is_tab();
+    let use_only = |p: Perm| {
+        matches!(p, Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits) || p.is_tab()
+    };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
 
     if admin { Ok(()) } else { Err(AppError::Forbidden) }
@@ -744,6 +747,8 @@ struct LogsQuery {
     /// Id da última entrada da página anterior; devolve só as mais antigas.
     before: Option<i64>,
     limit: Option<i64>,
+    /// Subaba: "admin" ou "activity" (ausente = todos).
+    category: Option<String>,
 }
 
 async fn list_logs(
@@ -753,12 +758,18 @@ async fn list_logs(
 ) -> AppResult<Json<Vec<AuditEntry>>> {
     require(&st, &u, Perm::ViewLogs).await?;
     let rows: Vec<(i64, i64, String, String, String, String)> = sqlx::query_as(
-        "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text IS NULL OR action = $1)            AND ($2::text IS NULL OR lower(actor_name) = lower($2) OR lower(target) = lower($2))            AND ($3::bigint IS NULL OR id < $3)          ORDER BY id DESC LIMIT $4",
+        "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text IS NULL OR action = $1)            AND ($2::text IS NULL OR lower(actor_name) = lower($2) OR lower(target) = lower($2))            AND ($3::bigint IS NULL OR id < $3)            AND ($5::boolean IS NULL OR (action = ANY($6)) = $5)          ORDER BY id DESC LIMIT $4",
     )
     .bind(q.action.filter(|s| !s.is_empty()))
     .bind(q.actor.filter(|s| !s.is_empty()))
     .bind(q.before)
     .bind(q.limit.unwrap_or(50).clamp(1, 200))
+    .bind(match q.category.as_deref() {
+        Some("activity") => Some(true),
+        Some("admin") => Some(false),
+        _ => None,
+    })
+    .bind(ACTIVITY_ACTIONS.map(String::from).to_vec())
     .fetch_all(&st.db)
     .await?;
     // o código de um convite vale uma conta: só aparece para quem já pode criar convites
@@ -1596,9 +1607,20 @@ async fn list_messages(
             content,
             created_at,
             edited,
+            attachment: None,
         })
         .collect();
     out.reverse(); // cronológico
+    let ids: Vec<i64> = out.iter().map(|m| m.id).collect();
+    let with: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT id, attach_image FROM messages WHERE id = ANY($1) AND attach_image IS NOT NULL")
+            .bind(&ids)
+            .fetch_all(&st.db)
+            .await?;
+    let mut attached = crate::media::attachments_for(&st, &with).await?;
+    for m in &mut out {
+        m.attachment = attached.remove(&m.id);
+    }
     Ok(Json(out))
 }
 
@@ -1622,6 +1644,7 @@ async fn send_message(
         content: content.to_string(),
         created_at: now_ms(),
         edited: false,
+        attachment: None,
     };
     sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES ($1,$2,$3,$4,$5)")
         .bind(msg.id)

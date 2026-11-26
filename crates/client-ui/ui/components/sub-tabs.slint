@@ -1,0 +1,29 @@
+import { Theme } from "../theme.slint";
+
+// Subabas em pílulas (filtros dentro de uma aba do painel).
+export component SubTabs inherits Rectangle {
+    in property <[string]> tabs;
+    in property <int> current;
+    callback selected(int);
+    height: (34px * Theme.ui-scale);
+    HorizontalLayout {
+        spacing: (8px * Theme.ui-scale);
+        alignment: start;
+        for t[i] in root.tabs : Rectangle {
+            width: lbl.preferred-width + (32px * Theme.ui-scale);
+            height: root.height;
+            border-radius: self.height / 2;
+            background: root.current == i ? Theme.accent : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+            lbl := Text {
+                x: (16px * Theme.ui-scale);
+                height: parent.height;
+                text: t;
+                color: root.current == i ? #ffffff : Theme.text-normal;
+                font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.selected(i); } }
+        }
+    }
+}

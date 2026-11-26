@@ -1,0 +1,113 @@
+import { Theme } from "../theme.slint";
+import { Admin, Gallery, MediaRow, Perms } from "../state.slint";
+import { Icon } from "../components/icon.slint";
+import { Button } from "../components/button.slint";
+import { SubTabs } from "../components/sub-tabs.slint";
+
+component Act inherits Rectangle {
+    in property <string> text;
+    in property <bool> danger: false;
+    callback clicked();
+    height: (28px * Theme.ui-scale);
+    min-width: t.preferred-width + (20px * Theme.ui-scale);
+    border-radius: self.height / 2;
+    border-width: root.danger ? (1px * Theme.ui-scale) : 0px;
+    border-color: Theme.red;
+    background: root.danger ? (ta.has-hover ? Theme.red : transparent) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    t := Text {
+        width: 100%; height: 100%;
+        text: root.text;
+        color: root.danger ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header;
+        font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+        font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; enabled: !Admin.busy; clicked => { root.clicked(); } }
+}
+
+// Botões de um item: na Galeria só dá para mover para a Lixeira; apagar de vez é só na Lixeira, e só o dono.
+component Actions inherits HorizontalLayout {
+    in property <MediaRow> m;
+    in property <bool> trash;
+    spacing: (6px * Theme.ui-scale);
+    if !root.trash : Act { text: "Mover para lixeira"; danger: true; clicked => { Gallery.to-trash(root.m.key); } }
+    if root.trash : Act { text: "Recuperar"; clicked => { Gallery.restore(root.m.key); } }
+    if root.trash && Perms.owner : Act { text: "Apagar de vez"; danger: true; clicked => { Gallery.ask-purge(root.m.key); } }
+}
+
+export component MediaPanel inherits VerticalLayout {
+    in property <length> body-w;
+    in property <bool> trash;
+    property <int> cols: max(1, floor(root.body-w / (260px * Theme.ui-scale)));
+    property <length> cell-w: root.body-w / self.cols;
+    property <length> cell-h: (260px * Theme.ui-scale);
+    alignment: start;
+    spacing: (12px * Theme.ui-scale);
+
+    Text {
+        text: root.trash
+            ? "O que saiu do chat, dos perfis e das melhorias fica aqui até ser recuperado." + (Perms.owner ? " Só o dono apaga de vez." : "")
+            : "Tudo que está em uso no sistema, de todos os canais. Daqui os itens só vão para a Lixeira.";
+        color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+    }
+    SubTabs { tabs: ["Imagens", "Arquivos"]; current: Gallery.images ? 0 : 1; selected(i) => { Gallery.show(i == 0); } }
+
+    if Gallery.images && Gallery.items.length > 0 : Rectangle {
+        height: ceil(Gallery.items.length / root.cols) * root.cell-h;
+        for m[i] in Gallery.items : Rectangle {
+            x: mod(i, root.cols) * root.cell-w;
+            y: floor(i / root.cols) * root.cell-h;
+            width: root.cell-w; height: root.cell-h;
+            Rectangle {
+                x: 0px; y: 0px; width: parent.width - (10px * Theme.ui-scale); height: parent.height - (10px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale);
+                background: Theme.bg-secondary;
+                pic := Rectangle {
+                    x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: (140px * Theme.ui-scale);
+                    border-radius: (10px * Theme.ui-scale);
+                    background: Theme.bg-darkest;
+                    clip: true;
+                    if m.has-thumb : Image { width: 100%; height: 100%; source: m.thumb; image-fit: contain; }
+                    if !m.has-thumb : Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (32px * Theme.ui-scale); height: self.width; kind: 16; tint: Theme.text-muted; }
+                    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Gallery.open(m.key); } }
+                }
+                Text { x: (10px * Theme.ui-scale); y: (154px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.name; overflow: elide; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                Text { x: (10px * Theme.ui-scale); y: (174px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.line1; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                Text { x: (10px * Theme.ui-scale); y: (192px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.line2; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                Rectangle {
+                    x: (8px * Theme.ui-scale); y: (214px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+                    Actions { width: 100%; height: 100%; m: m; trash: root.trash; }
+                }
+            }
+        }
+    }
+
+    if !Gallery.images : VerticalLayout {
+        spacing: (8px * Theme.ui-scale);
+        for m in Gallery.items : Rectangle {
+            height: (64px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale);
+            background: Theme.bg-secondary;
+            Icon { x: (14px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (28px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
+            Text { x: (54px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (420px * Theme.ui-scale); text: m.name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+            Text { x: (54px * Theme.ui-scale); y: (36px * Theme.ui-scale); width: parent.width - (420px * Theme.ui-scale); text: m.line1 + " · " + m.line2; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            HorizontalLayout {
+                x: parent.width - self.preferred-width - (14px * Theme.ui-scale); y: (18px * Theme.ui-scale);
+                width: self.preferred-width; height: (28px * Theme.ui-scale);
+                spacing: (6px * Theme.ui-scale);
+                Act { text: "Salvar"; clicked => { Gallery.save(m.key); } }
+                Actions { m: m; trash: root.trash; }
+            }
+        }
+    }
+
+    if Gallery.items.length == 0 : Text {
+        height: (46px * Theme.ui-scale);
+        text: Admin.busy ? "Carregando…" : (root.trash ? "A Lixeira está vazia." : (Gallery.images ? "Nenhuma imagem ainda." : "Nenhum arquivo ainda."));
+        color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
+    }
+    if Gallery.more : Rectangle {
+        height: (60px * Theme.ui-scale);
+        Button { width: (180px * Theme.ui-scale); text: "Carregar mais"; kind: 1; enabled: !Admin.busy; clicked => { Gallery.load-more(); } }
+    }
+}

@@ -8,6 +8,10 @@ export component TextField inherits Rectangle {
     in property <bool> read-only: false;
     callback accepted();
     callback edited();
+    // Ctrl+V: quem devolver true tratou a colagem (ex.: imagem copiada)
+    callback intercept-paste() -> bool;
+    // espaço reservado à direita (botão dentro da caixa)
+    in property <length> right-space: 0px;
     public function focus-input() { ti.focus(); }
     height: (40px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale);
@@ -20,7 +24,7 @@ export component TextField inherits Rectangle {
     }
     if ti.text == "" : Text {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale);
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space;
         height: parent.height;
         text: root.placeholder;
         color: Theme.text-muted;
@@ -30,8 +34,12 @@ export component TextField inherits Rectangle {
     }
     ti := TextInput {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale);
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space;
         height: parent.height;
+        key-pressed(e) => {
+            if e.modifiers.control && (e.text == "v" || e.text == "V") && root.intercept-paste() { return accept; }
+            return reject;
+        }
         color: Theme.text-normal;
         font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         vertical-alignment: center;

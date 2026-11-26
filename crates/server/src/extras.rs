@@ -282,18 +282,27 @@ async fn edit_message(
     let gid = channel_guild(&st, cid, u.id).await?;
     require_view(&st, &u, cid).await?;
     let content = req.content.trim();
-    if content.is_empty() || content.chars().count() > 4000 {
+    if content.chars().count() > 4000 {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
     }
-    let r: Option<(Option<i64>, i64, String)> = sqlx::query_as("SELECT author_id, created_at, content FROM messages WHERE id = $1 AND channel_id = $2")
-        .bind(mid)
-        .bind(cid)
-        .fetch_optional(&st.db)
-        .await?;
-    let Some((author, created_at, old_text)) = r else { return Err(AppError::NotFound) };
+    let r: Option<(Option<i64>, i64, String, Option<bool>)> =
+        sqlx::query_as("SELECT author_id, created_at, content, attach_image FROM messages WHERE id = $1 AND channel_id = $2")
+            .bind(mid)
+            .bind(cid)
+            .fetch_optional(&st.db)
+            .await?;
+    let Some((author, created_at, old_text, attach_image)) = r else { return Err(AppError::NotFound) };
     if author != Some(u.id) {
         return Err(AppError::Forbidden);
     }
+    // com anexo, o texto pode ficar vazio
+    if content.is_empty() && attach_image.is_none() {
+        return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
+    }
+    let attachment = match attach_image {
+        Some(image) => crate::media::attachments_for(&st, &[(mid, image)]).await?.remove(&mid),
+        None => None,
+    };
     sqlx::query("UPDATE messages SET content = $2, edited_at = $3 WHERE id = $1")
         .bind(mid)
         .bind(content)
@@ -304,7 +313,7 @@ async fn edit_message(
     audit::record(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
 
 Depois: {content}")).await;
-    let msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true };
+    let msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment };
     publish_channel(&st, gid, cid, &Event::MessageUpdate(msg)).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -331,10 +340,20 @@ async fn delete_message(
     if !own {
         require(&st, &u, Perm::ManageMessages).await?;
     }
+    let attached: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM media WHERE message_id = $1 AND trashed_at IS NULL").bind(mid).fetch_optional(&st.db).await?;
+    // o gatilho do banco manda o anexo para a Lixeira
     sqlx::query("DELETE FROM messages WHERE id = $1").bind(mid).execute(&st.db).await?;
     let label = crate::api::channel_label(&st, cid).await;
     let whose = if own { String::new() } else { format!(" (de @{})", author_name.unwrap_or_default()) };
-    audit::record(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {old_text}")).await;
+    let anexo = attached.map(|(n,)| format!("anexo {n} (foi para a Lixeira)"));
+    // a 1ª linha é o resumo da tabela: sem texto, o que aparece é o anexo
+    let what = match anexo {
+        Some(a) if old_text.is_empty() => a,
+        Some(a) => format!("{old_text}\nCom {a}"),
+        None => old_text,
+    };
+    audit::record(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {what}")).await;
 
     publish_channel(&st, gid, cid, &Event::MessageDelete { guild_id: gid, channel_id: cid, message_id: mid }).await;
     Ok(StatusCode::NO_CONTENT)
