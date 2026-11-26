@@ -43,7 +43,11 @@ impl Ctx {
             } else {
                 format!("{} em #{channel}", m.author.display_name)
             };
-            win::notify(&title, &m.content);
+            let text = match &m.attachment {
+                Some(a) if m.content.is_empty() => if a.image { "Enviou uma imagem" } else { "Enviou um arquivo" },
+                _ => m.content.as_str(),
+            };
+            win::notify(&title, text);
         }
     }
 

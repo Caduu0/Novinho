@@ -11,6 +11,8 @@ import { Modal } from "../components/modal.slint";
 import { Avatar } from "../components/avatar.slint";
 import { ImprovePanel } from "improve.slint";
 import { Switch } from "../components/switch.slint";
+import { SubTabs } from "../components/sub-tabs.slint";
+import { MediaPanel } from "gallery.slint";
 import { IconBadge } from "../components/badge.slint";
 
 component StatCard inherits Rectangle {
@@ -132,7 +134,7 @@ export component AdminPanel inherits Rectangle {
     // tempo real: recarrega a aba aberta a cada poucos segundos (logs só enquanto não houver "carregar mais")
     Timer {
         interval: 3s;
-        running: Admin.tab >= 0 && Admin.tab != 6 && (Admin.tab != 4 || Admin.logs.length <= 50);
+        running: Admin.tab >= 0 && Admin.tab < 6 && (Admin.tab != 4 || Admin.logs.length <= 50);
         triggered => { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
     }
     Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -482,6 +484,16 @@ export component AdminPanel inherits Rectangle {
 
             // ----- logs -----
             if Admin.tab == 4 : VerticalLayout {
+                // subabas: separam o que é de administração do uso do dia a dia
+                Rectangle {
+                    height: (46px * Theme.ui-scale);
+                    SubTabs {
+                        y: 0px; width: parent.width;
+                        tabs: ["Todos", "Administrativos", "Atividade"];
+                        current: Admin.log-category;
+                        selected(i) => { Admin.log-category = i; Admin.set-log-category(i); }
+                    }
+                }
                 HorizontalLayout {
                     height: (52px * Theme.ui-scale);
                     spacing: (10px * Theme.ui-scale);
@@ -524,6 +536,10 @@ export component AdminPanel inherits Rectangle {
                     Button { width: (180px * Theme.ui-scale); text: "Carregar mais"; kind: 1; enabled: !Admin.busy; clicked => { Admin.more-logs-clicked(); } }
                 }
             }
+
+            // ----- galeria e lixeira -----
+            if Admin.tab == 7 : MediaPanel { body-w: root.body-w; trash: false; }
+            if Admin.tab == 8 : MediaPanel { body-w: root.body-w; trash: true; }
 
             // ----- canais e servidor -----
             if Admin.tab == 5 : VerticalLayout {

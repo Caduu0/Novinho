@@ -164,6 +164,9 @@ export global Admin {
     in property <bool> more-logs: false;
     in-out property <string> log-action;
     in-out property <string> log-actor;
+    // subaba dos logs: 0 todos, 1 administrativos, 2 atividade
+    in-out property <int> log-category: 0;
+    callback set-log-category(int);
 
     // confirmacao de acao: 0 nenhuma, 1 excluir usuario, 2 excluir canal, 3 excluir cargo, 4 desativar usuario
     in-out property <int> confirm: 0;
@@ -435,6 +438,49 @@ export global MicTest {
 
 // Menção com @: sugestões enquanto digito.
 export struct MentionOpt { username: string, name: string, initials: string, tint: color, photo: image, has-photo: bool }
+
+// Anexos do chat: o escolhido (prévia), o arraste e a imagem ampliada.
+export global Files {
+    // há um anexo pronto para enviar; busy = preparando (lendo/comprimindo)
+    in-out property <bool> pending: false;
+    in-out property <bool> busy: false;
+    in-out property <bool> sending: false;
+    in property <string> pending-name;
+    in property <string> pending-size;
+    in property <image> pending-thumb;
+    in property <bool> pending-has-thumb: false;
+    // muda para devolver o foco à caixa de mensagem
+    in-out property <int> focus-tick: 0;
+    in-out property <bool> dropping: false;
+    callback pick();
+    // Ctrl+V: devolve true se pegou um arquivo ou imagem (senão a colagem de texto segue)
+    callback paste() -> bool;
+    callback cancel();
+    // clique num anexo do chat (id)
+    callback open(string);
+    in-out property <bool> view-open: false;
+    in property <bool> view-loading: false;
+    in property <string> view-name;
+    in property <image> view-image;
+    callback view-save();
+}
+
+export struct MediaRow { key: string, name: string, line1: string, line2: string, thumb: image, has-thumb: bool }
+
+// Abas Galeria e Lixeira do painel.
+export global Gallery {
+    in property <[MediaRow]> items;
+    // subaba: imagens (senão, arquivos)
+    in property <bool> images: true;
+    in property <bool> more: false;
+    callback show(bool);
+    callback load-more();
+    callback open(string);
+    callback save(string);
+    callback to-trash(string);
+    callback restore(string);
+    callback ask-purge(string);
+}
 
 export global Compose {
     in-out property <[MentionOpt]> suggestions;

@@ -7,6 +7,7 @@ mod gateway;
 mod improvements;
 mod limits;
 mod mail;
+mod media;
 
 mod notify;
 mod presence;

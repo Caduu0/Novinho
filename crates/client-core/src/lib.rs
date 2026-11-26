@@ -18,6 +18,9 @@ pub mod secret;
 pub mod update;
 pub mod view;
 
+/// Prazo para enviar ou baixar arquivos.
+const FILE_TIMEOUT: Duration = Duration::from_secs(300);
+
 #[derive(Debug, Clone)]
 pub struct Api {
     pub base: String,
@@ -119,6 +122,48 @@ impl Api {
     }
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
         self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
+    }
+    /// Envia uma mensagem com anexo. O prazo é maior: são até 25 MB.
+    pub fn send_attachment(&self, channel: Id, name: &str, content: &str, data: &[u8]) -> Result<Message, String> {
+        let meta = serde_json::to_vec(&AttachMeta { name: name.into(), content: content.into() }).map_err(|e| e.to_string())?;
+        self.req("POST", &format!("/channels/{channel}/attachments"))
+            .timeout(FILE_TIMEOUT)
+            .set("Content-Type", "application/octet-stream")
+            .send_bytes(&pack_upload(&meta, data))
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
+    fn file(&self, path: &str) -> Result<Vec<u8>, String> {
+        use std::io::Read;
+        let r = self.req("GET", path).timeout(FILE_TIMEOUT).call().map_err(err_text)?;
+        let mut buf = Vec::new();
+        r.into_reader().take(ATTACH_MAX_UNLIMITED as u64 + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+        Ok(buf)
+    }
+    /// Bytes de um anexo do chat.
+    pub fn attachment(&self, id: Id) -> Result<Vec<u8>, String> {
+        self.file(&format!("/attachments/{id}"))
+    }
+    /// Uma página (24 itens) da Galeria ou da Lixeira.
+    pub fn media_list(&self, trash: bool, images: bool, page: i32) -> Result<Vec<MediaItem>, String> {
+        self.get(&format!("/admin/media?trash={trash}&images={images}&page={page}"))
+    }
+    pub fn media_bytes(&self, source: &str, id: Id) -> Result<Vec<u8>, String> {
+        self.file(&format!("/admin/media/{source}/{id}"))
+    }
+    pub fn media_trash(&self, source: &str, id: Id) -> Result<(), String> {
+        self.req("POST", &format!("/admin/media/{source}/{id}/trash")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn media_restore(&self, id: Id) -> Result<(), String> {
+        self.req("POST", &format!("/admin/trash/{id}/restore")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Apaga de vez (só o dono).
+    pub fn media_purge(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/trash/{id}")).call().map_err(err_text)?;
+        Ok(())
     }
     /// Edita uma mensagem (só a própria).
     pub fn edit_message(&self, channel: Id, message: Id, content: &str) -> Result<(), String> {
@@ -250,8 +295,12 @@ impl Api {
         Ok(())
     }
     /// Registro de auditoria, mais novo primeiro. `before` = id da última entrada já carregada.
-    pub fn logs(&self, action: Option<&str>, actor: Option<&str>, before: Option<Id>) -> Result<Vec<AuditEntry>, String> {
+    /// `category`: "admin", "activity" ou `None` (todos).
+    pub fn logs(&self, action: Option<&str>, actor: Option<&str>, before: Option<Id>, category: Option<&str>) -> Result<Vec<AuditEntry>, String> {
         let mut req = self.req("GET", "/admin/logs").query("limit", "50");
+        if let Some(c) = category {
+            req = req.query("category", c);
+        }
         if let Some(a) = action.filter(|a| !a.is_empty()) {
             req = req.query("action", a);
         }
