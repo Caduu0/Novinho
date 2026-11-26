@@ -28,6 +28,7 @@ use novinho_proto::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
+mod admin_ui;
 mod desktop;
 mod extras;
 mod improve;
@@ -37,6 +38,8 @@ mod overlay;
 mod win;
 
 slint::include_modules!();
+
+use admin_ui::*;
 
 /// Mute imposto por um moderador (mic, fone): enquanto durar, a pessoa não consegue desmutar.
 static FORCED_MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -102,7 +105,23 @@ struct Ctx {
     prefs: Arc<Mutex<Prefs>>,
 }
 
+/// Resposta nova do servidor ou, se a busca falhou, o que já sabíamos. Numa falha de rede a lista
+/// da call não pode esvaziar: isso voltaria a soltar o som de quem um moderador mutou.
+fn fresh_or_keep<T>(fresh: Result<Vec<T>, String>, old: Vec<T>) -> Vec<T> {
+    fresh.unwrap_or(old)
+}
+
+#[cfg(test)]
+mod keep_tests {
+    #[test]
+    fn network_failure_keeps_what_we_knew() {
+        assert_eq!(super::fresh_or_keep(Err("sem conexão".into()), vec![1, 2]), vec![1, 2]);
+        assert_eq!(super::fresh_or_keep::<i32>(Ok(vec![]), vec![1]), Vec::<i32>::new());
+    }
+}
+
 fn rgb(c: u32) -> slint::Color {
+
     slint::Color::from_rgb_u8((c >> 16) as u8, (c >> 8) as u8, c as u8)
 }
 
@@ -282,6 +301,9 @@ impl Ctx {
                             // trocou de canal já mutado por moderador: o motor continua sabendo
                             me2.voice_send(VoiceCmd::SetForced { mic: FORCED_MIC.load(Ordering::SeqCst), deaf: FORCED_DEAF.load(Ordering::SeqCst) });
                             me2.sync_silenced();
+                            // pergunta na hora ao servidor: um mudo de moderador continua valendo ao voltar
+                            let again = me2.clone();
+                            thread::spawn(move || again.sync_voice());
 
                             for (peer, pct) in me2.prefs.lock().unwrap().volumes.clone() {
                                 me2.voice_send(VoiceCmd::SetVolume { peer, pct });
@@ -518,7 +540,6 @@ impl Ctx {
             self.notify_if_away("Novinho", text);
         }
     }
-
 
     fn tell_server_left_voice(&self) {
         if let Some(api) = self.api() {
@@ -850,10 +871,12 @@ impl Ctx {
                 let first_text = ch.iter().find(|c| c.kind == ChannelKind::Text).map(|c| c.id);
                 let cats = api.categories(guild).unwrap_or_default();
                 let members = api.members(guild).unwrap_or_default();
-                let vs = api.voice_states(guild).unwrap_or_default();
+                let vs = api.voice_states(guild);
                 {
                     let mut s = self.st.lock().unwrap();
+                    let vs = fresh_or_keep(vs, if s.cur_guild == guild { std::mem::take(&mut s.voice_states) } else { Vec::new() });
                     s.cur_guild = guild;
+
                     s.channels = ch;
                     s.categories = cats;
                     s.members = members;
@@ -880,13 +903,15 @@ impl Ctx {
     fn reload_layout(&self, guild: Id) {
         let Some(api) = self.api() else { return };
         let (Ok(ch), Ok(cats)) = (api.channels(guild), api.categories(guild)) else { return };
-        let vs = api.voice_states(guild).unwrap_or_default();
+        let vs = api.voice_states(guild);
         {
             let mut s = self.st.lock().unwrap();
             s.channels = ch;
             s.categories = cats;
-            s.voice_states = vs;
+            let old = std::mem::take(&mut s.voice_states);
+            s.voice_states = fresh_or_keep(vs, old);
         }
+
         self.push_channels();
         self.push_sidebar();
         self.sync_forced();
@@ -903,7 +928,6 @@ impl Ctx {
             });
         }
     }
-
 
     /// Recarrega o servidor (único) e seus canais/membros.
     fn reload_all(&self) {
@@ -993,7 +1017,21 @@ impl Ctx {
     }
 
     fn close_modal(&self) {
-        let _ = self.ui.upgrade_in_event_loop(|w| w.set_modal(0));
+        let _ = self.ui.upgrade_in_event_loop(|w| {
+            w.set_srv_busy(false);
+            w.set_modal(0);
+        });
+    }
+
+    /// Começa um salvamento das janelas do servidor; `false` se já há um em andamento (clique duplo
+    /// ou Enter repetido). Só na thread da interface.
+    fn begin_save(&self) -> bool {
+        let Some(w) = self.ui.upgrade() else { return false };
+        if w.get_srv_busy() {
+            return false;
+        }
+        w.set_srv_busy(true);
+        true
     }
 
     /// Aviso de ação administrativa: no painel (Admin.msg) e na linha de status da janela.
@@ -1290,7 +1328,6 @@ impl Ctx {
                     self.sync_silenced();
                     // banner de quem entrou na call (fundo do quadrado)
                     self.want_avatars();
-
                 }
             }
             Event::GuildUpdate(g) => {
@@ -1584,13 +1621,18 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_rename_guild(move |name| {
             let name = name.trim().to_string();
             let guild = c.st.lock().unwrap().cur_guild;
-            if name.is_empty() || guild == 0 {
+            if name.is_empty() {
+                c.server_msg(false, "Escreva o nome do servidor.");
+                return;
+            }
+            if guild == 0 || !c.begin_save() {
                 return;
             }
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.rename_guild(guild, &name) {
+
                     Ok(g) => {
                         c.on_event(Event::GuildUpdate(g));
                         c.server_msg(true, "Nome atualizado.");
@@ -1603,13 +1645,18 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_create_category(move |name| {
             let name = name.trim().to_string();
             let guild = c.st.lock().unwrap().cur_guild;
-            if name.is_empty() || guild == 0 {
+            if name.is_empty() {
+                c.server_msg(false, "Escreva o nome da categoria.");
+                return;
+            }
+            if guild == 0 || !c.begin_save() {
                 return;
             }
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.create_category(guild, &name) {
+
                     Ok(cat) => {
                         c.on_event(Event::CategoryCreate(cat));
                         c.close_modal();
@@ -1624,12 +1671,21 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_create_channel(move |name, voice, category| {
             let name = name.trim().to_string();
             let guild = c.st.lock().unwrap().cur_guild;
-            if name.is_empty() || guild == 0 {
+            if name.is_empty() {
+                c.server_msg(false, "Escreva o nome do canal.");
+                return;
+            }
+            if guild == 0 {
                 return;
             }
             let category = category.parse::<Id>().ok();
+
             let kind = if voice { ChannelKind::Voice } else { ChannelKind::Text };
+            if !c.begin_save() {
+                return;
+            }
             let c = c.clone();
+
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.create_channel(guild, &name, kind, category) {
@@ -1649,12 +1705,17 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_rename_channel(move |id, name| {
             let (Ok(id), name) = (id.parse::<Id>(), name.trim().to_string()) else { return };
             if name.is_empty() {
+                c.server_msg(false, "Escreva o nome do canal.");
+                return;
+            }
+            if !c.begin_save() {
                 return;
             }
             let c = c.clone();
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.rename_channel(id, &name) {
+
                     Ok(ch) => {
                         c.on_event(Event::ChannelUpdate(ch));
                         c.close_modal();
@@ -1671,7 +1732,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 c.server_msg(false, "Dê um nome à categoria.");
                 return;
             }
+            if !c.begin_save() {
+                return;
+            }
             let c = c.clone();
+
             thread::spawn(move || {
                 let Some(api) = c.api() else { return };
                 match api.rename_category(id, &name) {
@@ -2072,14 +2137,20 @@ impl Ctx {
             w.set_logged_in(false);
             w.global::<Share>().invoke_set_fullscreen(false);
             w.global::<Settings>().set_has_wallpaper(false);
-            w.global::<Settings>().set_em(0);
+            w.global::<Settings>().set_account_window(0);
             w.global::<Theme>().set_wallpaper_on(false);
             w.global::<Admin>().set_log_open(false);
             w.set_status("".into());
 
             w.set_modal(0);
+            // nada fica "ocupado" para o próximo login, mesmo se algo ainda estava salvando
+            w.set_srv_busy(false);
+            w.global::<Admin>().set_busy(false);
+            w.global::<Improve>().set_busy(false);
             let s = w.global::<Settings>();
+            s.set_busy(false);
             s.set_open(false);
+
             s.set_msg("".into());
             s.set_page(0);
             apply_look(&w, &Look::default());
@@ -2091,7 +2162,9 @@ impl Ctx {
         let msg = msg.into();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             push_toast(&w, ok, msg.clone());
+            w.set_srv_busy(false);
             w.set_srv_msg_ok(ok);
+
             w.set_srv_msg(if ok { "".into() } else { msg.into() });
             // salvou: a janela fecha junto com o aviso de sucesso; se deu erro, continua aberta
             if ok {
@@ -2099,7 +2172,6 @@ impl Ctx {
             }
         });
     }
-
 
     /// Resultado de uma ação da página de configurações: mostra na linha de status.
     fn settings_result(&self, ok: bool, msg: impl Into<String>) {
@@ -2110,22 +2182,24 @@ impl Ctx {
             s.set_msg_ok(ok);
             s.set_msg(if ok { "".into() } else { msg.clone().into() });
             if ok {
-                s.set_em(0);
+                s.set_account_window(0);
             }
             push_toast(&w, ok, msg);
         });
     }
 
-
     /// Roda `f` numa thread com a Api, marcando a página como ocupada.
     fn settings_task(&self, f: impl FnOnce(&Ctx, Api) + Send + 'static) {
         let Some(api) = self.api() else { return };
+        // chamado pela interface: Enter repetido ou clique duplo não reenvia
+        let Some(w) = self.ui.upgrade() else { return };
+        let s = w.global::<Settings>();
+        if s.get_busy() {
+            return;
+        }
+        s.set_busy(true);
+        s.set_msg("".into());
         let c = self.clone();
-        let _ = self.ui.upgrade_in_event_loop(|w| {
-            let s = w.global::<Settings>();
-            s.set_busy(true);
-            s.set_msg("".into());
-        });
         thread::spawn(move || f(&c, api));
     }
 }
@@ -2209,259 +2283,6 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                 Err(e) => c.settings_result(false, e),
             });
         });
-    }
-}
-
-fn dmhm(ms: i64) -> String {
-    use chrono::TimeZone;
-    chrono::Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .map(|t| t.format("%d/%m %H:%M").to_string())
-        .unwrap_or_default()
-}
-
-/// Data e hora completas (janela "Ver mais" dos logs).
-fn full_date(ms: i64) -> String {
-    use chrono::TimeZone;
-    chrono::Local
-        .timestamp_millis_opt(ms)
-        .single()
-        .map(|t| t.format("%d/%m/%Y às %H:%M:%S").to_string())
-        .unwrap_or_default()
-}
-
-/// "em 3 dias", "em 5 h", "agora" a partir de ms restantes.
-
-fn expires_in(ms: i64) -> String {
-    let h = ms / 3_600_000;
-    if h >= 48 {
-        format!("em {} dias", h / 24)
-    } else if h >= 1 {
-        format!("em {h} h")
-    } else {
-        "em < 1 h".into()
-    }
-}
-
-fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
-    roles
-        .iter()
-        .filter(|r| q.is_empty() || r.name.to_lowercase().contains(q))
-        .map(|r| RoleRow {
-            base: r.base.clone().into(),
-            id: r.id.to_string().into(),
-            name: r.name.clone().into(),
-            color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
-            members: r.members.to_string().into(),
-            perms: format!("{} permissões", r.perms.len()).into(),
-        })
-        .collect()
-}
-
-impl Ctx {
-    fn admin_msg(&self, ok: bool, msg: impl Into<String>) {
-        let msg = msg.into();
-        let _ = self.ui.upgrade_in_event_loop(move |w| {
-            let a = w.global::<Admin>();
-            push_toast(&w, ok, msg.clone());
-            a.set_msg_ok(ok);
-            a.set_msg(if ok { "".into() } else { msg.into() });
-        });
-    }
-
-    /// Roda `f` numa thread, marcando o painel como ocupado até acabar.
-    fn admin_task(&self, f: impl FnOnce(&Ctx, Api) + Send + 'static) {
-        let Some(api) = self.api() else { return };
-        let c = self.clone();
-        let _ = self.ui.upgrade_in_event_loop(|w| {
-            let a = w.global::<Admin>();
-            a.set_busy(true);
-            a.set_msg("".into());
-        });
-        thread::spawn(move || {
-            f(&c, api);
-            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_busy(false));
-        });
-    }
-
-    /// O cargo atual libera a aba `tab` do painel?
-    fn tab_allowed(&self, tab: i32) -> bool {
-        let perms = &self.st.lock().unwrap().perms;
-        perms.contains("admin_panel") && Perm::tab(tab.max(0) as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false)
-    }
-
-    /// Carrega os dados de uma aba (chamar dentro de `admin_task`).
-    fn admin_load(&self, api: &Api, tab: i32) {
-        let r: Result<(), String> = (|| {
-            match tab {
-                0 => {
-                    let o = api.overview()?;
-                    let n_inv = o.invites;
-                    let _ = self.ui.upgrade_in_event_loop(move |w| {
-                        let a = w.global::<Admin>();
-                        a.set_n_users(o.users.to_string().into());
-                        a.set_n_channels(o.channels.to_string().into());
-                        a.set_n_messages(o.messages.to_string().into());
-                        a.set_n_online(o.online.to_string().into());
-                        a.set_n_invites(n_inv.to_string().into());
-                    });
-                }
-                1 => {
-                    let users = api.list_users()?;
-                    let (me, my_id) = {
-                        let s = self.st.lock().unwrap();
-                        (
-                            s.user.as_ref().map(|u| u.role).unwrap_or_default(),
-                            s.user.as_ref().map(|u| u.id),
-                        )
-                    };
-                    let my_perms = self.st.lock().unwrap().perms.clone();
-                    let _ = self.ui.upgrade_in_event_loop(move |w| {
-                    let has = |k: &str| my_perms.contains(k);
-                    let rows: Vec<AdminMember> = users
-                        .into_iter()
-                        .map(|au| {
-                            let email = au.email.unwrap_or_default();
-                            let disabled = au.disabled;
-                            let u = au.user;
-                            let other = Some(u.id) != my_id && u.role != Role::Owner;
-                            let manageable = me == Role::Owner || u.role == Role::Member;
-                            AdminMember {
-                                username: u.username.clone().into(),
-                                initials: initials(&u.display_name).into(),
-                                tint: rgb(avatar_color(u.id)),
-                                name_color: role_color(u.role),
-                                photo: extras::photo_of(u.id).0,
-                                has_photo: extras::photo_of(u.id).1,
-                                name: u.display_name.into(),
-                                role: role_label(u.role).into(),
-                                role_key: u.role.as_str().into(),
-                                // Só o dono muda cargos (inclusive de outros donos).
-                                can_edit_role: me == Role::Owner,
-                                can_remove: other && has("delete_users") && manageable,
-                                email: email.into(),
-                                can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
-                                can_disable: other && has("disable_users") && manageable,
-                                disabled,
-                            }
-                        })
-                        .collect();
-                    w.global::<Admin>().set_members(model(rows));
-                    });
-                }
-                2 => {
-                    let smtp = api.auth_config().map(|c| c.smtp).unwrap_or(false);
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    let rows: Vec<AdminInviteRow> = api
-                        .admin_invites()?
-                        .into_iter()
-                        .map(|i| AdminInviteRow {
-                            code: i.code.into(),
-                            email: i.email.unwrap_or_default().into(),
-                            uses: format!("{}/{}", (i.max_uses.max(i.uses_left) - i.uses_left), i.max_uses.max(i.uses_left)).into(),
-                            expires: i.expires_at.map(|t| expires_in(t - now)).unwrap_or_default().into(),
-                        })
-                        .collect();
-                    let _ = self.ui.upgrade_in_event_loop(move |w| {
-                        let a = w.global::<Admin>();
-                        a.set_smtp(smtp);
-                        a.set_invites(model(rows));
-                    });
-                }
-                3 => {
-                    let roles = api.list_roles()?;
-                    self.st.lock().unwrap().roles = roles.clone();
-                    let _ = self.ui.upgrade_in_event_loop(move |w| {
-                        let a = w.global::<Admin>();
-                        let q = a.get_role_search().to_lowercase();
-                        a.set_roles(model(role_rows(&roles, &q)));
-                    });
-                }
-                5 => {
-                    let (cats, chans) = {
-                        let s = self.st.lock().unwrap();
-                        (s.categories.clone(), s.channels.clone())
-                    };
-                    let known: HashSet<Id> = cats.iter().map(|c| c.id).collect();
-                    let mut rows: Vec<ChanRow> = Vec::new();
-                    let mk = |c: &Channel| ChanRow {
-                        id: c.id.to_string().into(),
-                        name: c.name.clone().into(),
-                        voice: c.kind == ChannelKind::Voice,
-                        category: false,
-                        cat_name: SharedString::new(),
-                    };
-                    for c in chans.iter().filter(|c| c.category_id.filter(|i| known.contains(i)).is_none()) {
-                        rows.push(mk(c));
-                    }
-                    for cat in &cats {
-                        rows.push(ChanRow {
-                            id: cat.id.to_string().into(),
-                            name: cat.name.to_uppercase().into(),
-                            voice: false,
-                            category: true,
-                            cat_name: cat.name.clone().into(),
-
-                        });
-                        for c in chans.iter().filter(|c| c.category_id == Some(cat.id)) {
-                            rows.push(mk(c));
-                        }
-                    }
-                    let _ = self.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_chans(model(rows)));
-                }
-6 => crate::improve::load_blocking(self, api),
-                _ => return self.admin_load_logs(api, "", "", false),
-            }
-            Ok(())
-        })();
-        if let Err(e) = r {
-            self.admin_msg(false, e);
-        }
-    }
-
-    fn admin_load_logs(&self, api: &Api, action: &str, actor: &str, more: bool) -> Result<(), String> {
-        let before = if more { self.st.lock().unwrap().admin_logs.last().map(|l| l.id) } else { None };
-        let page = api.logs(
-            Some(action).filter(|s| !s.trim().is_empty()),
-            Some(actor).filter(|s| !s.trim().is_empty()),
-            before,
-        )?;
-        let has_more = page.len() >= 50;
-        let rows: Vec<LogRow> = {
-            let mut s = self.st.lock().unwrap();
-            if more {
-                s.admin_logs.extend(page);
-            } else {
-                s.admin_logs = page;
-            }
-            s.admin_logs
-                .iter()
-                .map(|l| {
-                    // só o visual: a ação crua (filtro e banco) continua igual
-                    let (phrase, detail) = describe_log(&l.action, &l.target, &l.detail);
-                    LogRow {
-                        date: full_date(l.ts).into(),
-                        full: full_detail(&l.action, &l.detail).into(),
-                        time: dmhm(l.ts).into(),
-
-                        actor: l.actor_name.clone().into(),
-                        action: phrase.into(),
-                        target: SharedString::new(),
-                        detail: detail.into(),
-                    }
-                })
-                .collect()
-        };
-        let _ = self.ui.upgrade_in_event_loop(move |w| {
-            let a = w.global::<Admin>();
-            a.set_logs(model(rows));
-            a.set_more_logs(has_more);
-        });
-        Ok(())
     }
 }
 
@@ -2688,567 +2509,6 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
     }
 }
 
-const ADMIN_TAB_NAMES: [&str; 7] = ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias"];
-
-/// Abas do painel na ordem da pessoa, só as que o cargo libera (a lista sai vazia sem o painel).
-fn build_tabs(order: &[i32], hidden: &[i32], perms: &std::collections::HashSet<String>) -> Vec<TabPref> {
-    let n = ADMIN_TAB_NAMES.len() as i32;
-    let allowed = |i: i32| perms.contains("admin_panel") && Perm::tab(i as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false);
-    let mut ids: Vec<i32> = Vec::new();
-    for i in order.iter().copied().chain(0..n) {
-        if (0..n).contains(&i) && !ids.contains(&i) && allowed(i) {
-            ids.push(i);
-        }
-    }
-    let all_hidden = ids.iter().all(|i| hidden.contains(i));
-    ids.into_iter()
-        .map(|id| TabPref { id, name: ADMIN_TAB_NAMES[id as usize].into(), shown: all_hidden || !hidden.contains(&id) })
-        .collect()
-}
-
-/// Aplica a lista, guarda nas preferências e garante que a aba aberta continue visível.
-fn commit_tabs(c: &Ctx, w: &MainWindow, list: Vec<TabPref>) {
-    let a = w.global::<Admin>();
-    {
-        let mut p = c.prefs.lock().unwrap();
-        p.admin_tab_order = list.iter().map(|t| t.id).collect();
-        p.admin_tab_hidden = list.iter().filter(|t| !t.shown).map(|t| t.id).collect();
-        save_prefs(&p);
-    }
-    set_tabs(&a, list);
-}
-
-/// Mostra a lista de abas; se a aberta sumiu (ou o cargo mudou), vai para a primeira liberada.
-fn set_tabs(a: &Admin<'_>, list: Vec<TabPref>) {
-    let cur = a.get_tab();
-    let first = list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(-1);
-    let cur_ok = list.iter().any(|t| t.id == cur && t.shown);
-    a.set_tab_prefs(model(list));
-    if !cur_ok {
-        a.set_tab(first);
-        if first >= 0 {
-            a.invoke_load(first);
-        }
-    }
-}
-
-fn wire_admin(window: &MainWindow, ctx: &Ctx) {
-    let a = window.global::<Admin>();
-    // abas do painel: ordem e visibilidade escolhidas pela pessoa (guardadas nas preferências)
-    {
-        let (order, hidden) = {
-            let p = ctx.prefs.lock().unwrap();
-            (p.admin_tab_order.clone(), p.admin_tab_hidden.clone())
-        };
-        let list = build_tabs(&order, &hidden, &ctx.st.lock().unwrap().perms);
-        a.set_tab(list.iter().find(|t| t.shown).map(|t| t.id).unwrap_or(-1));
-        a.set_tab_prefs(model(list));
-        let c = ctx.clone();
-        let w = window.as_weak();
-        a.on_tab_move(move |i, d| {
-            let Some(w) = w.upgrade() else { return };
-            let mut list: Vec<TabPref> = w.global::<Admin>().get_tab_prefs().iter().collect();
-            let j = i + d;
-            if i < 0 || j < 0 || i as usize >= list.len() || j as usize >= list.len() {
-                return;
-            }
-            let t = list.remove(i as usize);
-            list.insert(j as usize, t);
-            commit_tabs(&c, &w, list);
-        });
-        let c = ctx.clone();
-        let w = window.as_weak();
-        a.on_tab_toggle(move |i| {
-            let Some(w) = w.upgrade() else { return };
-            let mut list: Vec<TabPref> = w.global::<Admin>().get_tab_prefs().iter().collect();
-            if list.get_mut(i as usize).is_none() {
-                return;
-            }
-            // sempre sobra pelo menos uma aba
-            let others = list.iter().enumerate().filter(|(k, t)| *k != i as usize && t.shown).count();
-            let t = &mut list[i as usize];
-            if t.shown && others == 0 {
-                return;
-            }
-            t.shown = !t.shown;
-            commit_tabs(&c, &w, list);
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_refresh(move |tab, action, actor| {
-            let Some(api) = c.api() else { return };
-            let c = c.clone();
-            if !c.tab_allowed(tab) {
-                return;
-            }
-            let (action, actor) = (action.to_string(), actor.to_string());
-            thread::spawn(move || {
-                // erros de rede passam em silêncio: a próxima rodada tenta de novo
-                if tab == 4 {
-                    let _ = c.admin_load_logs(&api, &action, &actor, false);
-                } else {
-                    c.admin_load(&api, tab);
-                }
-            });
-        });
-        let c = ctx.clone();
-        a.on_load(move |tab| c.admin_task(move |c, api| {
-            c.refresh_perms();
-            // aba que o cargo não libera: o refresh_perms já levou para a primeira liberada
-            if c.tab_allowed(tab) {
-                c.admin_load(&api, tab)
-            }
-        }));
-    }
-    {
-        let c = ctx.clone();
-        a.on_set_role(move |username, role| {
-            let username = username.to_string();
-            let role = Role::parse(&role);
-            c.admin_task(move |c, api| match api.set_role(&username, role) {
-                Ok(u) => {
-                    // Se mudei o meu próprio cargo, a tela precisa refletir (ex.: perdi o acesso).
-                    let mine = {
-                        let mut s = c.st.lock().unwrap();
-                        match s.user.as_mut() {
-                            Some(me) if me.id == u.id => {
-                                me.role = u.role;
-                                true
-                            }
-                            _ => false,
-                        }
-                    };
-                    if mine {
-                        c.push_sidebar();
-                        c.refresh_perms();
-                        if !c.st.lock().unwrap().perms.contains("admin_panel") {
-                            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_page(0));
-                            return;
-                        }
-                    }
-                    c.admin_load(&api, 1);
-                    c.admin_msg(true, "Cargo atualizado.");
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário.
-        let c = ctx.clone();
-        a.on_confirm_run(move |kind, arg| {
-            let arg = arg.to_string();
-            c.admin_task(move |c, api| match kind {
-                1 => match api.delete_user(&arg) {
-                    Ok(()) => {
-                        c.admin_load(&api, 1);
-                        c.reload_members();
-                        c.notify(true, "Conta removida.");
-                    }
-                    Err(e) => c.notify(false, e),
-                },
-                2 => {
-                    let Ok(cid) = arg.parse::<Id>() else { return };
-                    match api.delete_channel(cid) {
-                        Ok(()) => {
-                            let guild = c.st.lock().unwrap().cur_guild;
-                            c.on_event(Event::ChannelDelete { guild_id: guild, channel_id: cid });
-                            c.notify(true, "Canal excluído.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                3 => {
-                    let Ok(rid) = arg.parse::<Id>() else { return };
-                    match api.delete_role(rid) {
-                        Ok(()) => {
-                            c.load_base_roles(&api);
-                            c.reload_members();
-                            c.admin_load(&api, 3);
-                            c.notify(true, "Cargo excluído.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                6 => crate::improve::close_batch(c, &api),
-                7 => {
-                    if let Ok(id) = arg.parse::<Id>() {
-                        crate::improve::delete(c, &api, id);
-                    }
-                }
-                5 => {
-                    let Ok(cid) = arg.parse::<Id>() else { return };
-                    match api.delete_category(cid) {
-                        Ok(()) => {
-                            let guild = c.st.lock().unwrap().cur_guild;
-                            c.reload_layout(guild);
-                            c.notify(true, "Categoria excluída.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                4 => match api.set_disabled(&arg, true) {
-                    Ok(_) => {
-                        c.admin_load(&api, 1);
-                        c.notify(true, "Usuário desativado.");
-                    }
-                    Err(e) => c.notify(false, e),
-                },
-                _ => {}
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_set_disabled(move |username, disabled| {
-            let username = username.to_string();
-            c.admin_task(move |c, api| match api.set_disabled(&username, disabled) {
-                Ok(_) => {
-                    c.admin_load(&api, 1);
-                    c.notify(true, if disabled { "Usuário desativado." } else { "Usuário reativado." });
-                }
-                Err(e) => c.notify(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_toggle_role(move |username, role_id, add| {
-            let (username, Ok(rid)) = (username.to_string(), role_id.parse::<Id>()) else { return };
-            c.admin_task(move |c, api| match api.assign_role(&username, rid, add) {
-                Ok(u) => {
-                    let mine = c.st.lock().unwrap().user.as_ref().map(|m| m.id) == Some(u.user.id);
-                    if mine {
-                        c.refresh_perms();
-                    }
-                    c.admin_load(&api, 1);
-                    c.notify(true, if add { "Cargo adicionado." } else { "Cargo removido." });
-                }
-                Err(e) => c.notify(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_search_roles(move |q| {
-            let q = q.to_lowercase();
-            let rows = role_rows(&c.st.lock().unwrap().roles, &q);
-            if let Some(w) = c.ui.upgrade() {
-                w.global::<Admin>().set_roles(model(rows));
-            }
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_open_role_editor(move |id| {
-            let role = c.st.lock().unwrap().roles.iter().find(|r| r.id.to_string() == id.as_str()).cloned();
-            let Some(w) = c.ui.upgrade() else { return };
-            let rows: Vec<PermRow> = Perm::ALL
-                .iter()
-                .map(|p| PermRow {
-                    key: p.as_str().into(),
-                    label: p.label().into(),
-                    // cargo novo: só a Visão geral já vem marcada
-                    on: role.as_ref().map(|r| r.perms.iter().any(|x| x == p.as_str())).unwrap_or(*p == Perm::AdminTabOverview),
-                    sub: p.is_tab(),
-                })
-                .collect();
-            let a = w.global::<Admin>();
-            a.set_role_locked(role.as_ref().map(|r| r.base == "owner").unwrap_or(false));
-            a.set_perm_rows(model(rows));
-            a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
-            a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
-            a.set_role_edit(id);
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_save_role(move |id, name, color| {
-            let (id, name, color) = (id.to_string(), name.trim().to_string(), color.trim().to_string());
-            if name.is_empty() {
-                c.admin_msg(false, "Dê um nome ao cargo.");
-                return;
-            }
-            let perms: Vec<String> = match c.ui.upgrade() {
-                Some(w) => {
-                    use slint::Model;
-                    {
-                        let rows: Vec<PermRow> = w.global::<Admin>().get_perm_rows().iter().collect();
-                        let panel = rows.iter().any(|r| r.on && r.key == "admin_panel");
-                        // abas só valem com o painel ligado
-                        rows.iter().filter(|r| r.on && (!r.sub || panel)).map(|r| r.key.to_string()).collect()
-                    }
-                }
-                None => return,
-            };
-            c.admin_task(move |c, api| {
-                let r = if id == "new" {
-                    api.create_role(&name, &color, perms)
-                } else {
-                    match id.parse::<Id>() {
-                        Ok(rid) => api.update_role(rid, &name, &color, perms),
-                        Err(_) => return,
-                    }
-                };
-                match r {
-                    Ok(_) => {
-                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
-                        c.load_base_roles(&api);
-                        c.admin_load(&api, 3);
-                        c.admin_load(&api, 1);
-                        c.notify(true, "Cargo salvo.");
-                    }
-                    Err(e) => c.admin_msg(false, e),
-                }
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_create_invite(move |uses, days| {
-            let days = days.trim().parse::<i32>().ok().filter(|d| *d > 0).map(|d| d.clamp(1, 365));
-            let uses = uses.trim().parse::<i32>().unwrap_or(1).clamp(1, 100);
-            c.admin_task(move |c, api| match api.create_account_invite_n(uses, days) {
-                Ok(i) => {
-                    let link = invite_link(&api.base, &i.code);
-                    let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
-                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_new_link(link.into()));
-                    c.admin_load(&api, 2);
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_create_single(move |email, days, send| {
-            let email = email.trim().to_string();
-            if email.is_empty() {
-                c.admin_msg(false, "Informe o e-mail da pessoa.");
-                return;
-            }
-            let Ok(days) = days.trim().parse::<i32>() else {
-                c.admin_msg(false, "Validade: informe o número de dias.");
-                return;
-            };
-            if !(1..=365).contains(&days) {
-                c.admin_msg(false, "Validade: de 1 a 365 dias.");
-                return;
-            }
-            c.admin_task(move |c, api| match api.create_single_invite(&email, days, send) {
-                Ok(i) => {
-                    let link = invite_link(&api.base, &i.code);
-                    if !(send && i.emailed) {
-                        let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
-                    }
-                    // Enviado por e-mail: não há link para mostrar/copiar.
-                    let l = if send && i.emailed { String::new() } else { link.clone() };
-                    let _ = c.ui.upgrade_in_event_loop(move |w| {
-                        let a = w.global::<Admin>();
-                        a.set_new_link(l.into());
-                        a.set_single_email("".into());
-                    });
-                    c.admin_load(&api, 2);
-                    if send && i.emailed {
-                        c.admin_msg(true, format!("Convite enviado para {email}."));
-                    } else if send {
-                        c.admin_msg(false, "Não consegui enviar o e-mail. O link foi copiado: mande você mesmo.");
-                    }
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_update_user(move |orig, new_name, new_email| {
-            let (orig, new_name, new_email) = (orig.to_string(), new_name.trim().to_string(), new_email.trim().to_string());
-            c.admin_task(move |c, api| {
-                let n = Some(new_name.as_str()).filter(|n| !n.is_empty() && *n != orig);
-                let e = Some(new_email.as_str()).filter(|e| !e.is_empty());
-                match api.admin_update_user(&orig, n, e) {
-                    Ok(u) => {
-                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_edit_user("".into()));
-                        // Se editei a mim mesmo, o menu e Minha conta precisam refletir.
-                        let mine = {
-                            let mut s = c.st.lock().unwrap();
-                            match s.user.as_mut() {
-                                Some(me) if me.id == u.user.id => {
-                                    me.username = u.user.username.clone();
-                                    me.display_name = u.user.display_name.clone();
-                                    true
-                                }
-                                _ => false,
-                            }
-                        };
-                        if mine {
-                            c.push_sidebar();
-                            c.refresh_my_email();
-                        }
-                        c.admin_load(&api, 1);
-                        c.admin_msg(true, "Conta atualizada.");
-                    }
-                    Err(e) => c.admin_msg(false, e),
-                }
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_copy_link(move |code| {
-            let Some(api) = c.api() else { return };
-            let link = invite_link(&api.base, &code);
-            let ok = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link)).is_ok();
-            c.admin_msg(ok, if ok { "Link copiado." } else { "Não consegui copiar." });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_remove_user(move |username| {
-            let username = username.to_string();
-            c.admin_task(move |c, api| match api.delete_user(&username) {
-                Ok(()) => {
-                    c.admin_load(&api, 1);
-                    c.admin_msg(true, "Conta removida.");
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_revoke(move |code| {
-            let code = code.to_string();
-            c.admin_task(move |c, api| match api.revoke_invite(&code) {
-                Ok(()) => {
-                    c.admin_load(&api, 2);
-                    c.admin_msg(true, "Convite revogado.");
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_search_logs(move |action, actor| {
-            let (action, actor) = (action.to_string(), actor.to_string());
-            c.admin_task(move |c, api| {
-                if let Err(e) = c.admin_load_logs(&api, &action, &actor, false) {
-                    c.admin_msg(false, e);
-                }
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_more_logs_clicked(move || {
-            let (action, actor) = match c.ui.upgrade() {
-                Some(w) => {
-                    let a = w.global::<Admin>();
-                    (a.get_log_action().to_string(), a.get_log_actor().to_string())
-                }
-                None => return,
-            };
-            c.admin_task(move |c, api| {
-                if let Err(e) = c.admin_load_logs(&api, &action, &actor, true) {
-                    c.admin_msg(false, e);
-                }
-            });
-        });
-    }
-}
-
-/// Soltar um item arrastado (pessoa na call, canal ou categoria) sobre outro.
-fn wire_role_members(window: &MainWindow, ctx: &Ctx) {
-    let a = window.global::<Admin>();
-    {
-        let c = ctx.clone();
-        a.on_open_role_members(move |id| {
-            let Ok(rid) = id.parse::<Id>() else { return };
-            let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.list_users() {
-                    Ok(users) => {
-                        let name = c.st.lock().unwrap().roles.iter().find(|r| r.id == rid).map(|r| r.name.clone()).unwrap_or_default();
-                        {
-                            let mut s = c.st.lock().unwrap();
-                            s.role_users = users;
-                            s.role_add_q.clear();
-                        }
-                        c.push_role_members(rid, name, true);
-                    }
-                    Err(e) => c.toast(false, e),
-                }
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_role_add_search_changed(move |q| {
-            c.st.lock().unwrap().role_add_q = q.to_string();
-            let Some(w) = c.ui.upgrade() else { return };
-            let Ok(rid) = w.global::<Admin>().get_role_members_id().parse::<Id>() else { return };
-            let rows = role_member_rows(&c.st.lock().unwrap().role_users, rid, q.as_str(), false);
-            w.global::<Admin>().set_role_add_list(model(rows));
-        });
-    }
-    for add in [false, true] {
-        let c = ctx.clone();
-        let handler = move |id: SharedString, username: SharedString| {
-            let (Ok(rid), username) = (id.parse::<Id>(), username.to_string()) else { return };
-            c.admin_task(move |c, api| {
-                let res = match base_role_of(rid) {
-                    Some(r) => api.set_role(&username, if add { r } else { Role::Member }).map(|_| ()),
-                    None => api.assign_role(&username, rid, add).map(|_| ()),
-                };
-                match res {
-                    Ok(()) => {
-                        if let Ok(users) = api.list_users() {
-                            c.st.lock().unwrap().role_users = users;
-                        }
-                        let name = c.st.lock().unwrap().roles.iter().find(|r| r.id == rid).map(|r| r.name.clone()).unwrap_or_default();
-                        c.push_role_members(rid, name, false);
-                        c.admin_load(&api, 3);
-                        c.reload_members();
-                        c.refresh_perms();
-                        c.toast(true, if add { "Pessoa adicionada ao cargo." } else { "Pessoa removida do cargo." });
-                    }
-                    Err(e) => c.toast(false, e),
-                }
-            });
-        };
-        if add {
-            a.on_role_member_add(handler);
-        } else {
-            a.on_role_member_remove(handler);
-        }
-    }
-}
-
-impl Ctx {
-    /// Mostra a lista de pessoas do cargo `rid` a partir das contas já carregadas.
-    fn push_role_members(&self, rid: Id, name: String, open: bool) {
-        let (users, q) = {
-            let s = self.st.lock().unwrap();
-            (s.role_users.clone(), s.role_add_q.clone())
-        };
-        let _ = self.ui.upgrade_in_event_loop(move |w| {
-            let members = role_member_rows(&users, rid, "", true);
-            let cands = role_member_rows(&users, rid, &q, false);
-            let a = w.global::<Admin>();
-            if open {
-                a.set_role_members_name(name.into());
-                a.set_role_add_open(false);
-                a.set_role_members_id(rid.to_string().into());
-            }
-            a.set_role_members(model(members));
-            a.set_role_add_list(model(cands));
-        });
-    }
-}
-
 fn wire_drag(window: &MainWindow, ctx: &Ctx) {
     let c = ctx.clone();
     window.global::<Drag>().on_drop(move || {
@@ -3414,7 +2674,6 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
             };
             s.set_current(s.get_selected());
             c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality, cursor: s.get_cursor(), sound: s.get_sound() });
-
         });
     }
     {

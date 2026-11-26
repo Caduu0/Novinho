@@ -4,7 +4,10 @@ mod audit;
 mod extras;
 mod auth;
 mod gateway;
+mod improvements;
+mod limits;
 mod mail;
+
 mod notify;
 mod presence;
 mod site;
@@ -66,7 +69,11 @@ async fn main() {
         .trim_end_matches('/')
         .to_string();
     let state = AppState {
+        logins: Default::default(),
+        mails: Default::default(),
+
         livekit,
+
         mailer,
         public_url,
         db,

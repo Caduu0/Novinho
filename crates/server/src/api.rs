@@ -12,6 +12,8 @@ use serde::Deserialize;
 
 use crate::app::{now_ms, AppError, AppResult, AppState};
 use crate::audit;
+use crate::notify::Kind;
+
 use crate::auth::{self, Auth};
 
 pub fn router() -> Router<AppState> {
@@ -20,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::extras::router())
         .merge(crate::notify::router())
         .merge(crate::site::router())
+        .merge(crate::improvements::router())
 
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
@@ -31,13 +34,6 @@ pub fn router() -> Router<AppState> {
         // Convites de CONTA: só admins do Novinho.
         .route("/admin/invites", get(admin_invites).post(create_account_invite))
         .route("/admin/logs", get(list_logs))
-        .route("/admin/improvements", get(list_improvements).post(add_improvement))
-        .route("/admin/improvements/close", post(close_improvements))
-        .route("/admin/improvements/{id}/reopen", post(reopen_improvement))
-        .route("/admin/improvements/{id}/files", post(add_improvement_file).layer(axum::extract::DefaultBodyLimit::max(7 * 1024 * 1024)))
-        .route("/admin/improvements/{id}/files/{fid}", axum::routing::delete(delete_improvement_file))
-        .route("/admin/improvement-files/{fid}", get(get_improvement_file))
-        .route("/admin/improvements/{id}", axum::routing::delete(delete_improvement).put(update_improvement))
         .route("/admin/overview", get(admin_overview))
         .route("/admin/invites/{code}", axum::routing::delete(admin_revoke_invite))
         .route("/admin/users", get(list_users))
@@ -145,7 +141,7 @@ pub(crate) async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
 /// Quem tem qualquer permissão administrativa pode ver contas e cargos (precisa deles para agir).
 /// Painel aberto + uma das abas liberada para o cargo (0 Visão geral … 6 Melhorias).
 /// Basta ter uma das abas listadas.
-async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppResult<()> {
+pub(crate) async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppResult<()> {
     let perms = perms_of(st, u).await?;
     let ok = perms.contains(&Perm::AdminPanel) && tabs.iter().any(|t| Perm::tab(*t).map(|t| perms.contains(&t)).unwrap_or(false));
     if ok { Ok(()) } else { Err(AppError::Forbidden) }
@@ -157,6 +153,11 @@ async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
 
     if admin { Ok(()) } else { Err(AppError::Forbidden) }
+}
+
+/// E-mails das contas só para quem mexe em contas (quem só olha o painel não precisa deles).
+fn sees_emails(perms: &HashSet<Perm>) -> bool {
+    [Perm::EditUsers, Perm::DisableUsers, Perm::DeleteUsers].iter().any(|p| perms.contains(p))
 }
 
 /// `actor` pode mexer na conta `target`? Dono: qualquer uma. Os demais: só membros comuns que
@@ -178,9 +179,25 @@ fn valid_username(s: &str) -> bool {
         && s.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
 }
 
+/// Nome de pessoa, servidor, canal, categoria ou cargo: de 1 a 64 letras, em uma linha só (quebra
+/// de linha falsificaria o registro, cuja 1ª linha é o resumo).
 fn valid_name(s: &str) -> bool {
     let t = s.trim();
-    !t.is_empty() && t.chars().count() <= 64
+    !t.is_empty() && t.chars().count() <= 64 && !t.chars().any(char::is_control)
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::valid_name;
+
+    #[test]
+    fn names_are_one_line() {
+        assert!(valid_name("Turma do Sofá 🎮"));
+        assert!(!valid_name("x\n\nANTES\nforjado"));
+        assert!(!valid_name("a\tb"));
+        assert!(!valid_name("   "));
+        assert!(!valid_name(&"a".repeat(65)));
+    }
 }
 
 /// E-mail em minúsculas, ou `None` se não parece um endereço.
@@ -300,7 +317,8 @@ async fn reset_password(State(st): State<AppState>, Json(req): Json<ResetReq>) -
     sqlx::query("DELETE FROM password_resets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
     tx.commit().await?;
     audit::record(&st, None, "password_reset", &uname, "por e-mail").await;
-    crate::notify::account(&st, uid, "Sua senha foi redefinida", "A senha da sua conta foi redefinida pelo link enviado por e-mail. Se não foi você, fale com um administrador agora.").await;
+    crate::notify::account(&st, uid, Kind::Security, "Sua senha foi redefinida",
+ "A senha da sua conta foi redefinida pelo link enviado por e-mail. Se não foi você, fale com um administrador agora.").await;
 
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
@@ -419,6 +437,11 @@ async fn login(
     State(st): State<AppState>,
     Json(req): Json<LoginReq>,
 ) -> AppResult<Json<AuthResp>> {
+    // trava de força bruta: depois de várias senhas erradas, a conta (nome digitado) espera
+    let attempt = req.username.trim().to_lowercase();
+    if st.logins.blocked(&attempt, now_ms()) {
+        return Err(AppError::TooMany("muitas tentativas erradas; espere alguns minutos"));
+    }
     let row: Option<(i64, String, String, String, String, bool)> = sqlx::query_as(
         "SELECT id, username, display_name, role, password_hash, disabled FROM users WHERE lower(username) = lower($1) OR lower(email) = lower($1) ORDER BY (lower(username) = lower($1)) DESC LIMIT 1",
     )
@@ -426,19 +449,25 @@ async fn login(
     .fetch_optional(&st.db)
     .await?;
     let Some((id, username, display_name, role, hash, disabled)) = row else {
+        st.logins.failed(&attempt, now_ms());
         audit::record(&st, None, "login_fail", &req.username, "usuário inexistente").await;
+
         return Err(AppError::Unauthorized);
     };
     if !auth::verify_password(req.password, hash).await {
+        st.logins.failed(&attempt, now_ms());
         audit::record(&st, None, "login_fail", &req.username, "senha incorreta").await;
+
         return Err(AppError::Unauthorized);
     }
     if disabled {
         audit::record(&st, None, "login_fail", &username, "conta desativada").await;
         return Err(AppError::Conflict("conta desativada, fale com um administrador"));
     }
+    st.logins.succeeded(&attempt);
     let token = auth::create_session(&st, id, req.remember).await?;
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
+
     audit::record(&st, Some(&user), "login_ok", &user.username, "").await;
     Ok(Json(AuthResp { token, user }))
 }
@@ -488,9 +517,10 @@ async fn change_password(
         return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
     }
     if !auth::verify_password(req.current, password_hash_of(&st, u.id).await?).await {
-        return Err(AppError::Unauthorized);
+        return Err(AppError::BadRequest("a senha atual está incorreta"));
     }
     let hash = auth::hash_password(req.new).await?;
+
     let mut tx = st.db.begin().await?;
     sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
         .bind(u.id)
@@ -504,7 +534,8 @@ async fn change_password(
         .await?;
     tx.commit().await?;
     audit::record(&st, Some(&u), "password_change", &u.username, "").await;
-    crate::notify::account(&st, u.id, "Sua senha foi alterada", "A senha da sua conta foi alterada. Se não foi você, use \"Esqueci a senha\" e fale com um administrador.").await;
+    crate::notify::account(&st, u.id, Kind::Security, "Sua senha foi alterada",
+ "A senha da sua conta foi alterada. Se não foi você, use \"Esqueci a senha\" e fale com um administrador.").await;
 
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
@@ -547,6 +578,8 @@ async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
 /// Lista contas (com cargos e estado) para quem pode ver o painel.
 async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
     require_any_admin(&st, &u).await?;
+    let see_mail = sees_emails(&perms_of(&st, &u).await?);
+
     let rows: Vec<(i64, String, String, String, Option<String>, bool, Vec<i64>)> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
                 COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}') \
@@ -557,8 +590,10 @@ async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
     Ok(Json(
         rows.into_iter()
             .map(|(id, username, display_name, role, email, disabled, roles)| AdminUser {
+                // o próprio e-mail a pessoa sempre vê
+                email: if see_mail || id == u.id { email } else { None },
                 user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
-                email,
+
                 roles,
                 disabled,
             })
@@ -616,7 +651,8 @@ async fn admin_update_user(
         return Err(AppError::BadRequest("nada para alterar"));
     }
     let before = admin_user_by_id(&st, target.id).await?;
-    let old_address = crate::notify::address_of(&st, target.id).await;
+    let old_address = crate::notify::address_of(&st, target.id, Kind::Security).await;
+
     // O nome de exibição acompanha o usuário enquanto for igual a ele.
 
     let res = sqlx::query(
@@ -658,7 +694,7 @@ async fn admin_update_user(
             if let Some(old) = old_address.filter(|o| !o.eq_ignore_ascii_case(&new_mail)) {
                 crate::notify::send_to(&st, old, "Sua conta foi alterada", &text);
             }
-            crate::notify::account(&st, target.id, "Sua conta foi alterada", &text).await;
+            crate::notify::account(&st, target.id, Kind::Security, "Sua conta foi alterada", &text).await;
         }
     }
 
@@ -680,7 +716,8 @@ async fn delete_user(
         return Err(AppError::Forbidden);
     }
     let before = admin_user_by_id(&st, target.id).await?;
-    let address = crate::notify::address_of(&st, target.id).await;
+    let address = crate::notify::address_of(&st, target.id, Kind::Security).await;
+
     let role = base_role_name(&st, target.role).await;
     remove_user(&st, target.id, target.role).await?;
     let detail = format!(
@@ -724,9 +761,19 @@ async fn list_logs(
     .bind(q.limit.unwrap_or(50).clamp(1, 200))
     .fetch_all(&st.db)
     .await?;
+    // o código de um convite vale uma conta: só aparece para quem já pode criar convites
+    let mine = perms_of(&st, &u).await?;
+    let see_codes = mine.contains(&Perm::CreateInvites);
+    let see_mail = sees_emails(&mine);
+
     Ok(Json(
         rows.into_iter()
-            .map(|(id, ts, actor_name, action, target, detail)| AuditEntry { id, ts, actor_name, action, target, detail })
+            .map(|(id, ts, actor_name, action, target, detail)| {
+                let target = if !see_codes && action.starts_with("invite_") { audit::mask_code(&target) } else { target };
+                let (target, detail) =
+                    if see_mail { (target, detail) } else { (audit::redact_emails(&target), audit::redact_emails(&detail)) };
+                AuditEntry { id, ts, actor_name, action, target, detail }
+            })
             .collect(),
     ))
 }
@@ -749,6 +796,10 @@ async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<
 
 async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
     require_tab(&st, &u, &[2]).await?;
+    // só quem cria (copia o link) ou revoga precisa do código inteiro
+    let mine = perms_of(&st, &u).await?;
+    let full_codes = mine.contains(&Perm::CreateInvites) || mine.contains(&Perm::RevokeInvites);
+
     let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>)> = sqlx::query_as(
         "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses FROM invites i \
          LEFT JOIN users c ON c.id = i.created_by \
@@ -762,7 +813,8 @@ async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<J
         rows.into_iter()
             .map(|(code, by, uses_left, created_at, email, expires_at, max_uses)| AdminInvite {
                 max_uses: max_uses.unwrap_or(uses_left),
-                code,
+                code: if full_codes { code } else { audit::mask_code(&code) },
+
                 created_by_name: by.unwrap_or_else(|| "removido".into()),
                 uses_left,
                 created_at,
@@ -1055,9 +1107,11 @@ async fn set_role(
     let (old_role, new_role) = (base_role_name(&st, target.role).await, base_role_name(&st, req.role).await);
     target.role = req.role;
     let detail = format!("{old_role} → {new_role}\n\nANTES\nCargo: {old_role}\n\nDEPOIS\nCargo: {new_role}");
-    audit::record(&st, Some(&u), "role_change", &target.username, &detail).await;
     if old_role != new_role {
-        crate::notify::account(&st, target.id, "Seu cargo mudou", &format!("Seu cargo no Novinho mudou de {old_role} para {new_role}.")).await;
+        audit::record(&st, Some(&u), "role_change", &target.username, &detail).await;
+
+        crate::notify::account(&st, target.id, Kind::Role, "Seu cargo mudou",
+ &format!("Seu cargo no Novinho mudou de {old_role} para {new_role}.")).await;
     }
 
     roles_changed(&st).await;
@@ -1144,7 +1198,9 @@ async fn rename_guild(
             .await?;
     let Some((id, name, owner_id)) = r else { return Err(AppError::NotFound) };
     let g = Guild { id, name, owner_id };
-    audit::record(&st, Some(&u), "guild_rename", &g.name, &format!("Nome: {old_name} → {}", g.name)).await;
+    if old_name != g.name {
+        audit::record(&st, Some(&u), "guild_rename", &g.name, &format!("Nome: {old_name} → {}", g.name)).await;
+    }
 
     st.publish(gid, None, &Event::GuildUpdate(g.clone()));
     Ok(Json(g))
@@ -1395,8 +1451,14 @@ async fn set_voice_state(
         }
     }
     if let (Some(gid), Some(cid)) = (new_guild, req.channel_id) {
+        let still_muted = st.presence.forced_of(u.id) != (false, false);
         crate::extras::publish_channel(&st, gid, cid, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u }).await;
+        // voltou ainda mutado por moderador: todos buscam a lista e voltam a silenciar
+        if still_muted {
+            st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+        }
     }
+
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1688,7 +1750,7 @@ async fn create_role(
         }
     }
     res?;
-    let snap = audit::RoleSnap { name: req.name.trim().to_string(), color: color.clone(), perms: perms.clone() };
+    let snap = audit::RoleSnap::new(req.name.trim(), &color, &perms);
     let detail = format!("{} permissão(ões)\n\n{}", perms.len(), audit::role_snapshot(&snap));
     audit::record(&st, Some(&u), "role_create", req.name.trim(), &detail).await;
 
@@ -1734,12 +1796,14 @@ async fn update_role(
     }
     res?;
     let detail = audit::role_diff(
-        &audit::RoleSnap { name: old.name, color: old.color, perms: old.perms },
-        &audit::RoleSnap { name: req.name.trim().to_string(), color: color.clone(), perms: perms.clone() },
+        &audit::RoleSnap::new(&old.name, &old.color, &old.perms),
+        &audit::RoleSnap::new(req.name.trim(), &color, &perms),
     );
-    audit::record(&st, Some(&u), "role_update", req.name.trim(), &detail).await;
-
+    if detail != audit::NOTHING_CHANGED {
+        audit::record(&st, Some(&u), "role_update", req.name.trim(), &detail).await;
+    }
     roles_changed(&st).await;
+
     Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
 }
 
@@ -1789,10 +1853,12 @@ async fn update_base_role(
     let all = base_role_defs(st, true).await?;
     if let Some(now) = all.iter().find(|r| r.base == key) {
         let detail = audit::role_diff(
-            &audit::RoleSnap { name: old.name, color: old.color, perms: old.perms },
-            &audit::RoleSnap { name: now.name.clone(), color: now.color.clone(), perms: now.perms.clone() },
+            &audit::RoleSnap::new(&old.name, &old.color, &old.perms),
+            &audit::RoleSnap::new(&now.name, &now.color, &now.perms),
         );
-        audit::record(st, Some(u), "role_update", &now.name, &detail).await;
+        if detail != audit::NOTHING_CHANGED {
+            audit::record(st, Some(u), "role_update", &now.name, &detail).await;
+        }
     }
 
     all.into_iter().find(|r| r.base == key).map(Json).ok_or(AppError::NotFound)
@@ -1817,7 +1883,7 @@ async fn delete_role(
             sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
             if let Some(r) = old {
                 let name = r.name.clone();
-                let detail = deleted_role_detail(r.members, audit::RoleSnap { name: r.name, color: r.color, perms: r.perms });
+                let detail = deleted_role_detail(r.members, audit::RoleSnap::new(&r.name, &r.color, &r.perms));
                 audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
             }
 
@@ -1831,7 +1897,7 @@ async fn delete_role(
     let (members,): (i64,) = sqlx::query_as("SELECT count(*) FROM user_roles WHERE role_id = $1").bind(id).fetch_one(&st.db).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
     let name = old.name.clone();
-    let detail = deleted_role_detail(members, audit::RoleSnap { name: old.name, color: old.color, perms: old.perms });
+    let detail = deleted_role_detail(members, audit::RoleSnap::new(&old.name, &old.color, &old.perms));
     audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
 
     roles_changed(&st).await;
@@ -1885,14 +1951,20 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
     }
     let after = custom_role_names(&st, target.id).await?;
     let detail = format!("{}\n\nANTES\nCargos extras: {before}\n\nDEPOIS\nCargos extras: {after}", role.name);
-    audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
     if before != after {
+        audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
+
         let verb = if add { "recebeu" } else { "perdeu" };
-        crate::notify::account(&st, target.id, "Seus cargos mudaram", &format!("Você {verb} o cargo {} no Novinho.", role.name)).await;
+        crate::notify::account(&st, target.id, Kind::Role, "Seus cargos mudaram",
+ &format!("Você {verb} o cargo {} no Novinho.", role.name)).await;
     }
 
     roles_changed(&st).await;
-    Ok(Json(admin_user_by_id(&st, target.id).await?))
+    let mut out = admin_user_by_id(&st, target.id).await?;
+    if !sees_emails(&mine) && target.id != u.id {
+        out.email = None;
+    }
+    Ok(Json(out))
 }
 
 /// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).
@@ -1944,14 +2016,15 @@ async fn set_disabled(
     }
     let label = |d: bool| if d { "desativada" } else { "ativa" };
     let detail = format!("Conta: {} → {}", label(was), label(req.disabled));
-    audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, &detail).await;
     if was != req.disabled {
+        audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, &detail).await;
+
         let (title, text) = if req.disabled {
             ("Sua conta foi desativada", "Um administrador desativou a sua conta do Novinho. Fale com ele para saber o motivo.")
         } else {
             ("Sua conta foi reativada", "Um administrador reativou a sua conta. Você já pode entrar no Novinho.")
         };
-        crate::notify::account(&st, target.id, title, text).await;
+        crate::notify::account(&st, target.id, Kind::Status, title, text).await;
     }
 
     Ok(Json(admin_user_by_id(&st, target.id).await?))
@@ -1972,7 +2045,6 @@ async fn update_channel(
     let old_name = channel_label(&st, cid).await;
     let r: Option<(i64, i64, String, String, Option<i64>, i32)> = sqlx::query_as(
         "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, guild_id, name, kind, category_id, position",
-
     )
     .bind(cid)
     .bind(req.name.trim())
@@ -1981,7 +2053,9 @@ async fn update_channel(
     let Some((id, guild_id, name, kind, category_id, position)) = r else { return Err(AppError::NotFound) };
     let kind = ChannelKind::parse(&kind).ok_or(AppError::Internal("tipo de canal".into()))?;
     let ch = Channel { id, guild_id, name, kind, category_id, position };
-    audit::record(&st, Some(&u), "channel_update", &ch.name, &format!("Nome: {old_name} → {}", ch.name)).await;
+    if old_name != ch.name {
+        audit::record(&st, Some(&u), "channel_update", &ch.name, &format!("Nome: {old_name} → {}", ch.name)).await;
+    }
 
     st.publish(guild_id, None, &Event::ChannelUpdate(ch.clone()));
     Ok(Json(ch))
@@ -2031,7 +2105,6 @@ async fn voice_move(
             st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: target.clone() });
             let from = channel_label(&st, cur).await;
             audit::record(&st, Some(&u), "voice_disconnect", &target.username, &format!("Estava em: {from}")).await;
-
         }
         Some(cid) => {
             let Some((g2, kind)) = guild_of_channel(&st, cid).await? else { return Err(AppError::NotFound) };
@@ -2043,14 +2116,12 @@ async fn voice_move(
                 st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: target.clone() });
                 let detail = format!("{} → {}", channel_label(&st, cur).await, channel_label(&st, cid).await);
                 audit::record(&st, Some(&u), "voice_move", &target.username, &detail).await;
-
             }
         }
     }
     st.send_to(target.id, &Event::VoiceForce { channel_id: req.channel_id });
     Ok(StatusCode::NO_CONTENT)
 }
-
 
 /// Muta/desmuta o microfone e/ou o fone de alguém na call, para todos (exige "Mutar pessoas").
 async fn voice_mute(
@@ -2195,7 +2266,6 @@ async fn delete_category(
     }
     for (ch, _) in &chans {
         sqlx::query("DELETE FROM channel_access WHERE target_kind = 'channel' AND target_id = $1").bind(ch).execute(&st.db).await?;
-
     }
     sqlx::query("DELETE FROM channel_access WHERE target_kind = 'category' AND target_id = $1").bind(cid).execute(&st.db).await?;
     sqlx::query("DELETE FROM channels WHERE category_id = $1").bind(cid).execute(&st.db).await?;
@@ -2207,7 +2277,6 @@ async fn delete_category(
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
-
 
 /// Renomeia uma categoria.
 async fn update_category(
@@ -2227,7 +2296,10 @@ async fn update_category(
     let Some((gid, old_name)) = old else { return Err(AppError::NotFound) };
     let name = req.name.trim();
     sqlx::query("UPDATE categories SET name = $2 WHERE id = $1").bind(cid).bind(name).execute(&st.db).await?;
-    audit::record(&st, Some(&u), "category_update", name, &format!("Nome: {old_name} → {name}")).await;
+    if old_name != name {
+        audit::record(&st, Some(&u), "category_update", name, &format!("Nome: {old_name} → {name}")).await;
+    }
+
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2262,282 +2334,4 @@ async fn category_label(st: &AppState, id: Option<Id>) -> String {
 async fn channel_summary(st: &AppState, kind: &str, category: Option<Id>) -> String {
     let tipo = if kind == "voice" { "voz" } else { "texto" };
     format!("Canal de {tipo} · categoria: {}", category_label(st, category).await)
-}
-
-// ---------- melhorias (caderno de pedidos do painel admin, em lotes) ----------
-
-
-const IMP_KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
-const IMP_FILE_MAX: usize = 6 * 1024 * 1024;
-const IMP_FILES_PER_ITEM: i64 = 12;
-
-type ImpRow = (i64, String, String, Option<String>, Option<i32>, Option<i64>, String, i64, i64);
-
-fn clean_kind(k: &str) -> AppResult<String> {
-    let k = if k.trim().is_empty() { "melhoria" } else { k.trim() };
-    if IMP_KINDS.contains(&k) { Ok(k.to_string()) } else { Err(AppError::BadRequest("tipo inválido")) }
-}
-
-fn clean_area(a: Option<String>) -> AppResult<Option<String>> {
-    let a = a.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    if a.as_ref().is_some_and(|s| s.chars().count() > 60) {
-        return Err(AppError::BadRequest("use até 60 caracteres na área"));
-    }
-    Ok(a)
-}
-
-async fn load_improvements(st: &AppState, rows: Vec<ImpRow>) -> AppResult<Vec<Improvement>> {
-    if rows.is_empty() {
-        return Ok(Vec::new());
-    }
-    let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
-    let files: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
-        "SELECT id, improvement_id, name, mime, octet_length(data)::bigint FROM improvement_files \
-         WHERE improvement_id = ANY($1) ORDER BY created_at, id",
-    )
-    .bind(&ids)
-    .fetch_all(&st.db)
-    .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, body, kind, area, batch, sent_at, author, created_at, updated_at)| Improvement {
-            id,
-            body,
-            kind,
-            area,
-            batch,
-            sent_at,
-            author,
-            created_at,
-            updated_at,
-            files: files
-                .iter()
-                .filter(|f| f.1 == id)
-                .map(|f| ImprovementFile { id: f.0, name: f.2.clone(), mime: f.3.clone(), size: f.4 })
-                .collect(),
-        })
-        .collect())
-}
-
-const IMP_COLS: &str = "id, body, kind, area, batch, sent_at, author, created_at, updated_at";
-
-async fn load_improvement(st: &AppState, id: Id) -> AppResult<Improvement> {
-    let r: Option<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements WHERE id = $1"))
-        .bind(id)
-        .fetch_optional(&st.db)
-        .await?;
-    let Some(r) = r else { return Err(AppError::NotFound) };
-    Ok(load_improvements(st, vec![r]).await?.remove(0))
-}
-
-/// Todos os pedidos, do mais antigo ao mais novo (ordem de conversa).
-async fn list_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<ImprovementsList>> {
-    require_tab(&st, &u, &[6]).await?;
-    let rows: Vec<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements ORDER BY created_at, id LIMIT 2000"))
-        .fetch_all(&st.db)
-        .await?;
-    let (max,): (i32,) = sqlx::query_as("SELECT coalesce(max(batch), 0) FROM improvements").fetch_one(&st.db).await?;
-    let areas: Vec<(String,)> =
-        sqlx::query_as("SELECT DISTINCT area FROM improvements WHERE area IS NOT NULL ORDER BY area").fetch_all(&st.db).await?;
-    Ok(Json(ImprovementsList {
-        items: load_improvements(&st, rows).await?,
-        next_batch: max + 1,
-        areas: areas.into_iter().map(|a| a.0).collect(),
-    }))
-}
-
-async fn add_improvement(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Json(req): Json<ImprovementReq>,
-) -> AppResult<Json<Improvement>> {
-    require_tab(&st, &u, &[6]).await?;
-    let body = req.body.trim().to_string();
-    if body.chars().count() > 5000 {
-        return Err(AppError::BadRequest("use até 5000 caracteres"));
-    }
-    let kind = clean_kind(&req.kind)?;
-    let area = clean_area(req.area)?;
-    let id = st.ids.next();
-    let now = now_ms();
-    let author = if u.display_name.trim().is_empty() { u.username.clone() } else { u.display_name.clone() };
-    sqlx::query(
-        "INSERT INTO improvements (id, body, kind, area, author, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$6)",
-    )
-    .bind(id)
-    .bind(&body)
-    .bind(&kind)
-    .bind(&area)
-    .bind(&author)
-    .bind(now)
-    .execute(&st.db)
-    .await?;
-    audit::record(&st, Some(&u), "improvement_add", &id.to_string(), &kind).await;
-    Ok(Json(load_improvement(&st, id).await?))
-}
-
-async fn update_improvement(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(id): Path<Id>,
-    Json(req): Json<ImprovementUpdateReq>,
-) -> AppResult<Json<Improvement>> {
-    require_tab(&st, &u, &[6]).await?;
-    let cur = load_improvement(&st, id).await?;
-    let body = match req.body {
-        Some(b) => {
-            let b = b.trim().to_string();
-            if b.chars().count() > 5000 {
-                return Err(AppError::BadRequest("use até 5000 caracteres"));
-            }
-            b
-        }
-        None => cur.body,
-    };
-    let kind = match req.kind {
-        Some(k) => clean_kind(&k)?,
-        None => cur.kind,
-    };
-    let area = match req.area {
-        Some(a) => clean_area(Some(a))?,
-        None => cur.area,
-    };
-    sqlx::query("UPDATE improvements SET body = $2, kind = $3, area = $4, updated_at = $5 WHERE id = $1")
-        .bind(id)
-        .bind(&body)
-        .bind(&kind)
-        .bind(&area)
-        .bind(now_ms())
-        .execute(&st.db)
-        .await?;
-    Ok(Json(load_improvement(&st, id).await?))
-}
-
-/// Fecha o lote aberto: todos os pedidos sem lote recebem o próximo número.
-async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<CloseBatchResp>> {
-    require_tab(&st, &u, &[6]).await?;
-    let (max,): (i32,) = sqlx::query_as("SELECT coalesce(max(batch), 0) FROM improvements").fetch_one(&st.db).await?;
-    let batch = max + 1;
-    let r = sqlx::query("UPDATE improvements SET batch = $1, sent_at = $2, updated_at = $2 WHERE batch IS NULL")
-        .bind(batch)
-        .bind(now_ms())
-        .execute(&st.db)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::BadRequest("não há pedidos abertos para marcar como aplicados"));
-    }
-    audit::record(&st, Some(&u), "improvement_batch", &batch.to_string(), &format!("{} pedidos", r.rows_affected())).await;
-    Ok(Json(CloseBatchResp { batch, count: r.rows_affected() as i64 }))
-}
-
-/// Devolve um pedido já enviado para o lote aberto.
-async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<Improvement>> {
-    require_tab(&st, &u, &[6]).await?;
-    let r = sqlx::query("UPDATE improvements SET batch = NULL, sent_at = NULL, updated_at = $2 WHERE id = $1")
-        .bind(id)
-        .bind(now_ms())
-        .execute(&st.db)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(Json(load_improvement(&st, id).await?))
-}
-
-async fn delete_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<StatusCode> {
-    require_tab(&st, &u, &[6]).await?;
-    let r = sqlx::query("DELETE FROM improvements WHERE id = $1").bind(id).execute(&st.db).await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    audit::record(&st, Some(&u), "improvement_delete", &id.to_string(), "").await;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(serde::Deserialize)]
-struct ImpFileQuery {
-    #[serde(default)]
-    name: String,
-}
-
-/// Anexa um print (bytes da imagem no corpo; PNG, JPEG, GIF ou WebP).
-async fn add_improvement_file(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path(id): Path<Id>,
-    Query(q): Query<ImpFileQuery>,
-    body: axum::body::Bytes,
-) -> AppResult<Json<Improvement>> {
-    require_tab(&st, &u, &[6]).await?;
-    if body.len() > IMP_FILE_MAX {
-        return Err(AppError::BadRequest("print grande demais (máximo 6 MB)"));
-    }
-    let mime = if body.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
-        "image/png"
-    } else if body.starts_with(&[0xFF, 0xD8]) {
-        "image/jpeg"
-    } else if body.starts_with(b"GIF8") {
-        "image/gif"
-    } else if body.len() > 12 && &body[0..4] == b"RIFF" && &body[8..12] == b"WEBP" {
-        "image/webp"
-    } else {
-        return Err(AppError::BadRequest("formato inválido (use PNG, JPEG, GIF ou WebP)"));
-    };
-    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM improvement_files WHERE improvement_id = $1")
-        .bind(id)
-        .fetch_one(&st.db)
-        .await?;
-    if n >= IMP_FILES_PER_ITEM {
-        return Err(AppError::BadRequest("até 12 prints por pedido"));
-    }
-    let (exists,): (i64,) = sqlx::query_as("SELECT count(*) FROM improvements WHERE id = $1").bind(id).fetch_one(&st.db).await?;
-    if exists == 0 {
-        return Err(AppError::NotFound);
-    }
-    let name: String = q.name.chars().filter(|c| !matches!(c, '/' | '\\')).take(120).collect();
-    let name = if name.trim().is_empty() { "print".to_string() } else { name };
-    sqlx::query("INSERT INTO improvement_files (id, improvement_id, name, mime, data, created_at) VALUES ($1,$2,$3,$4,$5,$6)")
-        .bind(st.ids.next())
-        .bind(id)
-        .bind(&name)
-        .bind(mime)
-        .bind(body.to_vec())
-        .bind(now_ms())
-        .execute(&st.db)
-        .await?;
-    sqlx::query("UPDATE improvements SET updated_at = $2 WHERE id = $1").bind(id).bind(now_ms()).execute(&st.db).await?;
-    Ok(Json(load_improvement(&st, id).await?))
-}
-
-async fn delete_improvement_file(
-    State(st): State<AppState>,
-    Auth(u): Auth,
-    Path((id, fid)): Path<(Id, Id)>,
-) -> AppResult<StatusCode> {
-    require_tab(&st, &u, &[6]).await?;
-    let r = sqlx::query("DELETE FROM improvement_files WHERE id = $1 AND improvement_id = $2")
-        .bind(fid)
-        .bind(id)
-        .execute(&st.db)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn get_improvement_file(State(st): State<AppState>, Auth(u): Auth, Path(fid): Path<Id>) -> AppResult<axum::response::Response> {
-    require_tab(&st, &u, &[6]).await?;
-    let r: Option<(String, Vec<u8>)> = sqlx::query_as("SELECT mime, data FROM improvement_files WHERE id = $1")
-        .bind(fid)
-        .fetch_optional(&st.db)
-        .await?;
-    match r {
-        Some((mime, data)) => Ok((
-            [(axum::http::header::CONTENT_TYPE, mime), (axum::http::header::CACHE_CONTROL, "private, max-age=3600".to_string())],
-            data,
-        )
-            .into_response()),
-        None => Err(AppError::NotFound),
-    }
 }

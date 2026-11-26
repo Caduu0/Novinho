@@ -62,6 +62,11 @@ pub struct LiveKitCfg {
 
 #[derive(Clone)]
 pub struct AppState {
+    /// Trava de força bruta no login.
+    pub logins: Arc<crate::limits::LoginGuard>,
+    /// Segura avisos por e-mail repetidos.
+    pub mails: Arc<crate::limits::MailThrottle>,
+
     pub livekit: Option<Arc<LiveKitCfg>>,
     /// SMTP configurado (convites e redefinição de senha por e-mail).
     pub mailer: Option<Arc<crate::mail::Mailer>>,
@@ -114,6 +119,7 @@ pub enum AppError {
     NotFound,
     Conflict(&'static str),
     Unavailable(&'static str),
+    TooMany(&'static str),
     Internal(String),
 }
 
@@ -132,6 +138,8 @@ impl IntoResponse for AppError {
             AppError::NotFound => (StatusCode::NOT_FOUND, "não encontrado".into()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, m.to_string()),
             AppError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m.to_string()),
+            AppError::TooMany(m) => (StatusCode::TOO_MANY_REQUESTS, m.to_string()),
+
             AppError::Internal(e) => {
                 eprintln!("erro interno: {e}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "erro interno".into())

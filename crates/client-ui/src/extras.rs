@@ -317,7 +317,6 @@ fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
     }
 }
 
-
 /// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
 pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -497,7 +496,6 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
                 }
                 Err(e) => c.settings_result(false, e),
             });
-
         });
     }
     // Configurações: escolher (com tela de zoom/corte), aplicar e remover foto/banner.

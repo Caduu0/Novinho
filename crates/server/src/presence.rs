@@ -55,10 +55,8 @@ impl Presence {
         let mut g = self.inner.lock().unwrap();
         match channel {
             Some(c) => g.voice.insert(user_id, c),
-            None => {
-                g.forced.remove(&user_id);
-                g.voice.remove(&user_id)
-            }
+            // o mudo de moderador fica: sair e voltar para a call não livra ninguém
+            None => g.voice.remove(&user_id),
         }
     }
 
@@ -128,7 +126,19 @@ mod tests {
     }
 
     #[test]
+    fn moderator_mute_survives_leaving_and_rejoining() {
+        let p = Presence::default();
+        p.set_voice(1, Some(5));
+        p.force_mute(1, Some(true), None);
+        p.set_voice(1, None);
+        p.set_voice(1, Some(5));
+        assert_eq!(p.forced_of(1), (true, false));
+        assert_eq!(p.force_mute(1, Some(false), None), (false, false));
+    }
+
+    #[test]
     fn voice_in_filters_by_channels() {
+
         let p = Presence::default();
         p.set_voice(1, Some(5));
         p.set_voice(2, Some(9));

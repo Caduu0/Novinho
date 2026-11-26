@@ -199,7 +199,9 @@ async fn access_put(st: &AppState, u: &User, kind: &str, id: Id, req: AccessList
     tx.commit().await?;
     let after = access_names(st, kind, id).await?;
     let detail = format!("Agora: {after}\n\nANTES\n{before}\n\nDEPOIS\n{after}");
-    audit::record(st, Some(u), "access_update", &name, &detail).await;
+    if before != after {
+        audit::record(st, Some(u), "access_update", &name, &detail).await;
+    }
 
     kick_unauthorized(st, gid, kind, id).await;
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });

@@ -12,7 +12,6 @@ import { AdminPanel } from "admin.slint";
 import { Modal } from "../components/modal.slint";
 import { IconBadge } from "../components/badge.slint";
 
-
 component Label inherits Text {
     color: Theme.text-muted;
     font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
@@ -64,10 +63,11 @@ component Card inherits Rectangle {
 component HotkeyRow inherits Rectangle {
     in property <string> title;
     in property <int> hk;
+    in property <int> icon;
     in property <string> key-name;
     height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
-    IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: [0, 0, 0, 1, 10][root.hk]; }
+    IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
     Text {
         x: (68px * Theme.ui-scale); y: (37px * Theme.ui-scale);
@@ -83,8 +83,8 @@ component HotkeyRow inherits Rectangle {
     }
 }
 
-// Uma linha de som: nome, explicação e a chavinha liga/desliga.
-component SoundRow inherits Rectangle {
+// Linha de opção: selo de ícone, nome, explicação e a chavinha liga/desliga.
+component ToggleRow inherits Rectangle {
     in property <string> title;
     in property <string> sub;
     in property <int> icon: 5;
@@ -98,7 +98,6 @@ component SoundRow inherits Rectangle {
     Switch { x: parent.width - (56px * Theme.ui-scale); y: (23px * Theme.ui-scale); checked <=> root.checked; toggled(v) => { root.toggled(); } }
 }
 
-
 // Botãozinho redondo com um lápis (editar).
 component PencilBtn inherits Rectangle {
     callback clicked();
@@ -108,14 +107,6 @@ component PencilBtn inherits Rectangle {
     background: pb-ta.has-hover ? Theme.bg-active : Theme.bg-darkest.with-alpha(0.85);
     Icon { x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 8; tint: Theme.text-normal; }
     pb-ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
-}
-
-component SoonBadge inherits Rectangle {
-    width: (64px * Theme.ui-scale);
-    height: (20px * Theme.ui-scale);
-    border-radius: (10px * Theme.ui-scale);
-    background: Theme.bg-active;
-    Text { text: "Em breve"; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
 }
 
 // Ajuste de foto/banner: arrasta para escolher a parte e usa o controle (ou a rodinha) para o zoom.
@@ -170,6 +161,11 @@ component CropArea inherits VerticalLayout {
 export component SettingsPage inherits Rectangle {
     background: Theme.bg-primary;
     in-out property <string> pw-err: "";
+    // abriu ou fechou uma janela: o erro da anterior não aparece na próxima
+    property <int> window-now: Settings.account-window;
+    changed window-now => { Settings.msg = ""; root.pw-err = ""; }
+    property <bool> crop-now: Settings.crop-open;
+    changed crop-now => { Settings.msg = ""; }
 
     // engole os cliques para o chat que fica por baixo não reagir
     TouchArea { }
@@ -226,7 +222,7 @@ export component SettingsPage inherits Rectangle {
                         HorizontalLayout {
                             alignment: space-between;
                             Text { text: "Minha conta"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                            Button { width: (150px * Theme.ui-scale); height: (34px * Theme.ui-scale); text: "Alterar senha"; kind: 1; clicked => { root.pw-err = ""; Settings.em = 5; } }
+                            Button { width: (150px * Theme.ui-scale); height: (34px * Theme.ui-scale); text: "Alterar senha"; kind: 1; clicked => { root.pw-err = ""; Settings.account-window = 5; } }
                         }
                         Rectangle {
                             height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
@@ -243,14 +239,14 @@ export component SettingsPage inherits Rectangle {
                                 x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.tint;
                                 if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
                             }
-                            PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.em = 1; } }
+                            PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
                             Rectangle {
                                 x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale); background: Theme.bg-secondary;
                                 Avatar { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo; ring: Theme.bg-secondary; }
                             }
-                            PencilBtn { x: (82px * Theme.ui-scale); y: (106px * Theme.ui-scale); clicked => { Settings.em = 2; } }
+                            PencilBtn { x: (82px * Theme.ui-scale); y: (106px * Theme.ui-scale); clicked => { Settings.account-window = 2; } }
                             nm := Text { x: (116px * Theme.ui-scale); y: (92px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            PencilBtn { x: nm.x + nm.preferred-width + (8px * Theme.ui-scale); y: (91px * Theme.ui-scale); clicked => { Settings.em = 3; } }
+                            PencilBtn { x: nm.x + nm.preferred-width + (8px * Theme.ui-scale); y: (91px * Theme.ui-scale); clicked => { Settings.account-window = 3; } }
                             Text { x: (116px * Theme.ui-scale); y: (118px * Theme.ui-scale); text: "@" + Settings.username + "  ·  " + Settings.role-label; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Text { x: (116px * Theme.ui-scale); y: (138px * Theme.ui-scale); text: Settings.email != "" ? Settings.email : "Sem e-mail cadastrado (peça a um admin)"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
                             Rectangle { x: (16px * Theme.ui-scale); y: (168px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; }
@@ -261,7 +257,7 @@ export component SettingsPage inherits Rectangle {
                                 color: Settings.bio != "" ? Theme.text-normal : Theme.text-muted;
                                 font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; overflow: elide;
                             }
-                            PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.em = 4; } }
+                            PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.account-window = 4; } }
                         }
                     }
 
@@ -315,7 +311,6 @@ export component SettingsPage inherits Rectangle {
                             // teste de microfone: você se ouve (e, em call, ninguém te ouve)
                             Button {
 
-
                                 x: parent.pad; y: (202px * Theme.ui-scale); width: (150px * Theme.ui-scale); height: (40px * Theme.ui-scale);
                                 text: MicTest.active ? "Parar teste" : "Testar microfone"; kind: MicTest.active ? 2 : 0;
                                 clicked => { MicTest.toggle(); }
@@ -358,7 +353,7 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                         }
-                        SoundRow {
+                        ToggleRow {
                             icon: 5; title: "Não deixar o Windows abaixar o volume na call";
                             sub: "Muda a opção do Windows Som > Comunicações para \"Não fazer nada\".";
                             checked <=> Settings.keep-volume;
@@ -494,30 +489,29 @@ export component SettingsPage inherits Rectangle {
                         }
 
                         Text { text: "Avisos do Windows aparecem quando o Novinho não está na sua frente (ou você está em outro canal)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        SoundRow { icon: 20; title: "Quando me mencionarem"; sub: "Aviso do Windows quando alguém escreve @seu-usuario."; checked <=> Settings.notify-mentions; toggled => { Settings.notify-changed(); } }
-                        SoundRow { icon: 24; title: "Todas as mensagens"; sub: "Aviso do Windows a cada mensagem nova."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
-                        SoundRow {
+                        ToggleRow { icon: 20; title: "Quando me mencionarem"; sub: "Aviso do Windows quando alguém escreve @seu-usuario."; checked <=> Settings.notify-mentions; toggled => { Settings.notify-changed(); } }
+                        ToggleRow { icon: 24; title: "Todas as mensagens"; sub: "Aviso do Windows a cada mensagem nova."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
+                        ToggleRow {
 
-                            icon: 15; title: "E-mails importantes da minha conta";
-                            sub: Settings.notify-email-server ? "Senha, e-mail ou cargo alterados; conta desativada ou excluída." : "O servidor está sem e-mail configurado.";
+                            icon: 15; title: "E-mail quando meus cargos mudarem";
+                            sub: Settings.notify-email-server ? "Avisos de senha, e-mail e conta desativada ou excluída chegam sempre." : "O servidor está sem e-mail configurado.";
+
                             checked <=> Settings.notify-email;
                             toggled => { Settings.notify-email-changed(Settings.notify-email); }
                         }
                     }
-
 
                     // ----- sons -----
                     if Settings.page == 5 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
                         Text { text: "Sons"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Text { text: "Sons curtinhos e suaves da call. Tudo vem ligado; desligue o que não quiser (vale só para você)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        SoundRow { icon: 12; title: "Você entra ou sai da call"; sub: "Um som quando você conecta e quando desconecta."; checked <=> Settings.snd-self; toggled => { Settings.sounds-changed(); } }
+                        ToggleRow { icon: 12; title: "Você entra ou sai da call"; sub: "Um som quando você conecta e quando desconecta."; checked <=> Settings.snd-self; toggled => { Settings.sounds-changed(); } }
 
-                        SoundRow { icon: 6; title: "Outra pessoa entra ou sai da call"; sub: "Para quem já está na call: duas notinhas subindo (entrou) ou descendo (saiu)."; checked <=> Settings.snd-peer; toggled => { Settings.sounds-changed(); } }
-                        SoundRow { icon: 0; title: "Mutar e desmutar o microfone"; sub: "Um som para mutar e outro para desmutar."; checked <=> Settings.snd-mic; toggled => { Settings.sounds-changed(); } }
-                        SoundRow { icon: 1; title: "Mutar e desmutar o fone"; sub: "Dois pumzinhos mais graves, diferentes dos do microfone."; checked <=> Settings.snd-deaf; toggled => { Settings.sounds-changed(); } }
-                        SoundRow { icon: 17; title: "Alguém assiste à sua transmissão"; sub: "Quando alguém começa ou para de assistir à sua tela."; checked <=> Settings.snd-watch; toggled => { Settings.sounds-changed(); } }
-
+                        ToggleRow { icon: 6; title: "Outra pessoa entra ou sai da call"; sub: "Para quem já está na call: duas notinhas subindo (entrou) ou descendo (saiu)."; checked <=> Settings.snd-peer; toggled => { Settings.sounds-changed(); } }
+                        ToggleRow { icon: 0; title: "Mutar e desmutar o microfone"; sub: "Um som para mutar e outro para desmutar."; checked <=> Settings.snd-mic; toggled => { Settings.sounds-changed(); } }
+                        ToggleRow { icon: 1; title: "Mutar e desmutar o fone"; sub: "Dois pumzinhos mais graves, diferentes dos do microfone."; checked <=> Settings.snd-deaf; toggled => { Settings.sounds-changed(); } }
+                        ToggleRow { icon: 17; title: "Alguém assiste à sua transmissão"; sub: "Quando alguém começa ou para de assistir à sua tela."; checked <=> Settings.snd-watch; toggled => { Settings.sounds-changed(); } }
                     }
 
                     // ----- atalhos -----
@@ -526,10 +520,10 @@ export component SettingsPage inherits Rectangle {
                         Text { text: "Atalhos"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Text { text: "Atalhos de teclado"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Text { text: "Funcionam em qualquer lugar, até com o jogo aberto. Esc cancela e \"Limpar\" remove o atalho."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        HotkeyRow { title: "Mutar / desmutar o microfone"; hk: 2; key-name: Settings.key-mic-name; }
-                        HotkeyRow { title: "Mutar / desmutar o fone"; hk: 3; key-name: Settings.key-deaf-name; }
-                        HotkeyRow { title: "Ligar / desligar o overlay"; hk: 4; key-name: Settings.key-overlay-name; }
-                        HotkeyRow { title: "Push-to-talk (segurar para falar)"; hk: 1; key-name: Settings.ptt-key-name; }
+                        HotkeyRow { title: "Mutar / desmutar o microfone"; hk: 2; icon: 0; key-name: Settings.key-mic-name; }
+                        HotkeyRow { title: "Mutar / desmutar o fone"; hk: 3; icon: 1; key-name: Settings.key-deaf-name; }
+                        HotkeyRow { title: "Ligar / desligar o overlay"; hk: 4; icon: 10; key-name: Settings.key-overlay-name; }
+                        HotkeyRow { title: "Push-to-talk (segurar para falar)"; hk: 1; icon: 0; key-name: Settings.ptt-key-name; }
                     }
 
                     if Settings.msg != "" : Text {
@@ -548,36 +542,36 @@ export component SettingsPage inherits Rectangle {
                 close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }
             }
             // ----- modais da minha conta -----
-            if Settings.page == 0 && Settings.em == 1 : Modal {
+            if Settings.page == 0 && Settings.account-window == 1 : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height; title: "Banner"; card-max: (420px * Theme.ui-scale);
-                dismiss => { Settings.em = 0; }
+                dismiss => { Settings.account-window = 0; }
                 Text { text: "Escolha uma imagem do seu computador para o banner do perfil."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                Button { text: Settings.has-banner ? "Trocar banner" : "Adicionar banner"; enabled: !Settings.busy; clicked => { Settings.em = 0; Settings.pick-image("banner"); } }
-                if Settings.has-banner : Button { text: "Remover banner"; kind: 2; enabled: !Settings.busy; clicked => { Settings.em = 0; Settings.remove-image("banner"); } }
-                Button { text: "Fechar"; kind: 1; clicked => { Settings.em = 0; } }
+                Button { text: Settings.has-banner ? "Trocar banner" : "Adicionar banner"; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.pick-image("banner"); } }
+                if Settings.has-banner : Button { text: "Remover banner"; kind: 2; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.remove-image("banner"); } }
+                Button { text: "Fechar"; kind: 1; clicked => { Settings.account-window = 0; } }
             }
-            if Settings.page == 0 && Settings.em == 2 : Modal {
+            if Settings.page == 0 && Settings.account-window == 2 : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height; title: "Foto de perfil"; card-max: (420px * Theme.ui-scale);
-                dismiss => { Settings.em = 0; }
+                dismiss => { Settings.account-window = 0; }
                 Text { text: "Escolha uma imagem do seu computador para a sua foto."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                Button { text: Settings.has-photo ? "Trocar foto" : "Adicionar foto"; enabled: !Settings.busy; clicked => { Settings.em = 0; Settings.pick-image("avatar"); } }
-                if Settings.has-photo : Button { text: "Remover foto"; kind: 2; enabled: !Settings.busy; clicked => { Settings.em = 0; Settings.remove-image("avatar"); } }
-                Button { text: "Fechar"; kind: 1; clicked => { Settings.em = 0; } }
+                Button { text: Settings.has-photo ? "Trocar foto" : "Adicionar foto"; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.pick-image("avatar"); } }
+                if Settings.has-photo : Button { text: "Remover foto"; kind: 2; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.remove-image("avatar"); } }
+                Button { text: "Fechar"; kind: 1; clicked => { Settings.account-window = 0; } }
             }
             // as janelas de salvar só fecham quando o servidor confirma; se der erro, continuam abertas
-            if Settings.page == 0 && Settings.em == 3 : Modal {
+            if Settings.page == 0 && Settings.account-window == 3 : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height; title: "Nome de exibição"; card-max: (420px * Theme.ui-scale);
                 ok-text: "Salvar"; ok-enabled: !Settings.busy;
                 msg: Settings.msg; msg-ok: Settings.msg-ok;
-                dismiss => { Settings.em = 0; Settings.msg = ""; }
+                dismiss => { Settings.account-window = 0; Settings.msg = ""; }
                 ok => { Settings.save-name(name-field.text); }
                 name-field := TextField { text: Settings.display-name; placeholder: "Seu nome"; accepted => { Settings.save-name(self.text); } }
             }
-            if Settings.page == 0 && Settings.em == 4 : Modal {
+            if Settings.page == 0 && Settings.account-window == 4 : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height; title: "Sobre mim"; card-max: (460px * Theme.ui-scale);
                 ok-text: "Salvar"; ok-enabled: !Settings.busy;
                 msg: Settings.msg; msg-ok: Settings.msg-ok;
-                dismiss => { Settings.em = 0; Settings.msg = ""; }
+                dismiss => { Settings.account-window = 0; Settings.msg = ""; }
                 ok => { Settings.save-bio(bio-field.text); }
                 Text { text: "Até 190 caracteres."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 bio-field := TextField { text: Settings.bio; placeholder: "Conte algo sobre você"; accepted => { Settings.save-bio(self.text); } }
@@ -594,12 +588,12 @@ export component SettingsPage inherits Rectangle {
                 Text { text: "Arraste a imagem para posicionar e use o zoom (ou a rodinha do mouse)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                 cr := CropArea { avatar: Settings.crop-what == "avatar"; img: Settings.crop-img; }
             }
-            if Settings.page == 0 && Settings.em == 5 : Modal {
+            if Settings.page == 0 && Settings.account-window == 5 : Modal {
 
                 x: 0px; y: 0px; width: parent.width; height: parent.height; title: "Alterar senha"; card-max: (440px * Theme.ui-scale);
                 ok-text: "Alterar senha"; ok-enabled: !Settings.busy;
                 msg: root.pw-err != "" ? root.pw-err : (Settings.msg-ok ? "" : Settings.msg);
-                dismiss => { Settings.em = 0; Settings.msg = ""; }
+                dismiss => { Settings.account-window = 0; Settings.msg = ""; }
                 ok => {
                     if cur-pw.text == "" || new-pw.text == "" || new-pw2.text == "" { root.pw-err = "Preencha os três campos."; }
                     else if new-pw.text != new-pw2.text { root.pw-err = "As senhas novas não são iguais."; }

@@ -21,12 +21,36 @@ async fn put_prefs(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<No
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// E-mail de quem quer receber avisos (`None`: sem e-mail ou avisos desligados).
-pub async fn address_of(st: &AppState, user: Id) -> Option<String> {
+/// Tipo do aviso. Os de segurança chegam SEMPRE: quem invadiu uma conta não pode desligá-los.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// Senha, e-mail ou conta excluída.
+    Security,
+    /// Conta desativada ou reativada (chega sempre, mas não em rajada).
+    Status,
+    /// Mudança de cargo: a pessoa pode desligar.
+    Role,
+}
+
+pub fn wanted(kind: Kind, opted_in: bool) -> bool {
+    kind != Kind::Role || opted_in
+}
+
+/// Assunto usado para segurar avisos repetidos (`None`: nunca segura).
+pub fn throttle_key<'a>(kind: Kind, title: &'a str) -> Option<&'a str> {
+    match kind {
+        Kind::Security => None,
+        Kind::Status => Some(title),
+        Kind::Role => Some("cargos"),
+    }
+}
+
+/// E-mail para onde mandar um aviso deste tipo (`None`: sem e-mail, ou aviso opcional desligado).
+pub async fn address_of(st: &AppState, user: Id, kind: Kind) -> Option<String> {
     let r: Option<(Option<String>, bool)> =
         sqlx::query_as("SELECT email, email_notify FROM users WHERE id = $1").bind(user).fetch_optional(&st.db).await.ok().flatten();
     match r {
-        Some((Some(e), true)) => Some(e),
+        Some((Some(e), opted_in)) if wanted(kind, opted_in) => Some(e),
         _ => None,
     }
 }
@@ -35,7 +59,8 @@ pub async fn address_of(st: &AppState, user: Id) -> Option<String> {
 pub fn send_to(st: &AppState, to: String, title: &str, text: &str) {
     let Some(mailer) = st.mailer.clone() else { return };
     let link = format!("{}/download", st.public_url);
-    let note = "Aviso sobre a sua conta. Para não receber mais, abra o Novinho em Configurações > Notificações.";
+    let note = "Aviso sobre a sua conta no Novinho. Se não foi você, fale com um administrador.";
+
     let html = email_html(&st.public_url, &esc(title), &esc(text), "Abrir o Novinho", &link, note);
     let body = format!("{title}\n\n{text}\n\n{note}");
     let subject = format!("Novinho: {title}");
@@ -46,12 +71,32 @@ pub fn send_to(st: &AppState, to: String, title: &str, text: &str) {
     });
 }
 
-/// Aviso para a pessoa `user`, se ela tem e-mail e quer receber.
-pub async fn account(st: &AppState, user: Id, title: &str, text: &str) {
+/// Aviso para a pessoa `user`, conforme o tipo e a preferência dela.
+pub async fn account(st: &AppState, user: Id, kind: Kind, title: &str, text: &str) {
     if st.mailer.is_none() {
         return;
     }
-    if let Some(to) = address_of(st, user).await {
+    if throttle_key(kind, title).is_some_and(|k| !st.mails.allow(user, k, crate::app::now_ms())) {
+        return;
+    }
+    if let Some(to) = address_of(st, user, kind).await {
+
         send_to(st, to, title, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn security_notices_cannot_be_turned_off() {
+        assert!(wanted(Kind::Security, false));
+        assert!(wanted(Kind::Status, false));
+        assert_eq!(throttle_key(Kind::Security, "senha"), None);
+        assert_eq!(throttle_key(Kind::Role, "a"), throttle_key(Kind::Role, "b"));
+
+        assert!(!wanted(Kind::Role, false));
+        assert!(wanted(Kind::Role, true));
     }
 }

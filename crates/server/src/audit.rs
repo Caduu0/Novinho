@@ -1,5 +1,5 @@
 //! Registro de auditoria: quem fez o quê. Nunca guarda senhas. Só edição e exclusão de mensagens
-//! guardam o texto (`record_long`), para o painel de administração mostrar o antes e o depois.
+//! guardam o texto, para o painel de administração mostrar o antes e o depois.
 
 use novinho_proto::{Perm, User};
 
@@ -9,11 +9,32 @@ fn cut(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
+/// Código de convite escondido: quem lê os logs sem poder criar convites não consegue usá-lo.
+pub fn mask_code(code: &str) -> String {
+    format!("{}•••", code.chars().take(3).collect::<String>())
+}
+
+/// Esconde endereços de e-mail de um texto, preservando o resto (menções "@fulano" continuam).
+pub fn redact_emails(text: &str) -> String {
+    let is_mail = |w: &str| w.split_once('@').is_some_and(|(user, domain)| !user.is_empty() && domain.contains('.'));
+    let mut out = String::with_capacity(text.len());
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end_matches(char::is_whitespace);
+        if is_mail(word) {
+            out.push_str("(e-mail oculto)");
+            out.push_str(&piece[word.len()..]);
+        } else {
+            out.push_str(piece);
+        }
+    }
+    out
+}
+
 /// Grava uma entrada (detalhe até 8000 caracteres). Falha de gravação não derruba o handler.
+
 pub async fn record(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: &str) {
     insert(st, actor, action, target, detail.chars().take(8000).collect()).await;
 }
-
 
 async fn insert(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: String) {
     let (actor_id, actor_name) = match actor {
@@ -65,11 +86,22 @@ pub struct RoleSnap {
     pub perms: Vec<String>,
 }
 
+impl RoleSnap {
+    pub fn new(name: &str, color: &str, perms: &[String]) -> Self {
+        Self { name: name.to_string(), color: color.to_string(), perms: perms.to_vec() }
+    }
+}
+
 pub fn role_snapshot(r: &RoleSnap) -> String {
+
     format!("Nome: {}\nCor: {}\n{}", r.name, r.color, bullets("Permissões", &perm_labels(&r.perms)))
 }
 
+/// O que `role_diff` devolve quando nada mudou (aí não se registra nada).
+pub const NOTHING_CHANGED: &str = "Salvou sem mudar nada";
+
 /// O que mudou num cargo: resumo, itens ativados/desativados e como era antes.
+
 pub fn role_diff(old: &RoleSnap, new: &RoleSnap) -> String {
     let (before, after) = (perm_labels(&old.perms), perm_labels(&new.perms));
     let on: Vec<&str> = after.iter().copied().filter(|p| !before.contains(p)).collect();
@@ -87,7 +119,7 @@ pub fn role_diff(old: &RoleSnap, new: &RoleSnap) -> String {
     }
     summary.extend(fields.iter().cloned());
     if summary.is_empty() {
-        return "Salvou sem mudar nada".into();
+        return NOTHING_CHANGED.into();
     }
 
     let mut out = vec![summary.join(" · "), String::new()];
@@ -133,7 +165,21 @@ mod tests {
     }
 
     #[test]
+    fn invite_code_is_not_usable_after_masking() {
+        let m = mask_code("AbCdEfGh12");
+        assert_eq!(m, "AbC•••");
+        assert!(!m.contains("dEfGh12"));
+    }
+
+    #[test]
+    fn emails_are_hidden_but_the_rest_stays() {
+        let t = redact_emails("E-mail: ana@x.com → bia@y.dev\n\nANTES\noi @ana");
+        assert_eq!(t, "E-mail: (e-mail oculto) → (e-mail oculto)\n\nANTES\noi @ana");
+    }
+
+    #[test]
     fn changed_only_when_different() {
+
         assert_eq!(changed("Nome", "a", "a"), None);
         assert_eq!(changed("Nome", "a", "b").unwrap(), "Nome: a → b");
     }

@@ -188,7 +188,7 @@ component Bubble inherits Rectangle {
                             Btn { icon: 19; text: "Adicionar print"; clicked => { Improve.attach-to(root.it.id); } }
                             Rectangle { horizontal-stretch: 1; }
                             Btn { text: "Cancelar"; clicked => { Improve.edit-id = ""; } }
-                            Btn { text: "Salvar"; kind: 1; clicked => { Improve.save-edit(); } }
+                            Btn { text: "Salvar"; kind: 1; enabled: !Improve.busy; clicked => { Improve.save-edit(); } }
                         }
                     }
                 }
@@ -307,7 +307,6 @@ export component ImprovePanel inherits Rectangle {
                 Text { text: "Escreva a primeira melhoria abaixo. Cole prints com Ctrl+V."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
             }
         }
-
             }
         }
 
@@ -346,7 +345,6 @@ export component ImprovePanel inherits Rectangle {
                     TextField { text <=> Improve.area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
                     Btn { icon: 19; text: "Print"; y: (parent.height - self.height) / 2; clicked => { Improve.attach(); } }
                     Btn { icon: 24; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
-
                 }
                 Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
             }
