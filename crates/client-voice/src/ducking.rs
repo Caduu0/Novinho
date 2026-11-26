@@ -1,7 +1,7 @@
-//! Impede o Windows de baixar o volume do resto do PC quando a call está ativa.
-//! O Windows reduz os outros sons quando um app abre uma "chamada" (stream de comunicação), e a
-//! biblioteca de voz abre uma. Marcar as sessões de áudio deste processo como "sem ducking"
-//! (`IAudioSessionControl2::SetDuckingPreference`) desliga isso só para o Novinho.
+//! Marca o áudio do PRÓPRIO Novinho como "não abaixar" (`IAudioSessionControl2::SetDuckingPreference`):
+//! assim ele não fica mais baixo quando outro programa abre uma chamada. Isto NÃO impede o Windows de
+//! abaixar os OUTROS programas; para isso existe a opção em Configurações > Voz e vídeo, que muda a
+//! preferência do Windows (ver `desktop.rs` no app).
 
 /// Marca todas as sessões de áudio deste processo (reprodução e captura) como "sem ducking".
 /// Roda numa thread curta, porque usa COM. Pode ser chamada várias vezes: as sessões só passam a

@@ -197,14 +197,12 @@ export component AdminPanel inherits Rectangle {
                     spacing: (12px * Theme.ui-scale);
                     StatCard { label: "Usuários"; value: Admin.n-users; icon: 6; }
                     StatCard { label: "Canais"; value: Admin.n-channels; icon: 21; }
-
                 }
                 HorizontalLayout {
                     spacing: (12px * Theme.ui-scale);
                     StatCard { label: "Mensagens"; value: Admin.n-messages; icon: 24; }
                     StatCard { label: "Online agora"; value: Admin.n-online; icon: 13; }
                     StatCard { label: "Convites ativos"; value: Admin.n-invites; icon: 4; }
-
                 }
             }
 
@@ -415,7 +413,9 @@ export component AdminPanel inherits Rectangle {
                             width: (200px * Theme.ui-scale);
                             spacing: (8px * Theme.ui-scale);
                             alignment: end;
-                            SmallButton { text: "Copiar link"; w: (100px * Theme.ui-scale); clicked => { Admin.copy-link(i.code); } }
+                            // sem permissão o código vem escondido: não há link para copiar
+                            if Perms.invites || Perms.revoke : SmallButton { text: "Copiar link"; w: (100px * Theme.ui-scale); clicked => { Admin.copy-link(i.code); } }
+
                             if Perms.revoke : SmallButton { text: "Revogar"; kind: 2; w: (80px * Theme.ui-scale); clicked => { Admin.revoke(i.code); } }
                         }
                     }
@@ -665,7 +665,6 @@ export component AdminPanel inherits Rectangle {
             }
         }
     }
-
 
     // menu "personalizar painel"
     if Admin.tabs-menu-open : Rectangle {

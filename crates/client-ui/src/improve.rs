@@ -12,7 +12,26 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use super::*;
 
+/// A resposta de um salvamento só fecha o editor se ele ainda mostra o mesmo pedido com o mesmo
+/// texto. Se abri outro (ou continuei digitando), nada se perde.
+fn closes_editor(editing: &str, text: &str, saved: Id, sent: &str) -> bool {
+    editing == saved.to_string() && text == sent
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closes_editor;
+
+    #[test]
+    fn late_answer_never_closes_another_edit() {
+        assert!(closes_editor("7", "texto", 7, "texto"));
+        assert!(!closes_editor("8", "outro", 7, "texto"));
+        assert!(!closes_editor("7", "texto e mais", 7, "texto"));
+    }
+}
+
 const KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
+
 const KIND_LABEL: [&str; 4] = ["Bug", "Novo", "Visual", "Melhoria"];
 const MAX_PRINT: usize = 6 * 1024 * 1024;
 
@@ -500,7 +519,6 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
                         im.set_area("".into());
                         // acabei de enviar: a conversa vai para o fim, onde o pedido apareceu
                         im.set_follow(true);
-
                     });
                     load_blocking(&c, &api);
                 }
@@ -564,20 +582,30 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let Some(w) = c.ui.upgrade() else { return };
         let im = w.global::<Improve>();
         let (Ok(id), Some(api)) = (im.get_edit_id().parse::<Id>(), c.api()) else { return };
+        if im.get_busy() {
+            return; // já está salvando (clique duplo)
+        }
         let (body, kind, area) = (im.get_edit_body().to_string(), kind_name(im.get_edit_kind()), im.get_edit_area().to_string());
+        im.set_busy(true);
         let c = c.clone();
         thread::spawn(move || {
             match api.update_improvement(id, &body, kind, &area) {
                 // a edição só fecha quando o servidor confirma; com erro, o texto continua ali
                 Ok(_) => {
-                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Improve>().set_edit_id("".into()));
+                    let sent = body.clone();
+                    let _ = c.ui.upgrade_in_event_loop(move |w| {
+                        let im = w.global::<Improve>();
+                        if closes_editor(&im.get_edit_id(), &im.get_edit_body(), id, &sent) {
+                            im.set_edit_id("".into());
+                        }
+                    });
                     c.toast(true, "Pedido salvo.");
                     load_blocking(&c, &api);
                 }
                 Err(e) => c.toast(false, e),
             }
+            set_busy(&c, false);
         });
-
     });
 
     let c = ctx.clone();

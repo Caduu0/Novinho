@@ -88,6 +88,9 @@ export component MainWindow inherits Window {
     in-out property <string> new-ch-cat;
     in-out property <string> srv-msg;
     in-out property <bool> srv-msg-ok: false;
+    // uma janela destas está esperando o servidor: o botão trava (clique duplo não cria em dobro)
+    in-out property <bool> srv-busy: false;
+
     in-out property <bool> show-members: true;
     property <[color]> swatches: [#5865f2, #7c3aed, #06b6d4, #10b981, #f43f5e, #f59e0b, #ec4899, #94a3b8];
     property <[string]> swatch-hex: ["#5865f2", "#7c3aed", "#06b6d4", "#10b981", "#f43f5e", "#f59e0b", "#ec4899", "#94a3b8"];
@@ -449,7 +452,6 @@ export component MainWindow inherits Window {
                                 // testar o microfone: muta tudo e toca a minha voz só para mim
                                 Rectangle {
 
-
                                     border-radius: (14px * Theme.ui-scale);
                                     background: MicTest.active ? Theme.accent.with-alpha(0.4) : (mt-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
                                     border-width: MicTest.active ? (1px * Theme.ui-scale) : 0px;
@@ -539,7 +541,6 @@ export component MainWindow inherits Window {
                                     else { root.narrow-members = !root.narrow-members; }
                                 }
                             }
-
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
@@ -692,7 +693,6 @@ export component MainWindow inherits Window {
                 }
             }
 
-
             // membros
             if root.members-visible && !Share.fullscreen && root.current-guild != "" : Rectangle {
                 width: Theme.member-col-width;
@@ -738,7 +738,8 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Configurações do servidor";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
-        ok-text: "Salvar nome"; cancel-text: "Fechar";
+        ok-text: "Salvar nome"; cancel-text: "Fechar"; ok-enabled: !root.srv-busy;
+
         ok => { root.rename-guild(srv-name.text); }
         dismiss => { root.modal = 0; }
         Text { text: "NOME DO SERVIDOR"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -748,8 +749,9 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Criar canal";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
-        ok-text: "Criar canal";
-        ok => { root.create-channel(ch-name.text, root.new-ch-voice, root.new-ch-cat); }
+        ok-text: "Criar canal"; ok-enabled: !root.srv-busy;
+        ok => {
+ root.create-channel(ch-name.text, root.new-ch-voice, root.new-ch-cat); }
         dismiss => { root.modal = 0; }
         Text { text: "NOME DO CANAL"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         ch-name := TextField { placeholder: "nome-do-canal"; accepted => { root.create-channel(self.text, root.new-ch-voice, root.new-ch-cat); } }
@@ -771,9 +773,10 @@ export component MainWindow inherits Window {
         title: Admin.edit-ch-category ? "Editar categoria" : "Editar canal";
 
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
-        ok-text: "Salvar";
+        ok-text: "Salvar"; ok-enabled: !root.srv-busy;
         ok => {
-            if Admin.edit-ch-category { root.rename-category(root.edit-ch-id, ech-name.text); }
+            if Admin.edit-ch-category {
+ root.rename-category(root.edit-ch-id, ech-name.text); }
             else { root.rename-channel(root.edit-ch-id, ech-name.text); }
         }
         dismiss => { root.modal = 0; }
@@ -792,7 +795,8 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Criar categoria";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
-        ok-text: "Criar categoria";
+        ok-text: "Criar categoria"; ok-enabled: !root.srv-busy;
+
         ok => { root.create-category(cat-name.text); }
         dismiss => { root.modal = 0; }
         Text { text: "NOME DA CATEGORIA"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -1076,7 +1080,6 @@ export component MainWindow inherits Window {
                             Admin.confirm = 1;
                         }
                     }
-
                 }
                 if Menus.kind == 5 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);

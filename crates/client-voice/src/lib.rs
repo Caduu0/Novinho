@@ -884,7 +884,6 @@ impl Engine {
         }
     }
 
-
     fn apply_mute(&mut self) {
         let want = self.should_mute();
         if self.applied_mute == Some(want) {
@@ -977,7 +976,6 @@ impl Engine {
             let mic_off = p.track_publications().values().any(|t| t.source() == TrackSource::Microphone && t.is_muted());
             let (muted, deafened, forced) = remote_state(&meta, mic_off, speaking, server);
             peers.push(Peer { speaking, id, name: p.name(), local: false, sharing, camera, muted, deafened, forced });
-
         }
         self.emit(VoiceEvent::Peers(peers));
     }

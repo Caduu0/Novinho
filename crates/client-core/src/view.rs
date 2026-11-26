@@ -2,7 +2,6 @@
 
 use novinho_proto::{MemberInfo, Perm, Role};
 
-
 /// Primeira letra de cada um dos 2 primeiros nomes, em maiúsculas. Vazio → "?".
 pub fn initials(display_name: &str) -> String {
     let s: String = display_name

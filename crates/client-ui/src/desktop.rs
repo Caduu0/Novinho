@@ -83,10 +83,16 @@ impl Ctx {
         if now == Some(DUCK_NOTHING) {
             return;
         }
-        if win::set_ducking_preference(Some(DUCK_NOTHING)) && p.ducking_before.is_none() {
+        if !win::set_ducking_preference(Some(DUCK_NOTHING)) {
+            return;
+        }
+        if p.ducking_before.is_none() {
             p.ducking_before = Some(now.map(i64::from).unwrap_or(-1));
             save_prefs(&p);
         }
+        drop(p);
+        // mexeu numa opção do Windows: a pessoa precisa saber, e saber desfazer
+        self.toast(true, "Para o volume do PC não baixar na call, mudei no Windows: Som > Comunicações para \"Não fazer nada\". Dá para desfazer em Voz e vídeo.");
     }
 
     fn restore_pc_volume(&self) {
@@ -102,6 +108,28 @@ impl Ctx {
 
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
+thread_local! {
+    /// Lê o Esc só enquanto a tela cheia está aberta (fora dela, nada acorda o app).
+    static ESC_WATCH: slint::Timer = slint::Timer::default();
+}
+
+/// Esc sai da tela cheia (lido direto do teclado: vale sem depender de onde está o foco).
+fn watch_escape(w: &MainWindow, on: bool) {
+    let weak = w.as_weak();
+    ESC_WATCH.with(|timer| {
+        if !on {
+            timer.stop();
+            return;
+        }
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(60), move || {
+            let Some(w) = weak.upgrade() else { return };
+            if keys::chord_down(0x1B) && win::app_in_front() {
+                set_fullscreen(&w, false);
+            }
+        });
+    });
+}
+
 fn set_fullscreen(w: &MainWindow, on: bool) {
     let s = w.global::<Share>();
     if s.get_fullscreen() == on {
@@ -113,6 +141,8 @@ fn set_fullscreen(w: &MainWindow, on: bool) {
     }
     s.set_fullscreen(on);
     window.set_fullscreen(on);
+    watch_escape(w, on);
+
     if !on && WAS_MAXIMIZED.load(Ordering::SeqCst) {
         window.set_maximized(true);
     }
@@ -120,10 +150,16 @@ fn set_fullscreen(w: &MainWindow, on: bool) {
 
 // ---------------------------------------------------------------- plano de fundo
 
+/// Um arquivo por conta: mantém "." e "_" (nomes de usuário os aceitam, e "a.b" não é "a_b").
+fn wallpaper_file(username: &str) -> String {
+    let name: String =
+        username.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '_' { c } else { '-' }).collect();
+    format!("{name}.jpg")
+}
+
 fn wallpaper_path(username: &str) -> Option<PathBuf> {
-    let name: String = username.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
     let root = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(root).join("Novinho").join("backgrounds").join(format!("{name}.jpg")))
+    Some(PathBuf::from(root).join("Novinho").join("backgrounds").join(wallpaper_file(username)))
 }
 
 /// Reduz para o tamanho de uma tela (o app desenha na CPU) e grava como JPEG.
@@ -253,17 +289,6 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             }
         });
     }
-    // Esc sai da tela cheia (lido direto do teclado: vale sem depender de onde está o foco)
-    {
-        let w = window.as_weak();
-        let timer = Box::leak(Box::new(slint::Timer::default()));
-        timer.start(slint::TimerMode::Repeated, Duration::from_millis(60), move || {
-            let Some(w) = w.upgrade() else { return };
-            if w.global::<Share>().get_fullscreen() && keys::chord_down(0x1B) && win::app_in_front() {
-                set_fullscreen(&w, false);
-            }
-        });
-    }
 }
 
 /// Quem um moderador mutou na minha call: (identidade no LiveKit, (microfone, fone)).
@@ -291,7 +316,15 @@ mod tests {
     }
 
     #[test]
+    fn every_account_has_its_own_wallpaper_file() {
+        assert_ne!(wallpaper_file("a.b"), wallpaper_file("a_b"));
+        assert_eq!(wallpaper_file("Lia"), "lia.jpg");
+        assert!(!wallpaper_file("../x").contains(['/', '\\']));
+    }
+
+    #[test]
     fn silenced_lists_only_forced_people_of_my_call() {
+
         let v = |id, channel_id, mic, deaf| VoiceState {
             channel_id,
             user: User { id, username: String::new(), display_name: String::new(), role: Default::default(), avatar: None },

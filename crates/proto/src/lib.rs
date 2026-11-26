@@ -96,7 +96,6 @@ pub enum Perm {
     CustomBackground,
 }
 
-
 impl Perm {
     pub const ALL: [Perm; 22] = [
 
@@ -148,7 +147,6 @@ impl Perm {
             Perm::AnimatedBanner => "animated_banner",
             Perm::MuteMembers => "mute_members",
             Perm::CustomBackground => "custom_background",
-
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -178,7 +176,6 @@ impl Perm {
             Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
             Perm::CustomBackground => "Plano de fundo personalizado (trocar o fundo do Novinho)",
-
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -504,7 +501,6 @@ pub struct Overview {
     #[serde(default)]
     pub invites: i64,
 }
-
 
 /// Convite de conta ainda utilizável.
 #[derive(Debug, Clone, Serialize, Deserialize)]

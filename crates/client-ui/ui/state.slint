@@ -13,7 +13,6 @@ export struct TabPref { id: int, name: string, shown: bool }
 export struct ChanRow { id: string, name: string, voice: bool, category: bool, cat-name: string }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string, date: string, full: string }
 
-
 // O que o usuário logado pode fazer (o servidor sempre valida de novo; isto só esconde botões).
 export global Perms {
     // sou dono? (o botão "Testar aviso do Windows" aparece só para donos)
@@ -281,7 +280,7 @@ export global Settings {
     in property <bool> is-staff: false;
     // janela aberta em Minha conta: 0 nenhuma, 1 banner, 2 foto, 3 nome, 4 descrição, 5 senha.
     // Fica aqui para o Rust fechar só quando o servidor confirmar.
-    in-out property <int> em: 0;
+    in-out property <int> account-window: 0;
     // plano de fundo personalizado (só neste computador, só para mim)
     in property <bool> can-wallpaper: false;
     in property <bool> has-wallpaper: false;

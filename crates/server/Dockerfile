@@ -1,6 +1,8 @@
 FROM rust:1-slim AS build
 WORKDIR /src
-COPY Cargo.toml ./
+# o Cargo.lock vai junto: a imagem usa as mesmas versões de bibliotecas que foram testadas
+COPY Cargo.toml Cargo.lock ./
+
 COPY crates ./crates
 COPY vendor ./vendor
 COPY assets ./assets
