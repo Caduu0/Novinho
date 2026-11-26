@@ -1,0 +1,308 @@
+//! O que conversa com o Windows: avisos de mensagem, a opção que abaixa o volume do PC na call,
+//! a transmissão em tela cheia e o plano de fundo personalizado (só deste computador).
+
+use std::{
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
+
+use novinho_client_core::prefs::save_prefs;
+use novinho_client_voice::keys;
+use novinho_proto::{Id, Message};
+use slint::ComponentHandle;
+
+use super::*;
+
+// ---------------------------------------------------------------- avisos
+
+/// Vale a pena avisar desta mensagem? Nunca das minhas, nem da conversa que estou olhando.
+pub fn wants_notice(mine: bool, mention: bool, on_mention: bool, on_all: bool, looking_at_it: bool) -> bool {
+    !mine && !looking_at_it && ((mention && on_mention) || on_all)
+}
+
+impl Ctx {
+    /// Mensagem nova: mostra o aviso do Windows se for o caso.
+    pub fn notify_message(&self, m: &Message) {
+        let (me, current, channel) = {
+            let s = self.st.lock().unwrap();
+            let Some(me) = s.user.clone() else { return };
+            let channel = s.channels.iter().find(|c| c.id == m.channel_id).map(|c| c.name.clone()).unwrap_or_default();
+            (me, s.cur_channel, channel)
+        };
+        let (on_mention, on_all) = {
+            let p = self.prefs.lock().unwrap();
+            (p.notify_mentions, p.notify_messages)
+        };
+        let mention = extras::mentions(&m.content, &me.username);
+        let looking = current == m.channel_id && win::app_in_front();
+        if wants_notice(m.author.id == me.id, mention, on_mention, on_all, looking) {
+            let title = if mention {
+                format!("{} mencionou você em #{channel}", m.author.display_name)
+            } else {
+                format!("{} em #{channel}", m.author.display_name)
+            };
+            win::notify(&title, &m.content);
+        }
+    }
+
+    /// Aviso do Windows só quando o app não está na frente (na frente já aparece o aviso do app).
+    pub fn notify_if_away(&self, title: &str, text: &str) {
+        if self.prefs.lock().unwrap().notify_mentions && !win::app_in_front() {
+            win::notify(title, text);
+        }
+    }
+
+    /// Minha preferência de e-mail, guardada no servidor.
+    pub fn load_notify_prefs(&self) {
+        let Some(api) = self.api() else { return };
+        let Ok(p) = api.notify_prefs() else { return };
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let s = w.global::<Settings>();
+            s.set_notify_email(p.email);
+            s.set_notify_email_server(p.smtp);
+        });
+    }
+}
+
+// ---------------------------------------------------------------- volume do PC na call
+
+/// "Som > Comunicações" do Windows: 3 = não fazer nada (sem o valor, o padrão abaixa em 80%).
+const DUCK_NOTHING: u32 = 3;
+
+impl Ctx {
+    /// Antes de entrar numa call: se a opção está ligada, o Windows deixa de abaixar os outros sons.
+    /// Guarda o que estava antes para devolver quando a opção for desligada.
+    pub fn keep_pc_volume(&self) {
+        let mut p = self.prefs.lock().unwrap();
+        if !p.keep_volume {
+            return;
+        }
+        let now = win::ducking_preference();
+        if now == Some(DUCK_NOTHING) {
+            return;
+        }
+        if win::set_ducking_preference(Some(DUCK_NOTHING)) && p.ducking_before.is_none() {
+            p.ducking_before = Some(now.map(i64::from).unwrap_or(-1));
+            save_prefs(&p);
+        }
+    }
+
+    fn restore_pc_volume(&self) {
+        let mut p = self.prefs.lock().unwrap();
+        if let Some(before) = p.ducking_before.take() {
+            win::set_ducking_preference(u32::try_from(before).ok());
+            save_prefs(&p);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- tela cheia
+
+static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+
+fn set_fullscreen(w: &MainWindow, on: bool) {
+    let s = w.global::<Share>();
+    if s.get_fullscreen() == on {
+        return;
+    }
+    let window = w.window();
+    if on {
+        WAS_MAXIMIZED.store(window.is_maximized(), Ordering::SeqCst);
+    }
+    s.set_fullscreen(on);
+    window.set_fullscreen(on);
+    if !on && WAS_MAXIMIZED.load(Ordering::SeqCst) {
+        window.set_maximized(true);
+    }
+}
+
+// ---------------------------------------------------------------- plano de fundo
+
+fn wallpaper_path(username: &str) -> Option<PathBuf> {
+    let name: String = username.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+    let root = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(root).join("Novinho").join("backgrounds").join(format!("{name}.jpg")))
+}
+
+/// Reduz para o tamanho de uma tela (o app desenha na CPU) e grava como JPEG.
+fn save_wallpaper(src: &std::path::Path, dest: &std::path::Path) -> Result<(), String> {
+    let img = image::open(src).map_err(|_| "Não consegui abrir essa imagem (use PNG, JPG ou WebP).".to_string())?;
+    let img = if img.width() > 1920 || img.height() > 1200 { img.thumbnail(1920, 1200) } else { img };
+    if let Some(dir) = dest.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    img.to_rgb8().save_with_format(dest, image::ImageFormat::Jpeg).map_err(|e| e.to_string())
+}
+
+impl Ctx {
+    /// Mostra (ou tira) o meu plano de fundo conforme a permissão e o arquivo deste computador.
+    pub fn apply_wallpaper(&self) {
+        let (username, allowed) = {
+            let s = self.st.lock().unwrap();
+            (s.user.as_ref().map(|u| u.username.clone()), s.perms.contains("custom_background"))
+        };
+        let pixels = username
+            .filter(|_| allowed)
+            .and_then(|u| wallpaper_path(&u))
+            .and_then(|p| image::open(p).ok())
+            .map(|i| i.to_rgba8());
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let s = w.global::<Settings>();
+            s.set_can_wallpaper(allowed);
+            let image = pixels.map(|p| {
+                slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(p.as_raw(), p.width(), p.height()))
+            });
+            s.set_has_wallpaper(image.is_some());
+            w.global::<Theme>().set_wallpaper_on(image.is_some());
+            s.set_wallpaper(image.unwrap_or_default());
+        });
+    }
+}
+
+// ---------------------------------------------------------------- ligações com a tela
+
+pub fn wire(window: &MainWindow, ctx: &Ctx) {
+    let s = window.global::<Settings>();
+    {
+        let p = ctx.prefs.lock().unwrap();
+        s.set_notify_mentions(p.notify_mentions);
+        s.set_notify_messages(p.notify_messages);
+        s.set_keep_volume(p.keep_volume);
+    }
+    {
+        let c = ctx.clone();
+        let w = window.as_weak();
+        s.on_notify_changed(move || {
+            let Some(w) = w.upgrade() else { return };
+            let s = w.global::<Settings>();
+            let mut p = c.prefs.lock().unwrap();
+            p.notify_mentions = s.get_notify_mentions();
+            p.notify_messages = s.get_notify_messages();
+            save_prefs(&p);
+        });
+        s.on_test_notification(|| win::notify("Novinho", "Os avisos do Windows estão funcionando."));
+        let c = ctx.clone();
+        s.on_notify_email_changed(move |on| {
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.set_notify_email(on) {
+                    Ok(()) => c.toast(true, if on { "E-mails importantes ligados." } else { "E-mails desligados." }),
+                    Err(e) => {
+                        c.toast(false, e);
+                        c.load_notify_prefs();
+                    }
+                }
+            });
+        });
+        let c = ctx.clone();
+        s.on_keep_volume_changed(move |on| {
+            {
+                let mut p = c.prefs.lock().unwrap();
+                p.keep_volume = on;
+                save_prefs(&p);
+            }
+            if on {
+                c.keep_pc_volume();
+            } else {
+                c.restore_pc_volume();
+            }
+        });
+    }
+    {
+        let c = ctx.clone();
+        s.on_pick_wallpaper(move || {
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(src) = extras::pick_file() else { return };
+                let (username, allowed) = {
+                    let s = c.st.lock().unwrap();
+                    (s.user.as_ref().map(|u| u.username.clone()), s.perms.contains("custom_background"))
+                };
+                if !allowed {
+                    c.toast(false, "Você não tem a permissão \"Plano de fundo personalizado\".");
+                    return;
+                }
+                let Some(dest) = username.and_then(|u| wallpaper_path(&u)) else { return };
+                match save_wallpaper(&src, &dest) {
+                    Ok(()) => {
+                        c.apply_wallpaper();
+                        c.toast(true, "Plano de fundo atualizado.");
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+        let c = ctx.clone();
+        s.on_remove_wallpaper(move || {
+            let username = c.st.lock().unwrap().user.as_ref().map(|u| u.username.clone());
+            if let Some(p) = username.and_then(|u| wallpaper_path(&u)) {
+                let _ = std::fs::remove_file(p);
+            }
+            c.apply_wallpaper();
+            c.toast(true, "Plano de fundo removido.");
+        });
+    }
+    {
+        let w = window.as_weak();
+        window.global::<Share>().on_set_fullscreen(move |on| {
+            if let Some(w) = w.upgrade() {
+                set_fullscreen(&w, on);
+            }
+        });
+    }
+    // Esc sai da tela cheia (lido direto do teclado: vale sem depender de onde está o foco)
+    {
+        let w = window.as_weak();
+        let timer = Box::leak(Box::new(slint::Timer::default()));
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(60), move || {
+            let Some(w) = w.upgrade() else { return };
+            if w.global::<Share>().get_fullscreen() && keys::chord_down(0x1B) && win::app_in_front() {
+                set_fullscreen(&w, false);
+            }
+        });
+    }
+}
+
+/// Quem um moderador mutou na minha call: (identidade no LiveKit, (microfone, fone)).
+pub fn silenced_in(states: &[VoiceState], channel: Id) -> std::collections::HashMap<String, (bool, bool)> {
+    states
+        .iter()
+        .filter(|v| channel != 0 && v.channel_id == channel && (v.forced_mic || v.forced_deaf))
+        .map(|v| (v.user.id.to_string(), (v.forced_mic, v.forced_deaf)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use novinho_proto::User;
+
+    #[test]
+    fn notices_only_what_the_person_asked_for_and_is_not_looking_at() {
+        assert!(wants_notice(false, true, true, false, false)); // menção
+        assert!(!wants_notice(false, true, false, false, false)); // menção desligada
+        assert!(wants_notice(false, false, true, true, false)); // todas
+        assert!(!wants_notice(false, false, true, false, false)); // comum, só menções
+        assert!(!wants_notice(true, true, true, true, false)); // minha
+        assert!(!wants_notice(false, true, true, true, true)); // estou olhando
+    }
+
+    #[test]
+    fn silenced_lists_only_forced_people_of_my_call() {
+        let v = |id, channel_id, mic, deaf| VoiceState {
+            channel_id,
+            user: User { id, username: String::new(), display_name: String::new(), role: Default::default(), avatar: None },
+            forced_mic: mic,
+            forced_deaf: deaf,
+        };
+        let states = [v(1, 7, true, false), v(2, 7, false, false), v(3, 8, true, true), v(4, 7, false, true)];
+        let got = silenced_in(&states, 7);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got["1"], (true, false));
+        assert_eq!(got["4"], (false, true));
+        assert!(silenced_in(&states, 0).is_empty());
+    }
+}

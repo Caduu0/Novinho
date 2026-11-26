@@ -1,0 +1,17 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Selo de ícone "em cartoon": quadradinho bem arredondado, em degradê da cor principal, com o
+// desenho branco por cima. Usado nos cartões de configurações e da visão geral.
+export component IconBadge inherits Rectangle {
+    in property <int> kind;
+    in property <length> size: (40px * Theme.ui-scale);
+    width: root.size;
+    height: root.size;
+    border-radius: root.size * 0.32;
+    background: @linear-gradient(135deg, Theme.accent 0%, Theme.accent-2 100%);
+    drop-shadow-blur: (10px * Theme.ui-scale);
+    drop-shadow-color: Theme.accent.with-alpha(0.35);
+    drop-shadow-offset-y: (4px * Theme.ui-scale);
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: root.size * 0.58; height: self.width; kind: root.kind; tint: #ffffff; }
+}

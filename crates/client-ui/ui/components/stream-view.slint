@@ -1,0 +1,124 @@
+import { Theme } from "../theme.slint";
+import { Share } from "../state.slint";
+import { Icon } from "icon.slint";
+import { Button } from "button.slint";
+import { VolumeSlider } from "volume-slider.slint";
+import { CallBar } from "call-screen.slint";
+
+// A transmissão que estou assistindo (cobre o chat): topo com o som e "Parar de assistir",
+// controles da call embaixo e o botão de tela cheia no canto. Em tela cheia, tudo some depois de
+// alguns segundos sem mexer o mouse.
+export component StreamView inherits Rectangle {
+    in property <bool> in-voice;
+    in property <bool> muted;
+    in property <bool> deafened;
+    callback camera();
+    callback toggle-mic();
+    callback toggle-deaf();
+    callback share();
+    callback leave();
+    background: Share.fullscreen ? #000000 : Theme.bg-darkest;
+    clip: true;
+    // mexi o mouse há pouco?
+    property <bool> awake: true;
+    property <bool> show-ui: !Share.fullscreen || root.awake;
+    property <length> top-h: (48px * Theme.ui-scale);
+
+    idle := Timer {
+        interval: 3s;
+        running: Share.fullscreen && root.awake;
+        triggered => { root.awake = false; }
+    }
+    // o mouse sobre o vídeo acorda os controles; duplo clique alterna a tela cheia
+    video-ta := TouchArea {
+        // a posição muda com o mouse passando, mesmo sem clicar
+        changed mouse-x => { root.awake = true; idle.restart(); }
+        changed mouse-y => { root.awake = true; idle.restart(); }
+        mouse-cursor: root.show-ui ? MouseCursor.default : MouseCursor.none;
+        double-clicked => { Share.set-fullscreen(!Share.fullscreen); }
+    }
+
+    if Share.has-frame : Image {
+        y: Share.fullscreen ? 0px : root.top-h;
+        width: parent.width;
+        height: parent.height - self.y;
+        source: Share.frame;
+        image-fit: contain;
+    }
+    if !Share.has-frame : Text {
+        text: "Carregando transmissão…"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+        horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%;
+    }
+
+    // topo
+    Rectangle {
+        visible: root.show-ui;
+        y: 0px; height: root.top-h; width: parent.width;
+        background: Share.fullscreen ? #000000b0 : Theme.bg-primary;
+        TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
+        Text {
+            x: (16px * Theme.ui-scale); width: parent.width - (470px * Theme.ui-scale); height: parent.height;
+            text: "Assistindo " + Share.watching; color: Share.fullscreen ? #ffffff : Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
+        }
+        // som da transmissão: mudo e volume só para mim (0 a 300 %)
+        Rectangle {
+            x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+            border-radius: (10px * Theme.ui-scale);
+            background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; low: Share.stream-volume < 50; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
+            mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
+        }
+        VolumeSlider {
+            x: parent.width - (412px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (150px * Theme.ui-scale);
+            value <=> Share.stream-volume;
+            changed(v) => { Share.stream-muted = false; Share.stream-volume-changed(); }
+        }
+        Text {
+            x: parent.width - (256px * Theme.ui-scale); y: 0px; width: (50px * Theme.ui-scale); height: parent.height;
+            text: Share.stream-muted ? "Mudo" : Share.stream-volume + "%";
+            color: Share.fullscreen ? #ffffff : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
+        }
+        // vermelho para ser fácil de achar
+        Button {
+            x: parent.width - (192px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (180px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+            kind: 2; text: "Parar de assistir";
+            clicked => { Share.unwatch(); }
+        }
+    }
+
+    // controles da call
+    if root.in-voice : Rectangle {
+        visible: root.show-ui;
+        width: (336px * Theme.ui-scale);
+        height: (60px * Theme.ui-scale);
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - (16px * Theme.ui-scale);
+        border-radius: (16px * Theme.ui-scale);
+        background: #000000a8;
+        TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
+        CallBar {
+            x: 0px; y: (8px * Theme.ui-scale); width: parent.width; height: (44px * Theme.ui-scale);
+            muted: root.muted;
+            deafened: root.deafened;
+            sharing: Share.sharing;
+            toggle-mic => { root.toggle-mic(); }
+            toggle-deaf => { root.toggle-deaf(); }
+            camera => { root.camera(); }
+            share => { Share.set-fullscreen(false); root.share(); }
+            leave => { root.leave(); }
+        }
+    }
+
+    // tela cheia (o mesmo botão sai dela; Esc também)
+    Rectangle {
+        visible: root.show-ui;
+        width: (48px * Theme.ui-scale);
+        height: (48px * Theme.ui-scale);
+        x: parent.width - self.width - (16px * Theme.ui-scale);
+        y: parent.height - self.height - (22px * Theme.ui-scale);
+        border-radius: (12px * Theme.ui-scale);
+        background: fs-ta.has-hover ? #000000e0 : #000000a8;
+        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (30px * Theme.ui-scale); height: self.width; kind: Share.fullscreen ? 26 : 25; tint: #ffffff; }
+        fs-ta := TouchArea { mouse-cursor: pointer; clicked => { root.awake = true; Share.set-fullscreen(!Share.fullscreen); } }
+    }
+}

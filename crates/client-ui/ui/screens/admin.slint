@@ -11,14 +11,20 @@ import { Modal } from "../components/modal.slint";
 import { Avatar } from "../components/avatar.slint";
 import { ImprovePanel } from "improve.slint";
 import { Switch } from "../components/switch.slint";
+import { IconBadge } from "../components/badge.slint";
 
 component StatCard inherits Rectangle {
     in property <string> label;
     in property <string> value;
-    height: (84px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
+    in property <int> icon;
+    height: (92px * Theme.ui-scale);
+    border-radius: (20px * Theme.ui-scale);
     background: Theme.bg-secondary;
+    border-width: (1px * Theme.ui-scale);
+    border-color: Theme.accent.with-alpha(0.22);
+    IconBadge { x: parent.width - self.width - (16px * Theme.ui-scale); y: (parent.height - self.height) / 2; kind: root.icon; size: (46px * Theme.ui-scale); }
     Text { x: (16px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.value; color: Theme.text-header; font-size: ((28px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+
     Text { x: (16px * Theme.ui-scale); y: (54px * Theme.ui-scale); text: root.label; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
 }
 
@@ -189,14 +195,16 @@ export component AdminPanel inherits Rectangle {
                 spacing: (12px * Theme.ui-scale);
                 HorizontalLayout {
                     spacing: (12px * Theme.ui-scale);
-                    StatCard { label: "Usuários"; value: Admin.n-users; }
-                    StatCard { label: "Canais"; value: Admin.n-channels; }
+                    StatCard { label: "Usuários"; value: Admin.n-users; icon: 6; }
+                    StatCard { label: "Canais"; value: Admin.n-channels; icon: 21; }
+
                 }
                 HorizontalLayout {
                     spacing: (12px * Theme.ui-scale);
-                    StatCard { label: "Mensagens"; value: Admin.n-messages; }
-                    StatCard { label: "Online agora"; value: Admin.n-online; }
-                    StatCard { label: "Convites ativos"; value: Admin.n-invites; }
+                    StatCard { label: "Mensagens"; value: Admin.n-messages; icon: 24; }
+                    StatCard { label: "Online agora"; value: Admin.n-online; icon: 13; }
+                    StatCard { label: "Convites ativos"; value: Admin.n-invites; icon: 4; }
+
                 }
             }
 
@@ -486,25 +494,30 @@ export component AdminPanel inherits Rectangle {
                     header: true; height: (34px * Theme.ui-scale);
                     Cell { head: true; text: "QUANDO"; width: (100px * Theme.ui-scale); }
                     Cell { head: true; text: "QUEM"; width: (120px * Theme.ui-scale); }
-                    Cell { head: true; text: "O QUE FEZ"; horizontal-stretch: 2; }
-                    Cell { head: true; text: "DETALHE"; horizontal-stretch: 1; }
+                    Cell { head: true; text: "O QUE FEZ"; width: (root.body-w - (376px * Theme.ui-scale)) / 2; }
+                    Cell { head: true; text: "DETALHE"; width: (root.body-w - (376px * Theme.ui-scale)) / 2; }
+                    Rectangle { width: (84px * Theme.ui-scale); }
                 }
-                // a linha cresce para mostrar a mensagem inteira (antes/depois de edições, texto apagado)
+                // resumo na tabela; clicar na linha (ou em "Ver mais") abre tudo numa janela
                 for l in Admin.logs : Rectangle {
                     height: max(Theme.table-row-h, lrow.preferred-height + (14px * Theme.ui-scale));
+                    background: lta.has-hover ? Theme.bg-hover : transparent;
                     Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-secondary; }
+                    lta := TouchArea { mouse-cursor: pointer; clicked => { Admin.log-view = l; Admin.log-open = true; } }
                     lrow := HorizontalLayout {
+
                         y: (7px * Theme.ui-scale);
                         padding-left: (12px * Theme.ui-scale);
                         padding-right: (12px * Theme.ui-scale);
                         spacing: (12px * Theme.ui-scale);
-                        alignment: start;
                         Cell { text: l.time; muted: true; width: (100px * Theme.ui-scale); vertical-alignment: top; }
                         Cell { text: l.actor; width: (120px * Theme.ui-scale); vertical-alignment: top; }
-                        Cell { text: l.action; horizontal-stretch: 2; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
-                        Cell { text: l.detail; muted: true; horizontal-stretch: 1; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                        Cell { text: l.action; width: (root.body-w - (376px * Theme.ui-scale)) / 2; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                        Cell { text: l.detail; muted: true; width: (root.body-w - (376px * Theme.ui-scale)) / 2; vertical-alignment: top; overflow: elide; }
+                        Cell { text: "Ver mais"; color: Theme.accent; font-weight: 600; width: (84px * Theme.ui-scale); vertical-alignment: top; horizontal-alignment: right; }
                     }
                 }
+
                 if Admin.logs.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nada registrado."; muted: true; }
                 if Admin.more-logs : Rectangle {
                     height: (60px * Theme.ui-scale);
@@ -535,7 +548,8 @@ export component AdminPanel inherits Rectangle {
                         width: (270px * Theme.ui-scale);
                         spacing: (8px * Theme.ui-scale);
                         alignment: end;
-                        if Perms.channels && !c.category : SmallButton { text: "Editar"; w: (70px * Theme.ui-scale); clicked => { Admin.msg = ""; Admin.edit-ch-id = c.id; Admin.edit-ch-name = c.name; Admin.modal = 3; } }
+                        if Perms.channels && c.id != "" : SmallButton { text: "Editar"; w: (70px * Theme.ui-scale); clicked => { Admin.msg = ""; Admin.edit-ch-category = c.category; Admin.edit-ch-id = c.id; Admin.edit-ch-name = c.category ? c.cat-name : c.name; Admin.modal = 3; } }
+
                         if Perms.channels && c.id != "" : SmallButton { text: "Acesso"; w: (70px * Theme.ui-scale); clicked => { Access.open-for(c.category ? "category" : "channel", c.id, c.name); } }
                         if Perms.channels && c.id != "" : SmallButton {
                             text: "Excluir"; kind: 2; w: (70px * Theme.ui-scale);

@@ -299,7 +299,24 @@ impl Api {
         self.req("DELETE", &format!("/channels/{channel}")).call().map_err(err_text)?;
         Ok(())
     }
+    pub fn rename_category(&self, category: Id, name: &str) -> Result<(), String> {
+        self.req("PATCH", &format!("/categories/{category}"))
+            .send_json(serde_json::to_value(UpdateChannelReq { name: name.into() }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Avisos por e-mail: minha preferência e se o servidor envia e-mail.
+    pub fn notify_prefs(&self) -> Result<NotifyPrefs, String> {
+        self.get("/me/notifications")
+    }
+    pub fn set_notify_email(&self, email: bool) -> Result<(), String> {
+        self.req("PUT", "/me/notifications")
+            .send_json(serde_json::to_value(NotifyPrefs { email, smtp: false }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
     pub fn delete_category(&self, category: Id) -> Result<(), String> {
+
         self.req("DELETE", &format!("/categories/{category}")).call().map_err(err_text)?;
         Ok(())
     }

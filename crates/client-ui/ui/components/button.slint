@@ -7,11 +7,17 @@ export component Button inherits Rectangle {
     in property <bool> enabled: true;
     callback clicked();
     height: (40px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
+    // pílula (visual "cartoon"); o principal é em degradê com sombra da própria cor
+    border-radius: self.height / 2;
     background: !root.enabled ? Theme.bg-active
-        : root.kind == 0 ? (ta.has-hover ? Theme.accent-hover : Theme.accent)
+        : root.kind == 0 ? @linear-gradient(100deg, ta.has-hover ? Theme.accent-hover : Theme.accent 0%, ta.has-hover ? Theme.accent-2.brighter(0.1) : Theme.accent-2 100%)
         : root.kind == 2 ? (ta.has-hover ? #d83c3e : Theme.red)
         : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    drop-shadow-blur: root.enabled && root.kind == 0 ? (12px * Theme.ui-scale) : 0px;
+    // o desenho por CPU pinta a sombra mesmo sem desfoque: fora do botão principal ela tem de sumir de vez
+    drop-shadow-color: root.enabled && root.kind == 0 ? Theme.accent.with-alpha(0.35) : transparent;
+    drop-shadow-offset-y: root.enabled && root.kind == 0 ? (4px * Theme.ui-scale) : 0px;
+
     Text {
         text: root.text;
         font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;

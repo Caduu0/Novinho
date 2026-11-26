@@ -18,6 +18,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/health", get(health))
         .merge(crate::extras::router())
+        .merge(crate::notify::router())
+        .merge(crate::site::router())
+
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
         .route("/auth/config", get(auth_config))
@@ -65,7 +68,8 @@ pub fn router() -> Router<AppState> {
         .route("/voice/mute", post(voice_mute))
         .route("/channels/{id}/move", put(move_channel))
         .route("/roles/base", get(base_roles))
-        .route("/categories/{id}", axum::routing::delete(delete_category))
+        .route("/categories/{id}", axum::routing::delete(delete_category).patch(update_category))
+
         .route("/categories/{id}/move", put(move_category))
         .route("/guilds/{id}/categories", get(list_categories).post(create_category))
         .route("/channels/{id}/voice-token", post(voice_token))
@@ -149,7 +153,9 @@ async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppResult<()> {
 
 async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
-    let admin = perms_of(st, u).await?.into_iter().any(|p| !(matches!(p, Perm::ManageMessages | Perm::AnimatedBanner) || p.is_tab()));
+    let use_only = |p: Perm| matches!(p, Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground) || p.is_tab();
+    let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
+
     if admin { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
@@ -294,6 +300,8 @@ async fn reset_password(State(st): State<AppState>, Json(req): Json<ResetReq>) -
     sqlx::query("DELETE FROM password_resets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
     tx.commit().await?;
     audit::record(&st, None, "password_reset", &uname, "por e-mail").await;
+    crate::notify::account(&st, uid, "Sua senha foi redefinida", "A senha da sua conta foi redefinida pelo link enviado por e-mail. Se não foi você, fale com um administrador agora.").await;
+
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -449,12 +457,17 @@ async fn update_me(
     if !valid_name(&req.display_name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
+    let old_name = u.display_name.clone();
     u.display_name = req.display_name.trim().to_string();
     sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1")
         .bind(u.id)
         .bind(&u.display_name)
         .execute(&st.db)
         .await?;
+    if let Some(d) = audit::changed("Nome de exibição", &old_name, &u.display_name) {
+        audit::record(&st, Some(&u), "me_update", &u.username, &d).await;
+    }
+
     Ok(Json(u))
 }
 
@@ -490,6 +503,9 @@ async fn change_password(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    audit::record(&st, Some(&u), "password_change", &u.username, "").await;
+    crate::notify::account(&st, u.id, "Sua senha foi alterada", "A senha da sua conta foi alterada. Se não foi você, use \"Esqueci a senha\" e fale com um administrador.").await;
+
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -599,7 +615,10 @@ async fn admin_update_user(
     if new_name.is_none() && new_email.is_none() {
         return Err(AppError::BadRequest("nada para alterar"));
     }
+    let before = admin_user_by_id(&st, target.id).await?;
+    let old_address = crate::notify::address_of(&st, target.id).await;
     // O nome de exibição acompanha o usuário enquanto for igual a ele.
+
     let res = sqlx::query(
         "UPDATE users SET \
            display_name = CASE WHEN $2::text IS NOT NULL AND display_name = username THEN $2 ELSE display_name END, \
@@ -617,7 +636,32 @@ async fn admin_update_user(
     }
     res?;
     let out = admin_user_by_id(&st, target.id).await?;
-    audit::record(&st, Some(&u), "user_update", &target.username, &format!("{} {}", out.user.username, out.email.clone().unwrap_or_default())).await;
+    let (old_mail, new_mail) = (before.email.clone().unwrap_or_default(), out.email.clone().unwrap_or_default());
+    let changes: Vec<String> = [
+        audit::changed("Usuário", &before.user.username, &out.user.username),
+        audit::changed("E-mail", &old_mail, &new_mail),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !changes.is_empty() {
+        let detail = format!(
+            "{}\n\nANTES\nUsuário: {}\nE-mail: {old_mail}\n\nDEPOIS\nUsuário: {}\nE-mail: {new_mail}",
+            changes.join(" · "),
+            before.user.username,
+            out.user.username
+        );
+        audit::record(&st, Some(&u), "user_update", &target.username, &detail).await;
+        if target.id != u.id {
+            let text = format!("Um administrador ({}) alterou a sua conta. {}", u.username, changes.join(". "));
+            // trocou o e-mail: o endereço antigo também precisa saber
+            if let Some(old) = old_address.filter(|o| !o.eq_ignore_ascii_case(&new_mail)) {
+                crate::notify::send_to(&st, old, "Sua conta foi alterada", &text);
+            }
+            crate::notify::account(&st, target.id, "Sua conta foi alterada", &text).await;
+        }
+    }
+
     Ok(Json(out))
 }
 
@@ -635,8 +679,22 @@ async fn delete_user(
     if !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
+    let before = admin_user_by_id(&st, target.id).await?;
+    let address = crate::notify::address_of(&st, target.id).await;
+    let role = base_role_name(&st, target.role).await;
     remove_user(&st, target.id, target.role).await?;
-    audit::record(&st, Some(&u), "user_delete", &target.username, target.role.as_str()).await;
+    let detail = format!(
+        "Cargo: {role}\n\nANTES\nUsuário: {}\nNome: {}\nE-mail: {}\nCargo: {role}\nConta: {}",
+        before.user.username,
+        before.user.display_name,
+        before.email.unwrap_or_default(),
+        if before.disabled { "desativada" } else { "ativa" }
+    );
+    audit::record(&st, Some(&u), "user_delete", &target.username, &detail).await;
+    if let Some(to) = address {
+        crate::notify::send_to(&st, to, "Sua conta foi excluída", "Um administrador excluiu a sua conta do Novinho.");
+    }
+
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -721,14 +779,16 @@ async fn admin_revoke_invite(
     Path(code): Path<String>,
 ) -> AppResult<Json<Health>> {
     require(&st, &u, Perm::RevokeInvites).await?;
-    let r = sqlx::query("DELETE FROM invites WHERE code = $1 AND uses_left > 0")
-        .bind(&code)
-        .execute(&st.db)
-        .await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    audit::record(&st, Some(&u), "invite_revoke", &code, "").await;
+    let r: Option<(i32, Option<i32>, Option<String>)> =
+        sqlx::query_as("DELETE FROM invites WHERE code = $1 AND uses_left > 0 RETURNING uses_left, max_uses, email")
+            .bind(&code)
+            .fetch_optional(&st.db)
+            .await?;
+    let Some((left, max, email)) = r else { return Err(AppError::NotFound) };
+    let para = email.unwrap_or_else(|| "qualquer pessoa".into());
+    let detail = format!("Era para {para}\n\nANTES\nPara: {para}\nUsos restantes: {left} de {}", max.unwrap_or(left));
+    audit::record(&st, Some(&u), "invite_revoke", &code, &detail).await;
+
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
 
@@ -763,7 +823,8 @@ async fn invite_preview(
     }
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
+
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
@@ -795,7 +856,8 @@ fn html_page(body: &str) -> Html<String> {
 
 /// Corpo HTML dos e-mails (estilos inline, para funcionar nos clientes de e-mail). Os textos
 /// recebidos já devem vir escapados; `link` é um endereço nosso, sem caracteres especiais.
-fn email_html(base: &str, titulo: &str, intro: &str, botao: &str, link: &str, nota: &str) -> String {
+pub(crate) fn email_html(base: &str, titulo: &str, intro: &str, botao: &str, link: &str, nota: &str) -> String {
+
     format!(
         "<!doctype html><html lang=\"pt-BR\"><body style=\"margin:0;padding:24px 12px;background:#f2f3f5;\
          font-family:Segoe UI,Arial,sans-serif;color:#2e3338\">\
@@ -888,11 +950,13 @@ async fn insert_invite(
     .bind(email)
     .execute(&st.db)
     .await?;
-    audit::record(st, Some(creator), "invite_create", &code, &match email {
+    let resumo = match email {
         Some(e) => format!("único para {e}"),
         None => "universal".to_string(),
-    })
-    .await;
+    };
+    let validade = expires_at.map(|t| format!("{} dia(s)", (t - now) / 86_400_000)).unwrap_or_else(|| "nunca expira".into());
+    audit::record(st, Some(creator), "invite_create", &code, &format!("{resumo}\n\nUsos: {uses}\nValidade: {validade}")).await;
+
     Ok(InviteResp { code, emailed: false })
 }
 
@@ -988,8 +1052,14 @@ async fn set_role(
         .bind(req.role.as_str())
         .execute(&st.db)
         .await?;
+    let (old_role, new_role) = (base_role_name(&st, target.role).await, base_role_name(&st, req.role).await);
     target.role = req.role;
-    audit::record(&st, Some(&u), "role_change", &target.username, req.role.as_str()).await;
+    let detail = format!("{old_role} → {new_role}\n\nANTES\nCargo: {old_role}\n\nDEPOIS\nCargo: {new_role}");
+    audit::record(&st, Some(&u), "role_change", &target.username, &detail).await;
+    if old_role != new_role {
+        crate::notify::account(&st, target.id, "Seu cargo mudou", &format!("Seu cargo no Novinho mudou de {old_role} para {new_role}.")).await;
+    }
+
     roles_changed(&st).await;
     Ok(Json(target))
 }
@@ -1064,15 +1134,18 @@ async fn rename_guild(
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
+    let old_name = server_name(&st).await?;
     let r: Option<(i64, String, i64)> =
         sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id")
+
             .bind(gid)
             .bind(req.name.trim())
             .fetch_optional(&st.db)
             .await?;
     let Some((id, name, owner_id)) = r else { return Err(AppError::NotFound) };
     let g = Guild { id, name, owner_id };
-    audit::record(&st, Some(&u), "guild_rename", &g.name, "").await;
+    audit::record(&st, Some(&u), "guild_rename", &g.name, &format!("Nome: {old_name} → {}", g.name)).await;
+
     st.publish(gid, None, &Event::GuildUpdate(g.clone()));
     Ok(Json(g))
 }
@@ -1146,7 +1219,9 @@ async fn create_category(
         .bind(now_ms())
         .execute(&st.db)
         .await?;
+    audit::record(&st, Some(&u), "category_create", &cat.name, "").await;
     st.publish(gid, None, &Event::CategoryCreate(cat.clone()));
+
     Ok(Json(cat))
 }
 
@@ -1198,7 +1273,9 @@ async fn create_channel(
         .bind(now_ms())
         .execute(&st.db)
         .await?;
-    audit::record(&st, Some(&u), "channel_create", &ch.name, &gid.to_string()).await;
+    let detail = channel_summary(&st, ch.kind.as_str(), ch.category_id).await;
+    audit::record(&st, Some(&u), "channel_create", &ch.name, &detail).await;
+
     st.publish(gid, None, &Event::ChannelCreate(ch.clone()));
     Ok(Json(ch))
 }
@@ -1611,7 +1688,10 @@ async fn create_role(
         }
     }
     res?;
-    audit::record(&st, Some(&u), "role_create", req.name.trim(), &perms.join(",")).await;
+    let snap = audit::RoleSnap { name: req.name.trim().to_string(), color: color.clone(), perms: perms.clone() };
+    let detail = format!("{} permissão(ões)\n\n{}", perms.len(), audit::role_snapshot(&snap));
+    audit::record(&st, Some(&u), "role_create", req.name.trim(), &detail).await;
+
     Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
 }
 
@@ -1653,7 +1733,12 @@ async fn update_role(
         }
     }
     res?;
-    audit::record(&st, Some(&u), "role_update", req.name.trim(), &perms.join(",")).await;
+    let detail = audit::role_diff(
+        &audit::RoleSnap { name: old.name, color: old.color, perms: old.perms },
+        &audit::RoleSnap { name: req.name.trim().to_string(), color: color.clone(), perms: perms.clone() },
+    );
+    audit::record(&st, Some(&u), "role_update", req.name.trim(), &detail).await;
+
     roles_changed(&st).await;
     Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
 }
@@ -1691,16 +1776,25 @@ async fn update_base_role(
         p.sort();
         Some(p)
     };
+    let old = base_role_defs(st, false).await?.into_iter().find(|r| r.base == key).ok_or(AppError::NotFound)?;
     sqlx::query("UPDATE base_roles SET name = $2, color = $3, perms = $4 WHERE role = $1")
+
         .bind(key)
         .bind(req.name.trim())
         .bind(&color)
         .bind(&perms)
         .execute(&st.db)
         .await?;
-    audit::record(st, Some(u), "role_update", req.name.trim(), key).await;
     roles_changed(st).await;
     let all = base_role_defs(st, true).await?;
+    if let Some(now) = all.iter().find(|r| r.base == key) {
+        let detail = audit::role_diff(
+            &audit::RoleSnap { name: old.name, color: old.color, perms: old.perms },
+            &audit::RoleSnap { name: now.name.clone(), color: now.color.clone(), perms: now.perms.clone() },
+        );
+        audit::record(st, Some(u), "role_update", &now.name, &detail).await;
+    }
+
     all.into_iter().find(|r| r.base == key).map(Json).ok_or(AppError::NotFound)
 }
 
@@ -1718,9 +1812,15 @@ async fn delete_role(
         Some("member") => return Err(AppError::BadRequest("Membro é o cargo padrão e não pode ser excluído")),
         Some(_) => {
             // Excluir o Admin: quem era admin vira membro e o cargo some das listas.
+            let old = base_role_defs(&st, true).await?.into_iter().find(|r| r.base == "admin");
             sqlx::query("UPDATE users SET role = 'member' WHERE role = 'admin'").execute(&st.db).await?;
             sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
-            audit::record(&st, Some(&u), "role_delete", "Admin", "").await;
+            if let Some(r) = old {
+                let name = r.name.clone();
+                let detail = deleted_role_detail(r.members, audit::RoleSnap { name: r.name, color: r.color, perms: r.perms });
+                audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
+            }
+
             roles_changed(&st).await;
             return Ok(Json(Health { status: "ok".into(), version: String::new() }));
         }
@@ -1728,8 +1828,12 @@ async fn delete_role(
     }
     let old = load_role(&st, id).await?;
     within(&mine, &old.perms)?;
+    let (members,): (i64,) = sqlx::query_as("SELECT count(*) FROM user_roles WHERE role_id = $1").bind(id).fetch_one(&st.db).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
-    audit::record(&st, Some(&u), "role_delete", &old.name, "").await;
+    let name = old.name.clone();
+    let detail = deleted_role_detail(members, audit::RoleSnap { name: old.name, color: old.color, perms: old.perms });
+    audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
+
     roles_changed(&st).await;
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
@@ -1764,7 +1868,9 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
     }
     let role = load_role(&st, role_id).await?;
     within(&mine, &role.perms)?;
+    let before = custom_role_names(&st, target.id).await?;
     if add {
+
         sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
             .bind(target.id)
             .bind(role_id)
@@ -1777,7 +1883,14 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
             .execute(&st.db)
             .await?;
     }
-    audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &role.name).await;
+    let after = custom_role_names(&st, target.id).await?;
+    let detail = format!("{}\n\nANTES\nCargos extras: {before}\n\nDEPOIS\nCargos extras: {after}", role.name);
+    audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
+    if before != after {
+        let verb = if add { "recebeu" } else { "perdeu" };
+        crate::notify::account(&st, target.id, "Seus cargos mudaram", &format!("Você {verb} o cargo {} no Novinho.", role.name)).await;
+    }
+
     roles_changed(&st).await;
     Ok(Json(admin_user_by_id(&st, target.id).await?))
 }
@@ -1818,7 +1931,9 @@ async fn set_disabled(
             return Err(AppError::Conflict("precisa existir pelo menos um dono ativo"));
         }
     }
+    let (was,): (bool,) = sqlx::query_as("SELECT disabled FROM users WHERE id = $1").bind(target.id).fetch_one(&st.db).await?;
     sqlx::query("UPDATE users SET disabled = $2 WHERE id = $1")
+
         .bind(target.id)
         .bind(req.disabled)
         .execute(&st.db)
@@ -1827,7 +1942,18 @@ async fn set_disabled(
         sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(target.id).execute(&st.db).await?;
         st.kick_user(target.id);
     }
-    audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, "").await;
+    let label = |d: bool| if d { "desativada" } else { "ativa" };
+    let detail = format!("Conta: {} → {}", label(was), label(req.disabled));
+    audit::record(&st, Some(&u), if req.disabled { "user_disable" } else { "user_enable" }, &target.username, &detail).await;
+    if was != req.disabled {
+        let (title, text) = if req.disabled {
+            ("Sua conta foi desativada", "Um administrador desativou a sua conta do Novinho. Fale com ele para saber o motivo.")
+        } else {
+            ("Sua conta foi reativada", "Um administrador reativou a sua conta. Você já pode entrar no Novinho.")
+        };
+        crate::notify::account(&st, target.id, title, text).await;
+    }
+
     Ok(Json(admin_user_by_id(&st, target.id).await?))
 }
 
@@ -1843,8 +1969,10 @@ async fn update_channel(
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
+    let old_name = channel_label(&st, cid).await;
     let r: Option<(i64, i64, String, String, Option<i64>, i32)> = sqlx::query_as(
         "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, guild_id, name, kind, category_id, position",
+
     )
     .bind(cid)
     .bind(req.name.trim())
@@ -1853,7 +1981,8 @@ async fn update_channel(
     let Some((id, guild_id, name, kind, category_id, position)) = r else { return Err(AppError::NotFound) };
     let kind = ChannelKind::parse(&kind).ok_or(AppError::Internal("tipo de canal".into()))?;
     let ch = Channel { id, guild_id, name, kind, category_id, position };
-    audit::record(&st, Some(&u), "channel_update", &ch.name, "").await;
+    audit::record(&st, Some(&u), "channel_update", &ch.name, &format!("Nome: {old_name} → {}", ch.name)).await;
+
     st.publish(guild_id, None, &Event::ChannelUpdate(ch.clone()));
     Ok(Json(ch))
 }
@@ -1864,13 +1993,17 @@ async fn delete_channel(
     Path(cid): Path<Id>,
 ) -> AppResult<Json<Health>> {
     require(&st, &u, Perm::ManageChannels).await?;
-    let r: Option<(i64, String)> = sqlx::query_as("DELETE FROM channels WHERE id = $1 RETURNING guild_id, name")
-        .bind(cid)
-        .fetch_optional(&st.db)
-        .await?;
-    let Some((guild_id, name)) = r else { return Err(AppError::NotFound) };
+    let r: Option<(i64, String, String, Option<i64>)> =
+        sqlx::query_as("DELETE FROM channels WHERE id = $1 RETURNING guild_id, name, kind, category_id")
+            .bind(cid)
+            .fetch_optional(&st.db)
+            .await?;
+    let Some((guild_id, name, kind, category_id)) = r else { return Err(AppError::NotFound) };
+
     sqlx::query("DELETE FROM channel_access WHERE target_kind = 'channel' AND target_id = $1").bind(cid).execute(&st.db).await?;
-    audit::record(&st, Some(&u), "channel_delete", &name, "").await;
+    let detail = channel_summary(&st, &kind, category_id).await;
+    audit::record(&st, Some(&u), "channel_delete", &name, &detail).await;
+
     st.publish(guild_id, None, &Event::ChannelDelete { guild_id, channel_id: cid });
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
@@ -1896,7 +2029,9 @@ async fn voice_move(
         None => {
             st.presence.set_voice(target.id, None);
             st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: target.clone() });
-            audit::record(&st, Some(&u), "voice_disconnect", &target.username, "").await;
+            let from = channel_label(&st, cur).await;
+            audit::record(&st, Some(&u), "voice_disconnect", &target.username, &format!("Estava em: {from}")).await;
+
         }
         Some(cid) => {
             let Some((g2, kind)) = guild_of_channel(&st, cid).await? else { return Err(AppError::NotFound) };
@@ -1906,7 +2041,9 @@ async fn voice_move(
             if cid != cur {
                 st.presence.set_voice(target.id, Some(cid));
                 st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: target.clone() });
-                audit::record(&st, Some(&u), "voice_move", &target.username, "").await;
+                let detail = format!("{} → {}", channel_label(&st, cur).await, channel_label(&st, cid).await);
+                audit::record(&st, Some(&u), "voice_move", &target.username, &detail).await;
+
             }
         }
     }
@@ -1926,11 +2063,17 @@ async fn voice_mute(
     if target.role == Role::Owner && u.role != Role::Owner {
         return Err(AppError::Forbidden);
     }
-    if st.presence.voice_of(target.id).is_none() {
+    let Some(call) = st.presence.voice_of(target.id) else {
         return Err(AppError::Conflict("a pessoa não está em uma call"));
-    }
+    };
     let (mic, deaf) = st.presence.force_mute(target.id, req.mic, req.deaf);
     st.send_to(target.id, &Event::VoiceMuteForce { mic, deaf });
+    // todo mundo busca a lista da call de novo e silencia a pessoa do seu lado, mesmo que o app
+    // dela não obedeça ao aviso
+    if let Some((gid, _)) = guild_of_channel(&st, call).await? {
+        st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+    }
+
     let what = match (req.mic, req.deaf) {
         (Some(true), _) => "mutou o microfone",
         (Some(false), _) => "desmutou o microfone",
@@ -1990,6 +2133,10 @@ async fn move_channel(
         .await?;
     let ids: Vec<Id> = sibs.into_iter().map(|(i,)| i).collect();
     renumber(&st, "channels", &ids).await?;
+    let name = channel_label(&st, cid).await;
+    let place = category_label(&st, req.category_id).await;
+    audit::record(&st, Some(&u), "channel_move", &name, &format!("Categoria: {place} · posição {}", at + 1)).await;
+
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2016,6 +2163,9 @@ async fn move_category(
     sibs.insert(at, (cid,));
     let ids: Vec<Id> = sibs.into_iter().map(|(i,)| i).collect();
     renumber(&st, "categories", &ids).await?;
+    let name = category_label(&st, Some(cid)).await;
+    audit::record(&st, Some(&u), "category_move", &name, &format!("Nova posição: {}", at + 1)).await;
+
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
@@ -2032,29 +2182,90 @@ async fn delete_category(
         .fetch_optional(&st.db)
         .await?;
     let Some((gid, name)) = r else { return Err(AppError::NotFound) };
-    let chans: Vec<(i64,)> = sqlx::query_as("SELECT id FROM channels WHERE category_id = $1")
+    let chans: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM channels WHERE category_id = $1 ORDER BY position, id")
         .bind(cid)
         .fetch_all(&st.db)
         .await?;
-    for (ch,) in &chans {
+    for (ch, _) in &chans {
         for (_, uid) in st.presence.voice_in(&[*ch]) {
+
             st.presence.set_voice(uid, None);
             st.send_to(uid, &Event::VoiceForce { channel_id: None });
         }
     }
-    for (ch,) in &chans {
+    for (ch, _) in &chans {
         sqlx::query("DELETE FROM channel_access WHERE target_kind = 'channel' AND target_id = $1").bind(ch).execute(&st.db).await?;
+
     }
     sqlx::query("DELETE FROM channel_access WHERE target_kind = 'category' AND target_id = $1").bind(cid).execute(&st.db).await?;
     sqlx::query("DELETE FROM channels WHERE category_id = $1").bind(cid).execute(&st.db).await?;
     sqlx::query("DELETE FROM categories WHERE id = $1").bind(cid).execute(&st.db).await?;
-    audit::record(&st, Some(&u), "category_delete", &name, "").await;
+    let names = chans.iter().map(|c| c.1.as_str()).collect::<Vec<_>>().join(", ");
+    let detail = format!("{} canal(is) excluído(s)\n\nCanais que existiam: {}", chans.len(), if names.is_empty() { "nenhum" } else { &names });
+    audit::record(&st, Some(&u), "category_delete", &name, &detail).await;
+
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
 
 
+/// Renomeia uma categoria.
+async fn update_category(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+    Json(req): Json<UpdateChannelReq>,
+) -> AppResult<StatusCode> {
+    require(&st, &u, Perm::ManageChannels).await?;
+    if !valid_name(&req.name) {
+        return Err(AppError::BadRequest("nome inválido"));
+    }
+    let old: Option<(i64, String)> = sqlx::query_as("SELECT guild_id, name FROM categories WHERE id = $1")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((gid, old_name)) = old else { return Err(AppError::NotFound) };
+    let name = req.name.trim();
+    sqlx::query("UPDATE categories SET name = $2 WHERE id = $1").bind(cid).bind(name).execute(&st.db).await?;
+    audit::record(&st, Some(&u), "category_update", name, &format!("Nome: {old_name} → {name}")).await;
+    st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------- apoio dos logs ----------
+
+async fn base_role_name(st: &AppState, role: Role) -> String {
+    let r: Option<(String,)> =
+        sqlx::query_as("SELECT name FROM base_roles WHERE role = $1").bind(role.as_str()).fetch_optional(&st.db).await.ok().flatten();
+    r.map(|r| r.0).unwrap_or_else(|| role.as_str().to_string())
+}
+
+async fn custom_role_names(st: &AppState, user: Id) -> AppResult<String> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT r.name FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1 ORDER BY r.name")
+            .bind(user)
+            .fetch_all(&st.db)
+            .await?;
+    Ok(if rows.is_empty() { "nenhum".into() } else { rows.into_iter().map(|r| r.0).collect::<Vec<_>>().join(", ") })
+}
+
+fn deleted_role_detail(members: i64, snap: audit::RoleSnap) -> String {
+    format!("{members} pessoa(s) tinham o cargo\n\nANTES\n{}\nPessoas com o cargo: {members}", audit::role_snapshot(&snap))
+}
+
+async fn category_label(st: &AppState, id: Option<Id>) -> String {
+    let Some(id) = id else { return "sem categoria".into() };
+    let r: Option<(String,)> = sqlx::query_as("SELECT name FROM categories WHERE id = $1").bind(id).fetch_optional(&st.db).await.ok().flatten();
+    r.map(|r| r.0).unwrap_or_else(|| "sem categoria".into())
+}
+
+async fn channel_summary(st: &AppState, kind: &str, category: Option<Id>) -> String {
+    let tipo = if kind == "voice" { "voz" } else { "texto" };
+    format!("Canal de {tipo} · categoria: {}", category_label(st, category).await)
+}
+
 // ---------- melhorias (caderno de pedidos do painel admin, em lotes) ----------
+
 
 const IMP_KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
 const IMP_FILE_MAX: usize = 6 * 1024 * 1024;

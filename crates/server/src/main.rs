@@ -5,7 +5,9 @@ mod extras;
 mod auth;
 mod gateway;
 mod mail;
+mod notify;
 mod presence;
+mod site;
 
 use std::sync::Arc;
 

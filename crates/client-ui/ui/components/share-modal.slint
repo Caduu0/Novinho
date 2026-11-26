@@ -116,6 +116,12 @@ export component ShareModal inherits Modal {
         Switch { checked <=> Share.cursor; y: (parent.height - self.height) / 2; }
         Text { text: "Mostrar o ponteiro do mouse na transmissão"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
     }
+    HorizontalLayout {
+        spacing: (10px * Theme.ui-scale);
+        Switch { checked <=> Share.sound; y: (parent.height - self.height) / 2; }
+        Text { text: "Transmitir com som"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    }
+
     if Share.sharing : Text { text: "Dica: trocar só a janela ou a tela mantém quem está assistindo. Mudar a qualidade reinicia a transmissão."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     if Share.sharing : Button { text: "Parar transmissão"; kind: 2; clicked => { Share.stop(); Share.open = false; } }
 }

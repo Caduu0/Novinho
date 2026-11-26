@@ -177,8 +177,10 @@ async fn access_put(st: &AppState, u: &User, kind: &str, id: Id, req: AccessList
             return Err(AppError::BadRequest("cargo ou pessoa inválida"));
         }
     }
+    let before = access_names(st, kind, id).await?;
     let mut tx = st.db.begin().await?;
     sqlx::query("DELETE FROM channel_access WHERE target_kind = $1 AND target_id = $2")
+
         .bind(kind)
         .bind(id)
         .execute(&mut *tx)
@@ -195,13 +197,37 @@ async fn access_put(st: &AppState, u: &User, kind: &str, id: Id, req: AccessList
         .await?;
     }
     tx.commit().await?;
-    audit::record(st, Some(u), "access_update", &name, &format!("{} pessoas/cargos", req.subjects.len())).await;
+    let after = access_names(st, kind, id).await?;
+    let detail = format!("Agora: {after}\n\nANTES\n{before}\n\nDEPOIS\n{after}");
+    audit::record(st, Some(u), "access_update", &name, &detail).await;
+
     kick_unauthorized(st, gid, kind, id).await;
     st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Quem tem acesso, pelos nomes ("todo mundo" se aberto).
+async fn access_names(st: &AppState, kind: &str, id: Id) -> AppResult<String> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT CASE WHEN a.subject_kind = 'user' \
+                THEN '@' || COALESCE((SELECT username FROM users WHERE id = a.subject_id), 'removido') \
+                ELSE COALESCE((SELECT name FROM roles WHERE id = a.subject_id), \
+                     (SELECT name FROM base_roles WHERE role = CASE a.subject_id WHEN 1 THEN 'owner' WHEN 2 THEN 'admin' WHEN 3 THEN 'member' END), \
+                     'cargo removido') END \
+         FROM channel_access a WHERE a.target_kind = $1 AND a.target_id = $2 ORDER BY 1",
+    )
+    .bind(kind)
+    .bind(id)
+    .fetch_all(&st.db)
+    .await?;
+    if rows.is_empty() {
+        return Ok("todo mundo".into());
+    }
+    Ok(rows.into_iter().map(|r| r.0).collect::<Vec<_>>().join(", "))
+}
+
 /// Quem está numa call que acabou de ficar privada e perdeu o acesso é desconectado.
+
 async fn kick_unauthorized(st: &AppState, gid: Id, kind: &str, id: Id) {
     let chans: Vec<(i64, Option<i64>)> = if kind == "channel" {
         sqlx::query_as("SELECT id, category_id FROM channels WHERE id = $1 AND kind = 'voice'").bind(id).fetch_all(&st.db).await
@@ -273,7 +299,8 @@ async fn edit_message(
         .execute(&st.db)
         .await?;
     let label = crate::api::channel_label(&st, cid).await;
-    audit::record_long(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
+    audit::record(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
+
 Depois: {content}")).await;
     let msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true };
     publish_channel(&st, gid, cid, &Event::MessageUpdate(msg)).await;
@@ -305,7 +332,8 @@ async fn delete_message(
     sqlx::query("DELETE FROM messages WHERE id = $1").bind(mid).execute(&st.db).await?;
     let label = crate::api::channel_label(&st, cid).await;
     let whose = if own { String::new() } else { format!(" (de @{})", author_name.unwrap_or_default()) };
-    audit::record_long(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {old_text}")).await;
+    audit::record(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {old_text}")).await;
+
     publish_channel(&st, gid, cid, &Event::MessageDelete { guild_id: gid, channel_id: cid, message_id: mid }).await;
     Ok(StatusCode::NO_CONTENT)
 }

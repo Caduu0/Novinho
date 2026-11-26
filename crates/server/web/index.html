@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Novinho · voz, chat e transmissão para a sua turma</title>
+<meta name="description" content="App para Windows com calls de voz, chat e transmissão de tela para o seu grupo de amigos. Veja como é e baixe.">
+<meta name="theme-color" content="#14111f">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Novinho · o cantinho da sua turma">
+<meta property="og:description" content="Calls, chat e transmissão de tela para o seu grupo. Veja como é e baixe para Windows.">
+<meta property="og:url" content="https://novinho.caduu.com.br/">
+<meta property="og:image" content="https://novinho.caduu.com.br/lp/chat.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+:root{--bg:#14111f;--bg2:#1c1830;--card:#221d39;--line:#ffffff17;--text:#ece9f5;--muted:#aaa4c0;--a:#ffc21a;--b:#ff7a59;--ink:#1b1626}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;overflow-x:hidden}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+.wrap{width:min(1120px,100% - 40px);margin-inline:auto}
+h1,h2,h3{line-height:1.12;margin:0;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:clamp(36px,6.4vw,68px);font-weight:800}
+h2{font-size:clamp(28px,4vw,44px);font-weight:800}
+h3{font-size:18px}
+p{margin:0}
+.grad{background:linear-gradient(100deg,var(--a),var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* botões em pílula */
+.btn{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:12px 26px;border-radius:999px;font-weight:700;text-decoration:none;transition:transform .15s,box-shadow .15s}
+.btn:hover{transform:translateY(-2px)}
+.btn-main{background:linear-gradient(100deg,var(--a),var(--b));color:var(--ink);box-shadow:0 10px 28px #ff9a3c4d}
+.btn-soft{background:#ffffff12;border:1px solid var(--line)}
+.btn-small{min-height:40px;padding:8px 20px;font-size:14px}
+a:focus-visible{outline:3px solid var(--a);outline-offset:3px}
+
+header{position:sticky;top:0;z-index:5;background:#14111fe0;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:28px;height:68px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;text-decoration:none}
+.brand img{width:34px;height:34px;border-radius:10px}
+nav{display:flex;gap:22px;margin-left:auto;font-size:15px}
+nav a{text-decoration:none;color:var(--muted)}
+nav a:hover{color:var(--text)}
+
+.hero{position:relative;padding:76px 0 0;text-align:center}
+.hero::before{content:"";position:absolute;inset:-120px 0 auto;height:720px;background:radial-gradient(60% 55% at 50% 40%,#6c3fd155,transparent),radial-gradient(30% 30% at 78% 62%,#ff7a5933,transparent);pointer-events:none}
+.hero .wrap{position:relative}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 16px;border-radius:999px;background:#ffffff10;border:1px solid var(--line);font-size:13px;font-weight:700}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--a)}
+.hero h1{margin:22px auto 18px;max-width:14ch}
+.hero .lead{max-width:56ch;margin:0 auto;font-size:19px;color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:14px;margin-top:30px}
+.note{margin-top:16px;font-size:14px;color:var(--muted)}
+.note strong{color:var(--text)}
+
+/* telas do app */
+.shot{border-radius:18px;border:1px solid var(--line);box-shadow:0 30px 70px #0008;overflow:hidden;background:#1e1f22}
+.hero .stage{position:relative;max-width:1000px;margin:54px auto 0}
+.sticker{position:absolute;right:-22px;top:-30px;width:112px;height:112px;border-radius:50%;display:grid;place-content:center;rotate:10deg;background:linear-gradient(135deg,var(--a),var(--b));color:var(--ink);font-weight:800;line-height:1.1;text-align:center;box-shadow:0 14px 30px #ff7a5966}
+.sticker small{font-size:12px;font-weight:700}
+
+section{padding:96px 0 0;scroll-margin-top:60px}
+.feature{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:52px;align-items:center;padding:44px;border-radius:32px;background:linear-gradient(160deg,var(--card),var(--bg2));border:1px solid var(--line)}
+.feature.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.feature.flip .text{order:2}
+.feature .text>p{margin-top:16px;color:var(--muted);font-size:17px}
+ul.list{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:10px}
+ul.list li{position:relative;padding-left:28px}
+ul.list li::before{content:"";position:absolute;left:0;top:.45em;width:14px;height:14px;border-radius:5px;background:linear-gradient(135deg,var(--a),var(--b))}
+
+.head{text-align:center;max-width:640px;margin:0 auto 36px}
+.head p{margin-top:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{padding:26px;border-radius:24px;background:var(--card);border:1px solid var(--line)}
+.card p{margin-top:8px;color:var(--muted);font-size:15px}
+.badge{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;margin-bottom:18px;background:linear-gradient(135deg,var(--a),var(--b));box-shadow:0 10px 22px #ff9a3c40}
+.badge svg{width:25px;height:25px;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.wide{margin-top:34px}
+
+.steps{counter-reset:n}
+.steps .card::before{counter-increment:n;content:"0" counter(n);display:block;font-size:34px;font-weight:800;margin-bottom:10px;color:var(--a)}
+.hint{margin-top:18px;font-size:14px;color:var(--muted);text-align:center}
+
+.final{margin-top:110px;padding:70px 24px;text-align:center;border-radius:36px;background:linear-gradient(120deg,var(--a),var(--b));color:var(--ink)}
+.final p{margin:14px auto 28px;max-width:48ch;font-weight:600}
+.final .btn{background:var(--ink);color:#fff}
+
+footer{margin-top:90px;padding:48px 0 40px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+footer .cols{display:grid;grid-template-columns:2fr 1fr 1fr;gap:28px}
+footer h3{color:var(--text);font-size:14px;margin-bottom:12px}
+footer a{display:block;padding:4px 0;text-decoration:none}
+footer a:hover{color:var(--text)}
+footer .brand{color:var(--text);margin-bottom:12px}
+footer .brand img{display:block}
+footer .legal{margin-top:32px;font-size:13px}
+
+@media (max-width:900px){
+  nav{display:none}
+  header .btn{margin-left:auto}
+  .feature,.feature.flip{grid-template-columns:minmax(0,1fr);gap:28px;padding:26px}
+  .feature.flip .text{order:0}
+  .grid{grid-template-columns:minmax(0,1fr)}
+  footer .cols{grid-template-columns:1fr 1fr}
+  footer .cols>div:first-child{grid-column:1/-1}
+  section{padding-top:64px}
+  .sticker{width:84px;height:84px;right:-6px;top:-34px;font-size:13px}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <a class="brand" href="#inicio"><img src="/logo.svg" alt="" width="34" height="34">Novinho</a>
+    <nav aria-label="Seções">
+      <a href="#voz">Voz</a>
+      <a href="#transmissao">Transmissão</a>
+      <a href="#chat">Chat</a>
+      <a href="#turma">Cargos</a>
+      <a href="#jeito">Do seu jeito</a>
+      <a href="#entrar">Como entrar</a>
+    </nav>
+    <a class="btn btn-main btn-small" href="#baixar">Baixar</a>
+  </div>
+</header>
+
+<main id="inicio">
+  <div class="hero">
+    <div class="wrap">
+      <span class="pill"><i></i>App para Windows</span>
+      <h1>O cantinho da sua <span class="grad">turma</span></h1>
+      <p class="lead">Call de voz, chat e transmissão de tela para jogar e ficar de resenha com os amigos, num app leve feito para o seu grupo.</p>
+      <div class="actions">
+        <a class="btn btn-main" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">Baixar para Windows</a>
+        <a class="btn btn-soft" href="#voz">Ver como é</a>
+      </div>
+      <p class="note">Baixar é livre. Para criar sua conta, você <strong>precisa de um convite</strong> de quem já está na turma.</p>
+      <div class="stage">
+        <div class="shot"><img src="/lp/chat.png" width="1280" height="800" alt="Tela principal do Novinho: lista de canais, pessoas na call, conversa do canal geral e membros online"></div>
+        <div class="sticker" aria-hidden="true">Só pra<br>turma<small>com convite</small></div>
+      </div>
+    </div>
+  </div>
+
+  <section id="voz">
+    <div class="wrap feature">
+      <div class="text">
+        <h2>Entrou na sala, <span class="grad">já tá na call</span></h2>
+        <p>Sem ligar para ninguém: clique no canal de voz e converse. Dá para ver quem está falando, quem se mutou e quem está ao vivo.</p>
+        <ul class="list">
+          <li>Redução de ruído e de eco no microfone</li>
+          <li>Volume de cada pessoa, de 0 a 300%, só para você</li>
+          <li>Push-to-talk, atalhos de teclado e teste de microfone</li>
+          <li>Câmera e overlay por cima do jogo</li>
+        </ul>
+      </div>
+      <div class="shot"><img src="/lp/call.png" width="1280" height="800" loading="lazy" alt="Call com quatro pessoas: uma falando, uma com o microfone mutado e uma transmitindo ao vivo"></div>
+    </div>
+  </section>
+
+  <section id="transmissao">
+    <div class="wrap feature flip">
+      <div class="text">
+        <h2>Mostre o jogo <span class="grad">ao vivo</span></h2>
+        <p>Transmita uma janela ou a tela inteira. Cada um escolhe se quer assistir.</p>
+        <ul class="list">
+          <li>720p ou 1080p, com 15, 30 ou 60 quadros por segundo</li>
+          <li>Com ou sem som, com ou sem o ponteiro do mouse</li>
+          <li>Tela cheia para assistir (Esc sai)</li>
+          <li>Volume da transmissão separado da voz</li>
+        </ul>
+      </div>
+      <div class="shot"><img src="/lp/transmissao.png" width="1280" height="800" loading="lazy" alt="Assistindo a transmissão de um amigo, com os controles da call e o botão de tela cheia"></div>
+    </div>
+  </section>
+
+  <section id="chat">
+    <div class="wrap">
+      <div class="head">
+        <h2>Chat que <span class="grad">não deixa passar</span></h2>
+        <p>Canais organizados por categoria para cada assunto da turma.</p>
+      </div>
+      <div class="grid">
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg></div>
+          <h3>Chame pelo @</h3>
+          <p>A mensagem fica destacada para quem foi chamado.</p>
+        </article>
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
+          <h3>Aviso do Windows</h3>
+          <p>Quando alguém te menciona e você está em outra janela, o Windows avisa.</p>
+        </article>
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5z"/><path d="m15 5 4 4"/></svg></div>
+          <h3>Errou? Arruma</h3>
+          <p>Edite ou apague as suas mensagens quando quiser.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="turma">
+    <div class="wrap feature">
+      <div class="text">
+        <h2>Cada um com <span class="grad">seu cargo</span></h2>
+        <p>Quem cuida do servidor decide, permissão por permissão, o que cada grupo pode fazer.</p>
+        <ul class="list">
+          <li>Cargos com nome, cor e permissões próprias</li>
+          <li>Canais privados só para quem você escolher</li>
+          <li>Mover, desconectar ou mutar alguém na call</li>
+          <li>Registro do que mudou, quem mudou e como era antes</li>
+        </ul>
+      </div>
+      <div class="shot"><img src="/lp/cargos.png" width="1280" height="800" loading="lazy" alt="Editor de cargo do Novinho com nome, cor e chaves de permissões"></div>
+    </div>
+  </section>
+
+  <section id="jeito">
+    <div class="wrap">
+      <div class="feature flip">
+        <div class="text">
+          <h2>Deixe com <span class="grad">a sua cara</span></h2>
+          <p>O que você muda na aparência vale para você, sem mexer na tela dos outros.</p>
+          <ul class="list">
+            <li>Tema escuro, claro ou igual ao do Windows</li>
+            <li>Sua cor principal, tamanho da letra e da interface</li>
+            <li>Foto sua como plano de fundo*</li>
+            <li>Foto e banner em GIF no perfil*</li>
+          </ul>
+          <p style="font-size:13px">* Liberados por permissão do cargo.</p>
+        </div>
+        <div class="shot"><img src="/lp/fundo.png" width="1280" height="800" loading="lazy" alt="Novinho com um plano de fundo personalizado atrás dos canais e das mensagens"></div>
+      </div>
+      <div class="grid wide">
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
+          <h3>Leve para jogar junto</h3>
+          <p>Feito em Rust, sem um navegador escondido por dentro. A interface é desenhada pelo processador, sem disputar a placa de vídeo com o jogo.</p>
+        </article>
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg></div>
+          <h3>Se atualiza sozinho</h3>
+          <p>Quando sai versão nova, o app avisa e atualiza. Você não precisa baixar de novo.</p>
+        </article>
+        <article class="card">
+          <div class="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg></div>
+          <h3>Sons do seu jeito</h3>
+          <p>Sons curtos para entrar, sair e mutar. Desligue os que não quiser.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="entrar">
+    <div class="wrap">
+      <div class="head">
+        <h2>Como <span class="grad">entrar</span></h2>
+        <p>Pode instalar para conhecer. A conta é só para quem foi convidado.</p>
+      </div>
+      <div class="grid steps">
+        <article class="card"><h3>Baixe e instale</h3><p>Para Windows 10 ou 11.</p></article>
+        <article class="card"><h3>Peça seu convite</h3><p>Fale com quem te mandou esta página. O convite chega como link ou código.</p></article>
+        <article class="card"><h3>Crie a conta</h3><p>Abra o link do convite, ou escolha "Tenho um convite" no app e cole o código.</p></article>
+      </div>
+      <p class="hint">Se o Windows mostrar um aviso do SmartScreen, clique em "Mais informações" e depois em "Executar assim mesmo": o app ainda não tem assinatura digital.</p>
+    </div>
+  </section>
+
+  <div class="wrap" id="baixar" style="scroll-margin-top:90px">
+    <div class="final">
+      <h2>Bora conhecer?</h2>
+      <p>Baixe o Novinho para Windows. Para entrar na conversa, você precisa de um convite.</p>
+      <a class="btn" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">Baixar para Windows</a>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <a class="brand" href="#inicio"><img src="/logo.svg" alt="" width="34" height="34">Novinho</a>
+        <p>Voz, chat e transmissão para a sua turma.</p>
+      </div>
+      <div>
+        <h3>Baixar</h3>
+        <a href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">Instalador para Windows</a>
+        <a href="https://github.com/Caduu0/Novinho-Releases/releases">Todas as versões</a>
+        <a href="#entrar">Como entrar</a>
+      </div>
+      <div>
+        <h3>Conhecer</h3>
+        <a href="#voz">Voz</a>
+        <a href="#transmissao">Transmissão de tela</a>
+        <a href="#chat">Chat</a>
+        <a href="#turma">Cargos</a>
+        <a href="#jeito">Do seu jeito</a>
+      </div>
+    </div>
+    <p class="legal">As telas mostram o app com nomes, conversas e imagens de exemplo.</p>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -49,7 +49,7 @@ export component Modal inherits Rectangle {
             if root.msg != "" : Text { text: root.msg; color: root.msg-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             if root.ok-text != "" : HorizontalLayout {
                 spacing: (10px * Theme.ui-scale);
-                Button { text: root.cancel-text; kind: 1; clicked => { root.dismiss(); } }
+                if root.cancel-text != "" : Button { text: root.cancel-text; kind: 1; clicked => { root.dismiss(); } }
                 Button { text: root.ok-text; kind: root.ok-danger ? 2 : 0; enabled: root.ok-enabled; clicked => { root.ok(); } }
             }
         }

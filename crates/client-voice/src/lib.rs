@@ -69,6 +69,10 @@ pub enum VoiceCmd {
     SetDeafened(bool),
     /// Mute imposto por moderador (microfone, fone): aparece em vermelho para todos.
     SetForced { mic: bool, deaf: bool },
+    /// Quem um moderador mutou, segundo o SERVIDOR (identidade → microfone, fone). Cada app silencia
+    /// essas pessoas do seu lado, então vale mesmo que o app delas não obedeça.
+    SetSilenced(std::collections::HashMap<String, (bool, bool)>),
+
     /// Push-to-talk: só transmite enquanto a tecla estiver apertada.
     SetPtt(bool),
     /// Tecla do push-to-talk (código virtual de tecla do Windows).
@@ -76,7 +80,8 @@ pub enum VoiceCmd {
     /// Dispositivos de áudio por nome ("" = padrão do Windows). Vale na hora, mesmo em call.
     SetDevices { mic: String, speaker: String },
     /// Começa a transmitir uma janela ou monitor (ids de `screen::list_sources`).
-    StartShare { source_id: u64, monitor: bool, quality: ShareQuality, cursor: bool },
+    StartShare { source_id: u64, monitor: bool, quality: ShareQuality, cursor: bool, sound: bool },
+
     StopShare,
     /// Volume geral de tudo que eu ouço (0 a 300, 100 = normal); soma-se ao volume pessoal de cada um.
     SetMasterVolume(u32),
@@ -147,8 +152,21 @@ pub enum VoiceEvent {
     CamFrames,
 }
 
+/// Como mostrar outra pessoa: (microfone mudo, fone mudo, imposto por moderador).
+///
+/// `meta` é o que o app dela publicou no perfil e pode ficar desatualizado (era o "mudo fantasma":
+/// ícone aparecendo quando calada e sumindo quando falava). Por isso só vale se a faixa do microfone
+/// está mesmo fechada. `server` é o mudo imposto por moderador (microfone, fone).
+fn remote_state(meta: &str, mic_off: bool, speaking: bool, server: (bool, bool)) -> (bool, bool, bool) {
+    let closed = mic_off && !speaking;
+    let deaf = server.1 || (closed && meta.contains('d'));
+    let muted = server.0 || deaf || (closed && meta.contains('m'));
+    (muted, deaf, server.0 || server.1)
+}
+
 #[derive(Clone)]
 pub struct VoiceHandle {
+
     tx: UnboundedSender<VoiceCmd>,
 }
 
@@ -260,13 +278,19 @@ struct Engine {
     /// Volume do som da transmissão por pessoa (%), separado do volume da voz.
     share_volumes: std::collections::HashMap<String, u32>,
     session: Option<Session>,
+    /// Transmitir com o som do programa/tela?
+    share_sound: bool,
     /// Quem está assistindo à MINHA transmissão (identidades).
+
     watchers: HashSet<String>,
     /// Teste de microfone em andamento (força mudo + fone mudo, sem mexer nos botões).
     testing: bool,
     forced_mic: bool,
     forced_deaf: bool,
+    /// Mutados por moderador, segundo o servidor (identidade → microfone, fone).
+    silenced: std::collections::HashMap<String, (bool, bool)>,
     muted: bool,
+
     deafened: bool,
     ptt: bool,
     ptt_vk: i32,
@@ -295,13 +319,17 @@ impl Engine {
             cam_readers: Default::default(),
             share_volumes: Default::default(),
             session: None,
+            share_sound: true,
             watchers: HashSet::new(),
+
             testing: false,
             muted: false,
             deafened: false,
             forced_mic: false,
             forced_deaf: false,
+            silenced: Default::default(),
             ptt: false,
+
             ptt_vk: DEFAULT_PTT_VK,
             ptt_down: false,
             mic: String::new(),
@@ -376,8 +404,21 @@ impl Engine {
             VoiceCmd::SetForced { mic, deaf } => {
                 self.forced_mic = mic;
                 self.forced_deaf = deaf;
+                self.apply_mute();
+                self.apply_deafen();
                 self.publish_state();
             }
+            VoiceCmd::SetSilenced(map) => {
+                if map == self.silenced {
+                    return;
+                }
+                self.silenced = map;
+                for id in self.remote_ids() {
+                    self.apply_volume(&id);
+                }
+                self.emit_peers();
+            }
+
             VoiceCmd::SetDeafened(d) => {
                 self.deafened = d;
                 self.apply_deafen();
@@ -409,8 +450,10 @@ impl Engine {
                 self.ptt_down = false;
                 self.apply_mute();
             }
-            VoiceCmd::StartShare { source_id, monitor, quality, cursor } => {
+            VoiceCmd::StartShare { source_id, monitor, quality, cursor, sound } => {
+                self.share_sound = sound;
                 if let Err(e) = self.start_share(source_id, monitor, quality, cursor).await {
+
                     self.emit(VoiceEvent::ShareStopped(Some(e)));
                 }
             }
@@ -421,11 +464,8 @@ impl Engine {
             }
             VoiceCmd::SetMasterVolume(pct) => {
                 self.master = pct.min(300);
-                let ids: Vec<String> = match &self.session {
-                    Some(s) => s.room.remote_participants().values().map(|p| p.identity().to_string()).collect(),
-                    None => Vec::new(),
-                };
-                for id in ids {
+                for id in self.remote_ids() {
+
                     self.apply_volume(&id);
                 }
             }
@@ -591,8 +631,17 @@ impl Engine {
     /// Captura e publica o áudio do programa compartilhado (janela: só ele; tela: tudo menos o Novinho).
     async fn start_share_audio(&self, source_id: u64, monitor: bool) -> Option<ShareAudio> {
         let s = self.session.as_ref()?;
+        if !self.share_sound {
+            return None;
+        }
         let pid = if monitor { None } else { Some(proc_audio::window_pid(source_id)?) };
-        let src = NativeAudioSource::new(AudioSourceOptions::default(), proc_audio::SAMPLE_RATE, proc_audio::CHANNELS, 200);
+        // As opções de uma fonte de áudio valem para o processador de voz INTEIRO do WebRTC. Com o
+        // padrão (tudo desligado), começar a transmitir desligava o ganho automático e o filtro de
+        // ruído do MICROFONE, e a voz de quem transmitia ficava baixa. Esta fonte não passa pelo
+        // processador; os valores aqui só mantêm o microfone como estava.
+        let options = AudioSourceOptions { echo_cancellation: true, noise_suppression: true, auto_gain_control: true };
+        let src = NativeAudioSource::new(options, proc_audio::SAMPLE_RATE, proc_audio::CHANNELS, 200);
+
         let (tx, mut rx) = unbounded_channel::<Vec<i16>>();
         let pa = match proc_audio::ProcAudio::start(pid, !monitor, move |c| {
             let _ = tx.send(c.to_vec());
@@ -745,9 +794,8 @@ impl Engine {
     /// Fecha a sessão atual, se houver. Devolve se havia uma.
     async fn close_session(&mut self) -> bool {
         self.stop_watch(true);
-        self.forced_mic = false;
-        self.forced_deaf = false;
         if let Some(c) = self.cam.take() {
+
             c.cap.stop();
             self.emit(VoiceEvent::CameraStopped(None));
         }
@@ -770,7 +818,12 @@ impl Engine {
     }
 
     async fn leave(&mut self) {
+        // o mudo do moderador só acaba quando a pessoa sai da call (trocar de canal não livra)
+        self.forced_mic = false;
+        self.forced_deaf = false;
+        self.silenced.clear();
         if self.close_session().await {
+
             self.emit(VoiceEvent::Left);
         }
     }
@@ -779,8 +832,10 @@ impl Engine {
     fn publish_state(&self) {
         let Some(s) = &self.session else { return };
         let lp = s.room.local_participant();
-        let meta = format!("{}{}", if self.muted || self.testing { "m" } else { "" }, if self.deaf() { "d" } else { "" });
+        let muted = self.muted || self.testing || self.forced_mic || self.deaf();
+        let meta = format!("{}{}", if muted { "m" } else { "" }, if self.deaf() { "d" } else { "" });
         let meta = format!("{meta}{}{}", if self.forced_mic { "M" } else { "" }, if self.forced_deaf { "D" } else { "" });
+
         *self.meta_latest.lock().unwrap() = meta;
         let (latest, gate) = (self.meta_latest.clone(), self.meta_gate.clone());
         tokio::spawn(async move {
@@ -814,12 +869,21 @@ impl Engine {
 
     /// Fone mudo de fato (botão ou teste de microfone).
     fn deaf(&self) -> bool {
-        self.deafened || self.testing
+        self.deafened || self.testing || self.forced_deaf
     }
 
     fn should_mute(&self) -> bool {
-        self.muted || self.testing || (self.ptt && !self.ptt_down)
+        // o mudo do moderador manda em qualquer botão, atalho ou push-to-talk
+        self.muted || self.testing || self.forced_mic || self.forced_deaf || (self.ptt && !self.ptt_down)
     }
+
+    fn remote_ids(&self) -> Vec<String> {
+        match &self.session {
+            Some(s) => s.room.remote_participants().values().map(|p| p.identity().to_string()).collect(),
+            None => Vec::new(),
+        }
+    }
+
 
     fn apply_mute(&mut self) {
         let want = self.should_mute();
@@ -874,7 +938,10 @@ impl Engine {
                 // O som da transmissão tem volume próprio; a voz usa o volume pessoal da pessoa.
                 let map = if t.source() == TrackSource::ScreenshareAudio { &self.share_volumes } else { &self.volumes };
                 // volume pessoal (padrão 100 %) x volume geral; a libwebrtc aceita de 0.0 a 10.0
-                let personal = map.get(peer).copied().unwrap_or(100) as f64;
+                let silenced = t.source() == TrackSource::Microphone
+                    && self.silenced.get(peer).is_some_and(|(mic, deaf)| *mic || *deaf);
+                let personal = if silenced { 0.0 } else { map.get(peer).copied().unwrap_or(100) as f64 };
+
                 a.rtc_track().set_volume((personal / 100.0) * (self.master as f64 / 100.0));
             }
         }
@@ -891,8 +958,9 @@ impl Engine {
             local: true,
             sharing: self.share.is_some(),
             camera: self.cam.is_some(),
-            muted: self.muted || self.deaf(),
+            muted: self.muted || self.forced_mic || self.deaf(),
             deafened: self.deaf(),
+
             forced: self.forced_mic || self.forced_deaf,
         }];
         for p in s.room.remote_participants().values() {
@@ -903,11 +971,13 @@ impl Engine {
                 .any(|t| t.source() == TrackSource::Screenshare);
             let camera = p.track_publications().values().any(|t| t.source() == TrackSource::Camera);
             let meta = p.metadata();
-            // Quem está falando não está mudo: se o ícone ficou preso (perfil desatualizado), some na hora.
-            let speaking = s.speaking.contains(&id);
-            let deafened = meta.contains('d') && !speaking;
-            let muted = (meta.contains('m') || meta.contains('d')) && !speaking;
-            peers.push(Peer { speaking, id, name: p.name(), local: false, sharing, camera, muted, deafened, forced: meta.contains('M') || meta.contains('D') });
+            let server = self.silenced.get(&id).copied().unwrap_or_default();
+            // quem está silenciado pelo moderador não é ouvido: também não aparece "falando"
+            let speaking = s.speaking.contains(&id) && !(server.0 || server.1);
+            let mic_off = p.track_publications().values().any(|t| t.source() == TrackSource::Microphone && t.is_muted());
+            let (muted, deafened, forced) = remote_state(&meta, mic_off, speaking, server);
+            peers.push(Peer { speaking, id, name: p.name(), local: false, sharing, camera, muted, deafened, forced });
+
         }
         self.emit(VoiceEvent::Peers(peers));
     }
@@ -949,6 +1019,9 @@ impl Engine {
                 self.emit_peers();
             }
             RoomEvent::ParticipantMetadataChanged { .. } => self.emit_peers(),
+            // a faixa do microfone abriu/fechou: é o estado de verdade do ícone de mudo
+            RoomEvent::TrackMuted { .. } | RoomEvent::TrackUnmuted { .. } => self.emit_peers(),
+
             RoomEvent::DataReceived { payload, topic, participant: Some(p), .. } if topic.as_deref() == Some("watch") => {
                 // Só vale se eu estiver transmitindo.
                 let id = p.identity().to_string();
@@ -1029,5 +1102,34 @@ impl Engine {
             RoomEvent::Disconnected { .. } => self.leave().await,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod mute_state_tests {
+    use super::remote_state;
+
+    const LIVRE: (bool, bool) = (false, false);
+
+    #[test]
+    fn stale_profile_never_shows_a_live_microphone_as_muted() {
+        // perfil preso em "mudo" mas a faixa do microfone está aberta: não está mudo, falando ou calado
+        assert_eq!(remote_state("m", false, false, LIVRE), (false, false, false));
+        assert_eq!(remote_state("md", false, false, LIVRE), (false, false, false));
+        assert_eq!(remote_state("mM", false, false, LIVRE), (false, false, false));
+    }
+
+    #[test]
+    fn real_mute_and_deafen_are_shown() {
+        assert_eq!(remote_state("m", true, false, LIVRE), (true, false, false));
+        assert_eq!(remote_state("md", true, false, LIVRE), (true, true, false));
+        // push-to-talk solto: faixa fechada, mas a pessoa não se mutou
+        assert_eq!(remote_state("", true, false, LIVRE), (false, false, false));
+    }
+
+    #[test]
+    fn moderator_mute_comes_from_the_server_list() {
+        assert_eq!(remote_state("", false, true, (true, false)), (true, false, true));
+        assert_eq!(remote_state("", false, false, (false, true)), (true, true, true));
     }
 }
