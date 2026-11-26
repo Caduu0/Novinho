@@ -161,6 +161,13 @@ pub fn minimize(w: &slint::Window) {
     w.set_minimized(true);
 }
 
+/// Tira o estado maximizado na hora, antes da tela cheia: janela sem borda que continua
+/// maximizada é cortada pelo winit na área sem a barra de tarefas. Vai direto no winit porque o
+/// Slint, mudando as duas coisas juntas, aplica a tela cheia primeiro.
+pub fn unmaximize_now(w: &slint::Window) {
+    w.with_winit_window(|ww| ww.set_maximized(false));
+}
+
 pub fn toggle_maximize(w: &slint::Window) {
     w.set_maximized(!w.is_maximized());
 }
