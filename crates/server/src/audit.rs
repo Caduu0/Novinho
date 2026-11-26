@@ -1,7 +1,7 @@
 //! Registro de auditoria: quem fez o quê. Nunca guarda senhas. Só edição e exclusão de mensagens
 //! guardam o texto (`record_long`), para o painel de administração mostrar o antes e o depois.
 
-use novinho_proto::User;
+use novinho_proto::{Perm, User};
 
 use crate::app::{now_ms, AppState};
 
@@ -9,15 +9,11 @@ fn cut(s: &str) -> String {
     s.chars().take(200).collect()
 }
 
-/// Grava uma entrada com detalhe longo (texto de mensagem apagada/editada, até 8000 caracteres).
-pub async fn record_long(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: &str) {
+/// Grava uma entrada (detalhe até 8000 caracteres). Falha de gravação não derruba o handler.
+pub async fn record(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: &str) {
     insert(st, actor, action, target, detail.chars().take(8000).collect()).await;
 }
 
-/// Grava uma entrada. Falha de gravação não derruba o handler (só vai para o stderr).
-pub async fn record(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: &str) {
-    insert(st, actor, action, target, cut(detail)).await;
-}
 
 async fn insert(st: &AppState, actor: Option<&User>, action: &str, target: &str, detail: String) {
     let (actor_id, actor_name) = match actor {
@@ -39,5 +35,106 @@ async fn insert(st: &AppState, actor: Option<&User>, action: &str, target: &str,
     .await;
     if let Err(e) = r {
         eprintln!("audit_log: falha ao gravar '{action}': {e}");
+    }
+}
+
+// ---------- detalhes legíveis (a 1ª linha é o resumo da tabela; o resto aparece em "Ver mais") ----------
+
+/// "Campo: antes → depois", ou `None` se não mudou.
+pub fn changed(field: &str, before: &str, after: &str) -> Option<String> {
+    (before != after).then(|| format!("{field}: {before} → {after}"))
+}
+
+fn perm_labels(keys: &[String]) -> Vec<&'static str> {
+    Perm::ALL.into_iter().filter(|p| keys.iter().any(|k| k == p.as_str())).map(Perm::label).collect()
+}
+
+fn bullets(title: &str, items: &[&str]) -> String {
+    if items.is_empty() {
+        format!("{title}: nenhuma")
+    } else {
+        format!("{title}:\n• {}", items.join("\n• "))
+    }
+}
+
+/// Nome, cor e permissões de um cargo num instante.
+#[derive(Clone)]
+pub struct RoleSnap {
+    pub name: String,
+    pub color: String,
+    pub perms: Vec<String>,
+}
+
+pub fn role_snapshot(r: &RoleSnap) -> String {
+    format!("Nome: {}\nCor: {}\n{}", r.name, r.color, bullets("Permissões", &perm_labels(&r.perms)))
+}
+
+/// O que mudou num cargo: resumo, itens ativados/desativados e como era antes.
+pub fn role_diff(old: &RoleSnap, new: &RoleSnap) -> String {
+    let (before, after) = (perm_labels(&old.perms), perm_labels(&new.perms));
+    let on: Vec<&str> = after.iter().copied().filter(|p| !before.contains(p)).collect();
+    let off: Vec<&str> = before.iter().copied().filter(|p| !after.contains(p)).collect();
+    let fields: Vec<String> =
+        [changed("Nome", &old.name, &new.name), changed("Cor", &old.color, &new.color)].into_iter().flatten().collect();
+
+    let mut summary = Vec::new();
+    for (verb, list) in [("Ativou", &on), ("Desativou", &off)] {
+        match list.len() {
+            0 => {}
+            1 => summary.push(format!("{verb}: {}", list[0])),
+            n => summary.push(format!("{verb} {n} permissões")),
+        }
+    }
+    summary.extend(fields.iter().cloned());
+    if summary.is_empty() {
+        return "Salvou sem mudar nada".into();
+    }
+
+    let mut out = vec![summary.join(" · "), String::new()];
+    if !on.is_empty() {
+        out.push(bullets("Ativou", &on));
+    }
+    if !off.is_empty() {
+        out.push(bullets("Desativou", &off));
+    }
+    out.extend(fields);
+    out.push(String::new());
+    out.push("ANTES".into());
+    out.push(role_snapshot(old));
+    out.push(String::new());
+    out.push("DEPOIS".into());
+    out.push(role_snapshot(new));
+    out.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(name: &str, perms: &[Perm]) -> RoleSnap {
+        RoleSnap { name: name.into(), color: "#112233".into(), perms: perms.iter().map(|p| p.as_str().into()).collect() }
+    }
+
+    #[test]
+    fn role_diff_lists_what_was_turned_on_and_off_and_how_it_was() {
+        let d = role_diff(&snap("Admin", &[Perm::ViewLogs, Perm::MuteMembers]), &snap("Admin", &[Perm::ViewLogs, Perm::EditUsers]));
+        assert_eq!(d.lines().next().unwrap(), "Ativou: Editar nome e e-mail de usuários · Desativou: Mutar microfone e fone de outras pessoas na call");
+        assert!(d.contains("ANTES\nNome: Admin"));
+        assert!(d.contains("DEPOIS\nNome: Admin"));
+        let antes = d.split("ANTES").nth(1).unwrap().split("DEPOIS").next().unwrap();
+        assert!(antes.contains("Mutar microfone") && !antes.contains("Editar nome"));
+    }
+
+    #[test]
+    fn role_diff_counts_many_and_reports_rename() {
+        let d = role_diff(&snap("A", &[]), &snap("B", &[Perm::ViewLogs, Perm::EditUsers]));
+        assert_eq!(d.lines().next().unwrap(), "Ativou 2 permissões · Nome: A → B");
+        assert_eq!(role_diff(&snap("A", &[]), &snap("A", &[])), "Salvou sem mudar nada");
+    }
+
+    #[test]
+    fn changed_only_when_different() {
+        assert_eq!(changed("Nome", "a", "a"), None);
+        assert_eq!(changed("Nome", "a", "b").unwrap(), "Nome: a → b");
     }
 }

@@ -1,6 +1,7 @@
 //! Lógica de apresentação pura (sem UI): iniciais, cor de avatar, agrupamento de membros.
 
-use novinho_proto::{MemberInfo, Role};
+use novinho_proto::{MemberInfo, Perm, Role};
+
 
 /// Primeira letra de cada um dos 2 primeiros nomes, em maiúsculas. Vazio → "?".
 pub fn initials(display_name: &str) -> String {
@@ -67,6 +68,8 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
     let perms = |d: &str| {
         if matches!(d, "" | "owner" | "admin" | "member") {
             String::new()
+        } else if d.contains(' ') {
+            d.to_string() // já é um resumo em texto
         } else {
             match d.split(',').filter(|p| !p.is_empty()).count() {
                 0 => "sem permissões".into(),
@@ -76,8 +79,11 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         }
     };
     let t = target;
+    // o detalhe guarda tudo; a tabela mostra só a 1ª linha (o resto está em "Ver mais")
+    let detail = detail.lines().next().unwrap_or_default();
     let d = detail.to_string();
     match action {
+
         "password_reset_request" => (format!("Pediu redefinição de senha ({t})"), d),
         "password_reset" => (format!("Redefiniu a senha de {t}"), d),
         "invite_use" => (format!("Usou o convite {t}"), d),
@@ -106,7 +112,14 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "voice_leave" => (format!("Saiu da call {t}"), d),
         "voice_disconnect" => (format!("Desconectou {t} da call"), d),
         "voice_move" => (format!("Moveu {t} para outra call"), d),
-        "voice_mute" => (format!("Mutou {t}"), d),
+        "voice_mute" => (format!("Mudou o áudio de {t}"), d),
+        "me_update" => ("Editou o próprio perfil".into(), d),
+        "password_change" => ("Alterou a própria senha".into(), d),
+        "channel_move" => (format!("Moveu o canal {t}"), d),
+        "category_create" => (format!("Criou a categoria {t}"), d),
+        "category_update" => (format!("Renomeou a categoria {t}"), d),
+        "category_move" => (format!("Moveu a categoria {t}"), d),
+
         "message_edit" => (format!("Editou uma mensagem em {t}"), d),
         "message_delete" => (format!("Apagou uma mensagem em {t}"), d),
         "improvement_add" => ("Anotou uma melhoria".into(), d),
@@ -116,8 +129,32 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
     }
 }
 
+/// Texto completo de uma entrada para a janela "Ver mais". Entradas antigas de cargo guardavam só as
+/// chaves das permissões (ou a chave do cargo base): viram texto legível, com o aviso do que falta.
+pub fn full_detail(action: &str, detail: &str) -> String {
+    let detail = detail.trim();
+    if detail.is_empty() {
+        return "Sem detalhes registrados para esta ação.".into();
+    }
+    if matches!(action, "role_create" | "role_update") {
+        let keys: Vec<&str> = detail.split(',').collect();
+        let labels: Vec<&str> = keys.iter().filter_map(|k| Perm::parse(k).map(Perm::label)).collect();
+        if labels.len() == keys.len() {
+            return format!(
+                "Registro feito antes do detalhamento: não guardou como era antes.\n\nPermissões depois de salvar:\n• {}",
+                labels.join("\n• ")
+            );
+        }
+        if matches!(detail, "owner" | "admin" | "member") {
+            return "Registro feito antes do detalhamento: não guardou o que mudou.".into();
+        }
+    }
+    detail.to_string()
+}
+
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use novinho_proto::User;
 
@@ -191,5 +228,29 @@ mod tests {
         assert_eq!(describe_log("role_create", "Amigo", "a,b").1, "2 permissões");
         assert_eq!(describe_log("role_assign", "carlos", "Visor").0, "Deu o cargo Visor a carlos");
         assert_eq!(describe_log("algo_novo", "x", "").0, "algo_novo x");
+    }
+}
+
+#[cfg(test)]
+mod log_detail_tests {
+    use super::*;
+
+    #[test]
+    fn table_shows_only_the_first_line() {
+        let (frase, resumo) = describe_log("role_update", "Admin", "Desativou: Ver os logs\n\nANTES\nNome: Admin");
+        assert_eq!(frase, "Editou o cargo Admin");
+        assert_eq!(resumo, "Desativou: Ver os logs");
+        assert_eq!(describe_log("role_assign", "ana", "Visor\n\nANTES\nx").0, "Deu o cargo Visor a ana");
+        assert_eq!(describe_log("message_edit", "geral", "Antes: oi\nDepois: olá").1, "Antes: oi");
+    }
+
+    #[test]
+    fn old_permission_lists_become_readable_in_the_modal() {
+        let full = full_detail("role_update", "view_logs,mute_members");
+        assert!(full.contains("Ver os logs") && full.contains("Mutar microfone"), "{full}");
+        // entradas antigas de cargo base só guardavam a chave
+        assert!(full_detail("role_update", "admin").contains("antes do detalhamento"));
+        assert_eq!(full_detail("channel_update", "Nome: a → b"), "Nome: a → b");
+        assert!(full_detail("channel_update", "").contains("Sem detalhes"));
     }
 }

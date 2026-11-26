@@ -303,16 +303,20 @@ fn crop_src() -> &'static Mutex<Option<(std::path::PathBuf, String)>> {
     CROP_SRC.get_or_init(Default::default)
 }
 
+/// Envia a imagem. A janela de ajuste só fecha se o servidor aceitar.
 fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
     let Some(api) = c.api() else { return };
     match api.set_image(what, Some(bytes)) {
         Ok(()) => {
-            c.toast(true, if what == "avatar" { "Foto atualizada." } else { "Banner atualizado." });
+            *crop_src().lock().unwrap() = None;
+            c.settings_result(true, if what == "avatar" { "Foto atualizada." } else { "Banner atualizado." });
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_crop_open(false));
             c.profile_changed(c.my_id());
         }
-        Err(e) => c.toast(false, e),
+        Err(e) => c.settings_result(false, e),
     }
 }
+
 
 /// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
 pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
@@ -485,13 +489,15 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
                 return;
             }
             let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.set_bio(&text) {
-                    Ok(()) => c.toast(true, "Descrição atualizada."),
-                    Err(e) => c.toast(false, e),
+            c.settings_task(move |c, api| match api.set_bio(&text) {
+                Ok(()) => {
+                    let saved = text.clone();
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_bio(saved.into()));
+                    c.settings_result(true, "Descrição atualizada.");
                 }
+                Err(e) => c.settings_result(false, e),
             });
+
         });
     }
     // Configurações: escolher (com tela de zoom/corte), aplicar e remover foto/banner.
@@ -536,17 +542,19 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
         });
         let c = ctx.clone();
         window.global::<Settings>().on_crop_apply(move |zoom, cx, cy| {
-            let Some((path, what)) = crop_src().lock().unwrap().take() else { return };
+            let Some((path, what)) = crop_src().lock().unwrap().clone() else { return };
+
             let c = c.clone();
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {
                 match prepare(&path, what == "avatar", false, Some((zoom, cx, cy))) {
                     Ok(bytes) => upload_image(&c, &what, &bytes),
-                    Err(e) => c.toast(false, e),
+                    Err(e) => c.settings_result(false, e),
                 }
                 let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
             });
         });
+
         let c = ctx.clone();
         window.global::<Settings>().on_remove_image(move |what| {
             let what = what.to_string();

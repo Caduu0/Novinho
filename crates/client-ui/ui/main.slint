@@ -13,6 +13,8 @@ import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
 import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow } from "state.slint";
 import { CallScreen } from "components/call-screen.slint";
+import { StreamView } from "components/stream-view.slint";
+
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
 import { SettingsPage } from "screens/settings.slint";
@@ -118,8 +120,14 @@ export component MainWindow inherits Window {
     in-out property <bool> deafened: false;
     in-out property <bool> ptt <=> Settings.ptt;
 
+    // lista de membros: em janela estreita ela fecha sozinha (o botão abre mesmo assim, se quiser)
+    property <bool> wide: root.width > (900px * Theme.ui-scale);
+    property <bool> narrow-members: false;
+    property <bool> members-visible: root.wide ? root.show-members : root.narrow-members;
+
     // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
     public function toggle-mic() {
+
         if (root.deafened) {
             root.deafened = false;
             root.muted = false;
@@ -171,6 +179,10 @@ export component MainWindow inherits Window {
     callback create-category(string);
     callback create-channel(string, bool, string);
     callback rename-channel(string, string);
+    callback rename-category(string, string);
+    // nome da categoria como foi escrito (o título da lista vem em maiúsculas)
+    callback category-name(string) -> string;
+
     callback logout();
     callback drag-window();
     callback resize-window(int);
@@ -180,7 +192,11 @@ export component MainWindow inherits Window {
 
     VerticalLayout {
         TitleBar {
+            // transmissão em tela cheia: some a barra de título
+            height: Share.fullscreen ? 0px : (32px * Theme.ui-scale);
+            visible: !Share.fullscreen;
             title: "Novinho " + root.app-version;
+
             maximized: root.maximized;
             drag => { root.drag-window(); }
             minimize => { root.minimize(); }
@@ -273,11 +289,18 @@ export component MainWindow inherits Window {
         }
 
         // ---------- app ----------
-        if root.logged-in : HorizontalLayout {
+        if root.logged-in : Rectangle {
+          // plano de fundo personalizado (só eu vejo); os painéis por cima ficam translúcidos
+          if Settings.has-wallpaper : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: Settings.wallpaper; image-fit: cover; }
+          HorizontalLayout {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
             // coluna de canais
             Rectangle {
-                width: Theme.channel-col-width;
-                background: Theme.bg-secondary;
+                width: Share.fullscreen ? 0px : Theme.channel-col-width;
+                visible: !Share.fullscreen;
+                clip: true;
+                background: Theme.panel-secondary;
+
                 VerticalLayout {
                     // cabecalho do servidor
                     Rectangle {
@@ -388,9 +411,10 @@ export component MainWindow inherits Window {
                             x: (8px * Theme.ui-scale); y: (4px * Theme.ui-scale);
                             width: parent.width - (16px * Theme.ui-scale); height: parent.height - (8px * Theme.ui-scale);
                             border-radius: (10px * Theme.ui-scale);
-                            background: Theme.bg-footer;
+                            background: Theme.panel-footer;
                             border-width: (1px * Theme.ui-scale);
                             border-color: Theme.green.with-alpha(0.35);
+
                             Rectangle {
                                 x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
                                 border-radius: (15px * Theme.ui-scale);
@@ -424,6 +448,8 @@ export component MainWindow inherits Window {
                                 spacing: (6px * Theme.ui-scale);
                                 // testar o microfone: muta tudo e toca a minha voz só para mim
                                 Rectangle {
+
+
                                     border-radius: (14px * Theme.ui-scale);
                                     background: MicTest.active ? Theme.accent.with-alpha(0.4) : (mt-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
                                     border-width: MicTest.active ? (1px * Theme.ui-scale) : 0px;
@@ -455,7 +481,8 @@ export component MainWindow inherits Window {
                     // rodape do usuario
                     Rectangle {
                         height: (52px * Theme.ui-scale);
-                        background: Theme.bg-footer;
+                        background: Theme.panel-footer;
+
                         Avatar {
                             x: (8px * Theme.ui-scale); y: (10px * Theme.ui-scale);
                             initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
@@ -490,7 +517,8 @@ export component MainWindow inherits Window {
 
             // chat
             Rectangle {
-                background: Theme.bg-primary;
+                background: Theme.panel-primary;
+
                 VerticalLayout {
                     Rectangle {
                         height: (48px * Theme.ui-scale);
@@ -502,9 +530,16 @@ export component MainWindow inherits Window {
                         if root.current-guild != "" : Rectangle {
                             x: parent.width - (52px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
                             border-radius: (14px * Theme.ui-scale);
-                            background: root.show-members ? Theme.bg-active : (mem-ta.has-hover ? Theme.bg-hover : transparent);
-                            Icon { kind: 6; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: root.show-members ? Theme.text-header : Theme.text-normal; }
-                            mem-ta := TouchArea { clicked => { root.show-members = !root.show-members; } }
+                            // aceso só quando a lista está mesmo na tela
+                            background: root.members-visible ? Theme.bg-active : (mem-ta.has-hover ? Theme.bg-hover : transparent);
+                            Icon { kind: 6; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: root.members-visible ? Theme.text-header : Theme.text-normal; }
+                            mem-ta := TouchArea {
+                                clicked => {
+                                    if root.wide { root.show-members = !root.show-members; }
+                                    else { root.narrow-members = !root.narrow-members; }
+                                }
+                            }
+
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
@@ -644,59 +679,25 @@ export component MainWindow inherits Window {
                     leave => { root.leave-voice(); }
                 }
                 // transmissão que estou assistindo (cobre o chat)
-                if Share.watching != "" : Rectangle {
-                    background: Theme.bg-darkest;
-                    VerticalLayout {
-                        Rectangle {
-                            height: (48px * Theme.ui-scale);
-                            background: Theme.bg-primary;
-                            Text {
-                                x: (16px * Theme.ui-scale); width: parent.width - (470px * Theme.ui-scale); height: parent.height;
-                                text: "Assistindo " + Share.watching; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
-                            }
-                            // som da transmissão: mudo e volume só para mim (0 a 200 %)
-                            Rectangle {
-                                x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                                border-radius: (10px * Theme.ui-scale);
-                                background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
-                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; low: Share.stream-volume < 50; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
-                                mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
-                            }
-                            VolumeSlider {
-                                x: parent.width - (412px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (150px * Theme.ui-scale);
-                                value <=> Share.stream-volume;
-                                changed(v) => { Share.stream-muted = false; Share.stream-volume-changed(); }
-                            }
-                            Text {
-                                x: parent.width - (256px * Theme.ui-scale); y: 0px; width: (50px * Theme.ui-scale); height: parent.height;
-                                text: Share.stream-muted ? "Mudo" : Share.stream-volume + "%";
-                                color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
-                            }
-                            Button {
-                                x: parent.width - (172px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (160px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                                kind: 1; text: "Parar de assistir";
-                                clicked => { Share.unwatch(); }
-                            }
-                        }
-                        Rectangle {
-                            if Share.has-frame : Image {
-                                width: parent.width; height: parent.height;
-                                source: Share.frame;
-                                image-fit: contain;
-                            }
-                            if !Share.has-frame : Text {
-                                text: "Carregando transmissão…"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
-                                horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%;
-                            }
-                        }
-                    }
+                if Share.watching != "" : StreamView {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    in-voice: root.in-voice;
+                    muted: root.muted;
+                    deafened: root.deafened;
+                    toggle-mic => { root.toggle-mic(); }
+                    toggle-deaf => { root.toggle-deaf(); }
+                    share => { Share.msg = ""; Share.refresh(); Share.open = true; }
+                    camera => { Call.toggle-camera(); }
+                    leave => { root.leave-voice(); }
                 }
             }
 
+
             // membros
-            if root.show-members && root.width > (900px * Theme.ui-scale) && root.current-guild != "" : Rectangle {
+            if root.members-visible && !Share.fullscreen && root.current-guild != "" : Rectangle {
                 width: Theme.member-col-width;
-                background: Theme.bg-secondary;
+                background: Theme.panel-secondary;
+
                 Flickable {
                     content-height: mem-lay.preferred-height;
                     mem-lay := VerticalLayout {
@@ -717,10 +718,16 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+          }
         }
     }
 
+    // saiu da transmissão: sai também da tela cheia
+    property <string> watching-now: Share.watching;
+    changed watching-now => { if root.watching-now == "" && Share.fullscreen { Share.set-fullscreen(false); } }
+
     // ---------- modais ----------
+
     if Share.open : ShareModal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
@@ -761,14 +768,26 @@ export component MainWindow inherits Window {
     }
     if root.modal == 3 : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
-        title: "Editar canal";
+        title: Admin.edit-ch-category ? "Editar categoria" : "Editar canal";
+
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
         ok-text: "Salvar";
-        ok => { root.rename-channel(root.edit-ch-id, ech-name.text); }
+        ok => {
+            if Admin.edit-ch-category { root.rename-category(root.edit-ch-id, ech-name.text); }
+            else { root.rename-channel(root.edit-ch-id, ech-name.text); }
+        }
         dismiss => { root.modal = 0; }
-        Text { text: "NOME DO CANAL"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-        ech-name := TextField { text: root.edit-ch-name; placeholder: "nome-do-canal"; accepted => { root.rename-channel(root.edit-ch-id, self.text); } }
+        Text { text: Admin.edit-ch-category ? "NOME DA CATEGORIA" : "NOME DO CANAL"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        ech-name := TextField {
+            text: root.edit-ch-name;
+            placeholder: Admin.edit-ch-category ? "Nome da categoria" : "nome-do-canal";
+            accepted => {
+                if Admin.edit-ch-category { root.rename-category(root.edit-ch-id, self.text); }
+                else { root.rename-channel(root.edit-ch-id, self.text); }
+            }
+        }
     }
+
     if root.modal == 4 : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         title: "Criar categoria";
@@ -870,7 +889,29 @@ export component MainWindow inherits Window {
         }
     }
 
+    // "Ver mais" de uma linha dos logs: o que foi feito, por quem, quando e como era antes
+    if Admin.log-open : Modal {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        card-max: (640px * Theme.ui-scale);
+        title: Admin.log-view.action;
+        ok-text: "Fechar"; cancel-text: "";
+        ok => { Admin.log-open = false; }
+        dismiss => { Admin.log-open = false; }
+        Text { text: "QUEM FEZ"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        Text { text: Admin.log-view.actor; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+        Text { text: "QUANDO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        Text { text: Admin.log-view.date; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+        Text { text: "DETALHES"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+        Rectangle {
+            height: lgt.preferred-height + (24px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale);
+            background: Theme.bg-secondary;
+            lgt := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: Admin.log-view.full; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        }
+    }
+
     if Admin.confirm != 0 : Modal {
+
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         card-max: (480px * Theme.ui-scale);
         title: Admin.confirm-title;
@@ -938,7 +979,8 @@ export component MainWindow inherits Window {
                 spacing: (2px * Theme.ui-scale);
                 if Menus.kind == 1 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
-                    MenuItem { icon: 8; label: "Editar canal"; clicked => { root.edit-ch-id = Menus.target; root.edit-ch-name = Menus.target-name; root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
+                    MenuItem { icon: 8; label: "Editar canal"; clicked => { Admin.edit-ch-category = false; root.edit-ch-id = Menus.target; root.edit-ch-name = Menus.target-name; root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
+
                     MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("channel", Menus.target, Menus.target-name); } }
                     MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem {
@@ -1008,6 +1050,33 @@ export component MainWindow inherits Window {
                         icon: 3; danger: true; label: "Desconectar da call";
                         clicked => { Menus.voice-disconnect(Menus.target); Menus.kind = 0; }
                     }
+                    if Menus.can-disable : MenuItem {
+                        icon: 15; danger: !Menus.target-disabled; label: Menus.target-disabled ? "Reativar conta" : "Desativar conta";
+                        clicked => {
+                            if Menus.target-disabled {
+                                Admin.set-disabled(Menus.target, false);
+                            } else {
+                                Admin.confirm-title = "Desativar conta";
+                                Admin.confirm-button = "Desativar";
+                                Admin.confirm-text = "Desativar a conta de " + Menus.target-name + "? A pessoa é desconectada e não consegue entrar até ser reativada.";
+                                Admin.confirm-arg = Menus.target;
+                                Admin.confirm = 4;
+                            }
+                            Menus.kind = 0;
+                        }
+                    }
+                    if Menus.can-delete : MenuItem {
+                        icon: 14; danger: true; label: "Excluir conta";
+                        clicked => {
+                            Admin.confirm-title = "Excluir conta";
+                            Admin.confirm-button = "Excluir";
+                            Admin.confirm-text = "Excluir a conta de " + Menus.target-name + " (@" + Menus.target + ")? As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
+                            Admin.confirm-arg = Menus.target;
+                            Menus.kind = 0;
+                            Admin.confirm = 1;
+                        }
+                    }
+
                 }
                 if Menus.kind == 5 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
@@ -1019,7 +1088,9 @@ export component MainWindow inherits Window {
                     Text { height: (26px * Theme.ui-scale); text: "   " + Menus.target-name; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; }
                     MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem { icon: 4; label: "Criar categoria"; clicked => { root.srv-msg = ""; Menus.kind = 0; root.modal = 4; } }
+                    if Menus.target != "" : MenuItem { icon: 8; label: "Editar categoria"; clicked => { Admin.edit-ch-category = true; root.edit-ch-id = Menus.target; root.edit-ch-name = root.category-name(Menus.target); root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
                     if Menus.target != "" : MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("category", Menus.target, Menus.target-name); } }
+
                     if Menus.target != "" : MenuItem {
                         icon: 3; danger: true; label: "Excluir categoria";
                         clicked => {
@@ -1296,7 +1367,8 @@ export component MainWindow inherits Window {
 
     ResizeEdges {
         x: 0; y: 0; width: parent.width; height: parent.height;
-        enabled: !root.maximized;
+        enabled: !root.maximized && !Share.fullscreen;
+
         resize(e) => { root.resize-window(e); }
     }
 }

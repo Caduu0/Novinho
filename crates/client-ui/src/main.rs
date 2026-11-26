@@ -17,7 +17,8 @@ use novinho_client_core::{
     load_session,
     prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
     save_session, spawn_gateway,
-    view::{avatar_color, describe_log, group_members, initials},
+    view::{avatar_color, describe_log, full_detail, group_members, initials},
+
     Api, GatewayMsg, SavedSession,
 };
 use novinho_client_voice::{keys, sound::Sound, Cue, VoiceCmd, VoiceEvent, VoiceHandle};
@@ -27,8 +28,10 @@ use novinho_proto::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
+mod desktop;
 mod extras;
 mod improve;
+
 mod ipc;
 mod overlay;
 mod win;
@@ -276,6 +279,10 @@ impl Ctx {
                             me2.voice_send(VoiceCmd::SetPttKey(me2.prefs.lock().unwrap().ptt_vk));
                             me2.voice_send(VoiceCmd::SetMasterVolume(me2.prefs.lock().unwrap().speaker_volume));
                             me2.voice_send(VoiceCmd::SetPtt(w.get_ptt()));
+                            // trocou de canal já mutado por moderador: o motor continua sabendo
+                            me2.voice_send(VoiceCmd::SetForced { mic: FORCED_MIC.load(Ordering::SeqCst), deaf: FORCED_DEAF.load(Ordering::SeqCst) });
+                            me2.sync_silenced();
+
                             for (peer, pct) in me2.prefs.lock().unwrap().volumes.clone() {
                                 me2.voice_send(VoiceCmd::SetVolume { peer, pct });
                             }
@@ -426,7 +433,7 @@ impl Ctx {
             let changed = {
                 let mut s = self.st.lock().unwrap();
                 let key = |v: &[VoiceState]| {
-                    let mut k: Vec<(Id, Id)> = v.iter().map(|x| (x.channel_id, x.user.id)).collect();
+                    let mut k: Vec<(Id, Id, bool, bool)> = v.iter().map(|x| (x.channel_id, x.user.id, x.forced_mic, x.forced_deaf)).collect();
                     k.sort();
                     k
                 };
@@ -440,8 +447,78 @@ impl Ctx {
                 self.push_channels();
                 self.want_avatars();
             }
+            self.sync_forced();
         }
     }
+
+    /// Aplica o que o SERVIDOR diz sobre mudo de moderador: silencio quem foi mutado e, se fui eu
+    /// e o aviso se perdeu (reconexão), fico mudo mesmo assim.
+    fn sync_forced(&self) {
+        self.sync_silenced();
+        let mine = {
+            let s = self.st.lock().unwrap();
+            let me = s.user.as_ref().map(|u| u.id);
+            s.voice_states
+                .iter()
+                .find(|v| s.voice_channel != 0 && v.channel_id == s.voice_channel && Some(v.user.id) == me)
+                .map(|v| (v.forced_mic, v.forced_deaf))
+        };
+        if let Some((mic, deaf)) = mine {
+            if (mic, deaf) != (FORCED_MIC.load(Ordering::SeqCst), FORCED_DEAF.load(Ordering::SeqCst)) {
+                self.apply_forced(mic, deaf);
+            }
+        }
+    }
+
+    fn sync_silenced(&self) {
+        let map = {
+            let s = self.st.lock().unwrap();
+            desktop::silenced_in(&s.voice_states, s.voice_channel)
+        };
+        self.voice_send(VoiceCmd::SetSilenced(map));
+    }
+
+    /// Um moderador mutou ou liberou meu microfone / fone.
+    fn apply_forced(&self, mic: bool, deaf: bool) {
+        let (was_mic, was_deaf) = (FORCED_MIC.swap(mic, Ordering::SeqCst), FORCED_DEAF.swap(deaf, Ordering::SeqCst));
+        self.voice_send(VoiceCmd::SetForced { mic, deaf });
+        let c = self.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            // fone mutado = não ouve (e o mic vai junto); mic mutado = só o mic
+            if deaf {
+                w.set_deafened(true);
+                w.set_muted(true);
+                c.voice_send(VoiceCmd::SetDeafened(true));
+                c.voice_send(VoiceCmd::SetMuted(true));
+            } else if mic {
+                w.set_muted(true);
+                c.voice_send(VoiceCmd::SetMuted(true));
+            }
+            // liberou: devolve o que o moderador tinha tirado
+            if was_deaf && !deaf {
+                w.set_deafened(false);
+                c.voice_send(VoiceCmd::SetDeafened(false));
+            }
+            if (was_mic || was_deaf) && !mic && !deaf {
+                w.set_muted(false);
+                c.voice_send(VoiceCmd::SetMuted(false));
+            }
+        });
+        let notice = if deaf && !was_deaf {
+            Some((false, "Um moderador mutou seu microfone e seu fone."))
+        } else if mic && !was_mic && !deaf {
+            Some((false, "Um moderador mutou seu microfone."))
+        } else if !mic && !deaf && (was_mic || was_deaf) {
+            Some((true, "Um moderador liberou seu áudio."))
+        } else {
+            None
+        };
+        if let Some((ok, text)) = notice {
+            self.toast(ok, text);
+            self.notify_if_away("Novinho", text);
+        }
+    }
+
 
     fn tell_server_left_voice(&self) {
         if let Some(api) = self.api() {
@@ -811,7 +888,22 @@ impl Ctx {
             s.voice_states = vs;
         }
         self.push_channels();
+        self.push_sidebar();
+        self.sync_forced();
+        // painel aberto na aba Canais: mostra o nome novo
+        if self.tab_allowed(5) {
+            let c = self.clone();
+            let _ = self.ui.upgrade_in_event_loop(move |w| {
+                if w.global::<Admin>().get_tab() == 5 {
+                    if let Some(api) = c.api() {
+                        let c = c.clone();
+                        thread::spawn(move || c.admin_load(&api, 5));
+                    }
+                }
+            });
+        }
     }
+
 
     /// Recarrega o servidor (único) e seus canais/membros.
     fn reload_all(&self) {
@@ -840,9 +932,12 @@ impl Ctx {
         let list = api.my_perms().unwrap_or_default();
         self.st.lock().unwrap().perms = list.iter().cloned().collect();
         self.push_messages();
+        self.apply_wallpaper();
+        let owner = self.st.lock().unwrap().user.as_ref().is_some_and(|u| u.role == Role::Owner);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let has = |k: &str| list.iter().any(|p| p == k);
             let p = w.global::<Perms>();
+            p.set_owner(owner);
             p.set_panel(has("admin_panel"));
             p.set_server(has("manage_server"));
             p.set_channels(has("manage_channels"));
@@ -941,7 +1036,9 @@ impl Ctx {
         thread::spawn(move || {
             ctx.refresh_my_email();
             ctx.load_my_bio();
+            ctx.load_notify_prefs();
             ctx.refresh_perms();
+
             ctx.reload_all();
             let mut beat = 0u32;
             loop {
@@ -982,7 +1079,11 @@ impl Ctx {
                 self.reload_all();
             }
             Event::MessageCreate(m) => {
+                if !self.st.lock().unwrap().messages.iter().any(|x| x.id == m.id) {
+                    self.notify_message(&m);
+                }
                 let show = {
+
                     let mut s = self.st.lock().unwrap();
                     if m.channel_id == s.cur_channel && !s.messages.iter().any(|x| x.id == m.id) {
                         s.messages.push(m);
@@ -1086,45 +1187,16 @@ impl Ctx {
                 None => {
                     self.voice_send(VoiceCmd::Leave);
                     self.toast(false, "Você foi desconectado da call por um moderador.");
+                    self.notify_if_away("Novinho", "Você foi desconectado da call por um moderador.");
                 }
                 Some(id) => {
                     let _ = self.ui.upgrade_in_event_loop(move |w| w.invoke_select_channel(id.to_string().into()));
                     self.toast(true, "Você foi movido para outro canal de voz.");
+                    self.notify_if_away("Novinho", "Você foi movido para outro canal de voz.");
                 }
             },
-            Event::VoiceMuteForce { mic, deaf } => {
-                let (was_mic, was_deaf) = (FORCED_MIC.swap(mic, Ordering::SeqCst), FORCED_DEAF.swap(deaf, Ordering::SeqCst));
-                self.voice_send(VoiceCmd::SetForced { mic, deaf });
-                let c = self.clone();
-                let _ = self.ui.upgrade_in_event_loop(move |w| {
-                    // fone mutado = não ouve (e o mic vai junto); mic mutado = só o mic
-                    if deaf {
-                        w.set_deafened(true);
-                        w.set_muted(true);
-                        c.voice_send(VoiceCmd::SetDeafened(true));
-                        c.voice_send(VoiceCmd::SetMuted(true));
-                    } else if mic {
-                        w.set_muted(true);
-                        c.voice_send(VoiceCmd::SetMuted(true));
-                    }
-                    // liberou: devolve o que o moderador tinha tirado
-                    if was_deaf && !deaf {
-                        w.set_deafened(false);
-                        c.voice_send(VoiceCmd::SetDeafened(false));
-                    }
-                    if (was_mic || was_deaf) && !mic && !deaf {
-                        w.set_muted(false);
-                        c.voice_send(VoiceCmd::SetMuted(false));
-                    }
-                });
-                if deaf && !was_deaf {
-                    self.toast(false, "Um moderador mutou seu microfone e seu fone.");
-                } else if mic && !was_mic && !deaf {
-                    self.toast(false, "Um moderador mutou seu microfone.");
-                } else if !mic && !deaf && (was_mic || was_deaf) {
-                    self.toast(true, "Um moderador liberou seu áudio.");
-                }
-            }
+            Event::VoiceMuteForce { mic, deaf } => self.apply_forced(mic, deaf),
+
             Event::SessionEnded => {
                 let c = self.clone();
                 let _ = slint::invoke_from_event_loop(move || {
@@ -1196,10 +1268,18 @@ impl Ctx {
                 let changed = {
                     let mut s = self.st.lock().unwrap();
                     if guild_id == s.cur_guild {
+                        // o mudo de moderador acompanha a pessoa quando ela muda de canal
+                        let (forced_mic, forced_deaf) = s
+                            .voice_states
+                            .iter()
+                            .find(|v| v.user.id == user.id)
+                            .map(|v| (v.forced_mic, v.forced_deaf))
+                            .unwrap_or_default();
                         s.voice_states.retain(|v| v.user.id != user.id);
                         if let Some(channel_id) = channel_id {
-                            s.voice_states.push(VoiceState { channel_id, user, forced_mic: false, forced_deaf: false });
+                            s.voice_states.push(VoiceState { channel_id, user, forced_mic, forced_deaf });
                         }
+
                         true
                     } else {
                         false
@@ -1207,8 +1287,10 @@ impl Ctx {
                 };
                 if changed {
                     self.push_channels();
+                    self.sync_silenced();
                     // banner de quem entrou na call (fundo do quadrado)
                     self.want_avatars();
+
                 }
             }
             Event::GuildUpdate(g) => {
@@ -1443,6 +1525,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 .map(|ch| ch.name.clone());
             if let Some(name) = voice_name {
                 c.set_status("");
+                c.keep_pc_volume();
+
                 let c = c.clone();
                 thread::spawn(move || {
                     let Some(api) = c.api() else { return };
@@ -1529,7 +1613,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(cat) => {
                         c.on_event(Event::CategoryCreate(cat));
                         c.close_modal();
+                        c.toast(true, "Categoria criada.");
                     }
+
                     Err(e) => c.server_msg(false, e),
                 }
             });
@@ -1550,7 +1636,9 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(ch) => {
                         c.on_event(Event::ChannelCreate(ch));
                         c.close_modal();
+                        c.toast(true, "Canal criado.");
                     }
+
                     Err(e) => c.server_msg(false, e),
                 }
             });
@@ -1570,12 +1658,40 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(ch) => {
                         c.on_event(Event::ChannelUpdate(ch));
                         c.close_modal();
+                        c.toast(true, "Canal atualizado.");
                     }
                     Err(e) => c.server_msg(false, e),
                 }
             });
         });
+        let c = ctx.clone();
+        window.on_rename_category(move |id, name| {
+            let (Ok(id), name) = (id.parse::<Id>(), name.trim().to_string()) else { return };
+            if name.is_empty() {
+                c.server_msg(false, "Dê um nome à categoria.");
+                return;
+            }
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.rename_category(id, &name) {
+                    Ok(()) => {
+                        let guild = c.st.lock().unwrap().cur_guild;
+                        c.reload_layout(guild);
+                        c.close_modal();
+                        c.toast(true, "Categoria atualizada.");
+                    }
+                    Err(e) => c.server_msg(false, e),
+                }
+            });
+        });
+        let c = ctx.clone();
+        window.on_category_name(move |id| {
+            let s = c.st.lock().unwrap();
+            s.categories.iter().find(|x| x.id.to_string() == id.as_str()).map(|x| x.name.clone()).unwrap_or_default().into()
+        });
     }
+
     wire_menus(&window, &ctx);
     window.global::<Toasts>().set_items(ModelRc::new(VecModel::<ToastItem>::default()));
     {
@@ -1617,6 +1733,8 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::wire_hotkeys(&window, &ctx);
     improve::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
+    desktop::wire(&window, &ctx);
+
     {
         let c = ctx.clone();
         window.on_edit_message(move |id, text| {
@@ -1952,7 +2070,13 @@ impl Ctx {
         *self.st.lock().unwrap() = State::default();
         if let Some(w) = self.ui.upgrade() {
             w.set_logged_in(false);
+            w.global::<Share>().invoke_set_fullscreen(false);
+            w.global::<Settings>().set_has_wallpaper(false);
+            w.global::<Settings>().set_em(0);
+            w.global::<Theme>().set_wallpaper_on(false);
+            w.global::<Admin>().set_log_open(false);
             w.set_status("".into());
+
             w.set_modal(0);
             let s = w.global::<Settings>();
             s.set_open(false);
@@ -1969,8 +2093,13 @@ impl Ctx {
             push_toast(&w, ok, msg.clone());
             w.set_srv_msg_ok(ok);
             w.set_srv_msg(if ok { "".into() } else { msg.into() });
+            // salvou: a janela fecha junto com o aviso de sucesso; se deu erro, continua aberta
+            if ok {
+                w.set_modal(0);
+            }
         });
     }
+
 
     /// Resultado de uma ação da página de configurações: mostra na linha de status.
     fn settings_result(&self, ok: bool, msg: impl Into<String>) {
@@ -1979,10 +2108,14 @@ impl Ctx {
             let s = w.global::<Settings>();
             s.set_busy(false);
             s.set_msg_ok(ok);
-            s.set_msg("".into());
+            s.set_msg(if ok { "".into() } else { msg.clone().into() });
+            if ok {
+                s.set_em(0);
+            }
             push_toast(&w, ok, msg);
         });
     }
+
 
     /// Roda `f` numa thread com a Api, marcando a página como ocupada.
     fn settings_task(&self, f: impl FnOnce(&Ctx, Api) + Send + 'static) {
@@ -2088,7 +2221,18 @@ fn dmhm(ms: i64) -> String {
         .unwrap_or_default()
 }
 
+/// Data e hora completas (janela "Ver mais" dos logs).
+fn full_date(ms: i64) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|t| t.format("%d/%m/%Y às %H:%M:%S").to_string())
+        .unwrap_or_default()
+}
+
 /// "em 3 dias", "em 5 h", "agora" a partir de ms restantes.
+
 fn expires_in(ms: i64) -> String {
     let h = ms / 3_600_000;
     if h >= 48 {
@@ -2260,7 +2404,8 @@ impl Ctx {
                             name: cat.name.to_uppercase().into(),
                             voice: false,
                             category: true,
-                            cat_name: SharedString::new(),
+                            cat_name: cat.name.clone().into(),
+
                         });
                         for c in chans.iter().filter(|c| c.category_id == Some(cat.id)) {
                             rows.push(mk(c));
@@ -2299,7 +2444,10 @@ impl Ctx {
                     // só o visual: a ação crua (filtro e banco) continua igual
                     let (phrase, detail) = describe_log(&l.action, &l.target, &l.detail);
                     LogRow {
+                        date: full_date(l.ts).into(),
+                        full: full_detail(&l.action, &l.detail).into(),
                         time: dmhm(l.ts).into(),
+
                         actor: l.actor_name.clone().into(),
                         action: phrase.into(),
                         target: SharedString::new(),
@@ -3265,7 +3413,8 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
                 fps: [15, 30, 60][s.get_fps().clamp(0, 2) as usize],
             };
             s.set_current(s.get_selected());
-            c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality, cursor: s.get_cursor() });
+            c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality, cursor: s.get_cursor(), sound: s.get_sound() });
+
         });
     }
     {

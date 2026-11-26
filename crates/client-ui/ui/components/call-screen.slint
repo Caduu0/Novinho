@@ -133,7 +133,8 @@ component Tile inherits Rectangle {
 }
 
 // Botão da barra de baixo.
-component BarButton inherits Rectangle {
+export component BarButton inherits Rectangle {
+
     in property <int> icon;
     in property <bool> slashed: false;
     in property <bool> red: false;
@@ -155,7 +156,28 @@ component BarButton inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
+// Controles da call (microfone, fone, câmera, transmitir, sair): na tela da call e por cima da
+// transmissão que estou assistindo.
+export component CallBar inherits HorizontalLayout {
+    in property <bool> muted;
+    in property <bool> deafened;
+    in property <bool> sharing;
+    callback camera();
+    callback toggle-mic();
+    callback toggle-deaf();
+    callback share();
+    callback leave();
+    alignment: center;
+    spacing: (12px * Theme.ui-scale);
+    BarButton { icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
+    BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
+    BarButton { icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
+    BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
+    BarButton { icon: 11; red: true; solid: true; clicked => { root.leave(); } }
+}
+
 export component CallScreen inherits Rectangle {
+
     in property <bool> muted;
     in property <bool> deafened;
     in property <bool> sharing;
@@ -231,17 +253,18 @@ export component CallScreen inherits Rectangle {
         }
     }
     // barra de baixo
-    HorizontalLayout {
-        y: root.height - root.bar-h;
-        height: root.bar-h;
+    CallBar {
+        y: root.height - root.bar-h + (14px * Theme.ui-scale);
+        height: (44px * Theme.ui-scale);
         width: root.width;
-        alignment: center;
-        spacing: (12px * Theme.ui-scale);
-        padding-top: (14px * Theme.ui-scale);
-        BarButton { icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
-        BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
-        BarButton { icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
-        BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
-        BarButton { icon: 11; red: true; solid: true; clicked => { root.leave(); } }
+        muted: root.muted;
+        deafened: root.deafened;
+        sharing: root.sharing;
+        toggle-mic => { root.toggle-mic(); }
+        toggle-deaf => { root.toggle-deaf(); }
+        camera => { root.camera(); }
+        share => { root.share(); }
+        leave => { root.leave(); }
     }
 }
+

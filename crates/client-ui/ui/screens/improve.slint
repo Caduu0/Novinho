@@ -245,7 +245,17 @@ export component ImprovePanel inherits Rectangle {
             vertical-stretch: 1;
             content-width: root.width;
             content-height: feed.preferred-height;
-            changed content-height => { self.content-y = min(0px, self.height - self.content-height); }
+            // só acompanha o fim se eu já estava no fim (ou acabei de enviar). Abrir um pedido para
+            // editar muda a altura e NÃO pode me levar para o final da conversa.
+            property <length> last-height: 0px;
+            changed content-height => {
+                if Improve.edit-id == "" && (Improve.follow || self.content-y <= min(0px, self.height - self.last-height) + 40px) {
+                    self.content-y = min(0px, self.height - self.content-height);
+                    Improve.follow = false;
+                }
+                self.last-height = self.content-height;
+            }
+
             feed := VerticalLayout {
                 width: root.width;
                 alignment: start;
@@ -335,7 +345,8 @@ export component ImprovePanel inherits Rectangle {
                     spacing: (8px * Theme.ui-scale);
                     TextField { text <=> Improve.area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
                     Btn { icon: 19; text: "Print"; y: (parent.height - self.height) / 2; clicked => { Improve.attach(); } }
-                    Btn { icon: 12; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
+                    Btn { icon: 24; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
+
                 }
                 Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
             }

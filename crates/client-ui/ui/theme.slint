@@ -18,6 +18,14 @@ export global Theme {
     out property <color> bg-hover: root.dark ? #35373c : #e8eaed;
     out property <color> bg-active: root.dark ? #404249 : #d4d7dc;
     out property <color> bg-footer: root.dark ? #232428 : #ebedef;
+    // segunda cor do degradê "cartoon": a cor principal puxada para o rosa
+    out property <color> accent-2: root.accent-base.mix(#ff5c9d, 0.5);
+    // plano de fundo personalizado: os painéis da tela principal ficam translúcidos sobre a foto
+    in-out property <bool> wallpaper-on: false;
+    out property <color> panel-primary: root.wallpaper-on ? root.bg-primary.with-alpha(0.74) : root.bg-primary;
+    out property <color> panel-secondary: root.wallpaper-on ? root.bg-secondary.with-alpha(0.82) : root.bg-secondary;
+    out property <color> panel-footer: root.wallpaper-on ? root.bg-footer.with-alpha(0.88) : root.bg-footer;
+
     out property <color> bg-popup: root.dark ? #25272d : #ffffff;
     out property <color> scrim: root.dark ? #000000b3 : #00000066;
     out property <color> text-normal: root.dark ? #dbdee1 : #313338;

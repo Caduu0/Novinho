@@ -11,11 +11,15 @@ export struct PermRow { key: string, label: string, on: bool, sub: bool }
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
 export struct TabPref { id: int, name: string, shown: bool }
 export struct ChanRow { id: string, name: string, voice: bool, category: bool, cat-name: string }
-export struct LogRow { time: string, actor: string, action: string, target: string, detail: string }
+export struct LogRow { time: string, actor: string, action: string, target: string, detail: string, date: string, full: string }
+
 
 // O que o usuário logado pode fazer (o servidor sempre valida de novo; isto só esconde botões).
 export global Perms {
+    // sou dono? (o botão "Testar aviso do Windows" aparece só para donos)
+    in property <bool> owner: false;
     in property <bool> panel: false;
+
     in property <bool> server: false;
     in property <bool> channels: false;
     in property <bool> invites: false;
@@ -139,6 +143,12 @@ export global Admin {
     in-out property <int> modal: 0;
     in-out property <string> edit-ch-id;
     in-out property <string> edit-ch-name;
+    // a janela de editar está mexendo numa categoria (e não num canal)
+    in-out property <bool> edit-ch-category: false;
+    // "Ver mais" de uma linha dos logs
+    in-out property <bool> log-open: false;
+    in-out property <LogRow> log-view;
+
     in property <[ChanRow]> chans;
     in-out property <bool> busy: false;
     in-out property <string> msg;
@@ -269,6 +279,27 @@ export global Settings {
     in property <color> tint;
     in property <string> role-label;
     in property <bool> is-staff: false;
+    // janela aberta em Minha conta: 0 nenhuma, 1 banner, 2 foto, 3 nome, 4 descrição, 5 senha.
+    // Fica aqui para o Rust fechar só quando o servidor confirmar.
+    in-out property <int> em: 0;
+    // plano de fundo personalizado (só neste computador, só para mim)
+    in property <bool> can-wallpaper: false;
+    in property <bool> has-wallpaper: false;
+    in property <image> wallpaper;
+    callback pick-wallpaper();
+    callback remove-wallpaper();
+    // notificações
+    in-out property <bool> notify-mentions: true;
+    in-out property <bool> notify-messages: false;
+    callback notify-changed();
+    in-out property <bool> notify-email: true;
+    in property <bool> notify-email-server: true;
+    callback notify-email-changed(bool);
+    callback test-notification();
+    // não deixar o Windows baixar o volume do resto do PC durante a call
+    in-out property <bool> keep-volume: true;
+    callback keep-volume-changed(bool);
+
     // foto e banner da minha conta
     in property <image> photo;
     in property <bool> has-photo: false;
@@ -333,6 +364,12 @@ export global Share {
     in-out property <int> fps: 1;
     // mostrar o ponteiro do mouse para quem assiste
     in-out property <bool> cursor: true;
+    // transmitir com o som do programa (ou do PC, quando é a tela inteira)
+    in-out property <bool> sound: true;
+    // transmissão em tela cheia
+    in-out property <bool> fullscreen: false;
+    callback set-fullscreen(bool);
+
     // estou transmitindo
     in-out property <bool> sharing: false;
     // id da janela/tela que estou transmitindo agora (para marcar "AO VIVO" na lista)
@@ -451,8 +488,11 @@ export global Improve {
     in-out property <string> edit-body;
     in-out property <int> edit-kind: 3;
     in-out property <string> edit-area;
+    // acabei de enviar um pedido: a conversa deve ir para o fim
+    in-out property <bool> follow: false;
     // pasta do projeto
     in-out property <string> path;
+
     in-out property <bool> dest-open: false;
     // print ampliado
     in-out property <bool> zoom-open: false;

@@ -4,7 +4,9 @@ import { Theme } from "../theme.slint";
 // preenchimento suave por dentro. A fonte do sistema não tem todos os glifos, então tudo é Path.
 // kind: 0 mic, 1 fone, 2 engrenagem, 3 fechar (X), 4 mais, 5 alto-falante, 6 pessoas, 7 reticências,
 // 8 lápis, 9 check, 10 monitor (tela), 11 desligar (telefone), 12 ondas de som, 13 sinal (voz conectada),
-// 14 lixeira, 15 cadeado, 16 imagem, 17 olho, 18 câmera
+// 14 lixeira, 15 cadeado, 16 imagem, 17 olho, 18 câmera, 19 imagem+, 20 sino, 21 #, 22 lupa,
+// 23 ajustes, 24 enviar, 25 tela cheia, 26 sair da tela cheia
+
 export component Icon inherits Rectangle {
     in property <int> kind;
     in property <color> tint: Theme.text-muted;
@@ -48,6 +50,10 @@ export component Icon inherits Rectangle {
             : root.kind == 23 ? @image-url("../icons/sliders.svg")
             : root.kind == 21 ? @image-url("../icons/hash.svg")
             : root.kind == 22 ? @image-url("../icons/search.svg")
+            : root.kind == 24 ? @image-url("../icons/send.svg")
+            : root.kind == 25 ? @image-url("../icons/expand.svg")
+            : root.kind == 26 ? @image-url("../icons/shrink.svg")
+
             : @image-url("../icons/volume.svg");
     }
 

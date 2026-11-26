@@ -93,10 +93,13 @@ pub enum Perm {
     ManageMessages,
     AnimatedBanner,
     MuteMembers,
+    CustomBackground,
 }
 
+
 impl Perm {
-    pub const ALL: [Perm; 21] = [
+    pub const ALL: [Perm; 22] = [
+
         Perm::AdminPanel,
         Perm::AdminTabOverview,
         Perm::AdminTabMembers,
@@ -118,7 +121,9 @@ impl Perm {
         Perm::ManageMessages,
         Perm::AnimatedBanner,
         Perm::MuteMembers,
+        Perm::CustomBackground,
     ];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Perm::AdminPanel => "admin_panel",
@@ -142,6 +147,8 @@ impl Perm {
             Perm::ManageMessages => "manage_messages",
             Perm::AnimatedBanner => "animated_banner",
             Perm::MuteMembers => "mute_members",
+            Perm::CustomBackground => "custom_background",
+
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -170,6 +177,8 @@ impl Perm {
             Perm::ManageMessages => "Gerenciar mensagens (apagar as de qualquer pessoa)",
             Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
+            Perm::CustomBackground => "Plano de fundo personalizado (trocar o fundo do Novinho)",
+
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -535,8 +544,17 @@ pub struct AdminUpdateUserReq {
     pub email: Option<String>,
 }
 
+/// Preferência de avisos por e-mail (`GET`/`PUT /me/notifications`). `smtp`: o servidor envia e-mail?
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotifyPrefs {
+    pub email: bool,
+    #[serde(default)]
+    pub smtp: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmailResp {
+
     pub email: Option<String>,
 }
 

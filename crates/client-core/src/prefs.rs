@@ -61,7 +61,19 @@ pub struct Prefs {
     /// Volume geral de tudo que eu ouço em % (0 a 300; padrão 70).
     #[serde(default = "speaker_default")]
     pub speaker_volume: u32,
+    /// Aviso do Windows quando me mencionam / a cada mensagem nova.
+    #[serde(default = "yes")]
+    pub notify_mentions: bool,
+    #[serde(default)]
+    pub notify_messages: bool,
+    /// Não deixar o Windows abaixar o volume do PC na call; `ducking_before` guarda o que estava
+    /// configurado antes de o app mudar (-1 = não existia).
+    #[serde(default = "yes")]
+    pub keep_volume: bool,
+    #[serde(default)]
+    pub ducking_before: Option<i64>,
     /// Sons desligados (bits: 1 você entra/sai, 2 outra pessoa entra/sai, 4 mic, 8 fone, 16 assistindo). 0 = tudo ligado.
+
     #[serde(default)]
     pub sounds_off: u8,
     /// Overlay da call por cima dos jogos.
@@ -83,7 +95,8 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { update_cache: String::new(), auto_update: false, admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
+        Self { notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
     }
 }
 

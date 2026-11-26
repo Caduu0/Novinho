@@ -498,6 +498,9 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
                         let im = w.global::<Improve>();
                         im.set_body("".into());
                         im.set_area("".into());
+                        // acabei de enviar: a conversa vai para o fim, onde o pedido apareceu
+                        im.set_follow(true);
+
                     });
                     load_blocking(&c, &api);
                 }
@@ -562,14 +565,19 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let im = w.global::<Improve>();
         let (Ok(id), Some(api)) = (im.get_edit_id().parse::<Id>(), c.api()) else { return };
         let (body, kind, area) = (im.get_edit_body().to_string(), kind_name(im.get_edit_kind()), im.get_edit_area().to_string());
-        im.set_edit_id("".into());
         let c = c.clone();
         thread::spawn(move || {
             match api.update_improvement(id, &body, kind, &area) {
-                Ok(_) => load_blocking(&c, &api),
+                // a edição só fecha quando o servidor confirma; com erro, o texto continua ali
+                Ok(_) => {
+                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Improve>().set_edit_id("".into()));
+                    c.toast(true, "Pedido salvo.");
+                    load_blocking(&c, &api);
+                }
                 Err(e) => c.toast(false, e),
             }
         });
+
     });
 
     let c = ctx.clone();
