@@ -137,7 +137,11 @@ fn set_fullscreen(w: &MainWindow, on: bool) {
     }
     let window = w.window();
     if on {
-        WAS_MAXIMIZED.store(window.is_maximized(), Ordering::SeqCst);
+        let maximized = window.is_maximized();
+        WAS_MAXIMIZED.store(maximized, Ordering::SeqCst);
+        if maximized {
+            win::unmaximize_now(window);
+        }
     }
     s.set_fullscreen(on);
     window.set_fullscreen(on);
