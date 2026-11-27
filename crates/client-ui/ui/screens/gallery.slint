@@ -50,6 +50,10 @@ export component MediaPanel inherits VerticalLayout {
             : "Tudo que está em uso no sistema, de todos os canais. Daqui os itens só vão para a Lixeira.";
         color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
     }
+    if root.trash && Perms.owner : Rectangle {
+        height: (36px * Theme.ui-scale);
+        Act { x: 0px; y: 4px; text: "Esvaziar Lixeira"; danger: true; clicked => { Gallery.empty-msg = ""; Gallery.empty-open = true; } }
+    }
     SubTabs { tabs: ["Imagens", "Arquivos"]; current: Gallery.images ? 0 : 1; selected(i) => { Gallery.show(i == 0); } }
 
     if Gallery.images && Gallery.items.length > 0 : Rectangle {

@@ -127,6 +127,8 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "media_trash" => (format!("Moveu {t} para a Lixeira"), d),
         "media_restore" => (format!("Recuperou {t} da Lixeira"), d),
         "media_purge" => (format!("Apagou de vez {t}"), d),
+        "media_purge_all" => ("Esvaziou a Lixeira".into(), d),
+        "media_purge_all_fail" => ("Errou a senha ao esvaziar a Lixeira".into(), d),
         other => (if t.is_empty() { other.to_string() } else { format!("{other} {t}") }, d),
     }
 }

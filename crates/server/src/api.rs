@@ -503,7 +503,7 @@ async fn update_me(
     Ok(Json(u))
 }
 
-async fn password_hash_of(st: &AppState, id: Id) -> AppResult<String> {
+pub async fn password_hash_of(st: &AppState, id: Id) -> AppResult<String> {
     let (h,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = $1")
         .bind(id)
         .fetch_one(&st.db)
@@ -1608,6 +1608,7 @@ async fn list_messages(
             created_at,
             edited,
             attachment: None,
+            attachments: Vec::new(),
         })
         .collect();
     out.reverse(); // cronológico
@@ -1619,7 +1620,9 @@ async fn list_messages(
             .await?;
     let mut attached = crate::media::attachments_for(&st, &with).await?;
     for m in &mut out {
-        m.attachment = attached.remove(&m.id);
+        if let Some(list) = attached.remove(&m.id) {
+            m.set_attachments(list);
+        }
     }
     Ok(Json(out))
 }
@@ -1645,6 +1648,7 @@ async fn send_message(
         created_at: now_ms(),
         edited: false,
         attachment: None,
+        attachments: Vec::new(),
     };
     sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES ($1,$2,$3,$4,$5)")
         .bind(msg.id)

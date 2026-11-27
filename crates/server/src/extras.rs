@@ -299,9 +299,9 @@ async fn edit_message(
     if content.is_empty() && attach_image.is_none() {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
     }
-    let attachment = match attach_image {
-        Some(image) => crate::media::attachments_for(&st, &[(mid, image)]).await?.remove(&mid),
-        None => None,
+    let list = match attach_image {
+        Some(image) => crate::media::attachments_for(&st, &[(mid, image)]).await?.remove(&mid).unwrap_or_default(),
+        None => Vec::new(),
     };
     sqlx::query("UPDATE messages SET content = $2, edited_at = $3 WHERE id = $1")
         .bind(mid)
@@ -313,7 +313,8 @@ async fn edit_message(
     audit::record(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
 
 Depois: {content}")).await;
-    let msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment };
+    let mut msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment: None, attachments: Vec::new() };
+    msg.set_attachments(list);
     publish_channel(&st, gid, cid, &Event::MessageUpdate(msg)).await;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -340,13 +341,17 @@ async fn delete_message(
     if !own {
         require(&st, &u, Perm::ManageMessages).await?;
     }
-    let attached: Option<(String,)> =
-        sqlx::query_as("SELECT name FROM media WHERE message_id = $1 AND trashed_at IS NULL").bind(mid).fetch_optional(&st.db).await?;
+    let attached: Vec<(String,)> =
+        sqlx::query_as("SELECT name FROM media WHERE message_id = $1 AND trashed_at IS NULL ORDER BY created_at, id").bind(mid).fetch_all(&st.db).await?;
     // o gatilho do banco manda o anexo para a Lixeira
     sqlx::query("DELETE FROM messages WHERE id = $1").bind(mid).execute(&st.db).await?;
     let label = crate::api::channel_label(&st, cid).await;
     let whose = if own { String::new() } else { format!(" (de @{})", author_name.unwrap_or_default()) };
-    let anexo = attached.map(|(n,)| format!("anexo {n} (foi para a Lixeira)"));
+    let anexo = match attached.as_slice() {
+        [] => None,
+        [(n,)] => Some(format!("anexo {n} (foi para a Lixeira)")),
+        many => Some(format!("{} anexos ({}) (foram para a Lixeira)", many.len(), many.iter().map(|(n,)| n.as_str()).collect::<Vec<_>>().join(", "))),
+    };
     // a 1ª linha é o resumo da tabela: sem texto, o que aparece é o anexo
     let what = match anexo {
         Some(a) if old_text.is_empty() => a,

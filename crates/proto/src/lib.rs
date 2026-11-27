@@ -375,8 +375,25 @@ pub struct Message {
     /// A mensagem foi editada depois de enviada.
     #[serde(default)]
     pub edited: bool,
+    /// O primeiro anexo (o app 0.7.2 só conhece este campo).
     #[serde(default)]
     pub attachment: Option<Attachment>,
+    /// Todos os anexos da mensagem, na ordem do envio (inclui o primeiro).
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
+}
+
+impl Message {
+    /// Guarda os anexos nos dois campos (`attachment` = o primeiro).
+    pub fn set_attachments(&mut self, list: Vec<Attachment>) {
+        self.attachment = list.first().cloned();
+        self.attachments = list;
+    }
+
+    /// Todos os anexos, inclusive de mensagens vindas de um servidor antigo (só `attachment`).
+    pub fn all_attachments(&self) -> Vec<Attachment> {
+        if self.attachments.is_empty() { self.attachment.iter().cloned().collect() } else { self.attachments.clone() }
+    }
 }
 
 /// Corpo de PATCH /channels/{id}/messages/{id}.

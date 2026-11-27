@@ -480,6 +480,10 @@ export global Gallery {
     callback to-trash(string);
     callback restore(string);
     callback ask-purge(string);
+    // "Esvaziar Lixeira": popup que pede a senha do dono
+    in-out property <bool> empty-open: false;
+    in-out property <string> empty-msg;
+    callback empty-trash(string);
 }
 
 export global Compose {
