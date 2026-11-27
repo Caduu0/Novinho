@@ -15,9 +15,11 @@ use slint::ComponentHandle;
 
 use super::*;
 use crate::admin_ui::dmhm;
-use crate::attach::{open_viewer, save_as, size_text, thumbnail, Pixels};
+use crate::attach::{open_viewer, plural, save_as, save_many, size_text, thumbnail, Download, Pixels};
 
 const PAGE: usize = 24;
+/// O filtro por origem, na ordem das pílulas da tela ("" = todas).
+const ORIGINS: [&str; 5] = ["", "chat", "avatar", "banner", "print"];
 
 #[derive(Default)]
 struct Shown {
@@ -27,6 +29,25 @@ struct Shown {
     pages: i32,
     items: Vec<MediaItem>,
     more: bool,
+    /// Filtro por origem: posição em `ORIGINS`.
+    origin: usize,
+    /// Chaves dos itens marcados.
+    selected: HashSet<String>,
+}
+
+impl Shown {
+    /// Volta ao começo da lista (troca de subaba ou de filtro): nada carregado nem marcado.
+    fn restart(&mut self) {
+        self.pages = 1;
+        self.items.clear();
+        self.more = false;
+        self.selected.clear();
+    }
+
+    /// Os itens marcados, na ordem da tela.
+    fn picked(&self) -> Vec<MediaItem> {
+        self.items.iter().filter(|m| self.selected.contains(&key(m))).cloned().collect()
+    }
 }
 
 static SHOWN: OnceLock<Mutex<Shown>> = OnceLock::new();
@@ -59,6 +80,22 @@ fn kind_label(kind: &str) -> &'static str {
     }
 }
 
+/// Nome para salvar em lote. Foto e banner em uso não têm extensão no nome: ganham a do tipo.
+fn download_name(m: &MediaItem) -> String {
+    let ext = match m.mime.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        "image/webp" => "webp",
+        _ => return m.name.clone(),
+    };
+    if matches!(m.kind.as_str(), "avatar" | "banner") && !m.name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+        format!("{}.{ext}", m.name)
+    } else {
+        m.name.clone()
+    }
+}
+
 fn row(m: &MediaItem, trash: bool) -> MediaRow {
     let origin = if m.kind == "chat" { m.origin.clone() } else { kind_label(&m.kind).to_string() };
     let owner = if m.owner.is_empty() { "?".to_string() } else { format!("@{}", m.owner) };
@@ -80,32 +117,44 @@ fn row(m: &MediaItem, trash: bool) -> MediaRow {
 impl Ctx {
     fn push_media(&self) {
         let _ = self.ui.upgrade_in_event_loop(|w| {
-            let (items, trash, images, more) = {
+            let (rows, images, more, origin, count) = {
                 let s = shown().lock().unwrap();
-                (s.items.clone(), s.trash, s.images, s.more)
+                let rows: Vec<MediaRow> = s
+                    .items
+                    .iter()
+                    .map(|m| {
+                        let mut r = row(m, s.trash);
+                        r.selected = s.selected.contains(&key(m));
+                        r
+                    })
+                    .collect();
+                (rows, s.images, s.more, s.origin, s.selected.len())
             };
             let g = w.global::<Gallery>();
-            g.set_items(model(items.iter().map(|m| row(m, trash)).collect()));
+            g.set_items(model(rows));
             g.set_images(images);
             g.set_more(more);
+            g.set_origin(origin as i32);
+            g.set_selected_count(count as i32);
         });
     }
 
     /// Carrega (ou recarrega, mantendo quantas páginas estavam abertas) a aba Galeria ou Lixeira.
     pub fn load_media(&self, api: &Api, trash: bool) -> Result<(), String> {
         let load = LOAD.fetch_add(1, Ordering::SeqCst) + 1;
-        let (images, pages) = {
+        let (images, pages, kind) = {
             let mut s = shown().lock().unwrap();
             if s.trash != trash {
-                *s = Shown { trash, images: s.images, pages: 1, ..Default::default() };
+                // Galeria e Lixeira não dividem a seleção; subaba e filtro continuam
+                *s = Shown { trash, images: s.images, origin: s.origin, pages: 1, ..Default::default() };
             }
-            (s.images, s.pages.max(1))
+            (s.images, s.pages.max(1), ORIGINS[s.origin])
         };
         self.push_media();
         let mut items = Vec::new();
         let mut more = false;
         for page in 0..pages {
-            let batch = api.media_list(trash, images, page)?;
+            let batch = api.media_list(trash, images, page, kind)?;
             more = batch.len() == PAGE;
             items.extend(batch);
             if !more {
@@ -117,6 +166,8 @@ impl Ctx {
         }
         {
             let mut s = shown().lock().unwrap();
+            let there: HashSet<String> = items.iter().map(key).collect();
+            s.selected.retain(|k| there.contains(k));
             s.items = items;
             s.more = more;
         }
@@ -181,6 +232,47 @@ fn act(c: &Ctx, ok: &'static str, run: impl FnOnce(&Api) -> Result<(), String> +
     });
 }
 
+/// Recarrega a lista que está aberta.
+fn reload(c: &Ctx) {
+    c.admin_task(|c, api| {
+        let trash = shown().lock().unwrap().trash;
+        if let Err(e) = c.load_media(&api, trash) {
+            c.admin_msg(false, e);
+        }
+    });
+}
+
+/// "2 itens recuperados." ou, se algo falhou, quantos deram certo e o primeiro erro.
+fn summary(done: usize, failed: &[String], one: &str, many: &str) -> String {
+    let ok = plural(done, one, many);
+    match failed.first() {
+        None => format!("{ok}."),
+        Some(first) => format!("{ok}. Falharam {}: {first}", failed.len()),
+    }
+}
+
+/// A mesma ação em todos os marcados (um pedido por item). O que falhar continua marcado.
+fn act_many(c: &Ctx, one: &'static str, many: &'static str, run: fn(&Api, &MediaItem) -> Result<(), String>) {
+    let picked = shown().lock().unwrap().picked();
+    if picked.is_empty() {
+        return;
+    }
+    c.admin_task(move |c, api| {
+        let (mut done, mut failed) = (0usize, Vec::new());
+        for m in &picked {
+            match run(&api, m) {
+                Ok(()) => done += 1,
+                Err(e) => failed.push(format!("{}: {e}", m.name)),
+            }
+        }
+        let trash = shown().lock().unwrap().trash;
+        if let Err(e) = c.load_media(&api, trash) {
+            c.admin_msg(false, e);
+        }
+        c.admin_msg(failed.is_empty(), summary(done, &failed, one, many));
+    });
+}
+
 /// Confirmação "Apagar de vez" (só o dono vê o botão; o servidor confere).
 pub fn purge(c: &Ctx, id: Id) {
     act(c, "Apagado de vez.", move |api| api.media_purge(id));
@@ -194,28 +286,89 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             {
                 let mut s = shown().lock().unwrap();
                 s.images = images;
-                s.pages = 1;
-                s.items.clear();
-                s.more = false;
+                s.restart();
             }
-            c.admin_task(|c, api| {
-                let trash = shown().lock().unwrap().trash;
-                if let Err(e) = c.load_media(&api, trash) {
-                    c.admin_msg(false, e);
-                }
-            });
+            c.push_media();
+            reload(&c);
         });
     }
     {
         let c = ctx.clone();
         g.on_load_more(move || {
             shown().lock().unwrap().pages += 1;
-            c.admin_task(|c, api| {
-                let trash = shown().lock().unwrap().trash;
-                if let Err(e) = c.load_media(&api, trash) {
-                    c.admin_msg(false, e);
+            reload(&c);
+        });
+    }
+    {
+        // outra origem: volta à primeira página
+        let c = ctx.clone();
+        g.on_filter(move |origin| {
+            {
+                let mut s = shown().lock().unwrap();
+                s.origin = (origin.max(0) as usize).min(ORIGINS.len() - 1);
+                s.restart();
+            }
+            c.push_media();
+            reload(&c);
+        });
+    }
+    {
+        let c = ctx.clone();
+        g.on_toggle(move |k| {
+            {
+                let mut s = shown().lock().unwrap();
+                if !s.selected.remove(k.as_str()) {
+                    s.selected.insert(k.to_string());
                 }
-            });
+            }
+            c.push_media();
+        });
+    }
+    {
+        let c = ctx.clone();
+        g.on_select_all(move || {
+            {
+                let mut s = shown().lock().unwrap();
+                s.selected = s.items.iter().map(key).collect();
+            }
+            c.push_media();
+        });
+    }
+    {
+        let c = ctx.clone();
+        g.on_clear_selection(move || {
+            shown().lock().unwrap().selected.clear();
+            c.push_media();
+        });
+    }
+    {
+        let c = ctx.clone();
+        g.on_save_selected(move || {
+            let Some(api) = c.api() else { return };
+            let items = shown()
+                .lock()
+                .unwrap()
+                .picked()
+                .into_iter()
+                .map(|m| {
+                    let (api, name) = (api.clone(), download_name(&m));
+                    (name, Box::new(move || api.media_bytes(&m.source, m.id)) as Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>)
+                })
+                .collect::<Vec<Download>>();
+            save_many(&c, items);
+        });
+    }
+    {
+        // na Galeria nada é apagado de vez: só vai para a Lixeira
+        let c = ctx.clone();
+        g.on_trash_selected(move || {
+            act_many(&c, "item movido para a Lixeira", "itens movidos para a Lixeira", |api, m| api.media_trash(&m.source, m.id));
+        });
+    }
+    {
+        let c = ctx.clone();
+        g.on_restore_selected(move || {
+            act_many(&c, "item recuperado", "itens recuperados", |api, m| api.media_restore(m.id));
         });
     }
     {
@@ -258,13 +411,16 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             c.admin_task(move |c, api| match api.media_empty_trash(&password) {
                 Ok(()) => {
                     let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Gallery>().set_empty_open(false));
+                    shown().lock().unwrap().restart();
                     if let Err(e) = c.load_media(&api, true) {
                         c.admin_msg(false, e);
                     }
                     c.admin_msg(true, "Lixeira esvaziada.");
                 }
                 Err(e) => {
-                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Gallery>().set_empty_msg(e.into()));
+                    let mut chars = e.chars();
+                    let text: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Gallery>().set_empty_msg(format!("{text}.").into()));
                 }
             });
         });
@@ -283,5 +439,29 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             a.set_confirm_arg(m.id.to_string().into());
             a.set_confirm(8);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: &str, name: &str, mime: &str) -> MediaItem {
+        MediaItem { source: "media".into(), id: 1, kind: kind.into(), name: name.into(), mime: mime.into(), size: 1, owner: String::new(), origin: String::new(), at: 0 }
+    }
+
+    #[test]
+    fn profile_pictures_get_an_extension_when_saved() {
+        assert_eq!(download_name(&item("avatar", "foto-de-ana.silva", "image/jpeg")), "foto-de-ana.silva.jpg");
+        assert_eq!(download_name(&item("banner", "banner-de-ana.png", "image/png")), "banner-de-ana.png");
+        // anexo e print ficam com o nome original
+        assert_eq!(download_name(&item("chat", "Foto.JPEG", "image/jpeg")), "Foto.JPEG");
+        assert_eq!(download_name(&item("chat", "nota", "application/octet-stream")), "nota");
+    }
+
+    #[test]
+    fn bulk_result_says_what_failed() {
+        assert_eq!(summary(1, &[], "item recuperado", "itens recuperados"), "1 item recuperado.");
+        assert_eq!(summary(2, &["a: erro".into()], "item recuperado", "itens recuperados"), "2 itens recuperados. Falharam 1: a: erro");
     }
 }

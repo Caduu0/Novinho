@@ -439,16 +439,18 @@ export global MicTest {
 // Menção com @: sugestões enquanto digito.
 export struct MentionOpt { username: string, name: string, initials: string, tint: color, photo: image, has-photo: bool }
 
-// Anexos do chat: o escolhido (prévia), o arraste e a imagem ampliada.
+// Um anexo escolhido, na prévia antes de enviar.
+export struct PendingFile { id: string, name: string, size: string, thumb: image, has-thumb: bool }
+
+// Anexos do chat: os escolhidos (prévia), o arraste e a imagem ampliada.
 export global Files {
-    // há um anexo pronto para enviar; busy = preparando (lendo/comprimindo)
+    // há anexo pronto para enviar; busy = ainda preparando (lendo/comprimindo)
     in-out property <bool> pending: false;
     in-out property <bool> busy: false;
     in-out property <bool> sending: false;
-    in property <string> pending-name;
-    in property <string> pending-size;
-    in property <image> pending-thumb;
-    in property <bool> pending-has-thumb: false;
+    in property <[PendingFile]> pending-files;
+    // ex.: "3 anexos · 1,2 MB"
+    in property <string> pending-summary;
     // muda para devolver o foco à caixa de mensagem
     in-out property <int> focus-tick: 0;
     in-out property <bool> dropping: false;
@@ -456,16 +458,21 @@ export global Files {
     // Ctrl+V: devolve true se pegou um arquivo ou imagem (senão a colagem de texto segue)
     callback paste() -> bool;
     callback cancel();
+    // tira um só da prévia
+    callback remove(string);
     // clique num anexo do chat (id)
     callback open(string);
     in-out property <bool> view-open: false;
     in property <bool> view-loading: false;
     in property <string> view-name;
     in property <image> view-image;
+    // posição no álbum ("2 de 5"); vazio = uma imagem só, sem setas
+    in property <string> view-place;
+    callback view-step(int);
     callback view-save();
 }
 
-export struct MediaRow { key: string, name: string, line1: string, line2: string, thumb: image, has-thumb: bool }
+export struct MediaRow { key: string, name: string, line1: string, line2: string, thumb: image, has-thumb: bool, selected: bool }
 
 // Abas Galeria e Lixeira do painel.
 export global Gallery {
@@ -473,6 +480,17 @@ export global Gallery {
     // subaba: imagens (senão, arquivos)
     in property <bool> images: true;
     in property <bool> more: false;
+    // filtro por origem: 0 todas, 1 chat, 2 fotos de perfil, 3 banners, 4 prints de melhorias
+    in property <int> origin: 0;
+    callback filter(int);
+    // seleção múltipla (itens já carregados)
+    in property <int> selected-count: 0;
+    callback toggle(string);
+    callback select-all();
+    callback clear-selection();
+    callback save-selected();
+    callback trash-selected();
+    callback restore-selected();
     callback show(bool);
     callback load-more();
     callback open(string);
@@ -480,7 +498,7 @@ export global Gallery {
     callback to-trash(string);
     callback restore(string);
     callback ask-purge(string);
-    // "Esvaziar Lixeira": popup que pede a senha do dono
+    // "Esvaziar Lixeira": popup que pede a senha do dono e a palavra ESVAZIAR
     in-out property <bool> empty-open: false;
     in-out property <string> empty-msg;
     callback empty-trash(string);

@@ -1,4 +1,4 @@
-﻿# Testa anexos, Galeria, Lixeira e as subabas dos Logs contra o Postgres de teste (docker, porta 55432).
+﻿# Testa anexos (um e varios), Galeria, Lixeira (filtro e esvaziar) e as subabas dos Logs contra o Postgres de teste (docker, porta 55432).
 # Usa um banco só dele (novinho_media) e não mexe na sessão do app. Rode antes: cargo build -p novinho-server
 param([int]$Port = 8091, [switch]$KeepServer)
 $ErrorActionPreference = "Stop"
@@ -34,6 +34,28 @@ function Send($cid, $name, [byte[]]$data, $tok, $text = "") {
     if ($r.code -eq 200) { $r.msg = [Text.Encoding]::UTF8.GetString($r.bytes) | ConvertFrom-Json }
     $r
 }
+# varios arquivos numa mensagem: $files = lista de @(nome, bytes); $meta troca o JSON (para testar envio torto)
+function SendMany($cid, $files, $tok, $text = "", $meta = $null) {
+    if (-not $meta) { $meta = @{ content = $text; files = @($files | ForEach-Object { @{ name = $_[0]; size = $_[1].Length } }) } }
+    $json = [Text.Encoding]::UTF8.GetBytes(($meta | ConvertTo-Json -Compress -Depth 4))
+    $ms = [IO.MemoryStream]::new()
+    $ms.Write([BitConverter]::GetBytes([uint32]$json.Length), 0, 4); $ms.Write($json, 0, $json.Length)
+    foreach ($f in $files) { $b = [byte[]]$f[1]; $ms.Write($b, 0, $b.Length) }
+    $r = Raw POST "/channels/$cid/attachments/batch" $ms.ToArray() $tok
+    if ($r.code -eq 200) { $r.res = [Text.Encoding]::UTF8.GetString($r.bytes) | ConvertFrom-Json }
+    $r
+}
+# uma pagina filtrada por origem
+function List($kind, $tok, $trash = "false", $images = "true", $page = 0) { @(Call GET "/admin/media?trash=$trash&images=$images&page=$page&kind=$kind" $null $tok) }
+function EmptyTrash($password, $tok) {
+    $body = [Text.Encoding]::UTF8.GetBytes((@{ password = $password } | ConvertTo-Json -Compress))
+    $q = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Post, "$Base/admin/trash/empty")
+    $q.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new("Bearer", $tok)
+    $q.Content = [Net.Http.ByteArrayContent]::new($body)
+    $q.Content.Headers.ContentType = [Net.Http.Headers.MediaTypeHeaderValue]::new("application/json")
+    [int]$http.SendAsync($q).Result.StatusCode
+}
+function CountRows($where) { [int](docker exec novinho-test-pg psql -U postgres -d novinho_media -Atc "SELECT count(*) FROM media WHERE $where") }
 function Check($ok, $what) { if (-not $ok) { throw "FALHOU: $what" }; "ok  $what" }
 function Status($m, $p, $tok) { (Raw $m $p $null $tok).code }
 function Png($size, $mark = 1) { $b = [byte[]]::new($size); $b[0] = 0x89; $b[1] = 0x50; $b[2] = 0x4E; $b[3] = 0x47; $b[10] = $mark; , $b }
@@ -169,6 +191,79 @@ try {
     Check ($admin.Count -gt 0 -and @($admin | Where-Object { $activity -contains $_.action }).Count -eq 0) "Administrativos não tem atividade"
     Check ($act.Count + $admin.Count -eq $all.Count) "as duas subabas somam Todos"
     foreach ($a in "media_trash", "media_restore", "media_purge") { Check (@($admin | Where-Object action -eq $a).Count -gt 0) "log $a" }
+
+    # --- varios anexos numa mensagem ---
+    $inv = Call POST /admin/invites @{ uses = 1 } $dono
+    $bia = (Call POST /auth/register @{ username = "bia"; password = $pw; email = "bia@t.test"; invite = $inv.code }).token
+    $arqs = @(@("lote-um.png", (Png 1000 11)), @("doc.pdf", [byte[]](37, 80, 68, 70)), @("virus.exe", [byte[]](1, 2, 3)), @("enorme.png", (Png (2MB + 1) 12)), @("lote-dois.png", (Png 1200 13)), @("vazio.txt", [byte[]]::new(0)))
+    $lote = SendMany $geral $arqs $bia "varios"
+    Check ($lote.code -eq 200 -and @($lote.res.message.attachments).Count -eq 3) "lote: os que passam vão numa mensagem só"
+    Check ((($lote.res.message.attachments | ForEach-Object name) -join ",") -eq "lote-um.png,doc.pdf,lote-dois.png") "lote: mantém a ordem do envio"
+    Check ($lote.res.message.attachment.name -eq "lote-um.png") "lote: o campo antigo (app 0.7.2) é o primeiro"
+    Check ((($lote.res.rejected | ForEach-Object name) -join ",") -eq "virus.exe,enorme.png,vazio.txt") "lote: diz o que ficou de fora"
+    Check (@($lote.res.rejected | Where-Object { -not $_.reason }).Count -eq 0) "lote: cada recusa tem o motivo"
+    $mid = $lote.res.message.id
+    $lida = Msg $geral $mid $bia
+    Check (@($lida.attachments).Count -eq 3 -and $lida.content -eq "varios") "lote: a listagem traz todos"
+    $d = Raw GET "/attachments/$($lida.attachments[2].id)" $null $bia
+    Check ($d.code -eq 200 -and $d.bytes.Length -eq 1200 -and $d.bytes[10] -eq 13) "lote: cada um baixa os próprios bytes"
+    $nada = SendMany $geral @(@("a.exe", [byte[]](1, 1)), @("b.bat", [byte[]](2, 2))) $bia "so recusados"
+    Check ($nada.code -eq 200 -and $null -eq $nada.res.message -and @($nada.res.rejected).Count -eq 2) "lote todo recusado não cria mensagem"
+    Check (@(Call GET "/channels/$geral/messages" $null $bia | Where-Object content -eq "so recusados").Count -eq 0) "e nada aparece no chat"
+    $onze = @(1..11 | ForEach-Object { , @("f$_.txt", [byte[]](65, $_)) })
+    Check (@((SendMany $geral $onze[0..9] $bia).res.message.attachments).Count -eq 10) "lote: 10 arquivos passam"
+    Check ((SendMany $geral $onze $bia).code -eq 400) "lote: 11 arquivos são recusados"
+    $torto = @{ content = ""; files = @(@{ name = "a.txt"; size = 99 }) }
+    Check ((SendMany $geral @(, @("a.txt", [byte[]](1, 2, 3))) $bia "" $torto).code -eq 400) "lote: tamanho declarado errado é recusado"
+    $cinco = @(1..5 | ForEach-Object { , @("g$_.bin", [byte[]]::new(21MB)) })
+    Check ((SendMany $geral $cinco $dono).code -ne 200) "lote: mais de 100 MB somados é recusado"
+    $quatro = @(1..4 | ForEach-Object { , @("h$_.bin", [byte[]]::new(24MB)) })
+    Check (@((SendMany $geral $quatro $dono).res.message.attachments).Count -eq 4) "lote: 96 MB somados passam para o dono"
+    $soDono = (Call POST "/guilds/$($g.id)/channels" @{ name = "so-dono"; kind = "text" } $dono).id
+    Call PUT "/channels/$soDono/access" @{ subjects = @(@{ kind = "role"; id = 1 }) } $dono | Out-Null
+    Check ((SendMany $soDono @(, @("a.png", (Png 100))) $bia).code -eq 404) "lote: canal restrito não recebe"
+    Check ((Status POST "/admin/media/media/$($lida.attachments[0].id)/trash" $dono) -eq 204) "lote: move só um para a Lixeira"
+    $depois = Msg $geral $mid $bia
+    Check ($depois.attachments[0].removed -and -not $depois.attachments[1].removed -and -not $depois.attachments[2].removed) "lote: só aquele vira removido"
+    Call DELETE "/channels/$geral/messages/$mid" $null $bia | Out-Null
+    Check (@(Trash $dono | Where-Object { $_.name -in "lote-um.png", "lote-dois.png" }).Count -eq 2 -and @(Trash $dono "false" | Where-Object name -eq "doc.pdf").Count -eq 1) "lote: apagar a mensagem guarda todos na Lixeira"
+
+    # --- filtro por origem (vale para a lista inteira, não só a página) ---
+    $biaId = (Call GET /me $null $bia).id
+    Raw PUT /me/avatar (Png 210 21) $bia | Out-Null
+    Raw PUT /me/banner (Png 220 22) $bia | Out-Null
+    $imp2 = Call POST /admin/improvements @{ body = "filtro"; kind = "bug" } $dono
+    Raw POST "/admin/improvements/$($imp2.id)/files?name=filtro.png" (Png 230 23) $dono | Out-Null
+    foreach ($i in 1..3) { SendMany $geral @(1..10 | ForEach-Object { , @("muitas$i-$_.png", (Png 64 30)) }) $dono | Out-Null }
+    $p0 = @(List "" $dono)
+    Check ($p0.Count -eq 24 -and @($p0 | Where-Object kind -ne "chat").Count -eq 0) "sem filtro, a 1ª página só tem o que é novo"
+    foreach ($k in "avatar", "banner", "print") {
+        $l = @(List $k $dono)
+        Check ($l.Count -gt 0 -and @($l | Where-Object kind -ne $k).Count -eq 0) "Galeria: filtro $k acha na 1ª página"
+    }
+    $c0 = @(List "chat" $dono); $c1 = @(List "chat" $dono "false" "true" 1)
+    Check ($c0.Count -eq 24 -and $c1.Count -gt 0 -and @(($c0 + $c1) | Where-Object kind -ne "chat").Count -eq 0) "Galeria: filtro chat pagina certo"
+    Check ((Status GET "/admin/media?images=true&kind=tudo" $dono) -eq 400) "origem inventada é recusada"
+    Call POST "/admin/media/avatar/$biaId/trash" $null $dono | Out-Null
+    Call POST "/admin/media/banner/$biaId/trash" $null $dono | Out-Null
+    foreach ($k in "chat", "avatar", "banner", "print") {
+        $l = @(List $k $dono "true")
+        Check ($l.Count -gt 0 -and @($l | Where-Object kind -ne $k).Count -eq 0) "Lixeira: filtro $k"
+    }
+
+    # --- esvaziar a Lixeira ---
+    $naLixeira = CountRows "trashed_at IS NOT NULL"
+    $emUso = CountRows "trashed_at IS NULL"
+    Check ($naLixeira -gt 0) "há $naLixeira itens na Lixeira"
+    Check ((EmptyTrash $pw $adm) -eq 403) "quem não é dono não esvazia, nem com a própria senha"
+    Check ((EmptyTrash "senha-errada" $dono) -eq 400) "dono com senha errada não esvazia"
+    Check ((CountRows "trashed_at IS NOT NULL") -eq $naLixeira) "nada foi apagado"
+    Check ((EmptyTrash $pw $dono) -eq 204) "dono com a senha certa esvazia"
+    Check ((CountRows "trashed_at IS NOT NULL") -eq 0 -and @(Trash $dono).Count -eq 0 -and @(Trash $dono "false").Count -eq 0) "Lixeira vazia (imagens e arquivos)"
+    Check ((CountRows "trashed_at IS NULL") -eq $emUso) "o que está em uso continua"
+    foreach ($a in "media_purge_all", "media_purge_all_fail") { Check (@(Call GET "/admin/logs?action=$a" $null $dono).Count -gt 0) "log $a" }
+    $codes = @(1..12 | ForEach-Object { EmptyTrash "senha-errada" $dono })
+    Check ($codes -contains 429) "muitas senhas erradas: o servidor manda esperar"
     "TUDO CERTO"
 }
 finally {

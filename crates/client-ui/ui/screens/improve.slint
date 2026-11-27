@@ -98,42 +98,67 @@ component Area inherits Rectangle {
     callback send();
     callback paste() -> bool;
     callback submit-on-enter() -> bool;
-    // Texto longo: a caixa para de crescer e o texto rola por dentro (senão passava da janela).
+    // Texto longo: a caixa para de crescer em `max-h` e o texto rola por dentro (senão passava da janela).
     in property <length> max-h: (220px * Theme.ui-scale);
-    height: min(root.max-h, max(root.min-h, ti.preferred-height + (20px * Theme.ui-scale)));
+    property <length> pad: (10px * Theme.ui-scale);
+    property <length> text-h: ti.preferred-height + 2 * self.pad;
+    // altura aproximada de uma linha, para o cursor não ficar cortado na borda
+    property <length> line-h: (22px * Theme.ui-scale) * Theme.font-scale;
+    height: min(root.max-h, max(root.min-h, root.text-h));
     border-radius: (10px * Theme.ui-scale);
     background: Theme.bg-darkest;
     clip: true;
     border-width: (1px * Theme.ui-scale);
     border-color: ti.has-focus ? Theme.accent : transparent;
-    if ti.text == "" : Text { x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    if ti.text == "" : Text { x: (12px * Theme.ui-scale); y: root.pad; width: parent.width - (24px * Theme.ui-scale); text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     fl := Flickable {
         x: 0px; y: 0px; width: parent.width; height: parent.height;
-        viewport-width: self.width;
-        viewport-height: ti.preferred-height + (20px * Theme.ui-scale);
-    ti := TextInput {
-        x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale);
-        cursor-position-changed(pos) => {
-            // mantém o cursor à vista enquanto a pessoa digita ou cola
-            if pos.y + fl.viewport-y < 0px { fl.viewport-y = -pos.y; }
-            if pos.y + (22px * Theme.ui-scale) + fl.viewport-y > fl.height { fl.viewport-y = fl.height - pos.y - (22px * Theme.ui-scale); }
-        }
-        color: Theme.text-normal;
-        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-        single-line: false;
-        wrap: word-wrap;
-        key-pressed(e) => {
-            if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
-                root.send();
-                return accept;
+        // arrastar o mouse seleciona texto (não arrasta a caixa); a roda continua rolando
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, root.text-h);
+        // apagou texto ou a caixa mudou de tamanho: a rolagem não pode parar no vazio
+        property <length> lowest: min(0px, self.height - self.content-height);
+        changed lowest => { self.content-y = max(self.content-y, self.lowest); }
+        ti := TextInput {
+            x: (12px * Theme.ui-scale); y: root.pad;
+            width: parent.width - (28px * Theme.ui-scale);
+            // ocupa a caixa toda, para clicar no vazio também pôr o cursor
+            height: max(self.preferred-height, fl.height - 2 * root.pad);
+            vertical-alignment: top;
+            page-height: fl.height;
+            // mantém o cursor à vista enquanto a pessoa digita, cola ou anda com as setas
+            cursor-position-changed(pos) => {
+                if pos.y + fl.content-y < 0px {
+                    fl.content-y = -pos.y;
+                } else if pos.y + root.line-h + 2 * root.pad + fl.content-y > fl.height {
+                    fl.content-y = fl.height - pos.y - root.line-h - 2 * root.pad;
+                }
             }
-            if e.modifiers.control && e.text == "v" && root.paste() {
-                return accept;
+            color: Theme.text-normal;
+            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+            single-line: false;
+            wrap: word-wrap;
+            key-pressed(e) => {
+                if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
+                    root.send();
+                    return accept;
+                }
+                if e.modifiers.control && e.text == "v" && root.paste() {
+                    return accept;
+                }
+                return reject;
             }
-            return reject;
         }
     }
+    // barrinha que mostra que há mais texto e onde estou
+    if root.text-h > self.height : Rectangle {
+        x: parent.width - (8px * Theme.ui-scale);
+        width: (4px * Theme.ui-scale);
+        height: max((24px * Theme.ui-scale), (parent.height - (12px * Theme.ui-scale)) * (parent.height / fl.content-height));
+        y: (6px * Theme.ui-scale) + (parent.height - (12px * Theme.ui-scale) - self.height) * min(1, max(0, -fl.content-y / max(1px, fl.content-height - parent.height)));
+        border-radius: self.width / 2;
+        background: Theme.text-muted.with-alpha(0.6);
     }
 }
 
@@ -142,7 +167,14 @@ component Bubble inherits Rectangle {
     in property <ImpItem> it;
     in property <bool> muted: false;
     property <bool> editing: Improve.edit-id == root.it.id;
+    // altura visível da conversa
+    in property <length> view-h: 600px;
+    // peço para a conversa mostrar este pedido inteiro (com os botões)
+    callback reveal();
+    // o que a edição ocupa além da caixa de texto (tipo, área, prints e botões)
+    property <length> extras: ((root.it.files.length > 0 ? 220px : 140px) * Theme.ui-scale);
     height: col.preferred-height;
+    changed height => { if root.editing { root.reveal(); } }
     opacity: root.muted ? 0.7 : 1;
     col := VerticalLayout {
         spacing: (4px * Theme.ui-scale);
@@ -184,7 +216,7 @@ component Bubble inherits Rectangle {
                     }
                     if root.editing : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
-                        Area { text <=> Improve.edit-body; placeholder: "Texto do pedido"; min-h: (80px * Theme.ui-scale); submit-on-enter => { return false; } paste => { return Improve.paste-edit(root.it.id); } }
+                        Area { text <=> Improve.edit-body; placeholder: "Texto do pedido"; min-h: min((80px * Theme.ui-scale), self.max-h); max-h: max((46px * Theme.ui-scale), min((260px * Theme.ui-scale), root.view-h - root.extras)); submit-on-enter => { return false; } paste => { return Improve.paste-edit(root.it.id); } }
                         HorizontalLayout {
                             spacing: (6px * Theme.ui-scale);
                             alignment: start;
@@ -220,6 +252,8 @@ component Bubble inherits Rectangle {
 
 // Aba Melhorias: caderno de pedidos em lotes (modelo do Bobcon).
 export component ImprovePanel inherits Rectangle {
+    // janela baixa: ao editar um pedido salvo, o compositor sai da frente para a edição caber
+    property <bool> tight: self.height < (640px * Theme.ui-scale);
     // cabeçalho e compositor ficam fixos; só a conversa rola
     VerticalLayout {
         spacing: (12px * Theme.ui-scale);
@@ -254,7 +288,7 @@ export component ImprovePanel inherits Rectangle {
             }
         }
 
-        Flickable {
+        feed-view := Flickable {
             vertical-stretch: 1;
             content-width: root.width;
             content-height: feed.preferred-height;
@@ -286,7 +320,18 @@ export component ImprovePanel inherits Rectangle {
                 }
             }
             // pedido
-            if r.rk == 1 : Bubble { it: r.it; muted: r.it.batch > 0; }
+            if r.rk == 1 : Bubble {
+                it: r.it; muted: r.it.batch > 0;
+                // calculado pela aba (cabeçalho e, se estiver na tela, o compositor): ler a altura da
+                // conversa aqui daria uma conta circular no Slint
+                view-h: root.height - ((root.tight ? 112px : 340px) * Theme.ui-scale);
+                reveal => {
+                    // distância do alto da área visível até o alto do pedido
+                    if self.absolute-position.y + self.height > feed-view.absolute-position.y + feed-view.height {
+                        feed-view.content-y -= min(self.absolute-position.y - feed-view.absolute-position.y, self.absolute-position.y + self.height - feed-view.absolute-position.y - feed-view.height);
+                    }
+                }
+            }
             // lote aplicado (recolhível)
             if r.rk == 2 : Rectangle {
                 height: (40px * Theme.ui-scale);
@@ -324,7 +369,7 @@ export component ImprovePanel inherits Rectangle {
         }
 
         // compositor
-        Rectangle {
+        if !(root.tight && Improve.edit-id != "") : Rectangle {
             vertical-stretch: 0;
             height: comp.preferred-height + (24px * Theme.ui-scale);
             border-radius: (12px * Theme.ui-scale);
@@ -342,6 +387,9 @@ export component ImprovePanel inherits Rectangle {
                     for f in Improve.pending : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { } remove => { Improve.drop-pending(f.id); } }
                 }
                 Area {
+                    // no máximo um quarto da aba, para a conversa e os botões continuarem à vista
+                    max-h: max(self.min-h, min((220px * Theme.ui-scale), root.height * 0.24));
+                    min-h: min((64px * Theme.ui-scale), max((40px * Theme.ui-scale), root.height * 0.14));
                     text <=> Improve.body;
                     placeholder: "O que melhorar no Novinho? Cole um print com Ctrl+V.";
                     submit-on-enter => { return true; }
@@ -359,7 +407,8 @@ export component ImprovePanel inherits Rectangle {
                     Btn { icon: 19; text: "Print"; y: (parent.height - self.height) / 2; clicked => { Improve.attach(); } }
                     Btn { icon: 24; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
                 }
-                Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                // em janela muito baixa a dica sai, para os botões não serem cortados
+                if root.height >= (360px * Theme.ui-scale) : Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
             }
         }
     }

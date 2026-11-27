@@ -7,14 +7,17 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex, OnceLock,
+        mpsc, Arc, Mutex, OnceLock,
     },
     thread,
     time::Duration,
 };
 
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, ImageFormat};
-use novinho_proto::{check_upload, clean_file_name, image_mime, Attachment, Id, Message, ATTACH_MAX};
+use novinho_proto::{
+    check_upload, clean_file_name, image_mime, AttachRejected, Attachment, Id, Message, ATTACH_BATCH_BYTES, ATTACH_BATCH_MAX,
+    ATTACH_MAX,
+};
 use slint::{winit_030::winit::event::WindowEvent, winit_030::EventResult, winit_030::WinitWindowAccessor, ComponentHandle};
 
 use super::*;
@@ -149,120 +152,217 @@ fn thumbs() -> &'static Mutex<HashMap<Id, Option<Pixels>>> {
     THUMBS.get_or_init(Default::default)
 }
 
-/// Preenche os campos de anexo de uma linha do chat. Só na thread da interface.
-pub fn fill_item(item: &mut MessageItem, att: Option<&Attachment>) {
-    let Some(a) = att else { return };
-    item.has_att = true;
-    item.att_id = a.id.to_string().into();
-    item.att_image = a.image;
-    item.att_removed = a.removed;
-    item.att_gif = a.mime == "image/gif";
-    item.att_name = a.name.as_str().into();
-    item.att_size = size_text(a.size).into();
-    // enquanto a miniatura não chega, reserva um espaço
-    (item.att_w, item.att_h) = (240.0, 160.0);
-    if let Some(Some(p)) = thumbs().lock().unwrap().get(&a.id) {
-        (item.att_w, item.att_h) = (p.width() as f32, p.height() as f32);
-        item.att_thumb = slint::Image::from_rgba8(p.clone());
-        item.att_has_thumb = true;
-    }
+/// Preenche os anexos de uma linha do chat: fotos (viram álbum) e arquivos (cartões embaixo).
+/// Só na thread da interface.
+pub fn fill_item(item: &mut MessageItem, atts: &[Attachment]) {
+    let cache = thumbs().lock().unwrap();
+    let row = |a: &Attachment| {
+        let mut r = AttItem {
+            id: a.id.to_string().into(),
+            image: a.image,
+            removed: a.removed,
+            gif: a.mime == "image/gif",
+            name: a.name.as_str().into(),
+            size: size_text(a.size).into(),
+            // enquanto a miniatura não chega, reserva um espaço
+            w: 240.0,
+            h: 160.0,
+            ..Default::default()
+        };
+        if let Some(Some(p)) = cache.get(&a.id) {
+            (r.w, r.h) = (p.width() as f32, p.height() as f32);
+            r.thumb = slint::Image::from_rgba8(p.clone());
+            r.has_thumb = true;
+        }
+        r
+    };
+    let (photos, files): (Vec<&Attachment>, Vec<&Attachment>) = atts.iter().partition(|a| a.image);
+    item.photos = model(photos.into_iter().map(row).collect());
+    item.files = model(files.into_iter().map(row).collect());
 }
 
 // ---------------------------------------------------------------- escolher e enviar
 
 #[derive(Clone)]
 struct Pending {
-    channel: Id,
+    /// Número do item na prévia (para remover um só).
+    seq: u64,
     name: String,
     bytes: Arc<Vec<u8>>,
+    preview: Option<Pixels>,
 }
 
-static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
-/// Muda a cada escolha ou cancelamento: um preparo antigo que termina depois é descartado.
-static CHOICE: AtomicU64 = AtomicU64::new(0);
+/// Os anexos escolhidos para a próxima mensagem. Nunca segurar esta trava junto com a de `Ctx::st`.
+#[derive(Default)]
+struct Tray {
+    channel: Id,
+    items: Vec<Pending>,
+    /// Muda ao cancelar ou trocar de canal: um preparo antigo que termina depois é descartado.
+    generation: u64,
+    /// Quantos ainda estão sendo preparados.
+    working: usize,
+    /// O que ficou de fora desta escolha ("nome: motivo"), avisado quando o preparo termina.
+    left_out: Vec<String>,
+}
 
-/// Tira o anexo escolhido (cancelou, enviou ou trocou de canal).
+static TRAY: Mutex<Tray> =
+    Mutex::new(Tray { channel: 0, items: Vec::new(), generation: 0, working: 0, left_out: Vec::new() });
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+type Read = Box<dyn FnOnce() -> Result<(String, Vec<u8>), String> + Send>;
+
+struct Job {
+    ctx: Ctx,
+    generation: u64,
+    unlimited: bool,
+    /// Nome para o aviso, caso este item seja recusado.
+    label: String,
+    read: Read,
+}
+
+/// Uma fila só: os arquivos são preparados um de cada vez e entram na ordem escolhida.
+fn queue() -> &'static mpsc::Sender<Job> {
+    static QUEUE: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    QUEUE.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        thread::spawn(move || rx.into_iter().for_each(work));
+        tx
+    })
+}
+
+/// Cabe mais este item na mensagem? `Err` é o motivo mostrado para a pessoa.
+fn fits(count: usize, total: usize, size: usize) -> Result<(), String> {
+    if count >= ATTACH_BATCH_MAX {
+        return Err(format!("Só cabem {ATTACH_BATCH_MAX} por mensagem."));
+    }
+    if total + size > ATTACH_BATCH_BYTES {
+        return Err(format!("Passaria de {} MB somados.", ATTACH_BATCH_BYTES / 1024 / 1024));
+    }
+    Ok(())
+}
+
+fn work(job: Job) {
+    let count = {
+        let t = TRAY.lock().unwrap();
+        if t.generation != job.generation {
+            return;
+        }
+        t.items.len()
+    };
+    // lista cheia: nem lê o arquivo do disco
+    let ready = fits(count, 0, 0).and_then(|()| (job.read)()).and_then(|(name, bytes)| prepare(&name, bytes, job.unlimited));
+    let preview = ready.as_ref().ok().and_then(|(_, b)| image_mime(b).and_then(|_| thumbnail(b, 96, 96)));
+    let left_out = {
+        let mut t = TRAY.lock().unwrap();
+        if t.generation != job.generation {
+            return;
+        }
+        let total = t.items.iter().map(|p| p.bytes.len()).sum();
+        match ready.and_then(|(name, bytes)| fits(t.items.len(), total, bytes.len()).map(|()| (name, bytes))) {
+            Ok((name, bytes)) => {
+                let seq = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                t.items.push(Pending { seq, name, bytes: Arc::new(bytes), preview });
+            }
+            Err(why) => t.left_out.push(format!("{}: {why}", job.label)),
+        }
+        t.working -= 1;
+        if t.working == 0 {
+            std::mem::take(&mut t.left_out)
+        } else {
+            Vec::new()
+        }
+    };
+    job.ctx.push_pending(true);
+    if !left_out.is_empty() {
+        job.ctx.toast(false, left_out_text(&left_out));
+    }
+}
+
+/// "nome: motivo" -> aviso. Com um só, a frase é direta.
+fn left_out_text(list: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut text = String::from(if list.len() == 1 { "Ficou de fora — " } else { "Ficaram de fora:\n" });
+    text.push_str(&list.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n"));
+    if list.len() > SHOWN {
+        text.push_str(&format!("\n…e mais {}.", list.len() - SHOWN));
+    }
+    text
+}
+
+fn rejected_lines(list: &[AttachRejected]) -> Vec<String> {
+    list.iter().map(|r| format!("{}: {}", r.name, sentence(&r.reason))).collect()
+}
+
+/// Tira todos os anexos escolhidos (cancelou ou trocou de canal).
 pub fn clear_pending(ctx: &Ctx) {
-    CHOICE.fetch_add(1, Ordering::SeqCst);
-    *PENDING.lock().unwrap() = None;
-    let _ = ctx.ui.upgrade_in_event_loop(|w| {
-        let f = w.global::<Files>();
-        f.set_pending(false);
-        f.set_busy(false);
-        f.set_sending(false);
-        f.set_pending_has_thumb(false);
-        f.set_pending_thumb(Default::default());
-    });
+    {
+        let mut t = TRAY.lock().unwrap();
+        t.generation += 1;
+        t.items.clear();
+        t.left_out.clear();
+        t.working = 0;
+    }
+    let _ = ctx.ui.upgrade_in_event_loop(|w| w.global::<Files>().set_sending(false));
+    ctx.push_pending(false);
 }
 
-/// Prepara em segundo plano e mostra a prévia. `read` entrega (nome, bytes).
-fn choose(ctx: &Ctx, read: impl FnOnce() -> Result<(String, Vec<u8>), String> + Send + 'static) {
+/// Junta mais itens à mensagem. Cada um é (nome para aviso, leitura que entrega nome e bytes).
+fn choose(ctx: &Ctx, picked: Vec<(String, Read)>) {
     let (channel, unlimited) = {
         let s = ctx.st.lock().unwrap();
         (s.cur_channel, s.perms.contains("ignore_limits"))
     };
-    if channel == 0 {
+    if channel == 0 || picked.is_empty() {
         return;
     }
-    let choice = CHOICE.fetch_add(1, Ordering::SeqCst) + 1;
-    *PENDING.lock().unwrap() = None;
-    let _ = ctx.ui.upgrade_in_event_loop(|w| {
-        let f = w.global::<Files>();
-        f.set_pending(false);
-        f.set_busy(true);
-    });
-    let c = ctx.clone();
-    thread::spawn(move || {
-        let ready = read().and_then(|(name, bytes)| prepare(&name, bytes, unlimited));
-        let preview = ready.as_ref().ok().and_then(|(_, b)| image_mime(b).and_then(|_| thumbnail(b, 96, 96)));
-        if CHOICE.load(Ordering::SeqCst) != choice || c.st.lock().unwrap().cur_channel != channel {
-            return;
+    let generation = {
+        let mut t = TRAY.lock().unwrap();
+        if t.channel != channel {
+            *t = Tray { channel, generation: t.generation + 1, ..Default::default() };
         }
-        match ready {
-            Ok((name, bytes)) => {
-                let (shown, size) = (name.clone(), size_text(bytes.len() as i64));
-                *PENDING.lock().unwrap() = Some(Pending { channel, name, bytes: Arc::new(bytes) });
-                let _ = c.ui.upgrade_in_event_loop(move |w| {
-                    let f = w.global::<Files>();
-                    f.set_pending_name(shown.into());
-                    f.set_pending_size(size.into());
-                    f.set_pending_has_thumb(preview.is_some());
-                    f.set_pending_thumb(preview.map(slint::Image::from_rgba8).unwrap_or_default());
-                    f.set_busy(false);
-                    f.set_pending(true);
-                    f.set_focus_tick(f.get_focus_tick() + 1);
-                });
-            }
-            Err(e) => {
-                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Files>().set_busy(false));
-                c.toast(false, e);
-            }
-        }
-    });
+        t.working += picked.len();
+        t.generation
+    };
+    ctx.push_pending(false);
+    for (label, read) in picked {
+        let _ = queue().send(Job { ctx: ctx.clone(), generation, unlimited, label, read });
+    }
 }
 
-fn choose_path(ctx: &Ctx, path: PathBuf) {
-    choose(ctx, move || {
-        let meta = std::fs::metadata(&path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
-        if meta.is_dir() {
-            return Err("Pastas não podem ser enviadas (compacte em ZIP).".into());
-        }
-        if meta.len() > READ_MAX {
-            return Err("Arquivo grande demais.".into());
-        }
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let bytes = std::fs::read(&path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
-        Ok((name, bytes))
-    });
+fn read_path(path: &Path) -> Result<(String, Vec<u8>), String> {
+    let meta = std::fs::metadata(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
+    if meta.is_dir() {
+        return Err("Pastas não podem ser enviadas (compacte em ZIP).".into());
+    }
+    if meta.len() > READ_MAX {
+        return Err("Arquivo grande demais.".into());
+    }
+    let bytes = std::fs::read(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
+    Ok((file_name_of(path), bytes))
 }
 
-/// Ctrl+V: pega um arquivo copiado ou uma imagem da área de transferência. `false` = é texto,
+fn file_name_of(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn choose_paths(ctx: &Ctx, paths: Vec<PathBuf>) {
+    let picked = paths
+        .into_iter()
+        .map(|p| {
+            let label = file_name_of(&p);
+            (label, Box::new(move || read_path(&p)) as Read)
+        })
+        .collect();
+    choose(ctx, picked);
+}
+
+/// Ctrl+V: pega os arquivos copiados ou uma imagem da área de transferência. `false` = é texto,
 /// e a colagem normal segue.
 fn paste(ctx: &Ctx) -> bool {
     let Ok(mut clip) = arboard::Clipboard::new() else { return false };
     if let Ok(files) = clip.get().file_list() {
-        if let Some(first) = files.into_iter().next() {
-            choose_path(ctx, first);
+        if !files.is_empty() {
+            choose_paths(ctx, files);
             return true;
         }
     }
@@ -271,65 +371,126 @@ fn paste(ctx: &Ctx) -> bool {
     }
     let Ok(img) = clip.get_image() else { return false };
     let (w, h, raw) = (img.width as u32, img.height as u32, img.bytes.into_owned());
-    choose(ctx, move || {
+    let read: Read = Box::new(move || {
         let rgba = image::RgbaImage::from_raw(w, h, raw).ok_or("Não consegui ler a imagem copiada.")?;
         let mut out = Cursor::new(Vec::new());
         rgba.write_to(&mut out, ImageFormat::Png).map_err(|e| e.to_string())?;
         Ok((format!("print-{}.png", chrono::Local::now().format("%Y%m%d-%H%M%S")), out.into_inner()))
     });
+    choose(ctx, vec![("Imagem colada".into(), read)]);
     true
 }
 
 impl Ctx {
-    /// Há um anexo escolhido para este canal? Então envia junto com o texto e devolve `true`.
+    /// Redesenha a prévia. `focus` devolve o cursor à caixa de mensagem (Enter envia).
+    fn push_pending(&self, focus: bool) {
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let (items, working) = {
+                let t = TRAY.lock().unwrap();
+                (t.items.clone(), t.working)
+            };
+            let f = w.global::<Files>();
+            let total: usize = items.iter().map(|p| p.bytes.len()).sum();
+            let count = items.len();
+            f.set_pending_summary(match count {
+                1 => format!("1 anexo · {}", size_text(total as i64)).into(),
+                n => format!("{n} anexos · {}", size_text(total as i64)).into(),
+            });
+            f.set_pending_files(model(
+                items
+                    .into_iter()
+                    .map(|p| PendingFile {
+                        id: p.seq.to_string().into(),
+                        name: p.name.into(),
+                        size: size_text(p.bytes.len() as i64).into(),
+                        has_thumb: p.preview.is_some(),
+                        thumb: p.preview.map(slint::Image::from_rgba8).unwrap_or_default(),
+                    })
+                    .collect(),
+            ));
+            f.set_pending(count > 0);
+            f.set_busy(working > 0);
+            if focus && count > 0 && working == 0 {
+                f.set_focus_tick(f.get_focus_tick() + 1);
+            }
+        });
+    }
+
+    /// Há anexos escolhidos para este canal? Então envia junto com o texto e devolve `true`.
     pub fn send_pending(&self, channel: Id, text: String) -> bool {
-        let Some(p) = PENDING.lock().unwrap().clone().filter(|p| p.channel == channel) else { return false };
+        let (items, working) = {
+            let t = TRAY.lock().unwrap();
+            if t.channel != channel {
+                return false;
+            }
+            (t.items.clone(), t.working)
+        };
+        if items.is_empty() && working == 0 {
+            return false;
+        }
         let c = self.clone();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let f = w.global::<Files>();
-            if f.get_sending() {
-                // já está enviando: devolve o texto para a caixa
+            if working > 0 || f.get_sending() {
+                // ainda preparando ou já enviando: devolve o texto para a caixa
                 w.set_compose_text(text.into());
+                if working > 0 {
+                    c.toast(false, "Espere os anexos ficarem prontos.");
+                }
                 return;
             }
             f.set_sending(true);
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.send_attachment(channel, &p.name, &text, &p.bytes) {
-                    Ok(m) => {
-                        // só limpa se ainda for o mesmo anexo (a pessoa pode ter escolhido outro)
-                        let same = PENDING.lock().unwrap().as_ref().is_some_and(|q| Arc::ptr_eq(&q.bytes, &p.bytes));
-                        if same {
-                            clear_pending(&c);
-                        }
-                        c.on_event(Event::MessageCreate(m));
-                    }
-                    Err(e) => {
-                        c.toast(false, e);
-                        let _ = c.ui.upgrade_in_event_loop(move |w| {
-                            w.global::<Files>().set_sending(false);
-                            if w.get_compose_text().is_empty() {
-                                w.set_compose_text(text.into());
-                            }
-                        });
-                    }
-                }
-            });
+            thread::spawn(move || c.upload(channel, text, items));
         });
         true
+    }
+
+    fn upload(&self, channel: Id, text: String, items: Vec<Pending>) {
+        let Some(api) = self.api() else { return };
+        // um arquivo só usa o envio simples; vários vão numa mensagem só
+        let result = if items.len() == 1 {
+            api.send_attachment(channel, &items[0].name, &text, &items[0].bytes).map(|m| (Some(m), Vec::new()))
+        } else {
+            let files: Vec<(&str, &[u8])> = items.iter().map(|p| (p.name.as_str(), p.bytes.as_slice())).collect();
+            api.send_attachments(channel, &text, &files).map(|r| (r.message, r.rejected))
+        };
+        let (message, warning) = match result {
+            Ok((message, rejected)) => {
+                (message, (!rejected.is_empty()).then(|| left_out_text(&rejected_lines(&rejected))))
+            }
+            Err(e) => (None, Some(e)),
+        };
+        if let Some(w) = warning {
+            self.toast(false, w);
+        }
+        let sent = message.is_some();
+        if sent {
+            // só tira o que foi neste envio (a pessoa pode ter escolhido mais enquanto ia)
+            TRAY.lock().unwrap().items.retain(|p| !items.iter().any(|s| s.seq == p.seq));
+        }
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            w.global::<Files>().set_sending(false);
+            if !sent && w.get_compose_text().is_empty() {
+                w.set_compose_text(text.into());
+            }
+        });
+        self.push_pending(false);
+        if let Some(m) = message {
+            self.on_event(Event::MessageCreate(m));
+        }
     }
 
     /// Baixa em segundo plano as miniaturas que faltam e redesenha o chat quando chegam.
     pub fn want_attachments(&self, msgs: &[Message]) {
         let todo: Vec<Id> = {
             let mut cache = thumbs().lock().unwrap();
+            let all: Vec<Attachment> = msgs.iter().flat_map(|m| m.all_attachments()).collect();
             if cache.len() > 150 {
-                let shown: HashSet<Id> = msgs.iter().filter_map(|m| m.attachment.as_ref().map(|a| a.id)).collect();
+                let shown: HashSet<Id> = all.iter().map(|a| a.id).collect();
                 cache.retain(|id, _| shown.contains(id));
             }
             let mut loading = LOADING.get_or_init(Default::default).lock().unwrap();
-            msgs.iter()
-                .filter_map(|m| m.attachment.as_ref())
+            all.iter()
                 .filter(|a| a.image && !a.removed && !cache.contains_key(&a.id) && loading.insert(a.id))
                 .map(|a| a.id)
                 .collect()
@@ -391,18 +552,22 @@ fn save_dialog(suggested: &str) -> Option<PathBuf> {
 /// Grava o arquivo marcado como "vindo da internet", para o Windows avisar antes de abri-lo.
 fn write_download(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::write(path, bytes)?;
+    mark_downloaded(path);
+    Ok(())
+}
+
+fn mark_downloaded(path: &Path) {
     let mut mark = path.as_os_str().to_owned();
     mark.push(":Zone.Identifier");
     // discos que não são NTFS não aceitam a marca; o arquivo já está salvo
     let _ = std::fs::write(PathBuf::from(mark), "[ZoneTransfer]\r\nZoneId=3\r\n");
-    Ok(())
 }
 
 /// Pergunta onde salvar, baixa com `fetch` e grava.
 pub fn save_as(ctx: &Ctx, name: String, fetch: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static) {
     let c = ctx.clone();
     thread::spawn(move || {
-        let Some(path) = save_dialog(&clean_file_name(&name)) else { return };
+        let Some(path) = save_dialog(&safe_name(&name)) else { return };
         let result = fetch().and_then(|b| write_download(&path, &b).map_err(|e| format!("Não consegui salvar: {e}")));
         match result {
             Ok(()) => c.toast(true, format!("Salvo em {}", path.display())),
@@ -411,24 +576,175 @@ pub fn save_as(ctx: &Ctx, name: String, fetch: impl FnOnce() -> Result<Vec<u8>, 
     });
 }
 
+/// Nome limpo e que o Windows aceita ("CON.txt" e parecidos são nomes de aparelhos).
+fn safe_name(name: &str) -> String {
+    let name = clean_file_name(name);
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    let numbered = stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit();
+    if numbered || matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        format!("_{name}")
+    } else {
+        name
+    }
+}
+
+/// Grava em `dir` sem nunca substituir um arquivo que já existe: se o nome estiver ocupado, vira
+/// "nome (2).ext". Devolve `true` se precisou trocar o nome.
+fn write_unique(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<bool> {
+    use std::io::Write;
+    let name = safe_name(name);
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), format!(".{ext}")),
+        None => (name.clone(), String::new()),
+    };
+    for n in 1..1000 {
+        let path = dir.join(if n == 1 { name.clone() } else { format!("{stem} ({n}){ext}") });
+        // `create_new` falha se já existir: não há como apagar nada sem querer
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut file) => {
+                file.write_all(bytes)?;
+                drop(file);
+                mark_downloaded(&path);
+                return Ok(n > 1);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || path.is_dir() => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::other("já existem arquivos demais com esse nome"))
+}
+
+/// Janela do Windows para escolher uma pasta (bloqueia: chamar fora da thread da interface).
+fn folder_dialog() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::{Com::CoTaskMemFree, Ole::OleInitialize};
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let title: Vec<u16> = "Escolha a pasta onde salvar\0".encode_utf16().collect();
+    let mut buf = [0u16; 1024];
+    unsafe {
+        // a janela nova (com "Criar nova pasta") precisa do OLE ligado nesta thread
+        OleInitialize(std::ptr::null());
+        let mut info: BROWSEINFOW = std::mem::zeroed();
+        info.hwndOwner = GetForegroundWindow();
+        info.lpszTitle = title.as_ptr();
+        info.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        let list = SHBrowseForFolderW(&info);
+        if list.is_null() {
+            return None;
+        }
+        let ok = SHGetPathFromIDListW(list, buf.as_mut_ptr()) != 0;
+        CoTaskMemFree(list as *const _);
+        if !ok {
+            return None;
+        }
+    }
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(std::ffi::OsString::from_wide(&buf[..len]).into())
+}
+
+/// Um item do "Baixar selecionados": nome e como buscar os bytes.
+pub type Download = (String, Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>);
+
+/// Pergunta uma pasta só e salva tudo nela, com os nomes originais.
+pub fn save_many(ctx: &Ctx, items: Vec<Download>) {
+    if items.is_empty() {
+        return;
+    }
+    let c = ctx.clone();
+    thread::spawn(move || {
+        let Some(dir) = folder_dialog() else { return };
+        c.toast(true, format!("Baixando {}…", plural(items.len(), "item", "itens")));
+        let (ok, text) = download_into(&dir, items);
+        c.toast(ok, text);
+    });
+}
+
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// Baixa e grava cada item. Devolve se deu tudo certo e o resumo para a pessoa.
+fn download_into(dir: &Path, items: Vec<Download>) -> (bool, String) {
+    let (mut saved, mut renamed, mut failed) = (0usize, 0usize, Vec::new());
+    for (name, fetch) in items {
+        match fetch().and_then(|b| write_unique(dir, &name, &b).map_err(|e| e.to_string())) {
+            Ok(changed) => {
+                saved += 1;
+                renamed += changed as usize;
+            }
+            Err(e) => failed.push(format!("{name}: {e}")),
+        }
+    }
+    let mut text = format!("{} em {}", plural(saved, "item salvo", "itens salvos"), dir.display());
+    if renamed > 0 {
+        text.push_str(&format!(
+            "\n{} um nome que já existia: salvei com um número no fim, sem apagar nada.",
+            plural(renamed, "tinha", "tinham")
+        ));
+    }
+    if !failed.is_empty() {
+        text.push_str(&format!("\nNão salvei {}. {}", plural(failed.len(), "item", "itens"), failed[0]));
+    }
+    (failed.is_empty(), text)
+}
+
 // ---------------------------------------------------------------- ampliar
 
 thread_local! {
     static ANIMATION: slint::Timer = slint::Timer::default();
 }
 static VIEW: AtomicU64 = AtomicU64::new(0);
-/// Como baixar de novo o que está ampliado (para o botão Salvar): (nome, origem, id).
-static VIEWING: Mutex<Option<(String, Option<String>, Id)>> = Mutex::new(None);
+/// Uma imagem que dá para ampliar: nome, origem (`None` = anexo do chat) e id.
+pub type Shot = (String, Option<String>, Id);
+/// As imagens que estão no visualizador (as fotos de um álbum) e qual está na tela.
+static VIEWING: Mutex<(Vec<Shot>, usize)> = Mutex::new((Vec::new(), 0));
 
 /// Abre uma imagem grande. `source` = `None` para anexo do chat; senão, item da Galeria ou Lixeira.
 pub fn open_viewer(ctx: &Ctx, name: String, source: Option<String>, id: Id) {
+    open_album(ctx, vec![(name, source, id)], 0);
+}
+
+/// Abre um conjunto de imagens na posição `index`; as setas passam para as outras.
+fn open_album(ctx: &Ctx, shots: Vec<Shot>, index: usize) {
+    if index >= shots.len() {
+        return;
+    }
+    *VIEWING.lock().unwrap() = (shots, index);
+    show_current(ctx);
+}
+
+/// Anda `step` imagens (dá a volta no fim).
+fn step_viewer(ctx: &Ctx, step: i32) {
+    {
+        let mut v = VIEWING.lock().unwrap();
+        let n = v.0.len() as i32;
+        if n < 2 {
+            return;
+        }
+        v.1 = (v.1 as i32 + step).rem_euclid(n) as usize;
+    }
+    show_current(ctx);
+}
+
+/// A imagem na tela e o lugar dela ("2 de 5", vazio se for uma só).
+fn current_shot() -> Option<(Shot, String)> {
+    let v = VIEWING.lock().unwrap();
+    let place = if v.0.len() > 1 { format!("{} de {}", v.1 + 1, v.0.len()) } else { String::new() };
+    v.0.get(v.1).cloned().map(|s| (s, place))
+}
+
+fn show_current(ctx: &Ctx) {
+    let Some(((name, source, id), place)) = current_shot() else { return };
     let Some(api) = ctx.api() else { return };
     let view = VIEW.fetch_add(1, Ordering::SeqCst) + 1;
-    *VIEWING.lock().unwrap() = Some((name.clone(), source.clone(), id));
     let _ = ctx.ui.upgrade_in_event_loop(move |w| {
         ANIMATION.with(|t| t.stop());
         let f = w.global::<Files>();
         f.set_view_name(name.into());
+        f.set_view_place(place.into());
         f.set_view_image(Default::default());
         f.set_view_loading(true);
         f.set_view_open(true);
@@ -497,11 +813,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         f.on_pick(move || {
             let c = c.clone();
-            thread::spawn(move || {
-                if let Some(path) = extras::pick_any_file() {
-                    choose_path(&c, path);
-                }
-            });
+            thread::spawn(move || choose_paths(&c, extras::pick_files()));
         });
     }
     {
@@ -513,14 +825,28 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         f.on_cancel(move || clear_pending(&c));
     }
     {
+        // tira um só da prévia
+        let c = ctx.clone();
+        f.on_remove(move |id| {
+            let Ok(seq) = id.parse::<u64>() else { return };
+            TRAY.lock().unwrap().items.retain(|p| p.seq != seq);
+            c.push_pending(true);
+        });
+    }
+    {
         // clique no anexo do chat: imagem amplia, arquivo é salvo
         let c = ctx.clone();
         f.on_open(move |id| {
             let Ok(id) = id.parse::<Id>() else { return };
-            let found = c.st.lock().unwrap().messages.iter().filter_map(|m| m.attachment.clone()).find(|a| a.id == id);
-            let Some(a) = found.filter(|a| !a.removed) else { return };
+            // os anexos da mensagem que tem este
+            let found = c.st.lock().unwrap().messages.iter().map(|m| m.all_attachments()).find(|l| l.iter().any(|a| a.id == id));
+            let Some(list) = found else { return };
+            let Some(a) = list.iter().find(|a| a.id == id && !a.removed).cloned() else { return };
             if a.image {
-                open_viewer(&c, a.name, None, id);
+                let photos: Vec<Shot> =
+                    list.into_iter().filter(|a| a.image && !a.removed).map(|a| (a.name, None, a.id)).collect();
+                let index = photos.iter().position(|s| s.2 == id).unwrap_or(0);
+                open_album(&c, photos, index);
             } else if let Some(api) = c.api() {
                 save_as(&c, a.name, move || api.attachment(id));
             }
@@ -529,7 +855,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     {
         let c = ctx.clone();
         f.on_view_save(move || {
-            let Some((name, source, id)) = VIEWING.lock().unwrap().clone() else { return };
+            let Some(((name, source, id), _)) = current_shot() else { return };
             let Some(api) = c.api() else { return };
             save_as(&c, name, move || match &source {
                 Some(s) => api.media_bytes(s, id),
@@ -537,7 +863,11 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             });
         });
     }
-    // arrastar um arquivo para cima do app (só quando o chat está na tela)
+    {
+        let c = ctx.clone();
+        f.on_view_step(move |step| step_viewer(&c, step));
+    }
+    // arrastar arquivos para cima do app (só quando o chat está na tela)
     {
         let c = ctx.clone();
         let weak = window.as_weak();
@@ -555,7 +885,8 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
                 WindowEvent::DroppedFile(path) => {
                     files.set_dropping(false);
                     if chat_on_screen {
-                        choose_path(&c, path.clone());
+                        // o Windows entrega um arquivo por vez; todos entram na mesma mensagem
+                        choose_paths(&c, vec![path.clone()]);
                     }
                 }
                 _ => {}
@@ -622,6 +953,40 @@ mod tests {
         img.write_to(&mut out, ImageFormat::Png).unwrap();
         assert!(decode_safe(out.get_ref()).is_none());
         assert!(thumbnail(out.get_ref(), 400, 300).is_none());
+    }
+
+    #[test]
+    fn a_message_takes_ten_files_up_to_100_mb() {
+        assert!(fits(9, 0, 1).is_ok());
+        assert_eq!(fits(10, 0, 1).unwrap_err(), "Só cabem 10 por mensagem.");
+        assert!(fits(1, ATTACH_BATCH_BYTES - 5, 5).is_ok());
+        assert_eq!(fits(1, ATTACH_BATCH_BYTES - 5, 6).unwrap_err(), "Passaria de 100 MB somados.");
+    }
+
+    #[test]
+    fn left_out_files_are_listed_with_the_reason() {
+        assert_eq!(left_out_text(&["a.exe: Programa.".into()]), "Ficou de fora — a.exe: Programa.");
+        let many: Vec<String> = (1..=7).map(|n| format!("{n}: x")).collect();
+        assert_eq!(left_out_text(&many), "Ficaram de fora:\n1: x\n2: x\n3: x\n4: x\n5: x\n…e mais 2.");
+    }
+
+    #[test]
+    fn downloading_many_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("novinho-baixar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("foto.png"), b"antigo").unwrap();
+        let item = |name: &str, data: &'static [u8]| -> Download { (name.into(), Box::new(move || Ok(data.to_vec()))) };
+        let (ok, text) = download_into(&dir, vec![item("foto.png", b"um"), item("foto.png", b"dois"), item("CON.txt", b"tres")]);
+        assert!(ok, "{text}");
+        assert!(text.starts_with("3 itens salvos em ") && text.contains("2 tinham um nome que já existia"), "{text}");
+        let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
+        assert_eq!(read("foto.png"), b"antigo");
+        assert_eq!(read("foto (2).png"), b"um");
+        assert_eq!(read("foto (3).png"), b"dois");
+        assert_eq!(read("_CON.txt"), b"tres");
+        // a marca de "veio da internet" (só em disco NTFS)
+        assert!(read("foto (2).png:Zone.Identifier").starts_with(b"[ZoneTransfer]"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -836,7 +836,7 @@ impl Ctx {
                         name_color: role_color(m.author.role),
                             ..Default::default()
                         };
-                        attach::fill_item(&mut item, m.attachment.as_ref());
+                        attach::fill_item(&mut item, &m.all_attachments());
                         item
                     })
                     .collect(),
@@ -1170,6 +1170,7 @@ impl Ctx {
                             x.content = m.content;
                             x.edited = m.edited;
                             x.attachment = m.attachment;
+                            x.attachments = m.attachments;
                             true
                         }
                         None => false,
@@ -1825,12 +1826,12 @@ fn main() -> Result<(), slint::PlatformError> {
         window.on_edit_message(move |id, text| {
             let text = text.trim().to_string();
             let Ok(mid) = id.parse::<Id>() else { return };
-            let (channel, attachment) = {
+            let (channel, attachments) = {
                 let s = c.st.lock().unwrap();
-                (s.cur_channel, s.messages.iter().find(|m| m.id == mid).and_then(|m| m.attachment.clone()))
+                (s.cur_channel, s.messages.iter().find(|m| m.id == mid).map(|m| m.all_attachments()).unwrap_or_default())
             };
             // com anexo, o texto pode ficar vazio
-            if (text.is_empty() && attachment.is_none()) || channel == 0 {
+            if (text.is_empty() && attachments.is_empty()) || channel == 0 {
                 return;
             }
             let c = c.clone();
@@ -1840,7 +1841,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(()) => {
                         // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
                         if let Some(me) = c.st.lock().unwrap().user.clone() {
-                            let m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment };
+                            let mut m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment: None, attachments: Vec::new() };
+                            m.set_attachments(attachments);
                             c.on_event(Event::MessageUpdate(m));
                         }
                     }
