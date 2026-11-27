@@ -15,10 +15,10 @@ use axum::{
 use novinho_proto::*;
 use sqlx::Row;
 
-use crate::api::{channel_guild, channel_label, perms_of, require_tab};
+use crate::api::{channel_guild, channel_label, password_hash_of, perms_of, require_tab};
 use crate::app::{now_ms, AppError, AppResult, AppState};
 use crate::audit;
-use crate::auth::Auth;
+use crate::auth::{self, Auth};
 use crate::extras::{publish_channel, require_view};
 
 /// Posições das abas no painel (ver `Perm::tab`).
@@ -34,39 +34,50 @@ pub fn router() -> Router<AppState> {
             "/channels/{id}/attachments",
             post(send_attachment).layer(DefaultBodyLimit::max(ATTACH_MAX_UNLIMITED + META_MAX + 4)),
         )
+        .route(
+            "/channels/{id}/attachments/batch",
+            post(send_attachments).layer(DefaultBodyLimit::max(ATTACH_BATCH_BYTES + META_MAX + 4)),
+        )
         .route("/attachments/{id}", get(get_attachment))
         .route("/admin/media", get(list_media))
         .route("/admin/media/{source}/{id}", get(get_media))
         .route("/admin/media/{source}/{id}/trash", post(trash_media))
+        .route("/admin/trash/empty", post(empty_trash))
         .route("/admin/trash/{id}/restore", post(restore_media))
         .route("/admin/trash/{id}", delete(purge_media))
 }
 
-/// Anexos das mensagens dadas como (id, é imagem). Sem linha viva em `media` = removido.
-pub async fn attachments_for(st: &AppState, with: &[(Id, bool)]) -> AppResult<HashMap<Id, Attachment>> {
+/// Anexos das mensagens dadas como (id, é imagem), na ordem do envio. O que foi para a Lixeira
+/// aparece como "removido"; mensagem sem nenhuma linha (tudo apagado de vez) mostra um só removido.
+pub async fn attachments_for(st: &AppState, with: &[(Id, bool)]) -> AppResult<HashMap<Id, Vec<Attachment>>> {
     if with.is_empty() {
         return Ok(HashMap::new());
     }
     let ids: Vec<i64> = with.iter().map(|w| w.0).collect();
-    let rows: Vec<(i64, i64, String, String, i64)> = sqlx::query_as(
-        "SELECT message_id, id, name, mime, octet_length(data)::bigint FROM media \
-         WHERE message_id = ANY($1) AND trashed_at IS NULL",
+    let rows: Vec<(i64, i64, String, String, i64, bool)> = sqlx::query_as(
+        "SELECT message_id, id, name, mime, octet_length(data)::bigint, trashed_at IS NOT NULL FROM media \
+         WHERE message_id = ANY($1) ORDER BY message_id, created_at, id",
     )
     .bind(&ids)
     .fetch_all(&st.db)
     .await?;
-    let mut live: HashMap<Id, Attachment> = rows
-        .into_iter()
-        .map(|(mid, id, name, mime, size)| {
-            let image = mime.starts_with("image/");
-            (mid, Attachment { id, name, mime, size, image, removed: false })
-        })
-        .collect();
+    let mut by_msg: HashMap<Id, Vec<Attachment>> = HashMap::new();
+    for (mid, id, name, mime, size, trashed) in rows {
+        let image = mime.starts_with("image/");
+        let a = if trashed {
+            Attachment { id: 0, name: String::new(), mime: String::new(), size: 0, image, removed: true }
+        } else {
+            Attachment { id, name, mime, size, image, removed: false }
+        };
+        by_msg.entry(mid).or_default().push(a);
+    }
     Ok(with
         .iter()
         .map(|(mid, image)| {
-            let gone = || Attachment { id: 0, name: String::new(), mime: String::new(), size: 0, image: *image, removed: true };
-            (*mid, live.remove(mid).unwrap_or_else(gone))
+            let list = by_msg.remove(mid).filter(|l| !l.is_empty()).unwrap_or_else(|| {
+                vec![Attachment { id: 0, name: String::new(), mime: String::new(), size: 0, image: *image, removed: true }]
+            });
+            (*mid, list)
         })
         .collect())
 }
@@ -83,12 +94,12 @@ async fn refresh_message(st: &AppState, mid: Id) -> AppResult<()> {
     .await?;
     let Some(r) = r else { return Ok(()) };
     let image: Option<bool> = r.get("attach_image");
-    let attachment = match image {
-        Some(image) => attachments_for(st, &[(mid, image)]).await?.remove(&mid),
-        None => None,
+    let list = match image {
+        Some(image) => attachments_for(st, &[(mid, image)]).await?.remove(&mid).unwrap_or_default(),
+        None => Vec::new(),
     };
     let removed = || "removido".to_string();
-    let msg = Message {
+    let mut msg = Message {
         id: mid,
         channel_id: r.get("channel_id"),
         guild_id: r.get("guild_id"),
@@ -102,8 +113,10 @@ async fn refresh_message(st: &AppState, mid: Id) -> AppResult<()> {
         content: r.get("content"),
         created_at: r.get("created_at"),
         edited: r.get("edited"),
-        attachment,
+        attachment: None,
+        attachments: Vec::new(),
     };
+    msg.set_attachments(list);
     publish_channel(st, msg.guild_id, msg.channel_id, &Event::MessageUpdate(msg.clone())).await;
     Ok(())
 }
@@ -163,7 +176,7 @@ async fn send_attachment(
     .await?;
     tx.commit().await?;
 
-    let msg = Message {
+    let mut msg = Message {
         id: mid,
         channel_id: cid,
         guild_id: gid,
@@ -171,10 +184,113 @@ async fn send_attachment(
         content: content.to_string(),
         created_at: now,
         edited: false,
-        attachment: Some(Attachment { id: aid, name, mime: mime.into(), size: data.len() as i64, image: image.is_some(), removed: false }),
+        attachment: None,
+        attachments: Vec::new(),
     };
+    msg.set_attachments(vec![Attachment { id: aid, name, mime: mime.into(), size: data.len() as i64, image: image.is_some(), removed: false }]);
     publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;
     Ok(Json(msg))
+}
+
+/// Envio de vários anexos numa mensagem só. Cada arquivo segue sozinho as regras de tamanho e tipo;
+/// o que for recusado fica de fora e é devolvido em `rejected`, os outros vão.
+async fn send_attachments(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Path(cid): Path<Id>,
+    body: Bytes,
+) -> AppResult<Json<AttachBatchResp>> {
+    let gid = channel_guild(&st, cid, u.id).await?;
+    require_view(&st, &u, cid).await?;
+    let bad = || AppError::BadRequest("envio inválido");
+    let (meta, data) = unpack_upload(&body).ok_or_else(bad)?;
+    if meta.len() > META_MAX {
+        return Err(bad());
+    }
+    let meta: AttachBatchMeta = serde_json::from_slice(meta).map_err(|_| bad())?;
+    if meta.files.is_empty() || meta.files.len() > ATTACH_BATCH_MAX {
+        return Err(AppError::BadRequest("até 10 arquivos por envio"));
+    }
+    // os tamanhos declarados têm de fechar com os bytes recebidos
+    let total = meta.files.iter().try_fold(0usize, |t, f| t.checked_add(f.size)).ok_or_else(bad)?;
+    if total != data.len() {
+        return Err(bad());
+    }
+    let content = meta.content.trim();
+    if content.chars().count() > 4000 {
+        return Err(AppError::BadRequest("mensagem maior que 4000 caracteres"));
+    }
+    let unlimited = perms_of(&st, &u).await?.contains(&Perm::IgnoreLimits);
+
+    let mut ok: Vec<(String, &[u8])> = Vec::new();
+    let mut rejected = Vec::new();
+    let mut rest = data;
+    for f in &meta.files {
+        let (bytes, tail) = rest.split_at(f.size);
+        rest = tail;
+        let name = clean_file_name(&f.name);
+        match check_upload(&name, bytes.len(), unlimited) {
+            Ok(()) => ok.push((name, bytes)),
+            Err(why) => rejected.push(AttachRejected { name, reason: why.to_string() }),
+        }
+    }
+    if ok.is_empty() {
+        return Ok(Json(AttachBatchResp { message: None, rejected }));
+    }
+
+    let first_image = image_mime(ok[0].1).is_some();
+    let (mid, now) = (st.ids.next(), now_ms());
+    let origin = channel_label(&st, cid).await;
+    let mut tx = st.db.begin().await?;
+    sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at, attach_image) VALUES ($1,$2,$3,$4,$5,$6)")
+        .bind(mid)
+        .bind(cid)
+        .bind(u.id)
+        .bind(content)
+        .bind(now)
+        .bind(first_image)
+        .execute(&mut *tx)
+        .await?;
+    let mut list = Vec::new();
+    for (i, (name, bytes)) in ok.iter().enumerate() {
+        let image = image_mime(bytes);
+        let mime = image.unwrap_or("application/octet-stream");
+        let aid = st.ids.next();
+        // created_at cresce de 1 em 1 ms para manter a ordem do envio
+        sqlx::query(
+            "INSERT INTO media (id, kind, name, mime, data, owner_id, owner_name, origin, message_id, channel_id, created_at) \
+             VALUES ($1,'chat',$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        )
+        .bind(aid)
+        .bind(name)
+        .bind(mime)
+        .bind(*bytes)
+        .bind(u.id)
+        .bind(&u.username)
+        .bind(&origin)
+        .bind(mid)
+        .bind(cid)
+        .bind(now + i as i64)
+        .execute(&mut *tx)
+        .await?;
+        list.push(Attachment { id: aid, name: name.clone(), mime: mime.into(), size: bytes.len() as i64, image: image.is_some(), removed: false });
+    }
+    tx.commit().await?;
+
+    let mut msg = Message {
+        id: mid,
+        channel_id: cid,
+        guild_id: gid,
+        author: u,
+        content: content.to_string(),
+        created_at: now,
+        edited: false,
+        attachment: None,
+        attachments: Vec::new(),
+    };
+    msg.set_attachments(list);
+    publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;
+    Ok(Json(AttachBatchResp { message: Some(msg), rejected }))
 }
 
 /// Bytes com o tipo certo; nunca como página (o navegador não executa nada daqui).
@@ -217,6 +333,9 @@ struct MediaQuery {
     images: bool,
     #[serde(default)]
     page: i64,
+    /// Origem: "chat", "avatar", "banner" ou "print". Vazio = todas. Vale para a lista inteira.
+    #[serde(default)]
+    kind: String,
 }
 
 /// Tudo que está em uso (anexos, fotos, banners e prints), no mesmo formato da Lixeira.
@@ -237,13 +356,18 @@ const TRASHED: &str = "\
 async fn list_media(State(st): State<AppState>, Auth(u): Auth, Query(q): Query<MediaQuery>) -> AppResult<Json<Vec<MediaItem>>> {
     require_tab(&st, &u, &[if q.trash { TAB_TRASH } else { TAB_GALLERY }]).await?;
     let from = if q.trash { TRASHED } else { LIVE };
+    if !matches!(q.kind.as_str(), "" | "chat" | "avatar" | "banner" | "print") {
+        return Err(AppError::BadRequest("origem inválida"));
+    }
     let sql = format!(
-        "SELECT * FROM ({from}) t WHERE (mime LIKE 'image/%') = $1 ORDER BY at DESC, id DESC, source LIMIT $2 OFFSET $3"
+        "SELECT * FROM ({from}) t WHERE (mime LIKE 'image/%') = $1 AND ($4 = '' OR kind = $4) \
+         ORDER BY at DESC, id DESC, source LIMIT $2 OFFSET $3"
     );
     let rows = sqlx::query(&sql)
         .bind(q.images)
         .bind(PAGE)
         .bind(q.page.clamp(0, 100_000) * PAGE)
+        .bind(&q.kind)
         .fetch_all(&st.db)
         .await?;
     Ok(Json(
@@ -389,5 +513,31 @@ async fn purge_media(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<I
             .await?;
     let (name, owner, origin) = r.ok_or(AppError::NotFound)?;
     audit::record(&st, Some(&u), "media_purge", &name, &format!("Enviado por @{owner} · {origin}")).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(serde::Deserialize)]
+struct EmptyTrashReq {
+    password: String,
+}
+
+/// Esvazia a Lixeira inteira. Só o dono, e só com a senha dele (conferida aqui, no servidor).
+async fn empty_trash(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<EmptyTrashReq>) -> AppResult<StatusCode> {
+    if u.role != Role::Owner {
+        return Err(AppError::Forbidden);
+    }
+    // senha errada várias vezes: espera, como no login
+    let key = format!("trash:{}", u.id);
+    if st.logins.blocked(&key, now_ms()) {
+        return Err(AppError::TooMany("muitas tentativas erradas; espere alguns minutos"));
+    }
+    if !auth::verify_password(req.password, password_hash_of(&st, u.id).await?).await {
+        st.logins.failed(&key, now_ms());
+        audit::record(&st, Some(&u), "media_purge_all_fail", "Lixeira", "senha incorreta").await;
+        return Err(AppError::BadRequest("a senha está incorreta"));
+    }
+    st.logins.succeeded(&key);
+    let r = sqlx::query("DELETE FROM media WHERE trashed_at IS NOT NULL").execute(&st.db).await?;
+    audit::record(&st, Some(&u), "media_purge_all", "Lixeira", &format!("{} itens apagados de vez", r.rows_affected())).await;
     Ok(StatusCode::NO_CONTENT)
 }

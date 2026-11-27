@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::Id;
+use crate::{Id, Message};
 
 /// Limite de um anexo sem a permissão "Ignorar limites".
 pub const ATTACH_MAX: usize = 2 * 1024 * 1024;
@@ -27,6 +27,38 @@ pub struct AttachMeta {
     pub name: String,
     #[serde(default)]
     pub content: String,
+}
+
+/// Máximo de arquivos num envio e de bytes somados (os bytes ficam na memória do servidor).
+pub const ATTACH_BATCH_MAX: usize = 10;
+pub const ATTACH_BATCH_BYTES: usize = 100 * 1024 * 1024;
+
+/// Envio de vários anexos: o JSON diz os nomes e tamanhos, e os bytes vêm colados, na mesma ordem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachBatchMeta {
+    #[serde(default)]
+    pub content: String,
+    pub files: Vec<AttachBatchFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachBatchFile {
+    pub name: String,
+    pub size: usize,
+}
+
+/// Um arquivo que o servidor recusou, com a frase para mostrar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachRejected {
+    pub name: String,
+    pub reason: String,
+}
+
+/// Resposta do envio em lote: a mensagem (se algum arquivo passou) e o que ficou de fora.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AttachBatchResp {
+    pub message: Option<Message>,
+    pub rejected: Vec<AttachRejected>,
 }
 
 /// Corpo do envio: `[u32 LE: tamanho do JSON][JSON][bytes do arquivo]`.

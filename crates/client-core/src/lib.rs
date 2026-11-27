@@ -123,6 +123,22 @@ impl Api {
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
         self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
     }
+    /// Envia vários anexos numa mensagem só (até 10). Devolve a mensagem e o que o servidor recusou.
+    pub fn send_attachments(&self, channel: Id, content: &str, files: &[(String, Vec<u8>)]) -> Result<AttachBatchResp, String> {
+        let meta = AttachBatchMeta {
+            content: content.into(),
+            files: files.iter().map(|(n, b)| AttachBatchFile { name: n.clone(), size: b.len() }).collect(),
+        };
+        let meta = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+        let bytes: Vec<u8> = files.iter().flat_map(|(_, b)| b.iter().copied()).collect();
+        self.req("POST", &format!("/channels/{channel}/attachments/batch"))
+            .timeout(FILE_TIMEOUT)
+            .set("Content-Type", "application/octet-stream")
+            .send_bytes(&pack_upload(&meta, &bytes))
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
     /// Envia uma mensagem com anexo. O prazo é maior: são até 25 MB.
     pub fn send_attachment(&self, channel: Id, name: &str, content: &str, data: &[u8]) -> Result<Message, String> {
         let meta = serde_json::to_vec(&AttachMeta { name: name.into(), content: content.into() }).map_err(|e| e.to_string())?;
@@ -146,8 +162,9 @@ impl Api {
         self.file(&format!("/attachments/{id}"))
     }
     /// Uma página (24 itens) da Galeria ou da Lixeira.
-    pub fn media_list(&self, trash: bool, images: bool, page: i32) -> Result<Vec<MediaItem>, String> {
-        self.get(&format!("/admin/media?trash={trash}&images={images}&page={page}"))
+    /// `kind`: "" (todas), "chat", "avatar", "banner" ou "print".
+    pub fn media_list(&self, trash: bool, images: bool, page: i32, kind: &str) -> Result<Vec<MediaItem>, String> {
+        self.get(&format!("/admin/media?trash={trash}&images={images}&page={page}&kind={kind}"))
     }
     pub fn media_bytes(&self, source: &str, id: Id) -> Result<Vec<u8>, String> {
         self.file(&format!("/admin/media/{source}/{id}"))
@@ -161,6 +178,12 @@ impl Api {
         Ok(())
     }
     /// Apaga de vez (só o dono).
+    /// Esvazia a Lixeira (só o dono; o servidor confere a senha).
+    pub fn media_empty_trash(&self, password: &str) -> Result<(), String> {
+        self.req("POST", "/admin/trash/empty").send_json(serde_json::json!({ "password": password })).map_err(err_text)?;
+        Ok(())
+    }
+
     pub fn media_purge(&self, id: Id) -> Result<(), String> {
         self.req("DELETE", &format!("/admin/trash/{id}")).call().map_err(err_text)?;
         Ok(())

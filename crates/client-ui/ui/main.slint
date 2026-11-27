@@ -1007,6 +1007,19 @@ export component MainWindow inherits Window {
         Text { text: Admin.confirm-text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     }
 
+    if Gallery.empty-open : Modal {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        card-max: (480px * Theme.ui-scale);
+        title: "Esvaziar Lixeira";
+        ok-text: "Apagar tudo de vez"; ok-danger: true;
+        ok-enabled: !Admin.busy && empty-pw.text != "";
+        msg: Gallery.empty-msg;
+        ok => { Gallery.empty-trash(empty-pw.text); }
+        dismiss => { Gallery.empty-open = false; }
+        Text { text: "Tudo que está na Lixeira (fotos, arquivos e prints) sai do banco do servidor e não dá para recuperar. Digite a sua senha para confirmar."; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        empty-pw := TextField { password: true; placeholder: "Sua senha"; }
+    }
+
     // quem pode ver e entrar (canal ou categoria privados): só escolher cargos e pessoas
     if Access.open : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);

@@ -98,15 +98,27 @@ component Area inherits Rectangle {
     callback send();
     callback paste() -> bool;
     callback submit-on-enter() -> bool;
-    height: max(root.min-h, ti.preferred-height + (20px * Theme.ui-scale));
+    // Texto longo: a caixa para de crescer e o texto rola por dentro (senão passava da janela).
+    in property <length> max-h: (220px * Theme.ui-scale);
+    height: min(root.max-h, max(root.min-h, ti.preferred-height + (20px * Theme.ui-scale)));
     border-radius: (10px * Theme.ui-scale);
     background: Theme.bg-darkest;
+    clip: true;
     border-width: (1px * Theme.ui-scale);
     border-color: ti.has-focus ? Theme.accent : transparent;
     if ti.text == "" : Text { x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    fl := Flickable {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        viewport-width: self.width;
+        viewport-height: ti.preferred-height + (20px * Theme.ui-scale);
     ti := TextInput {
         x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale);
         width: parent.width - (24px * Theme.ui-scale);
+        cursor-position-changed(pos) => {
+            // mantém o cursor à vista enquanto a pessoa digita ou cola
+            if pos.y + fl.viewport-y < 0px { fl.viewport-y = -pos.y; }
+            if pos.y + (22px * Theme.ui-scale) + fl.viewport-y > fl.height { fl.viewport-y = fl.height - pos.y - (22px * Theme.ui-scale); }
+        }
         color: Theme.text-normal;
         font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         single-line: false;
@@ -121,6 +133,7 @@ component Area inherits Rectangle {
             }
             return reject;
         }
+    }
     }
 }
 

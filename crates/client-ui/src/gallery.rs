@@ -251,6 +251,25 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         });
     }
     {
+        // esvaziar tudo: o servidor confere a senha; errada, o popup fica aberto com o aviso
+        let c = ctx.clone();
+        g.on_empty_trash(move |password| {
+            let password = password.to_string();
+            c.admin_task(move |c, api| match api.media_empty_trash(&password) {
+                Ok(()) => {
+                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Gallery>().set_empty_open(false));
+                    if let Err(e) = c.load_media(&api, true) {
+                        c.admin_msg(false, e);
+                    }
+                    c.admin_msg(true, "Lixeira esvaziada.");
+                }
+                Err(e) => {
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Gallery>().set_empty_msg(e.into()));
+                }
+            });
+        });
+    }
+    {
         // abre a confirmação; quem executa é `confirm-run` com o tipo 8
         let weak = window.as_weak();
         g.on_ask_purge(move |k| {
