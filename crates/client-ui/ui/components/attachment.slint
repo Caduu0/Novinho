@@ -1,61 +1,101 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
 
-// Anexo dentro de uma mensagem: imagem (clicar amplia), cartão de arquivo (clicar salva) ou o aviso
+// Um anexo de uma mensagem. w/h = tamanho da miniatura em pixels.
+export struct AttItem { id: string, image: bool, removed: bool, gif: bool, name: string, size: string, thumb: image, has-thumb: bool, w: float, h: float }
+
+component GifTag inherits Rectangle {
+    x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (22px * Theme.ui-scale);
+    border-radius: (7px * Theme.ui-scale);
+    background: #000000b0;
+    Text { width: 100%; height: 100%; text: "GIF"; color: #ffffff; font-size: (12px * Theme.ui-scale); font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+// Anexo sozinho numa mensagem: imagem (clicar amplia), cartão de arquivo (clicar salva) ou o aviso
 // de que foi removido. `menu` devolve o clique direito para o menu da mensagem.
 export component AttachmentView inherits Rectangle {
-    in property <bool> image;
-    in property <bool> removed;
-    in property <bool> gif;
-    in property <string> name;
-    in property <string> size;
-    in property <image> thumb;
-    in property <bool> has-thumb;
-    // tamanho da miniatura em pixels
-    in property <float> thumb-w;
-    in property <float> thumb-h;
+    in property <AttItem> a;
     callback open();
     callback menu(length, length);
 
-    property <bool> picture: root.image && !root.removed;
+    property <bool> picture: root.a.image && !root.a.removed;
     // imagem minúscula ganha um tamanho mínimo, para dar para ver e clicar
-    property <length> pic-w: min(max(root.thumb-w * (1px * Theme.ui-scale), (72px * Theme.ui-scale)), max(root.width, 80px));
-    height: root.removed ? (36px * Theme.ui-scale) : (root.picture ? min(max(root.thumb-h * (self.pic-w / max(root.thumb-w, 1)), (48px * Theme.ui-scale)), (300px * Theme.ui-scale)) : (56px * Theme.ui-scale));
+    property <length> pic-w: min(max(root.a.w * (1px * Theme.ui-scale), (72px * Theme.ui-scale)), max(root.width, 80px));
+    height: root.a.removed ? (36px * Theme.ui-scale) : (root.picture ? min(max(root.a.h * (self.pic-w / max(root.a.w, 1)), (48px * Theme.ui-scale)), (300px * Theme.ui-scale)) : (56px * Theme.ui-scale));
 
     box := Rectangle {
         x: 0px;
-        width: root.removed ? min(root.width, (230px * Theme.ui-scale)) : (root.picture ? root.pic-w : min(root.width, (360px * Theme.ui-scale)));
+        width: root.a.removed ? min(root.width, (230px * Theme.ui-scale)) : (root.picture ? root.pic-w : min(root.width, (360px * Theme.ui-scale)));
         height: parent.height;
         border-radius: (12px * Theme.ui-scale);
-        background: root.picture && root.has-thumb ? transparent : Theme.bg-secondary;
-        border-width: root.picture && root.has-thumb ? 0px : (1px * Theme.ui-scale);
+        background: root.picture && root.a.has-thumb ? transparent : Theme.bg-secondary;
+        border-width: root.picture && root.a.has-thumb ? 0px : (1px * Theme.ui-scale);
         border-color: Theme.bg-active;
         clip: true;
 
-        if root.removed : HorizontalLayout {
+        if root.a.removed : HorizontalLayout {
             padding-left: (12px * Theme.ui-scale);
             spacing: (8px * Theme.ui-scale);
             alignment: start;
             Icon { y: (parent.height - self.height) / 2; kind: 14; tint: Theme.text-muted; }
-            Text { text: root.image ? "Imagem removida" : "Arquivo removido"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+            Text { text: root.a.image ? "Imagem removida" : "Arquivo removido"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
         }
-        if root.picture && root.has-thumb : Image { width: 100%; height: 100%; source: root.thumb; image-fit: contain; }
-        if root.picture && !root.has-thumb : Text { width: 100%; height: 100%; text: "Carregando imagem…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-        if root.picture && root.gif : Rectangle {
-            x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (22px * Theme.ui-scale);
-            border-radius: (7px * Theme.ui-scale);
-            background: #000000b0;
-            Text { width: 100%; height: 100%; text: "GIF"; color: #ffffff; font-size: (12px * Theme.ui-scale); font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
-        }
-        if !root.image && !root.removed : Rectangle {
+        if root.picture && root.a.has-thumb : Image { width: 100%; height: 100%; source: root.a.thumb; image-fit: contain; }
+        if root.picture && !root.a.has-thumb : Text { width: 100%; height: 100%; text: "Carregando imagem…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        if root.picture && root.a.gif : GifTag { }
+        if !root.a.image && !root.a.removed : Rectangle {
             Icon { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (28px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
-            Text { x: (50px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); text: root.name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-            Text { x: (50px * Theme.ui-scale); y: (31px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); text: root.size + "  ·  clique para salvar"; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            Text { x: (50px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); text: root.a.name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+            Text { x: (50px * Theme.ui-scale); y: (31px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); text: root.a.size + "  ·  clique para salvar"; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
         }
         ta := TouchArea {
-            enabled: !root.removed;
+            enabled: !root.a.removed;
             mouse-cursor: MouseCursor.pointer;
             clicked => { root.open(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+            }
+        }
+    }
+}
+
+// Álbum (2 ou mais fotos): grade com até 4 quadros; passando de 4, o último mostra "+N"
+// (clicar amplia e as setas passam pelas outras).
+export component PhotoAlbum inherits Rectangle {
+    in property <[AttItem]> photos;
+    callback open(string);
+    callback menu(length, length);
+
+    property <int> count: root.photos.length;
+    property <length> gap: (4px * Theme.ui-scale);
+    property <length> grid-w: min(root.width, (360px * Theme.ui-scale));
+    property <length> cell-w: (root.grid-w - root.gap) / 2;
+    property <length> cell-h: (128px * Theme.ui-scale);
+    height: root.count <= 2 ? root.cell-h : 2 * root.cell-h + root.gap;
+
+    for p[i] in root.photos : Rectangle {
+        property <bool> shown: i < 4;
+        x: mod(i, 2) * (root.cell-w + root.gap);
+        y: floor(i / 2) * (root.cell-h + root.gap);
+        // com 3 fotos, a terceira ocupa a linha inteira
+        width: !self.shown ? 0px : (root.count == 3 && i == 2 ? root.grid-w : root.cell-w);
+        height: self.shown ? root.cell-h : 0px;
+        visible: self.shown;
+        border-radius: (10px * Theme.ui-scale);
+        background: Theme.bg-secondary;
+        clip: true;
+        if !p.removed && p.has-thumb : Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
+        if !p.removed && !p.has-thumb : Text { width: 100%; height: 100%; text: "Carregando…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        if p.removed : Text { width: 100%; height: 100%; text: "Imagem removida"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+        if !p.removed && p.gif : GifTag { }
+        if i == 3 && root.count > 4 : Rectangle {
+            background: #000000a0;
+            Text { width: 100%; height: 100%; text: "+" + (root.count - 4); color: #ffffff; font-size: ((28px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        TouchArea {
+            enabled: !p.removed;
+            mouse-cursor: MouseCursor.pointer;
+            clicked => { root.open(p.id); }
             pointer-event(e) => {
                 if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
             }

@@ -25,6 +25,20 @@ component Act inherits Rectangle {
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; enabled: !Admin.busy; clicked => { root.clicked(); } }
 }
 
+// Marcador de seleção (bolinha com visto).
+component Check inherits Rectangle {
+    in property <bool> on;
+    callback clicked();
+    width: (24px * Theme.ui-scale);
+    height: self.width;
+    border-radius: (7px * Theme.ui-scale);
+    background: root.on ? Theme.accent : (ta.has-hover ? #000000d0 : #00000090);
+    border-width: (2px * Theme.ui-scale);
+    border-color: root.on ? Theme.accent : #ffffffd0;
+    if root.on : Icon { x: (3px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 9; tint: #ffffff; }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
 // Botões de um item: na Galeria só dá para mover para a Lixeira; apagar de vez é só na Lixeira, e só o dono.
 component Actions inherits HorizontalLayout {
     in property <MediaRow> m;
@@ -38,6 +52,7 @@ component Actions inherits HorizontalLayout {
 export component MediaPanel inherits VerticalLayout {
     in property <length> body-w;
     in property <bool> trash;
+    property <bool> narrow: root.body-w < (560px * Theme.ui-scale);
     property <int> cols: max(1, floor(root.body-w / (260px * Theme.ui-scale)));
     property <length> cell-w: root.body-w / self.cols;
     property <length> cell-h: (260px * Theme.ui-scale);
@@ -50,11 +65,42 @@ export component MediaPanel inherits VerticalLayout {
             : "Tudo que está em uso no sistema, de todos os canais. Daqui os itens só vão para a Lixeira.";
         color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
     }
-    if root.trash && Perms.owner : Rectangle {
-        height: (36px * Theme.ui-scale);
-        Act { x: 0px; y: 4px; text: "Esvaziar Lixeira"; danger: true; clicked => { Gallery.empty-msg = ""; Gallery.empty-open = true; } }
+    // subabas à esquerda; "Esvaziar Lixeira" no canto direito, na mesma altura (só o dono)
+    Rectangle {
+        height: (34px * Theme.ui-scale);
+        SubTabs { x: 0px; y: 0px; width: parent.width - (150px * Theme.ui-scale); tabs: ["Imagens", "Arquivos"]; current: Gallery.images ? 0 : 1; selected(i) => { Gallery.show(i == 0); } }
+        if root.trash && Perms.owner : Act {
+            x: parent.width - self.width; y: 0px;
+            width: self.min-width; height: parent.height;
+            text: "Esvaziar Lixeira"; danger: true;
+            clicked => { Gallery.empty-msg = ""; Gallery.empty-open = true; }
+        }
     }
-    SubTabs { tabs: ["Imagens", "Arquivos"]; current: Gallery.images ? 0 : 1; selected(i) => { Gallery.show(i == 0); } }
+    // filtro por origem: vale para a lista inteira, não só o que está carregado
+    // em janela estreita as pílulas vão em duas linhas, para nenhuma ficar cortada
+    if !root.narrow : SubTabs {
+        height: (30px * Theme.ui-scale);
+        tabs: ["Todas", "Chat", "Fotos de perfil", "Banners", "Prints de Melhorias"];
+        current: Gallery.origin;
+        selected(i) => { Gallery.filter(i); }
+    }
+    if root.narrow : VerticalLayout {
+        spacing: (8px * Theme.ui-scale);
+        SubTabs { height: (30px * Theme.ui-scale); tabs: ["Todas", "Chat", "Fotos de perfil"]; current: Gallery.origin; selected(i) => { Gallery.filter(i); } }
+        SubTabs { height: (30px * Theme.ui-scale); tabs: ["Banners", "Prints de Melhorias"]; current: Gallery.origin - 3; selected(i) => { Gallery.filter(i + 3); } }
+    }
+    // seleção múltipla
+    if Gallery.items.length > 0 : HorizontalLayout {
+        height: (28px * Theme.ui-scale);
+        spacing: (8px * Theme.ui-scale);
+        alignment: start;
+        Act { text: Gallery.selected-count == Gallery.items.length ? "Limpar seleção" : (root.narrow ? "Todos" : (Gallery.more ? "Selecionar os carregados" : "Selecionar todos")); clicked => { if Gallery.selected-count == Gallery.items.length { Gallery.clear-selection(); } else { Gallery.select-all(); } } }
+        if Gallery.selected-count > 0 : Text { text: root.narrow ? Gallery.selected-count + " sel." : (Gallery.selected-count == 1 ? "1 selecionado" : Gallery.selected-count + " selecionados"); color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+        if Gallery.selected-count > 0 : Act { text: "Baixar"; clicked => { Gallery.save-selected(); } }
+        if Gallery.selected-count > 0 && !root.trash : Act { text: "Mover para lixeira"; danger: true; clicked => { Gallery.trash-selected(); } }
+        if Gallery.selected-count > 0 && root.trash : Act { text: "Recuperar"; clicked => { Gallery.restore-selected(); } }
+        if Gallery.selected-count > 0 && Gallery.selected-count < Gallery.items.length : Act { text: "Limpar"; clicked => { Gallery.clear-selection(); } }
+    }
 
     if Gallery.images && Gallery.items.length > 0 : Rectangle {
         height: ceil(Gallery.items.length / root.cols) * root.cell-h;
@@ -66,6 +112,8 @@ export component MediaPanel inherits VerticalLayout {
                 x: 0px; y: 0px; width: parent.width - (10px * Theme.ui-scale); height: parent.height - (10px * Theme.ui-scale);
                 border-radius: (14px * Theme.ui-scale);
                 background: Theme.bg-secondary;
+                border-width: m.selected ? (2px * Theme.ui-scale) : 0px;
+                border-color: Theme.accent;
                 pic := Rectangle {
                     x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: (140px * Theme.ui-scale);
                     border-radius: (10px * Theme.ui-scale);
@@ -75,6 +123,7 @@ export component MediaPanel inherits VerticalLayout {
                     if !m.has-thumb : Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (32px * Theme.ui-scale); height: self.width; kind: 16; tint: Theme.text-muted; }
                     TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Gallery.open(m.key); } }
                 }
+                Check { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); on: m.selected; clicked => { Gallery.toggle(m.key); } }
                 Text { x: (10px * Theme.ui-scale); y: (154px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.name; overflow: elide; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                 Text { x: (10px * Theme.ui-scale); y: (174px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.line1; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
                 Text { x: (10px * Theme.ui-scale); y: (192px * Theme.ui-scale); width: parent.width - (20px * Theme.ui-scale); text: m.line2; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
@@ -92,9 +141,12 @@ export component MediaPanel inherits VerticalLayout {
             height: (64px * Theme.ui-scale);
             border-radius: (14px * Theme.ui-scale);
             background: Theme.bg-secondary;
-            Icon { x: (14px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (28px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
-            Text { x: (54px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (420px * Theme.ui-scale); text: m.name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-            Text { x: (54px * Theme.ui-scale); y: (36px * Theme.ui-scale); width: parent.width - (420px * Theme.ui-scale); text: m.line1 + " · " + m.line2; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            border-width: m.selected ? (2px * Theme.ui-scale) : 0px;
+            border-color: Theme.accent;
+            Check { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; on: m.selected; clicked => { Gallery.toggle(m.key); } }
+            Icon { x: (48px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (28px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
+            Text { x: (86px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (452px * Theme.ui-scale); text: m.name; overflow: elide; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+            Text { x: (86px * Theme.ui-scale); y: (36px * Theme.ui-scale); width: parent.width - (452px * Theme.ui-scale); text: m.line1 + " · " + m.line2; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
             HorizontalLayout {
                 x: parent.width - self.preferred-width - (14px * Theme.ui-scale); y: (18px * Theme.ui-scale);
                 width: self.preferred-width; height: (28px * Theme.ui-scale);
@@ -107,7 +159,7 @@ export component MediaPanel inherits VerticalLayout {
 
     if Gallery.items.length == 0 : Text {
         height: (46px * Theme.ui-scale);
-        text: Admin.busy ? "Carregando…" : (root.trash ? "A Lixeira está vazia." : (Gallery.images ? "Nenhuma imagem ainda." : "Nenhum arquivo ainda."));
+        text: Admin.busy ? "Carregando…" : (Gallery.origin != 0 ? "Nada dessa origem aqui." : (root.trash ? (Gallery.images ? "Nenhuma imagem na Lixeira." : "Nenhum arquivo na Lixeira.") : (Gallery.images ? "Nenhuma imagem ainda." : "Nenhum arquivo ainda.")));
         color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
     }
     if Gallery.more : Rectangle {

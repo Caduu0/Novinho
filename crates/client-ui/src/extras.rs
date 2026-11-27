@@ -322,9 +322,59 @@ pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
     open_dialog("Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
 }
 
-/// O mesmo, para anexar qualquer tipo de arquivo.
-pub(crate) fn pick_any_file() -> Option<std::path::PathBuf> {
-    open_dialog("Todos os arquivos\0*.*\0\0", "Anexar arquivo\0")
+/// Para anexar: qualquer tipo, e dá para marcar vários de uma vez. Vazio = cancelou.
+pub(crate) fn pick_files() -> Vec<std::path::PathBuf> {
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+    // cabem os nomes de muitos arquivos
+    let mut buf = vec![0u16; 64 * 1024];
+    let filter: Vec<u16> = "Todos os arquivos\0*.*\0\0".encode_utf16().collect();
+    let title: Vec<u16> = "Anexar arquivos (até 10)\0".encode_utf16().collect();
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.lpstrFilter = filter.as_ptr();
+    ofn.lpstrFile = buf.as_mut_ptr();
+    ofn.nMaxFile = buf.len() as u32;
+    ofn.lpstrTitle = title.as_ptr();
+    ofn.Flags = OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER | OFN_NOCHANGEDIR;
+    if unsafe { GetOpenFileNameW(&mut ofn) } == 0 {
+        return Vec::new();
+    }
+    picked_paths(&buf)
+}
+
+/// Resposta da janela com vários: um só vem como caminho completo; vários vêm como
+/// "pasta\0nome\0nome\0\0".
+fn picked_paths(buf: &[u16]) -> Vec<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let parts: Vec<std::path::PathBuf> = buf
+        .split(|&c| c == 0)
+        .take_while(|p| !p.is_empty())
+        .map(|p| std::ffi::OsString::from_wide(p).into())
+        .collect();
+    match parts.split_first() {
+        Some((dir, names)) if !names.is_empty() => names.iter().map(|n| dir.join(n)).collect(),
+        _ => parts,
+    }
+}
+
+#[cfg(test)]
+mod picked_tests {
+    use super::picked_paths;
+    use std::path::PathBuf;
+
+    #[test]
+    fn one_or_many_files_from_the_dialog() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(picked_paths(&w("C:\\a\\um.png\0\0lixo")), [PathBuf::from("C:\\a\\um.png")]);
+        assert_eq!(
+            picked_paths(&w("C:\\a\0um.png\0dois.pdf\0\0lixo")),
+            [PathBuf::from("C:\\a\\um.png"), PathBuf::from("C:\\a\\dois.pdf")]
+        );
+        assert!(picked_paths(&[0, 0]).is_empty());
+    }
 }
 
 fn open_dialog(filter: &str, title: &str) -> Option<std::path::PathBuf> {

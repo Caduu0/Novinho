@@ -22,6 +22,20 @@ pub fn wants_notice(mine: bool, mention: bool, on_mention: bool, on_all: bool, l
     !mine && !looking_at_it && ((mention && on_mention) || on_all)
 }
 
+/// O corpo do aviso: o texto da mensagem ou, se só tem anexo, o que foi enviado.
+fn notice_text(m: &Message) -> String {
+    if !m.content.is_empty() {
+        return m.content.clone();
+    }
+    let list = m.all_attachments();
+    let images = list.iter().all(|a| a.image);
+    match list.len() {
+        0 => String::new(),
+        1 => if images { "Enviou uma imagem".into() } else { "Enviou um arquivo".into() },
+        n => format!("Enviou {n} {}", if images { "imagens" } else { "anexos" }),
+    }
+}
+
 impl Ctx {
     /// Mensagem nova: mostra o aviso do Windows se for o caso.
     pub fn notify_message(&self, m: &Message) {
@@ -43,11 +57,7 @@ impl Ctx {
             } else {
                 format!("{} em #{channel}", m.author.display_name)
             };
-            let text = match &m.attachment {
-                Some(a) if m.content.is_empty() => if a.image { "Enviou uma imagem" } else { "Enviou um arquivo" },
-                _ => m.content.as_str(),
-            };
-            win::notify(&title, text);
+            win::notify(&title, &notice_text(m));
         }
     }
 
