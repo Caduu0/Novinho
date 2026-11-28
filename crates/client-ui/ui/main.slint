@@ -31,7 +31,7 @@ export struct VoiceUserItem { username: string, role: string, channel-id: string
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem] }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool }
 
 // Linha de permissão do editor de cargo (sub-row = aba do painel, recuada).
 component PermLine inherits Rectangle {
@@ -170,6 +170,7 @@ export component MainWindow inherits Window {
 
     callback set-muted(bool);
     callback delete-message(string);
+    callback open-link(string);
     callback edit-message(string, string);
     callback set-deafened(bool);
     callback set-ptt(bool);
@@ -608,7 +609,12 @@ export component MainWindow inherits Window {
                                         if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                     }
-                                    if m.text != "" : Text { text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    if m.text != "" : Rectangle {
+                                        height: mt.preferred-height;
+                                        mt := Text { width: parent.width; text: m.text; color: m.has-link ? Theme.accent : Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                        // mensagem com link: clicar abre o primeiro link no navegador
+                                        if m.has-link : TouchArea { mouse-cursor: pointer; clicked => { root.open-link(m.text); } }
+                                    }
                                     // uma foto só aparece grande; duas ou mais viram álbum
                                     if m.photos.length == 1 : AttachmentView {
                                         a: m.photos[0];
@@ -1346,8 +1352,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         x: (14px * Theme.ui-scale); y: -(34px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale);
                         border-radius: (38px * Theme.ui-scale);
-                        background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
-                        Avatar { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (64px * Theme.ui-scale); height: (64px * Theme.ui-scale); initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
+                        Avatar { x: 0px; y: 0px; width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
                     }
                 }
                 VerticalLayout {

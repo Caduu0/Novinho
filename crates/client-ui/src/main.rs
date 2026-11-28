@@ -831,6 +831,7 @@ impl Ctx {
                         online: online.contains(&m.author.id),
                         author: m.author.display_name.clone().into(),
                         text: m.content.clone().into(),
+                        has_link: extras::first_url(&m.content).is_some(),
                         time: hhmm(m.created_at).into(),
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
@@ -1396,6 +1397,11 @@ fn main() -> Result<(), slint::PlatformError> {
     window.set_app_version(format!("v{}", novinho_client_core::update::CURRENT_VERSION).into());
     {
         let w = window.as_weak();
+        window.on_open_link(|text| {
+            if let Some(url) = extras::first_url(&text) {
+                extras::open_url(&url);
+            }
+        });
         window.on_drag_window(move || {
             if let Some(w) = w.upgrade() {
                 win::begin_drag(w.window());

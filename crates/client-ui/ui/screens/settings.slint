@@ -243,8 +243,8 @@ export component SettingsPage inherits Rectangle {
                             }
                             PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
                             Rectangle {
-                                x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale); background: Theme.bg-secondary;
-                                Avatar { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo; ring: Theme.bg-secondary; }
+                                x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale);
+                                Avatar { x: 0px; y: 0px; width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo; ring: Theme.bg-secondary; }
                             }
                             PencilBtn { x: (82px * Theme.ui-scale); y: (106px * Theme.ui-scale); clicked => { Settings.account-window = 2; } }
                             nm := Text { x: (116px * Theme.ui-scale); y: (92px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
