@@ -638,6 +638,22 @@ fn is_name_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || c == '.' || c == '-'
 }
 
+/// Primeiro link `http://` ou `https://` do texto (sem pontuação colada no fim).
+pub fn first_url(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    let start = ["https://", "http://"].iter().filter_map(|p| lower.find(p)).min()?;
+    let raw = text.get(start..)?.split_whitespace().next()?;
+    let url = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '"', '\'']);
+    (url.len() > "https://".len()).then(|| url.to_string())
+}
+
+/// Abre o endereço no navegador padrão (só http/https).
+pub fn open_url(url: &str) {
+    if url.starts_with("http://") || url.starts_with("https://") {
+        let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    }
+}
+
 /// O texto cita `@username` (com limite de palavra, sem diferenciar maiúsculas)?
 pub fn mentions(text: &str, username: &str) -> bool {
     let lower = text.to_lowercase();
