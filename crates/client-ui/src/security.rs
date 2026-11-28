@@ -81,6 +81,8 @@ fn qr_pixels(data: &str) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
 pub(crate) fn reset_ui(w: &MainWindow) {
     SEQ.fetch_add(1, Ordering::SeqCst);
     *FLOW.lock().unwrap() = Flow { login: None, signed: None, codes: Vec::new() };
+    // senão, depois de "Sair", bastaria clicar em "Entrar" de novo neste PC
+    w.set_pass_text("".into());
     let s = w.global::<Security>();
     s.set_login_code(false);
     s.set_disable_open(false);
