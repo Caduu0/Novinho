@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::site::router())
         .merge(crate::improvements::router())
         .merge(crate::media::router())
+        .merge(crate::mfa::router())
 
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
@@ -151,7 +152,10 @@ pub(crate) async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppR
 async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
     let use_only = |p: Perm| {
-        matches!(p, Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits) || p.is_tab()
+        matches!(
+            p,
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor
+        ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
 
@@ -173,7 +177,9 @@ async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<boo
         return Ok(false);
     }
     let mine = perms_of(st, actor).await?;
-    let theirs = perms_of(st, target).await?;
+    let mut theirs = perms_of(st, target).await?;
+    // é uma obrigação, não um poder: não deixa a conta "mais forte"
+    theirs.remove(&Perm::RequireTwoFactor);
     Ok(theirs.is_subset(&mine))
 }
 
@@ -311,12 +317,15 @@ async fn reset_password(State(st): State<AppState>, Json(req): Json<ResetReq>) -
     let Some((uid,)) = row else {
         return Err(AppError::BadRequest("link inválido ou expirado"));
     };
-    let (uname,): (String,) = sqlx::query_as("UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username")
-        .bind(uid)
-        .bind(hash)
-        .fetch_one(&mut *tx)
-        .await?;
+    let (uname,): (String,) = sqlx::query_as(
+        "UPDATE users SET password_hash = $2, must_change_password = FALSE WHERE id = $1 RETURNING username",
+    )
+    .bind(uid)
+    .bind(hash)
+    .fetch_one(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM mfa_tickets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
     sqlx::query("DELETE FROM password_resets WHERE user_id = $1").bind(uid).execute(&mut *tx).await?;
     tx.commit().await?;
     audit::record(&st, None, "password_reset", &uname, "por e-mail").await;
@@ -336,7 +345,10 @@ async fn reset_page(Path(token): Path<String>) -> Html<String> {
     html_page(&format!(
         "<h1>Nova senha</h1><p>Escolha uma senha nova (mínimo 8 caracteres).</p>\
          <form id=\"f\" data-t=\"{t}\"><input {inp} type=\"password\" id=\"p\" minlength=\"8\" \
-         placeholder=\"Nova senha\" required><button {btn}>Salvar</button></form><p id=\"m\"></p>\
+         placeholder=\"Nova senha\" required>\
+         <label style=\"display:block;margin-top:10px;font-size:14px;cursor:pointer\">\
+         <input type=\"checkbox\" onchange=\"p.type=this.checked?'text':'password'\"> 👁 Mostrar a senha</label>\
+         <button {btn}>Salvar</button></form><p id=\"m\"></p>\
          <script>f.onsubmit=async e=>{{e.preventDefault();const r=await fetch('/auth/reset',{{method:'POST',\
          headers:{{'content-type':'application/json'}},body:JSON.stringify({{token:f.dataset.t,password:p.value}})}});\
          if(r.ok){{m.textContent='Senha alterada! Já pode entrar no Novinho.';f.remove()}}\
@@ -429,11 +441,11 @@ async fn register(
         role: Role::parse(&role),
         avatar: None,
     };
-    let token = auth::create_session(&st, id, req.remember).await?;
     st.publish(gid, Some(id), &Event::MemberJoin { guild_id: gid, user: user.clone() });
     audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
     audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
-    Ok(Json(AuthResp { token, user }))
+    // o 1º cadastro (o dono) e cargos que exigem 2FA ativam antes de entrar
+    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
 }
 
 async fn login(
@@ -468,15 +480,14 @@ async fn login(
         return Err(AppError::Conflict("conta desativada, fale com um administrador"));
     }
     st.logins.succeeded(&attempt);
-    let token = auth::create_session(&st, id, req.remember).await?;
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
-
-    audit::record(&st, Some(&user), "login_ok", &user.username, "").await;
-    Ok(Json(AuthResp { token, user }))
+    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
 }
 
-async fn me(Auth(u): Auth) -> Json<User> {
-    Json(u)
+async fn me(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<MeResp>> {
+    let (two_factor_enabled, must_change_password) = crate::mfa::flags(&st, u.id).await?;
+    let two_factor_required = crate::mfa::required(&st, &u).await?;
+    Ok(Json(MeResp { user: u, two_factor_enabled, two_factor_required, must_change_password }))
 }
 
 // ---------- gerenciar a si mesmo (todos os cargos) ----------
@@ -514,28 +525,36 @@ pub async fn password_hash_of(st: &AppState, id: Id) -> AppResult<String> {
 async fn change_password(
     State(st): State<AppState>,
     Auth(u): Auth,
+    headers: axum::http::HeaderMap,
     Json(req): Json<ChangePasswordReq>,
 ) -> AppResult<Json<Health>> {
     if req.new.chars().count() < 8 || req.new.len() > 256 {
         return Err(AppError::BadRequest("senha deve ter de 8 a 256 caracteres"));
     }
+    if req.new == req.current {
+        return Err(AppError::BadRequest("a senha nova precisa ser diferente da atual"));
+    }
+    let this_session = auth::token_hash(auth::bearer(&headers).ok_or(AppError::Unauthorized)?);
     if !auth::verify_password(req.current, password_hash_of(&st, u.id).await?).await {
         return Err(AppError::BadRequest("a senha atual está incorreta"));
     }
     let hash = auth::hash_password(req.new).await?;
 
     let mut tx = st.db.begin().await?;
-    sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+    sqlx::query("UPDATE users SET password_hash = $2, must_change_password = FALSE WHERE id = $1")
         .bind(u.id)
         .bind(hash)
         .execute(&mut *tx)
         .await?;
-    // Derruba as outras sessões (a atual precisa logar de novo também).
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+    // Derruba as outras sessões; a de quem trocou continua.
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
         .bind(u.id)
+        .bind(&this_session)
         .execute(&mut *tx)
         .await?;
+    sqlx::query("DELETE FROM mfa_tickets WHERE user_id = $1").bind(u.id).execute(&mut *tx).await?;
     tx.commit().await?;
+    st.kick_other_sessions(u.id, this_session);
     audit::record(&st, Some(&u), "password_change", &u.username, "").await;
     crate::notify::account(&st, u.id, Kind::Security, "Sua senha foi alterada",
  "A senha da sua conta foi alterada. Se não foi você, use \"Esqueci a senha\" e fale com um administrador.").await;
@@ -567,7 +586,7 @@ async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
 
 // ---------- administração de contas ----------
 
-async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
+pub(crate) async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
     let r: Option<(i64, String, String, String)> = sqlx::query_as(
         "SELECT id, username, display_name, role FROM users WHERE lower(username) = lower($1)",
     )
@@ -578,21 +597,25 @@ async fn find_user(st: &AppState, username: &str) -> AppResult<User> {
         .ok_or(AppError::NotFound)
 }
 
+/// Uma conta do painel: id, usuário, nome, cargo base, e-mail, desativada, cargos extras, 2FA ativo.
+type AdminRow = (i64, String, String, String, Option<String>, bool, Vec<i64>, bool);
+
 /// Lista contas (com cargos e estado) para quem pode ver o painel.
 async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
     require_any_admin(&st, &u).await?;
     let see_mail = sees_emails(&perms_of(&st, &u).await?);
 
-    let rows: Vec<(i64, String, String, String, Option<String>, bool, Vec<i64>)> = sqlx::query_as(
+    let rows: Vec<AdminRow> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
-                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}') \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}'), u.totp_enabled \
          FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id GROUP BY u.id ORDER BY u.id",
     )
     .fetch_all(&st.db)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role, email, disabled, roles)| AdminUser {
+            .map(|(id, username, display_name, role, email, disabled, roles, two_factor)| AdminUser {
+                two_factor,
                 // o próprio e-mail a pessoa sempre vê
                 email: if see_mail || id == u.id { email } else { None },
                 user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
@@ -605,9 +628,9 @@ async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
 }
 
 async fn admin_user_by_id(st: &AppState, id: Id) -> AppResult<AdminUser> {
-    let row: (i64, String, String, String, Option<String>, bool, Vec<i64>) = sqlx::query_as(
+    let row: AdminRow = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
-                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}') \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}'), u.totp_enabled \
          FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 GROUP BY u.id",
     )
     .bind(id)
@@ -618,6 +641,7 @@ async fn admin_user_by_id(st: &AppState, id: Id) -> AppResult<AdminUser> {
         email: row.4,
         roles: row.6,
         disabled: row.5,
+        two_factor: row.7,
     })
 }
 

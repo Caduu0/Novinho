@@ -49,6 +49,8 @@ pub struct Outbound {
     pub to_user: Option<Id>,
     /// Com `to_user`: fecha a conexão depois de enviar.
     pub close: bool,
+    /// Com `to_user`: a conexão desta sessão (hash do token) fica de fora.
+    pub keep_session: Option<Vec<u8>>,
     /// Se preenchido, só estes usuários recebem (canal privado).
     pub only_users: Option<std::collections::HashSet<Id>>,
     pub bytes: Vec<u8>,
@@ -87,6 +89,7 @@ impl AppState {
             joined_user,
             to_user: None,
             close: false,
+            keep_session: None,
             only_users: None,
             bytes,
         }));
@@ -95,19 +98,25 @@ impl AppState {
     /// Publica só para `users` (eventos de canais privados).
     pub fn publish_to(&self, guild_id: Id, users: std::collections::HashSet<Id>, ev: &Event) {
         let bytes = rmp_serde::to_vec_named(ev).expect("serializar evento");
-        let _ = self.bus.send(Arc::new(Outbound { guild_id, joined_user: None, to_user: None, close: false, only_users: Some(users), bytes }));
+        let _ = self.bus.send(Arc::new(Outbound { guild_id, joined_user: None, to_user: None, close: false, keep_session: None, only_users: Some(users), bytes }));
     }
 
     /// Avisa e derruba todas as conexões abertas (de qualquer dispositivo) desse usuário.
     pub fn kick_user(&self, user_id: Id) {
         let bytes = rmp_serde::to_vec_named(&Event::SessionEnded).expect("serializar evento");
-        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: true, only_users: None, bytes }));
+        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: true, keep_session: None, only_users: None, bytes }));
+    }
+
+    /// Como `kick_user`, menos a conexão da sessão `keep` (quem acabou de trocar a senha).
+    pub fn kick_other_sessions(&self, user_id: Id, keep: Vec<u8>) {
+        let bytes = rmp_serde::to_vec_named(&Event::SessionEnded).expect("serializar evento");
+        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: true, keep_session: Some(keep), only_users: None, bytes }));
     }
 
     /// Manda um evento só para as conexões de um usuário.
     pub fn send_to(&self, user_id: Id, ev: &Event) {
         let bytes = rmp_serde::to_vec_named(ev).expect("serializar evento");
-        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: false, only_users: None, bytes }));
+        let _ = self.bus.send(Arc::new(Outbound { guild_id: 0, joined_user: None, to_user: Some(user_id), close: false, keep_session: None, only_users: None, bytes }));
     }
 }
 

@@ -16,10 +16,10 @@ use novinho_client_core::{
     invite::{invite_link, parse_invite_link},
     load_session,
     prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
-    save_session, spawn_gateway,
+    spawn_gateway,
     view::{avatar_color, describe_log, full_detail, group_members, initials},
 
-    Api, GatewayMsg, SavedSession,
+    Api, GatewayMsg,
 };
 use novinho_client_voice::{keys, sound::Sound, Cue, VoiceCmd, VoiceEvent, VoiceHandle};
 use novinho_proto::{
@@ -37,6 +37,7 @@ mod improve;
 
 mod ipc;
 mod overlay;
+mod security;
 mod win;
 
 slint::include_modules!();
@@ -1091,6 +1092,7 @@ impl Ctx {
             ctx.load_my_bio();
             ctx.load_notify_prefs();
             ctx.refresh_perms();
+            security::refresh(&ctx);
 
             ctx.reload_all();
             let mut beat = 0u32;
@@ -1129,6 +1131,7 @@ impl Ctx {
                     }
                 }
                 self.refresh_perms();
+                security::refresh(self);
                 self.reload_all();
             }
             Event::MessageCreate(m) => {
@@ -1223,7 +1226,9 @@ impl Ctx {
                 thread::spawn(move || {
                     let Some(api) = c.api() else { return };
                     if let Ok(me) = api.me() {
-                        c.st.lock().unwrap().user = Some(me);
+                        // um cargo novo pode passar a exigir o 2FA
+                        security::apply(&c, &me);
+                        c.st.lock().unwrap().user = Some(me.user);
                     }
                     c.refresh_perms();
                     c.reload_members();
@@ -1257,7 +1262,7 @@ impl Ctx {
                 let _ = slint::invoke_from_event_loop(move || {
                     c.logout();
                     if let Some(w) = c.ui.upgrade() {
-                        w.set_error("Sua conta foi desativada. Fale com um administrador.".into());
+                        w.set_error("Sua sessão foi encerrada. Entre de novo; se não conseguir, fale com um administrador.".into());
                     }
                 });
             }
@@ -1466,8 +1471,9 @@ fn main() -> Result<(), slint::PlatformError> {
             let mut tries = 0;
             loop {
                 match api.me() {
-                    Ok(user) => {
-                        c.enter(api, user);
+                    Ok(me) => {
+                        c.enter(api, me.user.clone());
+                        security::apply(&c, &me);
                         break;
                     }
                     Err(e) if e.starts_with("sem conexão") || e.starts_with("erro HTTP 5") => {
@@ -1513,14 +1519,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     api.login(&user, &pass, remember)
                 };
                 match r {
-                    Ok(auth) => {
-                        if remember {
-                            save_session(&SavedSession { server: api.base.clone(), token: auth.token });
-                        } else {
-                            clear_session();
-                        }
-                        c.enter(api, auth.user);
-                    }
+                    Ok(auth) => security::handle_auth(&c, api, auth, remember),
                     Err(e) => c.set_error(e),
                 }
             });
@@ -1787,6 +1786,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_devices(&window, &ctx);
     wire_look(&window, &ctx);
     wire_settings(&window, &ctx);
+    security::wire(&window, &ctx);
     wire_admin(&window, &ctx);
     extras::wire_profile(&window, &ctx);
     extras::init_sounds(&window, &ctx);
@@ -2162,6 +2162,7 @@ impl Ctx {
         if let Some(w) = self.ui.upgrade() {
             w.set_logged_in(false);
             w.global::<Share>().invoke_set_fullscreen(false);
+            security::reset_ui(&w);
             w.global::<Settings>().set_has_wallpaper(false);
             w.global::<Settings>().set_account_window(0);
             w.global::<Theme>().set_wallpaper_on(false);
@@ -2310,7 +2311,13 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
                 return;
             }
             c.settings_task(move |c, api| match api.change_password(&cur, &new) {
-                Ok(()) => c.settings_result(true, "Senha alterada."),
+                Ok(()) => {
+                    let _ = c.ui.upgrade_in_event_loop(|w| {
+                        let s = w.global::<Security>();
+                        s.set_password_changed(s.get_password_changed() + 1);
+                    });
+                    c.settings_result(true, "Senha alterada.");
+                }
                 Err(e) => c.settings_result(false, e),
             });
         });
@@ -2405,6 +2412,8 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 (false, false, false, false)
             };
             let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
+            // redefinir senha e 2FA de outra pessoa: só o dono, pela aba Membros
+            let can_reset = found.is_some() && me.role == Role::Owner && !is_self;
             let can_volume = me_in_voice && in_voice && !is_self;
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
@@ -2453,6 +2462,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_can_edit(can_edit);
                 m.set_can_disable(can_disable);
                 m.set_can_delete(can_delete);
+                m.set_can_reset(can_reset);
                 m.set_can_roles(can_roles);
                 m.set_can_voice(can_voice);
                 m.set_can_volume(can_volume);

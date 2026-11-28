@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
-import { Settings, Admin, Perms, MicTest, Update } from "../state.slint";
+import { Settings, Admin, Perms, MicTest, Update, Security } from "../state.slint";
+import { SecurityPage, DisableWindow } from "security.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -183,6 +184,7 @@ export component SettingsPage inherits Rectangle {
                 Label { text: "CONFIGURAÇÕES DO USUÁRIO"; }
                 Rectangle { height: (6px * Theme.ui-scale); }
                 NavItem { label: "Minha conta"; selected: Settings.page == 0; clicked => { Settings.page = 0; Settings.msg = ""; } }
+                NavItem { label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.page = 7; Settings.msg = ""; } }
                 NavItem { label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
                 NavItem { label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
                 NavItem { label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
@@ -260,6 +262,9 @@ export component SettingsPage inherits Rectangle {
                             PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.account-window = 4; } }
                         }
                     }
+
+                    // ----- seguranca -----
+                    if Settings.page == 7 : SecurityPage { }
 
                     // ----- voz e video -----
                     if Settings.page == 1 : VerticalLayout {
@@ -603,6 +608,9 @@ export component SettingsPage inherits Rectangle {
                 cur-pw := TextField { password: true; placeholder: "Senha atual"; }
                 new-pw := TextField { password: true; placeholder: "Nova senha (mínimo 8 caracteres)"; }
                 new-pw2 := TextField { password: true; placeholder: "Confirmar a nova senha"; }
+            }
+            if Settings.page == 7 && Security.disable-open : DisableWindow {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
         }
     }
