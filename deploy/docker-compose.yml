@@ -13,6 +13,8 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
       SERVICE_FQDN_API_8080: /
+      # atrás do Traefik: o IP real de quem tenta entrar vem do X-Forwarded-For (limite de login por IP)
+      TRUST_PROXY: "1"
       PUBLIC_URL: https://novinho.caduu.com.br
       # convite do primeiro cadastro (vira dono). So vale enquanto nao existir nenhum usuario.
       BOOTSTRAP_INVITE: ${BOOTSTRAP_INVITE:-}
