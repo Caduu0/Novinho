@@ -238,7 +238,7 @@ export component SettingsPage inherits Rectangle {
                             background: Theme.bg-secondary;
                             clip: true;
                             Rectangle {
-                                x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.tint;
+                                x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.tint.darker(0.35);
                                 if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
                             }
                             PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
