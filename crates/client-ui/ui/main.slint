@@ -11,7 +11,7 @@ import { Modal } from "components/modal.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow } from "state.slint";
+import { Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
@@ -19,10 +19,11 @@ import { StreamView } from "components/stream-view.slint";
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
 import { SettingsPage } from "screens/settings.slint";
+import { LoginCodeScreen, SetupWizard, ForcePasswordWindow } from "screens/security.slint";
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem }
+export { Theme, Settings, Admin, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -211,6 +212,8 @@ export component MainWindow inherits Window {
         // ---------- login ----------
         if !root.logged-in : Rectangle {
             background: Theme.bg-darkest;
+            // na 2ª etapa o formulário some (o teclado não chega nele)
+            visible: !Security.login-code && !(Security.at-login && Security.wizard != 0);
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
@@ -294,6 +297,8 @@ export component MainWindow inherits Window {
 
         // ---------- app ----------
         if root.logged-in : Rectangle {
+          // com janela obrigatória na frente, o app por baixo não recebe teclado nem clique
+          visible: !Security.blocking;
           // plano de fundo personalizado (só eu vejo); os painéis por cima ficam translúcidos
           if Settings.has-wallpaper : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: Settings.wallpaper; image-fit: cover; }
           HorizontalLayout {
@@ -841,6 +846,7 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
     if Settings.open : SettingsPage {
+        visible: !Security.blocking;
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
     // arrastando um arquivo por cima do chat
@@ -854,6 +860,15 @@ export component MainWindow inherits Window {
     if Files.view-open : Rectangle {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         background: #000000e6;
+        // Esc fecha a imagem ampliada
+        FocusScope {
+            width: 0px; height: 0px;
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { Files.view-open = false; return accept; }
+                return reject;
+            }
+        }
         TouchArea { clicked => { Files.view-open = false; } scroll-event(e) => { return accept; } }
         if !Files.view-loading : Image { x: (72px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (144px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; image-fit: contain; }
         if Files.view-loading : Text { width: 100%; height: 100%; text: "Carregando…"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
@@ -1219,6 +1234,28 @@ export component MainWindow inherits Window {
                         icon: 3; danger: true; label: "Desconectar da call";
                         clicked => { Menus.voice-disconnect(Menus.target); Menus.kind = 0; }
                     }
+                    if Menus.can-reset : MenuItem {
+                        icon: 15; danger: true; label: "Resetar senha…";
+                        clicked => {
+                            Admin.confirm-title = "Resetar senha";
+                            Admin.confirm-button = "Resetar senha";
+                            Admin.confirm-text = "Resetar a senha de " + Menus.target-name + " (@" + Menus.target + ")? Uma senha temporária é enviada para o e-mail da conta, a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova ao entrar.";
+                            Admin.confirm-arg = Menus.target;
+                            Menus.kind = 0;
+                            Admin.confirm = 9;
+                        }
+                    }
+                    if Menus.can-reset : MenuItem {
+                        icon: 15; danger: true; label: "Resetar 2FA…";
+                        clicked => {
+                            Admin.confirm-title = "Resetar 2FA";
+                            Admin.confirm-button = "Resetar 2FA";
+                            Admin.confirm-text = "Desligar a verificação em duas etapas de " + Menus.target-name + " (@" + Menus.target + ")? Use quando a pessoa perdeu o celular. Ela é desconectada de todos os aparelhos; se o cargo exigir, ativa de novo ao entrar.";
+                            Admin.confirm-arg = Menus.target;
+                            Menus.kind = 0;
+                            Admin.confirm = 10;
+                        }
+                    }
                     if Menus.can-disable : MenuItem {
                         icon: 15; danger: !Menus.target-disabled; label: Menus.target-disabled ? "Reativar conta" : "Desativar conta";
                         clicked => {
@@ -1278,6 +1315,15 @@ export component MainWindow inherits Window {
     // cartão de perfil (clique esquerdo numa pessoa)
     if Profile.open : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
+        // Esc fecha o cartão (foto e banner do perfil)
+        FocusScope {
+            width: 0px; height: 0px;
+            init => { self.focus(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape { Profile.open = false; return accept; }
+                return reject;
+            }
+        }
         TouchArea { clicked => { Profile.open = false; } }
         Rectangle {
             width: min((300px * Theme.ui-scale), root.width - (16px * Theme.ui-scale));
@@ -1347,6 +1393,17 @@ export component MainWindow inherits Window {
                 st := Text { x: (25px * Theme.ui-scale); text: Profile.online ? "Online" : "Offline"; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
             }
         }
+    }
+
+    // ---------- verificação em duas etapas e senha obrigatória ----------
+    if !root.logged-in && Security.login-code : LoginCodeScreen {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+    }
+    if Security.wizard != 0 : SetupWizard {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+    }
+    if root.logged-in && Security.must-change : ForcePasswordWindow {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
 
     // item sendo arrastado

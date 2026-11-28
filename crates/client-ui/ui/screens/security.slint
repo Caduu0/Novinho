@@ -1,0 +1,257 @@
+// Verificação em duas etapas: 2ª etapa do login, janela de ativação, troca de senha obrigatória
+// e a página "Segurança" das Configurações.
+import { Theme } from "../theme.slint";
+import { Button } from "../components/button.slint";
+import { TextField } from "../components/text-field.slint";
+import { Modal } from "../components/modal.slint";
+import { Settings, Security } from "../state.slint";
+
+component Label inherits Text {
+    color: Theme.text-muted;
+    font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+    font-weight: 700;
+    wrap: word-wrap;
+}
+
+component Note inherits Text {
+    color: Theme.text-muted;
+    font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+    wrap: word-wrap;
+}
+
+component Link inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: lt.preferred-height + (6px * Theme.ui-scale);
+    lt := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: ta.has-hover ? Theme.text-header : Theme.accent.brighter(0.3);
+        font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+// ---------- C: depois da senha, o código ----------
+export component LoginCodeScreen inherits Rectangle {
+    background: Theme.bg-darkest;
+    TouchArea { }
+    Rectangle {
+        width: min((420px * Theme.ui-scale), parent.width - (24px * Theme.ui-scale));
+        height: min(card.preferred-height, parent.height);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: (14px * Theme.ui-scale);
+        background: Theme.bg-primary;
+        card := VerticalLayout {
+            padding: (28px * Theme.ui-scale);
+            spacing: (12px * Theme.ui-scale);
+            Text { text: Security.use-recovery ? "Código de recuperação" : "Verificação em duas etapas"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+            Note {
+                text: Security.use-recovery
+                    ? "Digite um dos códigos que você guardou quando ativou a verificação. Cada um funciona uma vez só."
+                    : "Abra o aplicativo autenticador no celular e digite o código de 6 dígitos do Novinho.";
+                horizontal-alignment: center;
+            }
+            if !Security.use-recovery : TextField {
+                text <=> Security.code;
+                placeholder: "Código de 6 dígitos";
+                init => { self.focus-input(); }
+                accepted => { Security.submit-login-code(Security.code); }
+            }
+            if Security.use-recovery : TextField {
+                text <=> Security.code;
+                placeholder: "Ex.: abcde-fgh23";
+                init => { self.focus-input(); }
+                accepted => { Security.submit-login-code(Security.code); }
+            }
+            if Security.error != "" : Text { text: Security.error; color: Theme.red; wrap: word-wrap; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+            Button { text: Security.busy ? "Aguarde…" : "Confirmar"; enabled: !Security.busy && Security.code != ""; clicked => { Security.submit-login-code(Security.code); } }
+            Link {
+                text: Security.use-recovery ? "Voltar ao código do celular" : "Perdi o celular · usar código de recuperação";
+                clicked => { Security.use-recovery = !Security.use-recovery; Security.code = ""; Security.error = ""; }
+            }
+            Button { text: "Voltar ao login"; kind: 1; clicked => { Security.cancel-login(); } }
+        }
+    }
+}
+
+// ---------- A: ativar, passo a passo ----------
+// Passo 1: QR code + chave + código. Passo 2: os 8 códigos de recuperação.
+// Clicar fora não fecha: sai só pelos botões.
+export component SetupWizard inherits Rectangle {
+    if Security.wizard == 1 : Modal {
+        width: 100%; height: 100%;
+        card-max: (520px * Theme.ui-scale);
+        title: "Ativar verificação em duas etapas";
+        msg: Security.error;
+        ok-text: Security.busy ? "Aguarde…" : "Ativar";
+        ok-enabled: !Security.busy && Security.code != "" && Security.key-text != "";
+        cancel-text: !Security.forced ? "Cancelar" : (Security.at-login ? "Voltar ao login" : "Sair da conta");
+        ok => { Security.wizard-confirm(Security.code); }
+        dismiss-outside: false;
+        dismiss => { Security.wizard-cancel(); }
+        if Security.forced : Text { text: "A sua conta precisa da verificação em duas etapas para continuar."; color: Theme.yellow; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        Label { text: "1. NO CELULAR, ABRA UM APLICATIVO AUTENTICADOR (GOOGLE AUTHENTICATOR, MICROSOFT AUTHENTICATOR OU PARECIDO) E LEIA O QR CODE"; }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: (200px * Theme.ui-scale); height: self.width;
+                background: #ffffff;
+                border-radius: (10px * Theme.ui-scale);
+                if Security.key-text != "" : Image { width: 100%; height: 100%; source: Security.qr; image-fit: contain; image-rendering: pixelated; }
+                if Security.key-text == "" : Text { width: 100%; height: 100%; text: Security.error == "" ? "Gerando…" : "—"; color: #313338; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        Label { text: "SEM CÂMERA? DIGITE ESTA CHAVE NO APLICATIVO"; }
+        Text { text: Security.key-text; color: Theme.text-header; font-family: "Consolas"; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
+        Button { text: "Copiar chave"; kind: 1; height: (34px * Theme.ui-scale); enabled: Security.key-text != ""; clicked => { Security.copy-key(); } }
+        if Security.key-text == "" && Security.error != "" : Button { text: "Tentar de novo"; kind: 1; height: (34px * Theme.ui-scale); clicked => { Security.retry-setup(); } }
+        Label { text: "2. DIGITE O CÓDIGO DE 6 DÍGITOS QUE APARECER"; }
+        TextField {
+            text <=> Security.code;
+            placeholder: "000000";
+            init => { self.focus-input(); }
+            accepted => { Security.wizard-confirm(Security.code); }
+        }
+    }
+    if Security.wizard == 2 : Modal {
+        width: 100%; height: 100%;
+        card-max: (520px * Theme.ui-scale);
+        title: "Guarde os códigos de recuperação";
+        ok-text: "Já guardei, concluir";
+        cancel-text: "";
+        dismiss-outside: false;
+        ok => { Security.wizard-done(); }
+        Text { text: "Verificação em duas etapas ativada. Se você perder o celular, cada código abaixo deixa entrar uma vez. Eles só aparecem agora."; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        Rectangle {
+            height: codes.preferred-height + (24px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale);
+            background: Theme.bg-secondary;
+            codes := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: Security.recovery-text; color: Theme.text-header; font-family: "Consolas"; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
+        }
+        Button { text: Security.copied ? "Copiados!" : "Copiar os 8 códigos"; kind: 1; clicked => { Security.copy-codes(); } }
+    }
+}
+
+// ---------- senha redefinida por um dono: trocar antes de usar o app ----------
+export component ForcePasswordWindow inherits Rectangle {
+    property <string> local-error;
+    function submit() {
+        if cur.text == "" || new1.text == "" || new2.text == "" { root.local-error = "Preencha os três campos."; }
+        else if new1.text != new2.text { root.local-error = "As senhas novas não são iguais."; }
+        else { root.local-error = ""; Security.force-change(cur.text, new1.text); }
+    }
+    Modal {
+        width: 100%; height: 100%;
+        card-max: (460px * Theme.ui-scale);
+        title: "Crie uma senha nova";
+        msg: root.local-error != "" ? root.local-error : Security.force-error;
+        ok-text: Security.busy ? "Aguarde…" : "Salvar senha";
+        ok-enabled: !Security.busy;
+        cancel-text: "Sair da conta";
+        dismiss-outside: false;
+        ok => { root.submit(); }
+        dismiss => { Settings.logout(); }
+        Text { text: "A sua senha foi redefinida por um dono. Para continuar, troque a senha temporária que chegou no seu e-mail."; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        Label { text: "SENHA TEMPORÁRIA (A DO E-MAIL)"; }
+        cur := TextField { password: true; placeholder: "Senha temporária"; init => { self.focus-input(); } }
+        Label { text: "SENHA NOVA"; }
+        new1 := TextField { password: true; placeholder: "Mínimo 8 caracteres"; }
+        Label { text: "CONFIRMAR A SENHA NOVA"; }
+        new2 := TextField { password: true; placeholder: "Repita a senha nova"; accepted => { root.submit(); } }
+    }
+}
+
+// ---------- B: Configurações > Segurança ----------
+component Panel inherits Rectangle {
+    border-radius: (20px * Theme.ui-scale);
+    background: Theme.bg-secondary;
+    border-width: (1px * Theme.ui-scale);
+    border-color: Theme.accent.with-alpha(0.22);
+    height: pl.preferred-height;
+    pl := VerticalLayout {
+        padding: (16px * Theme.ui-scale);
+        spacing: (10px * Theme.ui-scale);
+        @children
+    }
+}
+
+component PanelTitle inherits Text {
+    color: Theme.text-header;
+    font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+    font-weight: 600;
+}
+
+component PasswordForm inherits VerticalLayout {
+    property <string> local-error;
+    property <int> done-now: Security.password-changed;
+    changed done-now => { cur.text = ""; new1.text = ""; new2.text = ""; root.local-error = ""; }
+    function submit() {
+        if cur.text == "" || new1.text == "" || new2.text == "" { root.local-error = "Preencha os três campos."; }
+        else if new1.text != new2.text { root.local-error = "As senhas novas não são iguais."; }
+        else { root.local-error = ""; Settings.change-password(cur.text, new1.text); }
+    }
+    spacing: (10px * Theme.ui-scale);
+    cur := TextField { password: true; placeholder: "Senha atual"; }
+    new1 := TextField { password: true; placeholder: "Nova senha (mínimo 8 caracteres)"; }
+    new2 := TextField { password: true; placeholder: "Confirmar a nova senha"; accepted => { root.submit(); } }
+    if root.local-error != "" : Text { text: root.local-error; color: Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    HorizontalLayout {
+        alignment: start;
+        Button { width: (170px * Theme.ui-scale); text: "Alterar senha"; enabled: !Settings.busy; clicked => { root.submit(); } }
+    }
+}
+
+export component SecurityPage inherits VerticalLayout {
+    init => { Security.refresh(); }
+    spacing: (14px * Theme.ui-scale);
+    Text { text: "Segurança"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    Panel {
+        PanelTitle { text: "Verificação em duas etapas"; }
+        Text {
+            text: !Security.loaded ? "Consultando…" : (Security.enabled ? "● Ativada" : "● Desativada");
+            color: !Security.loaded ? Theme.text-muted : (Security.enabled ? Theme.green : Theme.yellow);
+            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+            font-weight: 700;
+        }
+        Note { text: "Além da senha, o login pede um código de 6 dígitos de um aplicativo no seu celular."; }
+        if Security.loaded && Security.required : Note { text: "Obrigatória para o seu cargo: não dá para desativar. Se trocar de celular, peça a um dono para redefinir."; }
+        if Security.loaded && !Security.enabled : HorizontalLayout {
+            alignment: start;
+            Button { width: (170px * Theme.ui-scale); text: "Ativar"; clicked => { Security.start-setup(); } }
+        }
+        if Security.loaded && Security.enabled && !Security.required : HorizontalLayout {
+            alignment: start;
+            Button { width: (170px * Theme.ui-scale); text: "Desativar"; kind: 2; clicked => { Security.code = ""; Security.error = ""; Security.disable-open = true; } }
+        }
+    }
+    Panel {
+        PanelTitle { text: "Trocar senha"; }
+        Note { text: "Ao trocar, os outros aparelhos conectados na sua conta precisam entrar de novo."; }
+        PasswordForm { }
+    }
+}
+
+// Janela de desativar (fica por cima da página inteira de configurações).
+export component DisableWindow inherits Rectangle {
+    Modal {
+        width: 100%; height: 100%;
+        card-max: (440px * Theme.ui-scale);
+        title: "Desativar verificação em duas etapas";
+        msg: Security.error;
+        ok-text: Security.busy ? "Aguarde…" : "Desativar";
+        ok-danger: true;
+        ok-enabled: !Security.busy && pw.text != "" && Security.code != "";
+        ok => { Security.disable(pw.text, Security.code); }
+        dismiss => { Security.disable-open = false; Security.error = ""; }
+        Label { text: "SUA SENHA"; }
+        pw := TextField { password: true; placeholder: "Sua senha"; init => { self.focus-input(); } }
+        Label { text: "CÓDIGO DO CELULAR (OU DE RECUPERAÇÃO)"; }
+        TextField { text <=> Security.code; placeholder: "000000"; accepted => { Security.disable(pw.text, Security.code); } }
+    }
+}

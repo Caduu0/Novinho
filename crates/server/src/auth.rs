@@ -77,6 +77,10 @@ pub async fn user_from_token(state: &AppState, token: &str) -> AppResult<User> {
     .ok_or(AppError::Unauthorized)
 }
 
+pub fn bearer(headers: &axum::http::HeaderMap) -> Option<&str> {
+    headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
 /// Extractor: `Authorization: Bearer <token>`.
 pub struct Auth(pub User);
 
@@ -84,12 +88,7 @@ impl FromRequestParts<AppState> for Auth {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let token = parts
-            .headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.strip_prefix("Bearer "))
-            .ok_or(AppError::Unauthorized)?;
+        let token = bearer(&parts.headers).ok_or(AppError::Unauthorized)?;
         user_from_token(state, token).await.map(Auth)
     }
 }

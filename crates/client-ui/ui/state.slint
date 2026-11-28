@@ -113,6 +113,8 @@ export global Menus {
     in property <bool> can-edit: false;
     in property <bool> can-disable: false;
     in property <bool> can-delete: false;
+    // só o dono, na aba Membros: redefinir senha e 2FA de outra pessoa
+    in property <bool> can-reset: false;
     // menu da mensagem (clique direito): texto, se é minha, se posso apagar
     in-out property <string> msg-text;
     in-out property <bool> msg-mine: false;
@@ -125,6 +127,55 @@ export global Menus {
     callback open-user(string, length, length);
     // desconectar alguém da call (usuário)
     callback voice-disconnect(string);
+}
+
+// Verificação em duas etapas e troca de senha obrigatória.
+export global Security {
+    // 2ª etapa do login (senha certa, falta o código)
+    in-out property <bool> login-code: false;
+    in-out property <bool> use-recovery: false;
+    // o que foi digitado no campo de código aberto (login, ativação ou desativação)
+    in-out property <string> code;
+    in-out property <string> error;
+    in-out property <bool> busy: false;
+    callback submit-login-code(string);
+    callback cancel-login();
+
+    // janela de ativação: 0 fechada, 1 QR code, 2 códigos de recuperação
+    in-out property <int> wizard: 0;
+    // obrigatória: bloqueia o app até concluir
+    in-out property <bool> forced: false;
+    // aberta no meio do login (ainda sem sessão)
+    in-out property <bool> at-login: false;
+    in-out property <image> qr;
+    in-out property <string> key-text;
+    in-out property <string> recovery-text;
+    in-out property <bool> copied: false;
+    callback wizard-confirm(string);
+    callback wizard-cancel();
+    callback wizard-done();
+    callback retry-setup();
+    callback copy-key();
+    callback copy-codes();
+
+    // página Segurança
+    in-out property <bool> loaded: false;
+    in-out property <bool> enabled: false;
+    in-out property <bool> required: false;
+    in-out property <bool> disable-open: false;
+    callback refresh();
+    callback start-setup();
+    callback disable(string, string);
+    // sobe a cada senha trocada: a página limpa os campos
+    in-out property <int> password-changed: 0;
+
+    // senha redefinida por um dono
+    in-out property <bool> must-change: false;
+    in-out property <string> force-error;
+    callback force-change(string, string);
+
+    // alguma janela obrigatória está na frente: o app por baixo não responde
+    out property <bool> blocking: root.must-change || (root.forced && root.wizard != 0 && !root.at-login);
 }
 
 export global Admin {

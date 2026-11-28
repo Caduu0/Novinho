@@ -8,6 +8,7 @@ mod improvements;
 mod limits;
 mod mail;
 mod media;
+mod mfa;
 
 mod notify;
 mod presence;

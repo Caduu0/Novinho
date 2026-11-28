@@ -12,7 +12,7 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::app::{AppResult, AppState};
-use crate::auth::user_from_token;
+use crate::auth::{token_hash, user_from_token};
 
 #[derive(Deserialize)]
 pub struct GwQuery {
@@ -28,12 +28,13 @@ pub async fn gateway(
     ws: WebSocketUpgrade,
 ) -> AppResult<Response> {
     let user = user_from_token(&st, &q.token).await?;
-    Ok(ws.on_upgrade(move |sock| run(st, user, sock)))
+    let session = token_hash(&q.token);
+    Ok(ws.on_upgrade(move |sock| run(st, user, session, sock)))
 }
 
-async fn run(st: AppState, user: User, sock: WebSocket) {
+async fn run(st: AppState, user: User, session: Vec<u8>, sock: WebSocket) {
     let became_online = st.presence.connect(user.id);
-    run_inner(&st, &user, sock, became_online).await;
+    run_inner(&st, &user, &session, sock, became_online).await;
     on_close(&st, &user).await;
 }
 
@@ -78,7 +79,7 @@ async fn on_close(st: &AppState, user: &User) {
     });
 }
 
-async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_online: bool) {
+async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSocket, became_online: bool) {
     // Assina o barramento ANTES de ler as guilds, para não perder MemberJoin no meio.
     let mut rx = st.bus.subscribe();
 
@@ -121,7 +122,7 @@ async fn run_inner(st: &AppState, user: &User, mut sock: WebSocket, became_onlin
             ev = rx.recv() => match ev {
                 Ok(out) => {
                     if let Some(k) = out.to_user {
-                        if k == user.id {
+                        if k == user.id && out.keep_session.as_deref() != Some(session) {
                             let sent = sock.send(WsMsg::Binary(out.bytes.clone().into())).await;
                             if out.close || sent.is_err() {
                                 return;

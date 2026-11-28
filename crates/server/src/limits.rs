@@ -27,6 +27,22 @@ impl LoginGuard {
         t.push(now);
     }
 
+    /// Confere e já conta a tentativa de uma vez só: muitos pedidos ao mesmo tempo não passam
+    /// todos antes de o primeiro erro ser contado. `false` = bloqueado. Acertou: `succeeded`.
+    pub fn attempt(&self, key: &str, now: i64) -> bool {
+        let mut map = self.0.lock().unwrap();
+        if map.len() >= MAX_KEYS {
+            map.retain(|_, t| t.iter().any(|x| now - *x < WINDOW_MS));
+        }
+        let t = map.entry(key.to_string()).or_default();
+        t.retain(|x| now - *x < WINDOW_MS);
+        if t.len() >= MAX_FAILURES {
+            return false;
+        }
+        t.push(now);
+        true
+    }
+
     pub fn succeeded(&self, key: &str) {
         self.0.lock().unwrap().remove(key);
     }
@@ -78,6 +94,18 @@ mod tests {
         assert!(g.blocked("lia", 11));
         assert!(!g.blocked("theo", 11), "outra conta não é afetada");
         assert!(!g.blocked("lia", WINDOW_MS + 11), "passa depois da janela");
+    }
+
+    #[test]
+    fn attempts_are_counted_before_checking_the_code() {
+        let g = LoginGuard::default();
+        for i in 0..10 {
+            assert!(g.attempt("mfa:1", i));
+        }
+        assert!(!g.attempt("mfa:1", 11));
+        assert!(g.attempt("mfa:2", 11), "outra conta não é afetada");
+        g.succeeded("mfa:1");
+        assert!(g.attempt("mfa:1", 12));
     }
 
     #[test]

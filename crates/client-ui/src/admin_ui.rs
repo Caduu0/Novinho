@@ -443,7 +443,8 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         });
     }
     {
-        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário.
+        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário,
+        // 9 resetar senha, 10 resetar 2FA.
         let c = ctx.clone();
         a.on_confirm_run(move |kind, arg| {
             let arg = arg.to_string();
@@ -479,6 +480,17 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                         Err(e) => c.notify(false, e),
                     }
                 }
+                9 => match api.admin_reset_password(&arg) {
+                    Ok(()) => c.notify(true, "Senha temporária enviada para o e-mail da pessoa."),
+                    Err(e) => c.notify(false, e),
+                },
+                10 => match api.admin_reset_2fa(&arg) {
+                    Ok(()) => {
+                        c.admin_load(&api, 1);
+                        c.notify(true, "Verificação em duas etapas redefinida.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
                 6 => crate::improve::close_batch(c, &api),
                 8 => {
                     if let Ok(id) = arg.parse::<Id>() {

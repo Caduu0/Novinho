@@ -18,8 +18,10 @@ export component Modal inherits Rectangle {
     in property <bool> msg-ok: false;
     callback dismiss();
     callback ok();
+    // falso = clicar fora não fecha (janelas obrigatórias)
+    in property <bool> dismiss-outside: true;
     background: Theme.scrim;
-    TouchArea { clicked => { root.dismiss(); } }
+    TouchArea { clicked => { if root.dismiss-outside { root.dismiss(); } } scroll-event(e) => { return accept; } }
     Rectangle {
         width: min(max(root.card-min, root.width * 0.46), min(root.card-max, root.width - (32px * Theme.ui-scale)));
         height: min(lay.preferred-height, root.height - (32px * Theme.ui-scale));

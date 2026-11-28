@@ -100,10 +100,11 @@ pub enum Perm {
     MuteMembers,
     CustomBackground,
     IgnoreLimits,
+    RequireTwoFactor,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 25] = [
+    pub const ALL: [Perm; 26] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -130,6 +131,7 @@ impl Perm {
         Perm::MuteMembers,
         Perm::CustomBackground,
         Perm::IgnoreLimits,
+        Perm::RequireTwoFactor,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -159,6 +161,7 @@ impl Perm {
             Perm::MuteMembers => "mute_members",
             Perm::CustomBackground => "custom_background",
             Perm::IgnoreLimits => "ignore_limits",
+            Perm::RequireTwoFactor => "require_two_factor",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -191,6 +194,7 @@ impl Perm {
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
             Perm::CustomBackground => "Plano de fundo personalizado (trocar o fundo do Novinho)",
             Perm::IgnoreLimits => "Ignorar limites (anexos de até 25 MB e de qualquer tipo)",
+            Perm::RequireTwoFactor => "2 Fatores obrigatório",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -206,10 +210,10 @@ impl Perm {
     pub fn base(role: Role) -> Vec<Perm> {
         match role {
             Role::Owner => Perm::ALL.to_vec(),
-            // Galeria, Lixeira e "Ignorar limites" o dono libera à mão
+            // Galeria, Lixeira, "Ignorar limites" e "2 Fatores obrigatório" o dono liga à mão
             Role::Admin => Perm::ALL
                 .into_iter()
-                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::IgnoreLimits))
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::IgnoreLimits | Perm::RequireTwoFactor))
                 .collect(),
             Role::Member => Vec::new(),
         }
@@ -429,6 +433,9 @@ pub struct RegisterReq {
     /// Manter logado por 30 dias (sem o campo = sim, como os clientes antigos).
     #[serde(default = "default_remember")]
     pub remember: bool,
+    /// O app entende a verificação em duas etapas (os antigos não mandam este campo).
+    #[serde(default)]
+    pub two_factor: bool,
 }
 
 fn default_remember() -> bool {
@@ -442,12 +449,84 @@ pub struct LoginReq {
     /// Manter logado por 30 dias (sem o campo = sim, como os clientes antigos).
     #[serde(default = "default_remember")]
     pub remember: bool,
+    /// O app entende a verificação em duas etapas (os antigos não mandam este campo).
+    #[serde(default)]
+    pub two_factor: bool,
+}
+
+/// Resposta de login, cadastro e 2ª etapa. Ou vem `token` + `user` (entrou), ou vem `ticket`
+/// com `mfa_required` (pedir o código) ou `mfa_setup_required` (ativar o 2FA antes de entrar).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AuthResp {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<User>,
+    #[serde(default)]
+    pub mfa_required: bool,
+    #[serde(default)]
+    pub mfa_setup_required: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    /// A senha foi redefinida por um dono: o app só libera depois de trocar.
+    #[serde(default)]
+    pub must_change_password: bool,
+    /// Só ao ativar o 2FA durante o login: aparecem uma única vez.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recovery_codes: Vec<String>,
+}
+
+// ---------- verificação em duas etapas ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MfaTicketReq {
+    pub ticket: String,
+}
+
+/// 2ª etapa do login: `code` é o código de 6 dígitos ou um código de recuperação.
+/// Também confirma a ativação feita durante o login.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MfaCodeReq {
+    pub ticket: String,
+    pub code: String,
+}
+
+/// Chave nova, ainda não ativada.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MfaSetupResp {
+    /// Chave em texto (base32), para digitar no celular.
+    pub secret: String,
+    /// Endereço `otpauth://` que vira o QR code.
+    pub otpauth_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct AuthResp {
-    pub token: String,
+pub struct CodeReq {
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecoveryCodesResp {
+    pub recovery_codes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DisableTwoFactorReq {
+    pub password: String,
+    pub code: String,
+}
+
+/// `GET /me`: a conta e a situação de segurança dela.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MeResp {
+    #[serde(flatten)]
     pub user: User,
+    #[serde(default)]
+    pub two_factor_enabled: bool,
+    #[serde(default)]
+    pub two_factor_required: bool,
+    #[serde(default)]
+    pub must_change_password: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -568,6 +647,9 @@ pub struct AdminUser {
     pub roles: Vec<Id>,
     #[serde(default)]
     pub disabled: bool,
+    /// A conta usa verificação em duas etapas.
+    #[serde(default)]
+    pub two_factor: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -744,8 +826,28 @@ mod tab_perm_tests {
     }
 
     #[test]
+    fn two_factor_is_not_forced_on_admins_by_default() {
+        assert!(Perm::base(Role::Owner).contains(&Perm::RequireTwoFactor));
+        assert!(!Perm::base(Role::Admin).contains(&Perm::RequireTwoFactor));
+        assert!(!Perm::base(Role::Member).contains(&Perm::RequireTwoFactor));
+    }
+
+    #[test]
+    fn me_keeps_the_old_user_fields_at_the_top() {
+        let me = MeResp {
+            user: User { id: 1, username: "a".into(), display_name: "A".into(), role: Role::Member, avatar: None },
+            two_factor_enabled: true,
+            two_factor_required: false,
+            must_change_password: false,
+        };
+        let u: User = serde_json::from_str(&serde_json::to_string(&me).unwrap()).unwrap();
+        assert_eq!(u.username, "a");
+    }
+
+    #[test]
     fn login_without_remember_field_defaults_to_remember() {
         let r: LoginReq = serde_json::from_str(r#"{"username":"a","password":"b"}"#).unwrap();
         assert!(r.remember);
+        assert!(!r.two_factor, "app antigo não diz que entende 2FA");
     }
 }

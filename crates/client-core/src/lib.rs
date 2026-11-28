@@ -74,26 +74,66 @@ impl Api {
             .map_err(|e| e.to_string())
     }
 
-    pub fn login(&mut self, username: &str, password: &str, remember: bool) -> Result<AuthResp, String> {
-        let r: AuthResp = self.post(
-            "/auth/login",
-            &LoginReq { username: username.into(), password: password.into(), remember },
-        )?;
-        self.token = Some(r.token.clone());
+    /// Se a resposta trouxer a sessão, passa a usá-la. Sem `token`, falta a 2ª etapa.
+    fn authenticate<B: Serialize>(&mut self, path: &str, body: &B) -> Result<AuthResp, String> {
+        let r: AuthResp = self.post(path, body)?;
+        if r.token.is_some() {
+            self.token = r.token.clone();
+        }
         Ok(r)
+    }
+
+    pub fn login(&mut self, username: &str, password: &str, remember: bool) -> Result<AuthResp, String> {
+        self.authenticate(
+            "/auth/login",
+            &LoginReq { username: username.into(), password: password.into(), remember, two_factor: true },
+        )
     }
 
     pub fn register(&mut self, username: &str, email: &str, password: &str, invite: &str, remember: bool) -> Result<AuthResp, String> {
-        let r: AuthResp = self.post(
+        self.authenticate(
             "/auth/register",
-            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into(), remember },
-        )?;
-        self.token = Some(r.token.clone());
-        Ok(r)
+            &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into(), remember, two_factor: true },
+        )
     }
 
-    pub fn me(&self) -> Result<User, String> {
+    pub fn me(&self) -> Result<MeResp, String> {
         self.get("/me")
+    }
+    /// 2ª etapa do login: código do celular ou de recuperação.
+    pub fn mfa_verify(&mut self, ticket: &str, code: &str) -> Result<AuthResp, String> {
+        self.authenticate("/auth/mfa/verify", &MfaCodeReq { ticket: ticket.into(), code: code.into() })
+    }
+    /// Ativação obrigatória no meio do login: pede a chave nova.
+    pub fn mfa_setup_start(&self, ticket: &str) -> Result<MfaSetupResp, String> {
+        self.post("/auth/mfa/setup/start", &MfaTicketReq { ticket: ticket.into() })
+    }
+    pub fn mfa_setup_confirm(&mut self, ticket: &str, code: &str) -> Result<AuthResp, String> {
+        self.authenticate("/auth/mfa/setup/confirm", &MfaCodeReq { ticket: ticket.into(), code: code.into() })
+    }
+    pub fn two_factor_setup(&self) -> Result<MfaSetupResp, String> {
+        self.post("/me/2fa/setup", &())
+    }
+    /// Devolve os códigos de recuperação (só desta vez).
+    pub fn two_factor_confirm(&self, code: &str) -> Result<Vec<String>, String> {
+        Ok(self.post::<_, RecoveryCodesResp>("/me/2fa/confirm", &CodeReq { code: code.into() })?.recovery_codes)
+    }
+    pub fn two_factor_disable(&self, password: &str, code: &str) -> Result<(), String> {
+        let _: Health = self.post("/me/2fa/disable", &DisableTwoFactorReq { password: password.into(), code: code.into() })?;
+        Ok(())
+    }
+    /// Só o dono: o servidor manda uma senha temporária para o e-mail da pessoa.
+    pub fn admin_reset_password(&self, username: &str) -> Result<(), String> {
+        self.req("POST", &format!("/admin/users/{username}/reset-password"))
+            .timeout(Duration::from_secs(30))
+            .send_bytes(&[])
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Só o dono: desliga o 2FA de outra pessoa.
+    pub fn admin_reset_2fa(&self, username: &str) -> Result<(), String> {
+        self.req("POST", &format!("/admin/users/{username}/reset-2fa")).send_bytes(&[]).map_err(err_text)?;
+        Ok(())
     }
     pub fn guilds(&self) -> Result<Vec<Guild>, String> {
         self.get("/guilds")

@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
 
 export component TextField inherits Rectangle {
     in-out property <string> text <=> ti.text;
@@ -12,6 +13,9 @@ export component TextField inherits Rectangle {
     callback intercept-paste() -> bool;
     // espaço reservado à direita (botão dentro da caixa)
     in property <length> right-space: 0px;
+    // campos de senha: o botão do olho mostra ou esconde o que foi digitado
+    in-out property <bool> reveal: false;
+    property <length> eye-space: root.password ? (34px * Theme.ui-scale) : 0px;
     public function focus-input() { ti.focus(); }
     height: (40px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale);
@@ -24,7 +28,7 @@ export component TextField inherits Rectangle {
     }
     if ti.text == "" : Text {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space;
         height: parent.height;
         text: root.placeholder;
         color: Theme.text-muted;
@@ -34,7 +38,7 @@ export component TextField inherits Rectangle {
     }
     ti := TextInput {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space;
         height: parent.height;
         key-pressed(e) => {
             if e.modifiers.control && (e.text == "v" || e.text == "V") && root.intercept-paste() { return accept; }
@@ -46,9 +50,23 @@ export component TextField inherits Rectangle {
         single-line: true;
         enabled: root.enabled;
         read-only: root.read-only;
-        input-type: root.password ? InputType.password : InputType.text;
+        input-type: root.password && !root.reveal ? InputType.password : InputType.text;
         selection-background-color: Theme.accent;
         accepted => { root.accepted(); }
         edited => { root.edited(); }
+    }
+    if root.password : Rectangle {
+        x: parent.width - root.right-space - self.width - (6px * Theme.ui-scale);
+        y: (parent.height - self.height) / 2;
+        width: (30px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale);
+        background: eye-ta.has-hover ? Theme.bg-hover : transparent;
+        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 17; tint: root.reveal ? Theme.text-header : Theme.text-muted; }
+        // olho riscado = a senha está aparecendo (clique para esconder)
+        if root.reveal : Path {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
+            viewbox-width: 16; viewbox-height: 16; commands: "M 2 14 L 14 2"; stroke: Theme.text-header; stroke-width: (2px * Theme.ui-scale); fill: transparent;
+        }
+        eye-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.reveal = !root.reveal; } }
     }
 }
