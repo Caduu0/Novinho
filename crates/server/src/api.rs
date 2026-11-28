@@ -195,6 +195,38 @@ fn valid_name(s: &str) -> bool {
     !t.is_empty() && t.chars().count() <= 64 && !t.chars().any(char::is_control)
 }
 
+/// Já existe canal com este nome (sem ligar para maiúscula) na mesma categoria?
+async fn channel_name_taken(st: &AppState, gid: Id, category: Option<Id>, name: &str, except: Option<Id>) -> AppResult<bool> {
+    let (taken,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 \
+         AND lower(name) = lower($3) AND ($4::bigint IS NULL OR id <> $4))",
+    )
+    .bind(gid)
+    .bind(category)
+    .bind(name.trim())
+    .bind(except)
+    .fetch_one(&st.db)
+    .await?;
+    Ok(taken)
+}
+
+/// Já existe categoria com este nome (sem ligar para maiúscula) neste servidor?
+async fn category_name_taken(st: &AppState, gid: Id, name: &str, except: Option<Id>) -> AppResult<bool> {
+    let (taken,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS(SELECT 1 FROM categories WHERE guild_id = $1 AND lower(name) = lower($2) \
+         AND ($3::bigint IS NULL OR id <> $3))",
+    )
+    .bind(gid)
+    .bind(name.trim())
+    .bind(except)
+    .fetch_one(&st.db)
+    .await?;
+    Ok(taken)
+}
+
+const DUP_CHANNEL: &str = "já existe um canal com esse nome nesta categoria";
+const DUP_CATEGORY: &str = "já existe uma categoria com esse nome";
+
 #[cfg(test)]
 mod name_tests {
     use super::valid_name;
@@ -1316,6 +1348,9 @@ async fn create_category(
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
+    if category_name_taken(&st, gid, &req.name, None).await? {
+        return Err(AppError::Conflict(DUP_CATEGORY));
+    }
     let (position,): (i32,) =
         sqlx::query_as("SELECT COALESCE(max(position) + 1, 0) FROM categories WHERE guild_id = $1")
             .bind(gid)
@@ -1356,6 +1391,9 @@ async fn create_channel(
         if ok.is_none() {
             return Err(AppError::BadRequest("categoria inválida"));
         }
+    }
+    if channel_name_taken(&st, gid, req.category_id, &req.name, None).await? {
+        return Err(AppError::Conflict(DUP_CHANNEL));
     }
     let (position,): (i32,) = sqlx::query_as(
         "SELECT COALESCE(max(position) + 1, 0) FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2",
@@ -2114,6 +2152,14 @@ async fn update_channel(
         return Err(AppError::BadRequest("nome inválido"));
     }
     let old_name = channel_label(&st, cid).await;
+    let cur: Option<(i64, Option<i64>)> = sqlx::query_as("SELECT guild_id, category_id FROM channels WHERE id = $1")
+        .bind(cid)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((cur_gid, cur_cat)) = cur else { return Err(AppError::NotFound) };
+    if channel_name_taken(&st, cur_gid, cur_cat, &req.name, Some(cid)).await? {
+        return Err(AppError::Conflict(DUP_CHANNEL));
+    }
     let r: Option<(i64, i64, String, String, Option<i64>, i32)> = sqlx::query_as(
         "UPDATE channels SET name = $2 WHERE id = $1 RETURNING id, guild_id, name, kind, category_id, position",
     )
@@ -2258,6 +2304,11 @@ async fn move_channel(
             return Err(AppError::NotFound);
         }
     }
+    let (cur_cat, cur_name): (Option<i64>, String) =
+        sqlx::query_as("SELECT category_id, name FROM channels WHERE id = $1").bind(cid).fetch_one(&st.db).await?;
+    if cur_cat != req.category_id && channel_name_taken(&st, gid, req.category_id, &cur_name, Some(cid)).await? {
+        return Err(AppError::Conflict("a categoria de destino já tem um canal com esse nome"));
+    }
     let mut sibs: Vec<(i64,)> = sqlx::query_as(
         "SELECT id FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 AND id <> $3 ORDER BY position, id",
     )
@@ -2366,6 +2417,9 @@ async fn update_category(
         .await?;
     let Some((gid, old_name)) = old else { return Err(AppError::NotFound) };
     let name = req.name.trim();
+    if category_name_taken(&st, gid, name, Some(cid)).await? {
+        return Err(AppError::Conflict(DUP_CATEGORY));
+    }
     sqlx::query("UPDATE categories SET name = $2 WHERE id = $1").bind(cid).bind(name).execute(&st.db).await?;
     if old_name != name {
         audit::record(&st, Some(&u), "category_update", name, &format!("Nome: {old_name} → {name}")).await;
