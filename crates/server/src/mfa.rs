@@ -231,7 +231,7 @@ async fn spend_ticket(st: &AppState, ticket: &str) -> AppResult<()> {
 
 /// Conta a tentativa antes de conferir (trava contra adivinhar o código).
 fn count_attempt(st: &AppState, user: Id) -> AppResult<()> {
-    if st.logins.attempt(&guard_key(user), now_ms()) {
+    if st.logins.key_attempt(&guard_key(user), now_ms()) {
         Ok(())
     } else {
         Err(AppError::TooMany("muitas tentativas erradas; espere alguns minutos"))
@@ -288,7 +288,7 @@ async fn verify_login(State(st): State<AppState>, Json(req): Json<MfaCodeReq>) -
         return Err(AppError::BadRequest(WRONG_CODE));
     };
     spend_ticket(&st, &req.ticket).await?;
-    st.logins.succeeded(&guard_key(user.id));
+    st.logins.key_succeeded(&guard_key(user.id));
     let detail = if factor == Factor::Recovery {
         crate::notify::account(&st, user.id, Kind::Security, "Um código de recuperação foi usado",
             "Alguém entrou na sua conta com um código de recuperação. Se não foi você, troque a senha e fale com um administrador.").await;
@@ -346,7 +346,7 @@ async fn confirm_setup(st: &AppState, u: &User, code: &str) -> AppResult<Vec<Str
     if r.rows_affected() != 1 {
         return Err(AppError::BadRequest("comece a ativação de novo"));
     }
-    st.logins.succeeded(&guard_key(u.id));
+    st.logins.key_succeeded(&guard_key(u.id));
     audit::record(st, Some(u), "two_factor_enable", &u.username, "").await;
     crate::notify::account(st, u.id, Kind::Security, "Verificação em duas etapas ativada",
         "A sua conta passou a pedir um código do celular no login. Se não foi você, fale com um administrador agora.").await;
@@ -398,7 +398,7 @@ async fn my_disable(
         return Err(AppError::BadRequest(WRONG_CODE));
     }
     clear_two_factor(&st, u.id).await?;
-    st.logins.succeeded(&guard_key(u.id));
+    st.logins.key_succeeded(&guard_key(u.id));
     audit::record(&st, Some(&u), "two_factor_disable", &u.username, "").await;
     crate::notify::account(&st, u.id, Kind::Security, "Verificação em duas etapas desativada",
         "A sua conta voltou a pedir só a senha. Se não foi você, troque a senha e fale com um administrador agora.").await;

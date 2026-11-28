@@ -91,5 +91,5 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
     println!("novinho-server ouvindo em {addr}");
-    axum::serve(listener, app).await.expect("serve");
+    axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
 }
