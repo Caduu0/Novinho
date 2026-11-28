@@ -224,7 +224,6 @@ export component SettingsPage inherits Rectangle {
                         HorizontalLayout {
                             alignment: space-between;
                             Text { text: "Minha conta"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                            Button { width: (150px * Theme.ui-scale); height: (34px * Theme.ui-scale); text: "Alterar senha"; kind: 1; clicked => { root.pw-err = ""; Settings.account-window = 5; } }
                         }
                         Rectangle {
                             height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
