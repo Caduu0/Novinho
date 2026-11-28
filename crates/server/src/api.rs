@@ -448,13 +448,33 @@ async fn register(
     Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
 }
 
+/// IP de quem fez o pedido. Atrás do proxy (Traefik/Coolify, `TRUST_PROXY=1`) vale o último IP do
+/// `X-Forwarded-For`, o único que o proxy escreve; sem proxy, o IP da conexão.
+fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::SocketAddr) -> String {
+    if std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1") {
+        let fwd = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit(',').next())
+            .map(str::trim)
+            .filter(|v| !v.is_empty());
+        if let Some(ip) = fwd {
+            return ip.to_string();
+        }
+    }
+    peer.ip().to_string()
+}
+
 async fn login(
     State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<LoginReq>,
 ) -> AppResult<Json<AuthResp>> {
-    // trava de força bruta: depois de várias senhas erradas, a conta (nome digitado) espera
+    // trava de força bruta: depois de várias senhas erradas, esse nome, vindo desse IP, espera
     let attempt = req.username.trim().to_lowercase();
-    if st.logins.blocked(&attempt, now_ms()) {
+    let ip = client_ip(&headers, peer);
+    if st.logins.blocked(&attempt, &ip, now_ms()) {
         return Err(AppError::TooMany("muitas tentativas erradas; espere alguns minutos"));
     }
     let row: Option<(i64, String, String, String, String, bool)> = sqlx::query_as(
@@ -464,13 +484,13 @@ async fn login(
     .fetch_optional(&st.db)
     .await?;
     let Some((id, username, display_name, role, hash, disabled)) = row else {
-        st.logins.failed(&attempt, now_ms());
+        st.logins.failed(&attempt, &ip, now_ms());
         audit::record(&st, None, "login_fail", &req.username, "usuário inexistente").await;
 
         return Err(AppError::Unauthorized);
     };
     if !auth::verify_password(req.password, hash).await {
-        st.logins.failed(&attempt, now_ms());
+        st.logins.failed(&attempt, &ip, now_ms());
         audit::record(&st, None, "login_fail", &req.username, "senha incorreta").await;
 
         return Err(AppError::Unauthorized);
@@ -479,7 +499,7 @@ async fn login(
         audit::record(&st, None, "login_fail", &username, "conta desativada").await;
         return Err(AppError::Conflict("conta desativada, fale com um administrador"));
     }
-    st.logins.succeeded(&attempt);
+    st.logins.succeeded(&attempt, &ip);
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
     Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
 }

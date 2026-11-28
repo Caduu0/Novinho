@@ -528,15 +528,15 @@ async fn empty_trash(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<
     }
     // senha errada várias vezes: espera, como no login
     let key = format!("trash:{}", u.id);
-    if st.logins.blocked(&key, now_ms()) {
+    if st.logins.key_blocked(&key, now_ms()) {
         return Err(AppError::TooMany("muitas tentativas erradas; espere alguns minutos"));
     }
     if !auth::verify_password(req.password, password_hash_of(&st, u.id).await?).await {
-        st.logins.failed(&key, now_ms());
+        st.logins.key_failed(&key, now_ms());
         audit::record(&st, Some(&u), "media_purge_all_fail", "Lixeira", "senha incorreta").await;
         return Err(AppError::BadRequest("a senha está incorreta"));
     }
-    st.logins.succeeded(&key);
+    st.logins.key_succeeded(&key);
     let r = sqlx::query("DELETE FROM media WHERE trashed_at IS NOT NULL").execute(&st.db).await?;
     audit::record(&st, Some(&u), "media_purge_all", "Lixeira", &format!("{} itens apagados de vez", r.rows_affected())).await;
     Ok(StatusCode::NO_CONTENT)
