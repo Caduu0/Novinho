@@ -584,13 +584,13 @@ export component MainWindow inherits Window {
                                 spacing: (12px * Theme.ui-scale);
                                 Rectangle {
                                     width: (40px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; }
                                     TouchArea {
                                         pointer-event(e) => {
                                             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.open-profile(m.username, m.author, m.initials, m.tint, m.online, m.role, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Menus.open-user(m.username, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                         }
                                     }
+                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; }
                                 }
                                 VerticalLayout {
                                     spacing: (2px * Theme.ui-scale);
@@ -599,6 +599,7 @@ export component MainWindow inherits Window {
                                         spacing: (8px * Theme.ui-scale);
                                         alignment: start;
                                         Rectangle {
+                                            z: 5;
                                             width: (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px) + an.preferred-width + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
                                             an := Text { x: bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px; text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
                                             TouchArea {

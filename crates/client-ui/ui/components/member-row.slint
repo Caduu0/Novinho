@@ -29,6 +29,13 @@ export component MemberRow inherits Rectangle {
     callback watch();
     callback tapped(length, length);
     height: root.compact ? Theme.chan-row-h - (4px * Theme.ui-scale) : Theme.member-row-h;
+    ta := Dragger {
+        drag-kind: root.drag-kind;
+        drag-id: root.id;
+        drag-label: root.name;
+        tapped(x, y) => { root.tapped(x, y); }
+        context(x, y) => { root.context(x, y); }
+    }
     Rectangle {
         x: root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale);
         width: parent.width - (root.compact ? (40px * Theme.ui-scale) : (16px * Theme.ui-scale));
@@ -78,13 +85,6 @@ export component MemberRow inherits Rectangle {
         spacing: (2px * Theme.ui-scale);
         Icon { kind: 0; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
         if root.deaf : Icon { kind: 1; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
-    }
-    ta := Dragger {
-        drag-kind: root.drag-kind;
-        drag-id: root.id;
-        drag-label: root.name;
-        tapped(x, y) => { root.tapped(x, y); }
-        context(x, y) => { root.context(x, y); }
     }
         if root.live : Rectangle {
             x: parent.width - self.width - (14px * Theme.ui-scale);

@@ -161,7 +161,7 @@ export component UserCardWindow inherits Rectangle {
                         }
                         Field { label: "E-MAIL"; placeholder: "pessoa@exemplo.com"; text <=> UserCard.f-email; enabled: UserCard.can-edit; }
                         Field { label: "DESCRIÇÃO (até 190 letras)"; placeholder: "Sem descrição"; text <=> UserCard.f-bio; enabled: UserCard.can-edit; }
-                        if !UserCard.can-edit : Text { text: "Você não tem a permissão de editar contas."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        if !UserCard.can-edit : Text { text: "Você não pode editar esta conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         Text { text: "A foto e o banner só a própria pessoa troca, em Minha conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
 
                     }
@@ -169,25 +169,8 @@ export component UserCardWindow inherits Rectangle {
                     // ---------- Cargos e ações ----------
                     if UserCard.tab == 1 : VerticalLayout {
                         spacing: (10px * Theme.ui-scale);
-                        Title { text: "CARGO BASE"; }
-                        Rectangle {
-                            height: (38px * Theme.ui-scale);
-                            for k[i] in ["owner", "admin", "member"] : Rectangle {
-                                x: i * (parent.width / 3);
-                                width: parent.width / 3 - (8px * Theme.ui-scale);
-                                height: parent.height;
-                                border-radius: (19px * Theme.ui-scale);
-                                background: UserCard.role-key == k ? Theme.accent.with-alpha(0.25) : (bt.has-hover && UserCard.can-base-role ? Theme.bg-active : Theme.bg-secondary);
-                                border-width: UserCard.role-key == k ? (2px * Theme.ui-scale) : 0px;
-                                border-color: Theme.accent;
-                                opacity: UserCard.can-base-role || UserCard.role-key == k ? 1 : 0.5;
-                                Text { text: Admin.base-names[i]; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; overflow: elide; }
-                                bt := TouchArea { enabled: UserCard.can-base-role && UserCard.role-key != k; clicked => { Admin.set-role(UserCard.username, k); } }
-                            }
-                        }
-                        if !UserCard.can-base-role : Text { text: "Só o dono muda o cargo base."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
-                        Title { text: "OUTROS CARGOS (a pessoa pode ter vários)"; }
-                        if UserCard.roles.length == 0 : Text { text: "Nenhum cargo personalizado disponível para você."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        Title { text: "CARGOS (a pessoa pode ter vários)"; }
+                        if UserCard.roles.length == 0 : Text { text: "Nenhum cargo disponível para você."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         for r in UserCard.roles : Rectangle {
                             height: (44px * Theme.ui-scale);
                             border-radius: (12px * Theme.ui-scale);

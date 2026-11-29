@@ -142,11 +142,30 @@ async fn is_supreme(st: &AppState, u: &User) -> AppResult<bool> {
     Ok(u.role == Role::Owner && u.id == supreme_id(st).await?)
 }
 
+/// Cargos base que a pessoa tem: o do campo `role` (o mais alto) mais Dono/Admin marcados em
+/// `user_roles` (ids 1 e 2). Membro todo mundo tem.
+pub(crate) async fn base_roles_of(st: &AppState, user_id: Id, main: Role) -> AppResult<Vec<Role>> {
+    let rows: Vec<(i64,)> = sqlx::query_as("SELECT role_id FROM user_roles WHERE user_id = $1 AND role_id IN (1, 2)")
+        .bind(user_id)
+        .fetch_all(&st.db)
+        .await?;
+    let mut out = vec![Role::Member, main];
+    for (id,) in rows {
+        out.push(if id == 1 { Role::Owner } else { Role::Admin });
+    }
+    out.sort_by_key(|r| match r { Role::Owner => 0, Role::Admin => 1, Role::Member => 2 });
+    out.dedup();
+    Ok(out)
+}
+
 pub(crate) async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
     if is_supreme(st, u).await? {
         return Ok(Perm::ALL.into_iter().collect()); // o Dono supremo nunca perde permissão
     }
-    let mut set: HashSet<Perm> = base_perm_set(st, u.role).await?;
+    let mut set: HashSet<Perm> = HashSet::new();
+    for r in base_roles_of(st, u.id, u.role).await? {
+        set.extend(base_perm_set(st, r).await?);
+    }
     let rows: Vec<(Vec<String>,)> = sqlx::query_as(
         "SELECT r.perms FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1",
     )
@@ -213,7 +232,9 @@ async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<boo
 pub(crate) async fn rank_of(st: &AppState, user_id: Id) -> AppResult<i32> {
     let (rank,): (i32,) = sqlx::query_as(
         "SELECT LEAST( \
-            COALESCE((SELECT b.position FROM base_roles b WHERE b.role = u.role), 1000000), \
+            COALESCE((SELECT min(b.position) FROM base_roles b WHERE b.role = u.role \
+                OR (b.role = 'owner' AND EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.role_id = 1)) \
+                OR (b.role = 'admin' AND EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.role_id = 2))), 1000000), \
             COALESCE((SELECT min(r.position) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), 1000000)) \
          FROM users u WHERE u.id = $1",
     )
@@ -1295,6 +1316,13 @@ async fn set_role(
         .bind(req.role.as_str())
         .execute(&st.db)
         .await?;
+    // escolher um cargo base por aqui troca todos os cargos base da pessoa por esse
+    sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id IN (1, 2)").bind(target.id).execute(&st.db).await?;
+    match req.role {
+        Role::Owner => { sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, 1)").bind(target.id).execute(&st.db).await?; }
+        Role::Admin => { sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, 2)").bind(target.id).execute(&st.db).await?; }
+        Role::Member => {}
+    }
     let (old_role, new_role) = (base_role_name(&st, target.role).await, base_role_name(&st, req.role).await);
     target.role = req.role;
     let detail = format!("{old_role} → {new_role}\n\nANTES\nCargo: {old_role}\n\nDEPOIS\nCargo: {new_role}");
@@ -1949,7 +1977,14 @@ async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleD
             base_perm_set(st, Role::parse(key)).await?.into_iter().map(|p| p.as_str().to_string()).collect();
         perms.sort();
         let members = if with_counts {
-            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = $1").bind(key).fetch_one(&st.db).await?;
+            // Membro todo mundo tem; Dono e Admin: o cargo principal ou marcado como extra
+            let (n,): (i64,) = sqlx::query_as(
+                "SELECT count(*) FROM users u WHERE $1 = 'member' OR u.role = $1 \
+                 OR EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id AND x.role_id = CASE $1 WHEN 'owner' THEN 1 ELSE 2 END)",
+            )
+            .bind(key)
+            .fetch_one(&st.db)
+            .await?;
             n
         } else {
             0
@@ -2192,6 +2227,7 @@ async fn delete_role(
             // Excluir o Admin: quem era admin vira membro e o cargo some das listas.
             let old = base_role_defs(&st, true).await?.into_iter().find(|r| r.base == "admin");
             sqlx::query("UPDATE users SET role = 'member' WHERE role = 'admin'").execute(&st.db).await?;
+            sqlx::query("DELETE FROM user_roles WHERE role_id = 2").execute(&st.db).await?;
             sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
             if let Some(r) = old {
                 let name = r.name.clone();
@@ -2208,6 +2244,7 @@ async fn delete_role(
     within(&mine, &old.perms)?;
     let (members,): (i64,) = sqlx::query_as("SELECT count(*) FROM user_roles WHERE role_id = $1").bind(id).fetch_one(&st.db).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
+    sqlx::query("DELETE FROM user_roles WHERE role_id = $1").bind(id).execute(&st.db).await?;
     let name = old.name.clone();
     let detail = deleted_role_detail(members, audit::RoleSnap::new(&old.name, &old.color, &old.perms));
     audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
@@ -2244,6 +2281,9 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
     if target.id != u.id && !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
+    if let Some(key) = base_key(role_id) {
+        return change_base_role(st, u, target, key, role_id, add, mine).await;
+    }
     let role = load_role(&st, role_id).await?;
     if !can_edit_role_pos(&st, &u, role_id).await? {
         return Err(AppError::Forbidden); // só dá e tira cargos abaixo do seu mais alto
@@ -2274,6 +2314,79 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
  &format!("Você {verb} o cargo {} no Novinho.", role.name)).await;
     }
 
+    roles_changed(&st).await;
+    let mut out = admin_user_by_id(&st, target.id).await?;
+    if !sees_emails(&mine) && target.id != u.id {
+        out.email = None;
+    }
+    Ok(Json(out))
+}
+
+/// Liga ou desliga Dono/Admin numa pessoa, como qualquer outro cargo. Membro é sempre ligado.
+async fn change_base_role(
+    st: AppState,
+    u: User,
+    target: User,
+    key: &'static str,
+    role_id: Id,
+    add: bool,
+    mine: HashSet<Perm>,
+) -> AppResult<Json<AdminUser>> {
+    if key == "member" {
+        return Err(AppError::BadRequest("Membro é o cargo padrão: todo mundo tem"));
+    }
+    if key == "admin" {
+        let hidden: Option<(bool,)> = sqlx::query_as("SELECT hidden FROM base_roles WHERE role = 'admin'").fetch_optional(&st.db).await?;
+        if add && hidden.map(|h| h.0).unwrap_or(false) {
+            return Err(AppError::BadRequest("o cargo Admin foi excluído"));
+        }
+    }
+    if key == "owner" && !add && target.id == supreme_id(&st).await? {
+        return Err(AppError::Forbidden); // o Dono supremo nunca perde o cargo Dono
+    }
+    // Dono: só quem é Dono dá e tira (como já era). Admin: só abaixo do seu cargo mais alto.
+    if key == "owner" {
+        if u.role != Role::Owner {
+            return Err(AppError::Forbidden);
+        }
+    } else if !can_edit_role_pos(&st, &u, role_id).await? {
+        return Err(AppError::Forbidden);
+    } else {
+        let perms: Vec<String> = base_perm_set(&st, Role::Admin).await?.into_iter().map(|p| p.as_str().to_string()).collect();
+        within(&mine, &perms)?;
+    }
+    let before = base_roles_of(&st, target.id, target.role).await?;
+    if add {
+        sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
+            .bind(target.id).bind(role_id).execute(&st.db).await?;
+    } else {
+        if key == "owner" {
+            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner' AND NOT disabled AND id <> $1")
+                .bind(target.id).fetch_one(&st.db).await?;
+            if n < 1 {
+                return Err(AppError::Conflict("precisa existir pelo menos um dono ativo"));
+            }
+        }
+        sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2").bind(target.id).bind(role_id).execute(&st.db).await?;
+    }
+    // o campo `role` guarda o mais alto dos cargos base que a pessoa ficou com
+    let mut now = vec![Role::Member];
+    for (id,) in sqlx::query_as::<_, (i64,)>("SELECT role_id FROM user_roles WHERE user_id = $1 AND role_id IN (1, 2)")
+        .bind(target.id).fetch_all(&st.db).await?
+    {
+        now.push(if id == 1 { Role::Owner } else { Role::Admin });
+    }
+    let top = if now.contains(&Role::Owner) { Role::Owner } else if now.contains(&Role::Admin) { Role::Admin } else { Role::Member };
+    sqlx::query("UPDATE users SET role = $2 WHERE id = $1").bind(target.id).bind(top.as_str()).execute(&st.db).await?;
+    let after = base_roles_of(&st, target.id, top).await?;
+    if before != after {
+        let name = base_role_name(&st, if key == "owner" { Role::Owner } else { Role::Admin }).await;
+        let list = |v: &[Role]| v.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(", ");
+        let detail = format!("{name}\n\nANTES\nCargos base: {}\n\nDEPOIS\nCargos base: {}", list(&before), list(&after));
+        audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
+        let verb = if add { "recebeu" } else { "perdeu" };
+        crate::notify::account(&st, target.id, Kind::Role, "Seus cargos mudaram", &format!("Você {verb} o cargo {name} no Novinho.")).await;
+    }
     roles_changed(&st).await;
     let mut out = admin_user_by_id(&st, target.id).await?;
     if !sees_emails(&mine) && target.id != u.id {
