@@ -22,7 +22,7 @@ use novinho_client_core::{
     Api, GatewayMsg,
 };
 use novinho_client_voice::{keys, sound::Sound, Cue, VoiceCmd, VoiceEvent, VoiceHandle};
-use novinho_proto::{
+use novinho_proto::{CrownDto, 
     AdminUser, AuditEntry, Category, Channel, ChannelKind, Event, Guild, Id, MemberInfo, Message, Perm, Role, RoleDef,
     User, VoiceState,
 };
@@ -265,6 +265,33 @@ pub(crate) fn mentions_my_role(text: &str, me: &User) -> bool {
     let names: Vec<String> =
         ALL_ROLES.lock().unwrap().iter().filter(|r| r.mentionable && mine.contains(&r.id)).map(|r| r.name.clone()).collect();
     names.iter().any(|n| extras::mentions(text, n))
+}
+
+/// Conta do Dono supremo (a primeira cadastrada; o servidor informa em /crown). 0 = desconhecida.
+static SUPREME: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+fn supreme_id() -> Id {
+    SUPREME.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Minha posição na hierarquia. O Dono supremo fica acima de todos (-1), até do cargo Dono (0).
+fn my_rank_of(me: &User) -> i32 {
+    if me.id == supreme_id() && me.role == Role::Owner {
+        -1
+    } else {
+        rank_of_user(me.id, me.role)
+    }
+}
+
+/// Eu posso mexer na conta `target`? Mesma regra do servidor: o Dono supremo mexe em todos, ninguém
+/// mexe nele além dele mesmo, o Dono mexe em qualquer outra conta e os demais só em quem está abaixo.
+fn i_manage(me: &User, target_id: Id, target_role: Role) -> bool {
+    if target_id == supreme_id() {
+        return me.id == supreme_id();
+    }
+    if me.id == supreme_id() && me.role == Role::Owner {
+        return true;
+    }
+    me.role == Role::Owner || MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(target_id, target_role)
 }
 
 /// Posição do cargo mais alto da pessoa (0 = Dono; menor = mais poder).
@@ -806,9 +833,12 @@ impl Ctx {
         *USER_ROLES.lock().unwrap() = members.iter().map(|m| (m.user.id, m.roles.clone())).collect();
         let all_roles = ALL_ROLES.lock().unwrap().clone();
         if let Some(me) = self.st.lock().unwrap().user.clone() {
-            MY_RANK.store(rank_of_user(me.id, me.role), std::sync::atomic::Ordering::Relaxed);
+            MY_RANK.store(my_rank_of(&me), std::sync::atomic::Ordering::Relaxed);
         }
+        // a coroa vale para a conta do Dono supremo, seja qual for o nome de usuário dela hoje
+        let supreme = members.iter().find(|m| m.user.id == supreme_id()).map(|m| m.user.username.clone()).unwrap_or_default();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            w.global::<Crown>().set_username(supreme.into());
             let mut items = Vec::new();
             for g in group_members(members, &all_roles) {
                 items.push(MemberItem {
@@ -1067,6 +1097,14 @@ impl Ctx {
             let a = w.global::<Admin>();
             a.set_base_names(model(names.into_iter().map(SharedString::from).collect()));
             a.set_base_colors(model(colors));
+        });
+        // ícone do Dono supremo (servidor antigo não tem: fica com a coroa depois do nome)
+        let crown = api.crown().unwrap_or(CrownDto { user_id: 0, icon: "crown".into(), pos: "after".into() });
+        SUPREME.store(crown.user_id, std::sync::atomic::Ordering::Relaxed);
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let c = w.global::<Crown>();
+            c.set_icon(crown.icon.into());
+            c.set_pos(if crown.pos.is_empty() { "after".into() } else { crown.pos.into() });
         });
         self.push_members();
         self.push_channels();
@@ -1830,6 +1868,7 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_role_members(&window, &ctx);
     wire_devices(&window, &ctx);
     wire_look(&window, &ctx);
+    wire_crown(&window, &ctx);
     wire_settings(&window, &ctx);
     security::wire(&window, &ctx);
     wire_admin(&window, &ctx);
@@ -2445,7 +2484,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 _ => return,
             };
             let is_self = user.id == me.id;
-            let manageable = me.role == Role::Owner || user.role == Role::Member;
+            let manageable = i_manage(&me, user.id, user.role);
             let (can_edit, can_disable, can_delete, can_roles) = if found.is_some() {
                 (
                     has("edit_users") && (is_self || manageable),
@@ -2458,7 +2497,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             };
             let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
             // redefinir senha e 2FA de outra pessoa: só o dono, pela aba Membros
-            let can_reset = found.is_some() && me.role == Role::Owner && !is_self;
+            let can_reset = found.is_some() && me.role == Role::Owner && !is_self && user.id != supreme_id();
             let can_volume = me_in_voice && in_voice && !is_self;
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
@@ -2470,8 +2509,8 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 .and_then(|v| v.into_iter().find(|x| x.user.id == user.id))
                 .map(|x| (x.forced_mic, x.forced_deaf))
                 .unwrap_or((false, false));
-            let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner);
-            let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner);
+            let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner) && (user.id != supreme_id() || is_self);
+            let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner) && (user.id != supreme_id() || is_self);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
             let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
                 Some((t, roles)) => (
@@ -2558,6 +2597,31 @@ fn remove_toast(w: &Weak<MainWindow>, id: i32) {
 }
 
 /// Aparência: salva por usuário e aplica na hora.
+/// Dono supremo troca o ícone/posição da coroa: aparece na hora para ele e o servidor avisa os outros.
+fn wire_crown(window: &MainWindow, ctx: &Ctx) {
+    let c = ctx.clone();
+    window.global::<Crown>().on_save(move |icon, pos| {
+        let (icon, pos) = (icon.to_string(), pos.to_string());
+        {
+            let (i, p) = (icon.clone(), pos.clone());
+            let _ = c.ui.upgrade_in_event_loop(move |w| {
+                let k = w.global::<Crown>();
+                k.set_icon(i.into());
+                k.set_pos(p.into());
+            });
+        }
+        let Some(api) = c.api() else { return };
+        let c = c.clone();
+        thread::spawn(move || {
+            if let Err(e) = api.set_crown(&icon, &pos) {
+                c.admin_msg(false, e);
+                // volta para o que o servidor tem
+                c.load_base_roles(&api);
+            }
+        });
+    });
+}
+
 fn wire_look(window: &MainWindow, ctx: &Ctx) {
     let s = window.global::<Settings>();
     {

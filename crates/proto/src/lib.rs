@@ -9,6 +9,23 @@ pub use files::*;
 /// ID snowflake (63 bits úteis). Clientes são todos Rust, então i64 em JSON é seguro.
 pub type Id = i64;
 
+/// Ícone que aparece ao lado do nome do Dono supremo. Vazio = oculto.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CrownDto {
+    /// Id da conta do Dono supremo (a primeira cadastrada). Só o servidor define; ao salvar é ignorado.
+    #[serde(default)]
+    pub user_id: Id,
+    pub icon: String,
+    /// "after" (depois do nome), "before" (antes do nome) ou "photo" (no canto da foto).
+    #[serde(default)]
+    pub pos: String,
+}
+
+pub const CROWN_POSITIONS: [&str; 3] = ["after", "before", "photo"];
+
+/// Ícones aceitos para o Dono supremo.
+pub const CROWN_ICONS: [&str; 5] = ["crown", "star", "diamond", "bolt", "heart"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Health {
     pub status: String,

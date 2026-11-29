@@ -64,7 +64,8 @@ pub(super) fn expires_in(ms: i64) -> String {
 /// Limites da posição ao arrastar um cargo: do primeiro cargo que dá para mexer até antes do Membro.
 pub(super) fn role_slots(roles: &[RoleDef]) -> (i32, i32) {
     let my_rank = MY_RANK.load(std::sync::atomic::Ordering::Relaxed);
-    let min = roles.iter().filter(|r| r.position <= my_rank).count() as i32;
+    // o Dono supremo (rank -1) também não arrasta cargos para cima do Dono
+    let min = (roles.iter().filter(|r| r.position <= my_rank).count() as i32).max(1);
     (min, (roles.len() as i32 - 2).max(min))
 }
 
@@ -105,13 +106,16 @@ impl Ctx {
         let has = |k: &str| perms.contains(k);
         let u = au.user.clone();
         let is_self = u.id == me.id;
-        let manageable = me.role == Role::Owner || u.role == Role::Member;
+        let manageable = i_manage(&me, u.id, u.role);
         let can_edit = has("edit_users") && (is_self || manageable);
         let can_disable = has("disable_users") && !is_self && manageable;
         let can_delete = has("delete_users") && !is_self && manageable;
         let can_roles = has("manage_roles") && manageable && (!is_self || me.role == Role::Owner);
-        let can_reset = me.role == Role::Owner && !is_self;
-        let can_base = me.role == Role::Owner;
+        // só o dono mexe em senha, 2FA e cargo base dos outros; nunca no Dono supremo
+        let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id();
+        let can_base = me.role == Role::Owner && u.id != supreme_id();
+        // opções da coroa: só o Dono supremo, no próprio perfil
+        let can_crown = is_self && me.id == supreme_id() && me.role == Role::Owner;
         // só oferece cargos cujas permissões quem edita também tem (ninguém dá o que não tem)
         let opts: Vec<RoleOpt> = api
             .list_roles()
@@ -163,6 +167,7 @@ impl Ctx {
             k.set_can_reset(can_reset);
             k.set_can_roles(can_roles);
             k.set_can_base_role(can_base);
+            k.set_can_crown(can_crown);
             k.set_roles(model(opts));
             if fresh {
                 k.set_f_username(u.username.clone().into());
@@ -240,11 +245,12 @@ impl Ctx {
                             }
                         }
                     }
-                    let (me, my_id) = {
+                    let (me, my_id, my_user) = {
                         let s = self.st.lock().unwrap();
                         (
                             s.user.as_ref().map(|u| u.role).unwrap_or_default(),
                             s.user.as_ref().map(|u| u.id),
+                            s.user.clone(),
                         )
                     };
                     let my_perms = self.st.lock().unwrap().perms.clone();
@@ -257,9 +263,10 @@ impl Ctx {
                             let disabled = au.disabled;
                             let u = au.user;
                             let other = Some(u.id) != my_id && u.role != Role::Owner;
-                            // hierarquia: só mexo em quem está abaixo do meu cargo mais alto (o Dono mexe em todos)
-                            let below = MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(u.id, u.role);
-                            let manageable = me == Role::Owner || below;
+                            // hierarquia: só mexo em quem está abaixo do meu cargo mais alto (o Dono mexe em todos,
+                            // menos no Dono supremo, que só ele mesmo mexe)
+                            let below = my_user.as_ref().map(|m| i_manage(m, u.id, u.role)).unwrap_or(false);
+                            let manageable = below;
                             AdminMember {
                                 username: u.username.clone().into(),
                                 initials: initials(&u.display_name).into(),
@@ -271,7 +278,7 @@ impl Ctx {
                                 role: role_label(u.role).into(),
                                 role_key: u.role.as_str().into(),
                                 // O Dono muda cargos de qualquer um; os demais, com "gerenciar cargos", só de quem está abaixo.
-                                can_edit_role: me == Role::Owner || (has("manage_roles") && below && my_id != Some(u.id)),
+                                can_edit_role: (me == Role::Owner && below) || (has("manage_roles") && below && my_id != Some(u.id)),
                                 can_remove: other && has("delete_users") && manageable,
                                 email: email.into(),
                                 can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
@@ -700,7 +707,8 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 })
                 .collect();
             let a = w.global::<Admin>();
-            a.set_role_locked(role.as_ref().map(|r| r.base == "owner").unwrap_or(false));
+            // o cargo Dono: só o Dono supremo (rank -1) mexe nas permissões dele
+            a.set_role_locked(role.as_ref().map(|r| r.base == "owner").unwrap_or(false) && MY_RANK.load(std::sync::atomic::Ordering::Relaxed) >= 0);
             a.set_perm_rows(model(rows));
             a.set_role_separate(role.as_ref().map(|r| r.separate).unwrap_or(false));
             a.set_role_mentionable(role.as_ref().map(|r| r.mentionable).unwrap_or(false));

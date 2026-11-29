@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { CrownMark } from "crown-mark.slint";
 
 // Circulo com as iniciais (ou foto, quando existir) e bolinha de status opcional.
 export component Avatar inherits Rectangle {
@@ -9,6 +10,8 @@ export component Avatar inherits Rectangle {
     in property <bool> show-status: false;
     in property <bool> online: false;
     in property <color> ring: Theme.bg-secondary;
+    // conta de quem é a foto: o Dono supremo pode pôr a coroa no canto da foto
+    in property <string> username;
     width: (32px * Theme.ui-scale);
     height: (32px * Theme.ui-scale);
     Rectangle {
@@ -49,5 +52,10 @@ export component Avatar inherits Rectangle {
             border-radius: self.width / 2;
             background: root.online ? Theme.green : Theme.offline;
         }
+    }
+    CrownMark {
+        x: root.width - self.width * 0.75;
+        y: -(self.height * 0.15);
+        username: root.username; slot: "photo"; size: max((14px * Theme.ui-scale), root.width * 0.38);
     }
 }

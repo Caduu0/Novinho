@@ -9,6 +9,7 @@ import { TabBar } from "../components/tab-bar.slint";
 import { DataRow, Cell } from "../components/data-row.slint";
 import { Modal } from "../components/modal.slint";
 import { Avatar } from "../components/avatar.slint";
+import { CrownName } from "../components/crown-mark.slint";
 import { ImprovePanel } from "improve.slint";
 import { Switch } from "../components/switch.slint";
 import { SubTabs } from "../components/sub-tabs.slint";
@@ -224,8 +225,8 @@ export component AdminPanel inherits Rectangle {
                         horizontal-stretch: 1;
                         HorizontalLayout {
                             spacing: (10px * Theme.ui-scale);
-                            Avatar { initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
-                            Cell { text: m.disabled ? m.name + "  (desativado)" : m.name; color: m.disabled ? Theme.text-muted : m.name-color; horizontal-stretch: 1; }
+                            Avatar { username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
+                            CrownName { username: m.username; text: m.disabled ? m.name + "  (desativado)" : m.name; name-color: m.disabled ? Theme.text-muted : m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 400; horizontal-stretch: 1; }
                         }
                         // clicar na foto ou no nome abre o perfil completo da conta
                         TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(m.username); } }

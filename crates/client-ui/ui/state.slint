@@ -26,6 +26,8 @@ export global UserCard {
     in property <color> name-color: #ffffff;
     in property <image> photo;
     in property <bool> has-photo: false;
+    // só o Dono supremo, no próprio perfil: mostra as opções da coroa
+    in property <bool> can-crown: false;
     in property <image> banner;
     in property <bool> has-banner: false;
     in property <bool> online: false;
@@ -93,6 +95,14 @@ export global Drag {
     in-out property <string> hover-id;
     in-out property <bool> hover-after: false;
     callback drop();
+}
+
+// Ícone do Dono supremo (conta id 1) ao lado do nome. icon vazio = oculto; pos: after | before | photo.
+export global Crown {
+    in-out property <string> username;
+    in-out property <string> icon: "crown";
+    in-out property <string> pos: "after";
+    callback save(string, string);
 }
 
 export global Profile {
