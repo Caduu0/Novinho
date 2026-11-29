@@ -380,7 +380,13 @@ export component AdminPanel inherits Rectangle {
                         border-width: (1px * Theme.ui-scale); border-color: Theme.accent;
                         Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (12px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale); background: Admin.default-color; }
                         dname := Text { x: (30px * Theme.ui-scale); height: parent.height; text: Admin.default-name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                        Text { x: parent.width - (24px * Theme.ui-scale); height: parent.height; text: "▾"; color: Theme.text-muted; vertical-alignment: center; }
+                        // a setinha é desenhada: o caractere "▾" não aparece no desenho por CPU
+                        Path {
+                            x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+                            width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
+                            commands: "M 0 0 L 5 5 L 10 0";
+                            stroke: Theme.text-muted; stroke-width: (1.8px * Theme.ui-scale);
+                        }
                         dta := TouchArea {
                             enabled: Perms.roles;
                             clicked => {
