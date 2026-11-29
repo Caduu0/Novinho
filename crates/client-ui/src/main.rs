@@ -2204,14 +2204,35 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
             }
         });
     }
-    // Atualização obrigatória: ao abrir o app já confere e, havendo versão nova, baixa e reabre sozinho
-    // (todo mundo sempre na última versão). Depois, confere a cada 30 min: fora de uma call atualiza
-    // sozinho; dentro de uma call só avisa, para não derrubar a conversa. Em build de desenvolvimento
-    // (debug) nunca troca o exe sozinho.
+    // Ao abrir o app já confere; com "Atualizar automaticamente" ligado, baixa e reabre sozinho (só nessa
+    // primeira conferência). Em build de desenvolvimento (debug) nunca troca o exe sozinho.
+    // Com o app já aberto: confere a cada 5 min e também quando a janela volta ao foco (no máximo 1x por minuto).
+    // Versão nova sempre aparece no pop-up (mesmo com "Atualizar automaticamente" ligado); o automático só vale
+    // ao fechar e abrir o app. Pop-up dispensado não volta para a mesma versão; em call só aparece a faixa.
+    let (wake_tx, wake_rx) = mpsc::channel::<()>();
+    {
+        let was_active = std::cell::Cell::new(true);
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::Repeated, Duration::from_secs(2), move || {
+            let now = win::app_in_front();
+            if now && !was_active.get() {
+                let _ = wake_tx.send(());
+            }
+            was_active.set(now);
+        });
+        std::mem::forget(timer);
+    }
     let w = window.as_weak();
     thread::spawn(move || {
         let mut first = true;
+        // versão que o pop-up de abertura (vindo do cache) já mostrou
+        let mut popped: Option<String> = {
+            let p = prefs.lock().unwrap();
+            update::pick_release(&p.update_cache, update::CURRENT_VERSION).filter(|_| !p.auto_update || cfg!(debug_assertions)).map(|r| r.version)
+        };
+        let mut last_check;
         loop {
+            last_check = Some(std::time::Instant::now());
             let res = update::check();
             match &res {
                 Ok(Some(r)) => {
@@ -2247,15 +2268,19 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
                 let (state, in_voice) = rx.recv_timeout(Duration::from_secs(3)).unwrap_or((0, false));
                 if state == 0 || state == 1 {
                     let auto = prefs.lock().unwrap().auto_update;
-                    if auto && !cfg!(debug_assertions) && !(in_voice && !first) {
-                        // configuração "Atualizar automaticamente": baixa e reabre sozinho
+                    if first && auto && !cfg!(debug_assertions) {
+                        // acabou de abrir o app com "Atualizar automaticamente": baixa e reabre sozinho
                         do_update(w.clone(), r, true);
                     } else {
-                        // senão, avisa: pop-up grande ao abrir o app e faixa depois
-                        let (w2, v, show_popup) = (w.clone(), r.version.clone(), first);
+                        // app já aberto: pop-up (1x por versão, fora de call) e faixa; nunca troca sozinho
+                        let show_popup = !in_voice && popped.as_deref() != Some(r.version.as_str());
+                        if show_popup {
+                            popped = Some(r.version.clone());
+                        }
+                        let (w2, v) = (w.clone(), r.version.clone());
                         let _ = w2.upgrade_in_event_loop(move |w| {
                             let u = w.global::<Update>();
-                            if u.get_state() == 0 {
+                            if u.get_state() == 0 || u.get_state() == 1 {
                                 u.set_version(v.into());
                                 u.set_state(1);
                                 if show_popup {
@@ -2267,7 +2292,15 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
                 }
             }
             first = false;
-            thread::sleep(Duration::from_secs(30 * 60));
+            // espera 5 min ou a janela voltar ao foco (se a última conferência foi há mais de 1 min)
+            loop {
+                let since = last_check.map_or(Duration::from_secs(300), |t| t.elapsed());
+                let left = Duration::from_secs(300).saturating_sub(since);
+                match wake_rx.recv_timeout(left) {
+                    Ok(()) if since < Duration::from_secs(60) => continue,
+                    _ => break,
+                }
+            }
         }
     });
 }
