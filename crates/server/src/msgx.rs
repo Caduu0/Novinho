@@ -239,6 +239,7 @@ async fn list_pins(State(st): State<AppState>, Auth(u): Auth, Path(cid): Path<Id
             pinned: true,
         })
         .collect();
+    crate::media::load_attachments(&st, &mut out).await?;
     fill(&st, &mut out).await?;
     Ok(Json(out))
 }
