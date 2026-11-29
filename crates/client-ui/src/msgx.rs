@@ -97,7 +97,7 @@ impl Ctx {
                             name_color: role_color_for(m.author.id, m.author.role),
                             time: hhmm(m.created_at).into(),
                             text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
-                            line: if m.content.is_empty() { "(anexo)".into() } else { one_line(&m.content).into() },
+                            flat: if m.content.is_empty() { "(anexo)".into() } else { one_line(&m.content).into() },
                         }
                     })
                     .collect();
