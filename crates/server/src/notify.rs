@@ -28,12 +28,12 @@ pub enum Kind {
     Security,
     /// Conta desativada ou reativada (chega sempre, mas não em rajada).
     Status,
-    /// Mudança de cargo: a pessoa pode desligar.
-    Role,
+    /// Avisos opcionais (informativos): a pessoa pode desligar.
+    Info,
 }
 
 pub fn wanted(kind: Kind, opted_in: bool) -> bool {
-    kind != Kind::Role || opted_in
+    kind != Kind::Info || opted_in
 }
 
 /// Assunto usado para segurar avisos repetidos (`None`: nunca segura).
@@ -41,7 +41,7 @@ pub fn throttle_key<'a>(kind: Kind, title: &'a str) -> Option<&'a str> {
     match kind {
         Kind::Security => None,
         Kind::Status => Some(title),
-        Kind::Role => Some("cargos"),
+        Kind::Info => Some(title),
     }
 }
 
@@ -85,6 +85,42 @@ pub async fn account(st: &AppState, user: Id, kind: Kind, title: &str, text: &st
     }
 }
 
+/// Aviso para donos e admins (quem tem e-mail e não desligou os avisos), menos `except`.
+pub async fn admins(st: &AppState, except: Id, title: &str, text: &str) {
+    if st.mailer.is_none() {
+        return;
+    }
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT email FROM users WHERE role IN ('owner', 'admin') AND NOT disabled AND email IS NOT NULL AND email_notify AND id <> $1",
+    )
+    .bind(except)
+    .fetch_all(&st.db)
+    .await
+    .unwrap_or_default();
+    for (to,) in rows {
+        send_to(st, to, title, text);
+    }
+}
+
+/// Primeira vez que esta conta entra deste IP: avisa (a primeira entrada de todas só é anotada).
+pub async fn new_place(st: &AppState, user: Id, ip: &str) {
+    if ip.is_empty() {
+        return;
+    }
+    let known: Result<(i64,), _> = sqlx::query_as("SELECT count(*) FROM login_places WHERE user_id = $1").bind(user).fetch_one(&st.db).await;
+    let Ok((known,)) = known else { return };
+    let r = sqlx::query("INSERT INTO login_places (user_id, ip, first_seen) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING")
+        .bind(user)
+        .bind(ip)
+        .bind(crate::app::now_ms())
+        .execute(&st.db)
+        .await;
+    if known > 0 && r.map(|r| r.rows_affected() == 1).unwrap_or(false) {
+        account(st, user, Kind::Status, "Entrada num lugar novo",
+            &format!("Alguém entrou na sua conta a partir de um endereço que ainda não tinha usado ({ip}). Se não foi você, troque a senha e fale com um administrador.")).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,9 +130,8 @@ mod tests {
         assert!(wanted(Kind::Security, false));
         assert!(wanted(Kind::Status, false));
         assert_eq!(throttle_key(Kind::Security, "senha"), None);
-        assert_eq!(throttle_key(Kind::Role, "a"), throttle_key(Kind::Role, "b"));
-
-        assert!(!wanted(Kind::Role, false));
-        assert!(wanted(Kind::Role, true));
+        
+        assert!(!wanted(Kind::Info, false));
+        assert!(wanted(Kind::Info, true));
     }
 }
