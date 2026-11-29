@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Improve, ImpItem, ImpFile } from "../state.slint";
 import { Icon } from "../components/icon.slint";
 import { TextField } from "../components/text-field.slint";
+import { Fmt, FmtBar } from "../format.slint";
 
 // Botão pequeno da aba Melhorias. kind: 0 neutro, 1 principal, 2 perigo
 component Btn inherits Rectangle {
@@ -98,6 +99,12 @@ component Area inherits Rectangle {
     callback send();
     callback paste() -> bool;
     callback submit-on-enter() -> bool;
+    public function format(kind: int) {
+        ti.focus();
+        let r = Fmt.apply(ti.text, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, kind);
+        ti.text = r.text;
+        ti.set-selection-offsets(r.anchor, r.cursor);
+    }
     // Texto longo: a caixa para de crescer em `max-h` e o texto rola por dentro (senão passava da janela).
     in property <length> max-h: (220px * Theme.ui-scale);
     property <length> pad: (10px * Theme.ui-scale);
@@ -143,6 +150,11 @@ component Area inherits Rectangle {
                 if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
                     root.send();
                     return accept;
+                }
+                if e.modifiers.control && !e.modifiers.alt {
+                    if e.text == "b" || e.text == "B" { root.format(0); return accept; }
+                    if e.text == "i" || e.text == "I" { root.format(1); return accept; }
+                    if e.text == "u" || e.text == "U" { root.format(2); return accept; }
                 }
                 if e.modifiers.control && e.text == "v" && root.paste() {
                     return accept;
@@ -201,7 +213,8 @@ component Bubble inherits Rectangle {
                             alignment: start;
                             for f in root.it.files : Thumb { f: f; w: root.it.files.length == 1 ? (256px * Theme.ui-scale) : (128px * Theme.ui-scale); open => { Improve.open-zoom(f.id, f.name); } }
                         }
-                        if root.it.body != "" : Text { text: root.it.body; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        if root.it.body != "" && root.it.fmt : StyledText { text: root.it.styled; default-color: Theme.text-normal; default-font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
+                        if root.it.body != "" && !root.it.fmt : Text { text: root.it.body; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: (8px * Theme.ui-scale);
                             alignment: end;
@@ -216,11 +229,13 @@ component Bubble inherits Rectangle {
                     }
                     if root.editing : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
-                        Area { text <=> Improve.edit-body; placeholder: "Texto do pedido"; min-h: min((80px * Theme.ui-scale), self.max-h); max-h: max((46px * Theme.ui-scale), min((260px * Theme.ui-scale), root.view-h - root.extras)); submit-on-enter => { return false; } paste => { return Improve.paste-edit(root.it.id); } }
+                        ea := Area { text <=> Improve.edit-body; placeholder: "Texto do pedido"; min-h: min((80px * Theme.ui-scale), self.max-h); max-h: max((46px * Theme.ui-scale), min((260px * Theme.ui-scale), root.view-h - root.extras)); submit-on-enter => { return false; } paste => { return Improve.paste-edit(root.it.id); } }
                         HorizontalLayout {
                             spacing: (6px * Theme.ui-scale);
                             alignment: start;
                             for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.edit-kind == k; clicked => { Improve.edit-kind = k; } }
+                            Rectangle { horizontal-stretch: 1; }
+                            FmtBar { y: (parent.height - self.height) / 2; pick(k) => { ea.format(k); } }
                         }
                         TextField { text <=> Improve.edit-area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
                         if root.it.files.length > 0 : HorizontalLayout {
@@ -386,7 +401,7 @@ export component ImprovePanel inherits Rectangle {
                     alignment: start;
                     for f in Improve.pending : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { } remove => { Improve.drop-pending(f.id); } }
                 }
-                Area {
+                ia := Area {
                     // no máximo um quarto da aba, para a conversa e os botões continuarem à vista
                     max-h: max(self.min-h, min((220px * Theme.ui-scale), root.height * 0.24));
                     min-h: min((64px * Theme.ui-scale), max((40px * Theme.ui-scale), root.height * 0.14));
@@ -400,6 +415,7 @@ export component ImprovePanel inherits Rectangle {
                     spacing: (6px * Theme.ui-scale);
                     for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.kind == k; clicked => { Improve.kind = k; } }
                     Rectangle { horizontal-stretch: 1; }
+                    FmtBar { y: (parent.height - self.height) / 2; pick(k) => { ia.format(k); } }
                 }
                 HorizontalLayout {
                     spacing: (8px * Theme.ui-scale);
@@ -408,7 +424,7 @@ export component ImprovePanel inherits Rectangle {
                     Btn { icon: 24; kind: 1; text: "Enviar"; enabled: !Improve.busy; y: (parent.height - self.height) / 2; clicked => { Improve.send(); } }
                 }
                 // em janela muito baixa a dica sai, para os botões não serem cortados
-                if root.height >= (360px * Theme.ui-scale) : Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                if root.height >= (360px * Theme.ui-scale) : Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print · Ctrl+B negrito, Ctrl+I itálico, Ctrl+U sublinhado"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
             }
         }
     }
