@@ -1860,7 +1860,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 match api.edit_message(channel, mid, &text) {
                     Ok(()) => {
                         // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
-                        if let Some(me) = c.st.lock().unwrap().user.clone() {
+                        // solta a trava antes de avisar a tela: on_event tranca o mesmo dado (senão o app congela)
+                        let me = c.st.lock().unwrap().user.clone();
+                        if let Some(me) = me {
                             let mut m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment: None, attachments: Vec::new() };
                             m.set_attachments(attachments);
                             c.on_event(Event::MessageUpdate(m));
