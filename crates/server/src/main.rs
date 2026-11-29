@@ -9,6 +9,7 @@ mod limits;
 mod mail;
 mod media;
 mod mfa;
+mod msgx;
 
 mod notify;
 mod presence;

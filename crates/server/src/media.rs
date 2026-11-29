@@ -115,6 +115,9 @@ async fn refresh_message(st: &AppState, mid: Id) -> AppResult<()> {
         edited: r.get("edited"),
         attachment: None,
         attachments: Vec::new(),
+        reply_to: None,
+        reactions: Vec::new(),
+        pinned: false,
     };
     msg.set_attachments(list);
     publish_channel(st, msg.guild_id, msg.channel_id, &Event::MessageUpdate(msg.clone())).await;
@@ -186,6 +189,9 @@ async fn send_attachment(
         edited: false,
         attachment: None,
         attachments: Vec::new(),
+        reply_to: None,
+        reactions: Vec::new(),
+        pinned: false,
     };
     msg.set_attachments(vec![Attachment { id: aid, name, mime: mime.into(), size: data.len() as i64, image: image.is_some(), removed: false }]);
     publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;
@@ -287,6 +293,9 @@ async fn send_attachments(
         edited: false,
         attachment: None,
         attachments: Vec::new(),
+        reply_to: None,
+        reactions: Vec::new(),
+        pinned: false,
     };
     msg.set_attachments(list);
     publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;

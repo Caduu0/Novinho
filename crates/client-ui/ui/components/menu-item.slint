@@ -4,6 +4,8 @@ import { Icon } from "icon.slint";
 // Linha de menu de contexto. `icon` < 0 = sem ícone; `check` mostra um visto à direita.
 export component MenuItem inherits Rectangle {
     in property <string> label;
+    // atalho mostrado à direita (ex.: R)
+    in property <string> hint;
     in property <int> icon: -1;
     in property <bool> danger: false;
     in property <bool> check: false;
@@ -16,7 +18,7 @@ export component MenuItem inherits Rectangle {
     if root.dot != transparent : Rectangle { x: (10px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: root.dot; }
     Text {
         x: (34px * Theme.ui-scale);
-        width: parent.width - (34px * Theme.ui-scale) - (root.check ? (30px * Theme.ui-scale) : (8px * Theme.ui-scale));
+        width: parent.width - (34px * Theme.ui-scale) - (root.check ? (30px * Theme.ui-scale) : (root.hint != "" ? (62px * Theme.ui-scale) : (8px * Theme.ui-scale)));
         height: parent.height;
         text: root.label;
         color: root.danger ? Theme.red : Theme.text-normal;
@@ -24,6 +26,7 @@ export component MenuItem inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    if root.hint != "" : Text { x: parent.width - self.width - (10px * Theme.ui-scale); width: (70px * Theme.ui-scale); height: parent.height; text: root.hint; color: Theme.text-muted.with-alpha(0.8); font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; vertical-alignment: center; }
     if root.check : Icon { x: parent.width - (26px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 9; tint: Theme.accent; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
