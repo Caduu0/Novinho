@@ -353,7 +353,7 @@ fn i_manage(me: &User, target_id: Id, target_role: Role) -> bool {
     if me.id == supreme_id() {
         return true;
     }
-    me.role == Role::Owner || MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(target_id, target_role)
+    MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(target_id, target_role)
 }
 
 /// Posição do cargo mais alto da pessoa (0 = Dono; menor = mais poder).
@@ -2853,8 +2853,8 @@ fn wire_drag(window: &MainWindow, ctx: &Ctx) {
                     let mut order: Vec<Id> = before.iter().copied().filter(|i| *i != src).collect();
                     let at = (slot.unwrap_or(0).max(0) as usize).min(order.len());
                     order.insert(at, src);
-                    // Dono fica no topo e Membro no fim; sem mudança = nada a salvar
-                    if order == before || order.first() != Some(&1) || order.last() != Some(&3) {
+                    // sem mudança = nada a salvar (qualquer cargo pode ir para qualquer lugar; o servidor confere)
+                    if order == before {
                         return;
                     }
                     api.reorder_roles(order).map(|list| {
