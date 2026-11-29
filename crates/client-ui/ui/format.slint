@@ -1,0 +1,47 @@
+import { Theme } from "theme.slint";
+
+// Formatação de texto (negrito, itálico, sublinhado). As contas são feitas no Rust (richtext.rs).
+export struct FmtOut { text: string, anchor: int, cursor: int }
+
+export global Fmt {
+    // texto, âncora e cursor (em bytes), tipo (0 negrito, 1 itálico, 2 sublinhado) -> texto novo e seleção nova
+    callback apply(string, int, int, int) -> FmtOut;
+}
+
+component FmtBtn inherits Rectangle {
+    in property <string> label;
+    in property <int> kind;
+    callback clicked();
+    width: (26px * Theme.ui-scale);
+    height: (26px * Theme.ui-scale);
+    border-radius: (8px * Theme.ui-scale);
+    background: ta.has-hover ? Theme.bg-hover : transparent;
+    Text {
+        width: parent.width; height: parent.height;
+        text: root.label;
+        horizontal-alignment: center; vertical-alignment: center;
+        color: ta.has-hover ? Theme.text-header : Theme.text-muted;
+        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+        font-weight: root.kind == 0 ? 800 : 500;
+        font-italic: root.kind == 1;
+    }
+    if root.kind == 2 : Rectangle {
+        x: (parent.width - self.width) / 2; y: parent.height / 2 + (8px * Theme.ui-scale);
+        width: (9px * Theme.ui-scale); height: (1.5px * Theme.ui-scale);
+        background: ta.has-hover ? Theme.text-header : Theme.text-muted;
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+// Três botões pequenos: B (negrito), I (itálico), U (sublinhado).
+export component FmtBar inherits Rectangle {
+    callback pick(int);
+    width: (84px * Theme.ui-scale);
+    height: (26px * Theme.ui-scale);
+    HorizontalLayout {
+        spacing: (1px * Theme.ui-scale);
+        FmtBtn { label: "B"; kind: 0; clicked => { root.pick(0); } }
+        FmtBtn { label: "I"; kind: 1; clicked => { root.pick(1); } }
+        FmtBtn { label: "U"; kind: 2; clicked => { root.pick(2); } }
+    }
+}
