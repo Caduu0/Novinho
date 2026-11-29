@@ -425,6 +425,43 @@ pub struct Message {
     /// Todos os anexos da mensagem, na ordem do envio (inclui o primeiro).
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// Mensagem que esta responde (com um resumo, para mostrar a citação).
+    #[serde(default)]
+    pub reply_to: Option<ReplyRef>,
+    /// Reações, agrupadas por emoji (na ordem em que surgiram).
+    #[serde(default)]
+    pub reactions: Vec<ReactionGroup>,
+    /// Mensagem fixada no canal.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// Resumo da mensagem respondida. `missing` = a original foi apagada.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReplyRef {
+    pub id: Id,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub author_name: String,
+    /// Primeiros caracteres do texto (ou o nome do anexo).
+    #[serde(default)]
+    pub snippet: String,
+    #[serde(default)]
+    pub missing: bool,
+}
+
+/// Quem reagiu com um emoji.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ReactionGroup {
+    pub emoji: String,
+    pub users: Vec<Id>,
+}
+
+/// Corpo de POST /channels/{id}/messages/{id}/reactions (reage; repetir tira a reação).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReactReq {
+    pub emoji: String,
 }
 
 impl Message {
@@ -585,6 +622,9 @@ pub struct CreateChannelReq {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendMessageReq {
     pub content: String,
+    /// Responder a esta mensagem (do mesmo canal).
+    #[serde(default)]
+    pub reply_to: Option<Id>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -780,6 +820,8 @@ pub enum Event {
     MessageDelete { guild_id: Id, channel_id: Id, message_id: Id },
     /// Mensagem editada (já vem com `edited = true`).
     MessageUpdate(Message),
+    /// Reações ou fixação de uma mensagem mudaram.
+    MessageMeta { guild_id: Id, channel_id: Id, message_id: Id, reactions: Vec<ReactionGroup>, pinned: bool },
     /// Foto ou banner de alguém mudou: os clientes descartam o cache dessa imagem.
     ProfileUpdate { user_id: Id },
     MemberJoin { guild_id: Id, user: User },
