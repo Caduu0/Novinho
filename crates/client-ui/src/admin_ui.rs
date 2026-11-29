@@ -113,8 +113,8 @@ impl Ctx {
         let can_delete = has("delete_users") && !is_self && manageable;
         // nos próprios cargos só o Dono supremo mexe (mesma regra do servidor)
         let can_roles = has("manage_roles") && manageable && (!is_self || me.id == supreme_id());
-        // só o dono mexe em senha, 2FA e cargo base dos outros; nunca no Dono supremo
-        let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id();
+        // só o dono mexe em senha e 2FA dos outros, e só de quem está abaixo; nunca no Dono supremo
+        let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id() && manageable;
         let can_base = me.role == Role::Owner && u.id != supreme_id();
         // opções da coroa: só o Dono supremo, no próprio perfil
         let can_crown = is_self && me.id == supreme_id();
