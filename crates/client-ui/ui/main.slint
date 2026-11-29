@@ -658,16 +658,18 @@ export component MainWindow inherits Window {
                         background: Theme.bg-secondary.with-alpha(0.9);
                         property <int> idx: MsgUi.pin-idx < MsgUi.pins.length ? MsgUi.pin-idx : 0;
                         property <PinItem> cur: MsgUi.pins[self.idx];
+                        // espaço do "2 de 4", dos pontinhos (até 5) e da setinha
+                        property <length> nav-w: MsgUi.pins.length > 1 ? (110px + min(MsgUi.pins.length, 5) * 18px) * Theme.ui-scale : 0px;
                         Rectangle { x: 0px; width: (3px * Theme.ui-scale); background: Theme.yellow; }
                         Rectangle {
-                            x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - (MsgUi.pins.length > 1 ? (130px * Theme.ui-scale) : 0px);
+                            x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - pinbar.nav-w;
                             Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
                             Text { x: (26px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: "Fixada · " + pinbar.cur.author; color: pinbar.cur.name-color; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.line; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
                         }
                         if MsgUi.pins.length > 1 : HorizontalLayout {
-                            x: parent.width - (130px * Theme.ui-scale); width: (120px * Theme.ui-scale); padding-right: (6px * Theme.ui-scale); spacing: (6px * Theme.ui-scale); alignment: end;
+                            x: parent.width - pinbar.nav-w - (10px * Theme.ui-scale); width: pinbar.nav-w; padding-right: (6px * Theme.ui-scale); spacing: (6px * Theme.ui-scale); alignment: end;
                             Text { text: (pinbar.idx + 1) + " de " + MsgUi.pins.length; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                             // pontinhos (até 5)
                             for d[di] in min(MsgUi.pins.length, 5) : Rectangle {
@@ -687,8 +689,15 @@ export component MainWindow inherits Window {
                     }
                     if root.current-guild != "" : Flickable {
                         content-height: msg-lay.preferred-height;
+                        // acompanha o final da conversa; quem rolou para cima não é puxado quando a faixa de fixadas aparece
+                        property <bool> at-end: true;
+                        flicked => { self.at-end = self.content-y <= self.height - self.content-height + (40px * Theme.ui-scale); }
                         changed content-height => {
+                            self.at-end = true;
                             self.content-y = min(0px, self.height - self.content-height);
+                        }
+                        changed height => {
+                            if self.at-end { self.content-y = min(0px, self.height - self.content-height); }
                         }
                         msg-lay := VerticalLayout {
                             width: parent.width;
@@ -1438,7 +1447,7 @@ export component MainWindow inherits Window {
                         width: parent.width; spacing: (8px * Theme.ui-scale);
                         if MsgUi.pins.length == 0 : Text { text: "Nenhuma mensagem fixada neste canal."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                         for pn[pi] in MsgUi.pins : Rectangle {
-                            height: pnl.preferred-height + (24px * Theme.ui-scale);
+                            height: pnl.preferred-height;
                             border-radius: (14px * Theme.ui-scale);
                             background: Theme.bg-secondary;
                             clip: true;
