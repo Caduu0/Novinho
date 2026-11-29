@@ -230,6 +230,12 @@ export global Admin {
     // cargos
     in property <[RoleRow]> roles;
     in-out property <string> role-search;
+    // arrastar cargo: limites de posição (a lista sem o cargo arrastado) e índice do cargo arrastado
+    in property <int> slot-min: 0;
+    in property <int> slot-max: 0;
+    in-out property <int> drag-src-i: 0;
+    // posição onde o cargo arrastado vai cair (calculada pela tela)
+    in-out property <int> drag-slot: 0;
     // "" fechado, "new" criando, senão o id do cargo em edição
     in-out property <string> role-edit;
     in-out property <string> role-name;

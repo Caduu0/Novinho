@@ -61,6 +61,13 @@ pub(super) fn expires_in(ms: i64) -> String {
     }
 }
 
+/// Limites da posição ao arrastar um cargo: do primeiro cargo que dá para mexer até antes do Membro.
+pub(super) fn role_slots(roles: &[RoleDef]) -> (i32, i32) {
+    let my_rank = MY_RANK.load(std::sync::atomic::Ordering::Relaxed);
+    let min = roles.iter().filter(|r| r.position <= my_rank).count() as i32;
+    (min, (roles.len() as i32 - 2).max(min))
+}
+
 pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
     let my_rank = MY_RANK.load(std::sync::atomic::Ordering::Relaxed);
     roles
@@ -203,6 +210,9 @@ impl Ctx {
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                         let a = w.global::<Admin>();
                         let q = a.get_role_search().to_lowercase();
+                        let (lo, hi) = role_slots(&roles);
+                        a.set_slot_min(lo);
+                        a.set_slot_max(hi);
                         a.set_roles(model(role_rows(&roles, &q)));
                     });
                 }
