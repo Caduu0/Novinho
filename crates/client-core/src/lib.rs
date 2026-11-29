@@ -38,9 +38,9 @@ fn device_name() -> String {
 fn device_label(computer: &str) -> String {
     let computer: String = computer.chars().filter(|c| c.is_ascii_graphic()).take(40).collect();
     if computer.is_empty() {
-        "Novinho no Windows".into()
+        "Novinho em Windows".into()
     } else {
-        format!("Novinho no Windows - {computer}")
+        format!("Novinho em Windows - {computer}")
     }
 }
 
@@ -757,9 +757,9 @@ mod session_tests {
 
     #[test]
     fn nome_do_aparelho_vai_so_com_letras_comuns() {
-        assert_eq!(device_label("PC-DA-ANA"), "Novinho no Windows - PC-DA-ANA");
-        assert_eq!(device_label("PÇ\r\n 1"), "Novinho no Windows - P1");
-        assert_eq!(device_label(""), "Novinho no Windows");
+        assert_eq!(device_label("PC-DA-ANA"), "Novinho em Windows - PC-DA-ANA");
+        assert_eq!(device_label("PÇ\r\n 1"), "Novinho em Windows - P1");
+        assert_eq!(device_label(""), "Novinho em Windows");
     }
 
     /// Único teste que mexe em APPDATA (os outros não leem esta variável).

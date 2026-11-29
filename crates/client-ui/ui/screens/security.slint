@@ -219,6 +219,36 @@ component Tag inherits Rectangle {
     tx := Text { text: root.text; color: root.ink; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
 }
 
+// botão vermelho suave com ícone ("Encerrar as outras")
+component SoftDanger inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: soft.preferred-width;
+    height: (40px * Theme.ui-scale) * Theme.font-scale;
+    border-radius: (12px * Theme.ui-scale);
+    background: Theme.red.with-alpha(sta.has-hover ? 0.26 : 0.14);
+    soft := HorizontalLayout {
+        padding-left: (14px * Theme.ui-scale);
+        padding-right: (14px * Theme.ui-scale);
+        spacing: (8px * Theme.ui-scale);
+        Icon { y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 38; tint: Theme.red.brighter(0.25); }
+        Text { text: root.text; color: Theme.red.brighter(0.25); font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+    }
+    sta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+// "Encerrar" de cada linha: só o texto, com realce ao passar o mouse
+component QuietButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: qt.preferred-width + (24px * Theme.ui-scale);
+    height: (34px * Theme.ui-scale) * Theme.font-scale;
+    border-radius: (10px * Theme.ui-scale);
+    background: qta.has-hover ? Theme.bg-hover : transparent;
+    qt := Text { text: root.text; color: qta.has-hover ? Theme.text-header : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+    qta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
 // ---------- dispositivos conectados ----------
 component DevicesPanel inherits Panel {
     HorizontalLayout {
@@ -231,47 +261,50 @@ component DevicesPanel inherits Panel {
         }
         if Security.other-devices > 0 : VerticalLayout {
             alignment: start;
-            Button {
-                width: (170px * Theme.ui-scale); text: "Encerrar as outras"; kind: 2;
+            SoftDanger {
+                text: "Encerrar as outras";
                 clicked => { Security.end-name = ""; Security.end-id = "*"; }
             }
         }
     }
     if Security.devices.length == 0 : Note { text: Security.devices-note; }
-    for d in Security.devices : Rectangle {
-        border-radius: (14px * Theme.ui-scale);
-        background: Theme.bg-primary;
-        height: row.preferred-height;
-        row := HorizontalLayout {
-            padding: (12px * Theme.ui-scale);
-            spacing: (12px * Theme.ui-scale);
-            VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    width: (38px * Theme.ui-scale); height: self.width; border-radius: (12px * Theme.ui-scale);
-                    background: Theme.bg-active;
-                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (20px * Theme.ui-scale); height: self.width; kind: 10; tint: Theme.text-header; }
+    if Security.devices.length > 0 : VerticalLayout {
+        for d[i] in Security.devices : VerticalLayout {
+            // traço entre um aparelho e outro
+            if i > 0 : Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+            HorizontalLayout {
+                padding-top: (11px * Theme.ui-scale);
+                padding-bottom: (11px * Theme.ui-scale);
+                spacing: (13px * Theme.ui-scale);
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: (40px * Theme.ui-scale); height: self.width; border-radius: (12px * Theme.ui-scale);
+                        background: Theme.bg-primary;
+                        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (21px * Theme.ui-scale); height: self.width; kind: 37; tint: Theme.text-muted; }
+                    }
                 }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: (6px * Theme.ui-scale);
-                Text { text: d.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
-                if d.current || d.remember : HorizontalLayout {
-                    alignment: start;
-                    spacing: (6px * Theme.ui-scale);
-                    if d.current : Tag { text: "Este dispositivo"; ink: Theme.green; }
-                    if d.remember : Tag { text: "Manter conectado"; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: (4px * Theme.ui-scale);
+                    // nome e etiquetas na mesma linha
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: (8px * Theme.ui-scale);
+                        Text { text: d.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                        if d.current : VerticalLayout { alignment: center; Tag { text: "Este dispositivo"; ink: Theme.green; } }
+                        if d.remember : VerticalLayout { alignment: center; Tag { text: "Manter conectado"; } }
+                    }
+                    Note { text: d.details; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
                 }
-                Note { text: d.details; }
-            }
-            // o aparelho em uso não se encerra por aqui: para isso existe o "Sair"
-            if !d.current : VerticalLayout {
-                alignment: center;
-                Button {
-                    width: (100px * Theme.ui-scale); text: "Encerrar"; kind: 1;
-                    clicked => { Security.end-name = d.name; Security.end-id = d.id; }
+                // o aparelho em uso não se encerra por aqui: para isso existe o "Sair"
+                if !d.current : VerticalLayout {
+                    alignment: center;
+                    QuietButton {
+                        text: "Encerrar";
+                        clicked => { Security.end-name = d.name; Security.end-id = d.id; }
+                    }
                 }
             }
         }
