@@ -825,6 +825,7 @@ impl Ctx {
                         mention: extras::mentions_me(&m.content, &me_name),
                         segs: model(parts.iter().map(|(t, mention)| MsgSeg { text: t.as_str().into(), mention: *mention }).collect::<Vec<_>>()),
                         has_mention_seg: parts.iter().any(|p| p.1),
+                        multiline: m.content.contains('\n'),
                         chips: model({
                             let mut seen: Vec<String> = Vec::new();
                             for (t, mention) in &parts {

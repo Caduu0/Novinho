@@ -33,7 +33,7 @@ export struct MemberItem { role: string, header: string, username: string, name:
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
 // pedaço do texto da mensagem; mention = @nome que ganha borda
 export struct MsgSeg { text: string, mention: bool }
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], has-mention-seg: bool, chips: [string] }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], has-mention-seg: bool, chips: [string], multiline: bool }
 
 // Texto de mensagem com @menções destacadas (reutilizável: cargos usam o mesmo componente).
 component MentionChip inherits Rectangle {
@@ -50,25 +50,29 @@ component MentionChip inherits Rectangle {
 
 component SegView inherits Rectangle {
     in property <MsgSeg> s;
+    in property <color> text-color: Theme.text-normal;
     width: root.s.mention ? chip.width : pt.preferred-width;
     height: (22px * Theme.ui-scale);
     chip := MentionChip { label: root.s.text; visible: root.s.mention; }
-    pt := Text { text: root.s.mention ? "" : root.s.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    pt := Text { text: root.s.mention ? "" : root.s.text; color: root.text-color; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
 }
 
 component MentionText inherits Rectangle {
     in property <[MsgSeg]> segs;
     in property <[string]> chips;
     in property <string> text;
-    property <bool> fits: meas.preferred-width <= self.width;
-    height: root.fits ? (meas.preferred-height + (4px * Theme.ui-scale)) : (strip.preferred-height + (4px * Theme.ui-scale) + body.preferred-height);
+    in property <bool> multiline;
+    in property <bool> has-link;
+    callback open-link();
+    property <bool> fits: !root.multiline && meas.preferred-width <= self.width;
+    height: root.fits ? (meas.preferred-height + (4px * Theme.ui-scale)) : (strip.preferred-height + (6px * Theme.ui-scale) + body.preferred-height);
     // régua: mede a mensagem inteira numa linha só; aparece quando cabe
     Rectangle {
         visible: root.fits;
         meas := HorizontalLayout {
             y: (2px * Theme.ui-scale);
             alignment: start;
-            for s in root.segs : SegView { s: s; }
+            for s in root.segs : SegView { s: s; text-color: root.has-link ? Theme.accent : Theme.text-normal; }
         }
     }
     // longa demais: os nomes marcados vão numa faixa em cima, o texto quebra embaixo
@@ -83,9 +87,11 @@ component MentionText inherits Rectangle {
                 spacing: (6px * Theme.ui-scale);
                 for c in root.chips : MentionChip { label: c; }
             }
-            body := Text { text: root.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            body := Text { text: root.text; color: root.has-link ? Theme.accent : Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         }
     }
+    // mensagem com link: clicar abre o primeiro link no navegador
+    if root.has-link : TouchArea { mouse-cursor: pointer; clicked => { root.open-link(); } }
 }
 
 // Linha de permissão do editor de cargo (sub-row = aba do painel, recuada).
@@ -672,7 +678,11 @@ export component MainWindow inherits Window {
                                     }
                                     // mensagem com @nome: o nome ganha borda na cor dos botões.
                                     // Cabendo numa linha, fica dentro da frase; se for longa, os nomes vão numa faixa em cima do texto.
-                                    if m.text != "" && m.has-mention-seg : MentionText { segs: m.segs; chips: m.chips; text: m.text; }
+                                    if m.text != "" && m.has-mention-seg : MentionText {
+                                        segs: m.segs; chips: m.chips; text: m.text;
+                                        multiline: m.multiline; has-link: m.has-link;
+                                        open-link => { root.open-link(m.text); }
+                                    }
                                     // uma foto só aparece grande; duas ou mais viram álbum
                                     if m.photos.length == 1 : AttachmentView {
                                         a: m.photos[0];

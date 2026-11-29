@@ -654,6 +654,11 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// O nome acaba aqui? Ponto ou traço no fim da frase não faz parte dele.
+fn name_ends(rest: &str) -> bool {
+    rest.trim_start_matches(['.', '-']).chars().next().is_none_or(|c| !is_name_char(c))
+}
+
 /// O texto cita `@username` (com limite de palavra, sem diferenciar maiúsculas)?
 pub fn mentions(text: &str, username: &str) -> bool {
     let lower = text.to_lowercase();
@@ -663,8 +668,7 @@ pub fn mentions(text: &str, username: &str) -> bool {
         let start = from + i;
         let end = start + want.len();
         let before_ok = lower[..start].chars().next_back().is_none_or(|c| !is_name_char(c));
-        let after_ok = lower[end..].chars().next().is_none_or(|c| !is_name_char(c));
-        if before_ok && after_ok {
+        if before_ok && name_ends(&lower[end..]) {
             return true;
         }
         from = start + 1;
@@ -685,17 +689,17 @@ pub fn mentions_me(text: &str, username: &str) -> bool {
 
 /// Qualquer grafia de `@todos` (`@TODOS`, `@todos`) vira `@Todos`.
 pub fn normalize_everyone(text: &str) -> String {
-    let lower = text.to_lowercase();
-    let want = format!("@{}", EVERYONE.to_lowercase());
+    // só ASCII: mantém cada letra no mesmo lugar do texto original
+    let lower = text.to_ascii_lowercase();
+    let want = format!("@{}", EVERYONE.to_ascii_lowercase());
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
     while let Some(i) = lower[from..].find(&want) {
         let start = from + i;
         let end = start + want.len();
         let before_ok = lower[..start].chars().next_back().is_none_or(|c| !is_name_char(c));
-        let after_ok = lower[end..].chars().next().is_none_or(|c| !is_name_char(c));
         out.push_str(&text[from..start]);
-        if before_ok && after_ok && text.is_char_boundary(end) {
+        if before_ok && name_ends(&lower[end..]) {
             out.push('@');
             out.push_str(EVERYONE);
         } else {
@@ -1158,6 +1162,20 @@ mod tests {
         assert!(mentions_me("oi @ana", "ana"));
         assert!(!mentions_me("oi @todosmundo", "ana"));
         assert_eq!(normalize_everyone("oi @todos e @TODOS, a@todos @todosx"), "oi @Todos e @Todos, a@todos @todosx");
+    }
+
+    #[test]
+    fn mention_at_the_end_of_a_sentence_counts() {
+        assert!(mentions_me("bom dia @Todos.", "ana"));
+        assert!(mentions_me("valeu @ana...", "ana"));
+        assert!(!mentions_me("oi @ana.silva", "ana"));
+        assert_eq!(normalize_everyone("fim @todos."), "fim @Todos.");
+    }
+
+    #[test]
+    fn normalize_survives_letters_that_change_size_in_lowercase() {
+        assert_eq!(normalize_everyone("İ @todos é"), "İ @Todos é");
+        assert_eq!(normalize_everyone("\u{212A}\u{212A} @TODOS ção"), "\u{212A}\u{212A} @Todos ção");
     }
 
     #[test]
