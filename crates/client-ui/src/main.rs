@@ -39,6 +39,7 @@ mod ipc;
 mod msgx;
 mod overlay;
 mod shortcuts;
+mod richtext;
 mod security;
 mod win;
 
@@ -881,11 +882,30 @@ impl Ctx {
             w.set_messages(model(
                 msgs.iter()
                     .map(|m| {
-                        let parts = extras::split_mentions(&m.content, &known);
+                        let runs = richtext::parse(&m.content);
+                        let fmt = runs.iter().any(|r| r.bold || r.italic || r.underline);
+                        // cada pedaço leva junto a formatação (negrito, itálico, sublinhado)
+                        let (parts, flags): (Vec<(String, extras::Seg)>, Vec<(bool, bool, bool)>) = if fmt {
+                            let mut ps = Vec::new();
+                            let mut fl = Vec::new();
+                            for r in &runs {
+                                for p in extras::split_mentions(&r.text, &known) {
+                                    ps.push(p);
+                                    fl.push((r.bold, r.italic, r.underline));
+                                }
+                            }
+                            (ps, fl)
+                        } else {
+                            let ps = extras::split_mentions(&m.content, &known);
+                            let n = ps.len();
+                            (ps, vec![(false, false, false); n])
+                        };
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
                         mention: extras::mentions_me(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u)),
-                        segs: model(parts.iter().map(|(t, kind)| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link }).collect::<Vec<_>>()),
+                        segs: model(parts.iter().zip(flags.iter()).map(|((t, kind), (b, i, u))| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link, bold: *b, italic: *i, underline: *u }).collect::<Vec<_>>()),
+                        fmt,
+                        styled: if fmt { richtext::styled(&runs) } else { Default::default() },
                         rich: parts.iter().any(|p| p.1 != extras::Seg::Text),
                         links: model(parts.iter().filter(|p| p.1 == extras::Seg::Link).map(|p| slint::SharedString::from(p.0.as_str())).collect::<Vec<_>>()),
                         multiline: m.content.contains('\n'),
@@ -1909,6 +1929,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     extras::start_banner_animation(&window, &ctx);
     extras::wire_compose(&window, &ctx);
+    richtext::wire(&window);
     extras::wire_mic_test(&window, &ctx);
     extras::wire_hotkeys(&window, &ctx);
     shortcuts::wire(&window, &ctx);

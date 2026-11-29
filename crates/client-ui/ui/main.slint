@@ -13,6 +13,7 @@ import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
+import { Fmt, FmtOut } from "format.slint";
 import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, Shortcuts, QuickItem } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
@@ -30,7 +31,7 @@ import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
+export { Fmt, FmtOut, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -40,8 +41,8 @@ export struct MemberItem { role: string, header: string, username: string, name:
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
 // pedaço do texto da mensagem; mention = @nome que ganha borda; link = endereço clicável
 // rich: a mensagem tem menção ou link
-export struct MsgSeg { text: string, mention: bool, link: bool }
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, chips: [string], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
+export struct MsgSeg { text: string, mention: bool, link: bool, bold: bool, italic: bool, underline: bool }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, fmt: bool, styled: styled-text, chips: [string], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
 
 // Texto de mensagem com @menções destacadas e links clicáveis (reutilizável: cargos usam o mesmo componente).
 component MentionChip inherits Rectangle {
@@ -62,7 +63,8 @@ component SegView inherits Rectangle {
     width: root.s.mention ? chip.width : pt.preferred-width;
     height: (22px * Theme.ui-scale);
     chip := MentionChip { label: root.s.text; visible: root.s.mention; }
-    pt := Text { text: root.s.mention ? "" : root.s.text; color: root.s.link ? Theme.accent : Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    pt := Text { text: root.s.mention ? "" : root.s.text; color: root.s.link ? Theme.accent : (root.s.bold ? Theme.text-header : Theme.text-normal); font-weight: root.s.bold ? 800 : 400; font-italic: root.s.italic; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    if root.s.underline && !root.s.mention : Rectangle { x: 0px; y: (parent.height + (15px * Theme.ui-scale) * Theme.font-scale) / 2; width: pt.preferred-width; height: (1px * Theme.ui-scale); background: pt.color; }
     if root.s.link : TouchArea { mouse-cursor: pointer; clicked => { root.open-link(root.s.text); } }
 }
 
@@ -70,6 +72,8 @@ component MentionText inherits Rectangle {
     in property <[MsgSeg]> segs;
     in property <[string]> chips;
     in property <string> text;
+    in property <bool> fmt;
+    in property <styled-text> styled;
     in property <bool> multiline;
     in property <[string]> links;
     callback open-link(string);
@@ -96,7 +100,8 @@ component MentionText inherits Rectangle {
                 spacing: (6px * Theme.ui-scale);
                 for c in root.chips : MentionChip { label: c; }
             }
-            Text { text: root.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if root.fmt : StyledText { text: root.styled; default-color: Theme.text-normal; default-font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
+            if !root.fmt : Text { text: root.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             for url in root.links : HorizontalLayout {
                 alignment: start;
                 Rectangle {
@@ -813,14 +818,15 @@ export component MainWindow inherits Window {
                                             if !m.reply-missing : Text { x: (30px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); text: m.reply-text; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                                         }
                                     }
-                                    if m.text != "" && !m.rich : Rectangle {
+                                    if m.text != "" && !m.rich && m.fmt : StyledText { text: m.styled; default-color: Theme.text-normal; default-font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
+                                    if m.text != "" && !m.rich && !m.fmt : Rectangle {
                                         height: mt.preferred-height;
                                         mt := Text { width: parent.width; text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                     }
                                     // mensagem com @nome ou link: o nome ganha borda na cor dos botões e só o endereço é link.
                                     // Cabendo numa linha, tudo fica dentro da frase; se for longa, os nomes vão em cima do texto e os links embaixo.
                                     if m.text != "" && m.rich : MentionText {
-                                        segs: m.segs; chips: m.chips; links: m.links; text: m.text;
+                                        segs: m.segs; chips: m.chips; links: m.links; text: m.text; fmt: m.fmt; styled: m.styled;
                                         multiline: m.multiline;
                                         open-link(url) => { root.open-link(url); }
                                     }
@@ -1021,6 +1027,7 @@ export component MainWindow inherits Window {
                                 placeholder: root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "";
                                 enabled: root.current-channel != "";
                                 right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (44px * Theme.ui-scale);
+                                formattable: true;
                                 intercept-paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
                                 pre-key(e) => { return root.handle-key(e, true); }
                                 edited => { Compose.text-changed(self.text); }

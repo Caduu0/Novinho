@@ -24,7 +24,7 @@ pub fn fill_item(item: &mut MessageItem, m: &Message, me_id: Id) {
         item.reply_id = r.id.to_string().into();
         item.reply_missing = r.missing;
         item.reply_author = r.author_name.clone().into();
-        item.reply_text = r.snippet.clone().into();
+        item.reply_text = crate::richtext::strip(&r.snippet).into();
     }
 }
 

@@ -652,7 +652,7 @@ export global Access {
 // ---------- Melhorias (caderno de pedidos em lotes, no painel admin) ----------
 export struct ImpFile { id: string, name: string, thumb: image, has-thumb: bool }
 // kind: 0 bug, 1 novo, 2 visual, 3 melhoria; batch 0 = lote aberto
-export struct ImpItem { id: string, body: string, kind: int, area: string, time: string, batch: int, files: [ImpFile] }
+export struct ImpItem { id: string, body: string, kind: int, area: string, time: string, batch: int, files: [ImpFile], fmt: bool, styled: styled-text }
 // rk: 0 separador de dia, 1 pedido, 2 cabeçalho de lote aplicado (recolhível), 3 barra do lote aberto
 export struct ImpRow { rk: int, label: string, batch: int, expanded: bool, it: ImpItem }
 

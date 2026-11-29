@@ -104,6 +104,8 @@ fn item_row(it: &Improvement) -> ImpItem {
     ImpItem {
         id: it.id.to_string().into(),
         body: it.body.clone().into(),
+        fmt: crate::richtext::has_format(&it.body),
+        styled: if crate::richtext::has_format(&it.body) { crate::richtext::styled(&crate::richtext::parse(&it.body)) } else { Default::default() },
         kind: kind_index(&it.kind),
         area: it.area.clone().unwrap_or_default().into(),
         time: format_local(it.created_at, "%H:%M").into(),
