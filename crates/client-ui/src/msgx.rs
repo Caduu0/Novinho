@@ -146,6 +146,8 @@ fn pin_item(m: &Message) -> PinItem {
         clip: if m.content.trim().is_empty() { Default::default() } else { attach_label(&atts).into() },
         photos: model(photos),
         files: model(files),
+        fmt: crate::richtext::has_format(&m.content),
+        styled: if crate::richtext::has_format(&m.content) { crate::richtext::styled(&crate::richtext::parse(&m.content)) } else { Default::default() },
     }
 }
 
@@ -162,7 +164,7 @@ fn attach_label(atts: &[Attachment]) -> String {
 
 /// A linha da faixa: o texto; sem texto, o nome do arquivo único ou o que há de anexo.
 fn banner_line(content: &str, atts: &[Attachment]) -> String {
-    let text = one_line(content);
+    let text = one_line(&crate::richtext::strip(content));
     if !text.is_empty() {
         return text;
     }
@@ -253,7 +255,9 @@ mod tests {
         assert_eq!(attach_label(&[foto.clone(), pdf.clone()]), "2 anexos");
         assert_eq!(banner_line("", &[foto]), "1 foto");
         assert_eq!(banner_line("", std::slice::from_ref(&pdf)), "regras.pdf");
-        assert_eq!(banner_line("leiam   isso", &[pdf]), "leiam isso");
+        assert_eq!(banner_line("leiam   isso", std::slice::from_ref(&pdf)), "leiam isso");
+        // a faixa mostra o texto limpo, sem os símbolos de negrito, itálico e sublinhado
+        assert_eq!(banner_line("**leiam** __isso__", &[pdf]), "leiam isso");
     }
 
     #[test]
