@@ -160,8 +160,13 @@ export component AdminPanel inherits Rectangle {
                     Cell { head: true; text: "E-MAIL"; width: (190px * Theme.ui-scale); }
                     Rectangle { width: (40px * Theme.ui-scale); }
                 }
-                for m in Admin.members : DataRow {
+                for m in Admin.members : member-row := DataRow {
                     height: (54px * Theme.ui-scale);
+                    // clique direito em qualquer ponto da linha: o mesmo menu do ⋯, no lugar do mouse
+                    function menu(x: length, y: length) {
+                        if Perms.any-user-action { Menus.open-user-admin(m.username, x, y); }
+                    }
+                    context(x, y) => { self.menu(x, y); }
                     Rectangle {
                         horizontal-stretch: 1;
                         HorizontalLayout {
@@ -170,7 +175,15 @@ export component AdminPanel inherits Rectangle {
                             CrownName { username: m.username; text: m.disabled ? m.name + "  (desativado)" : m.name; name-color: m.disabled ? Theme.text-muted : m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 400; horizontal-stretch: 1; }
                         }
                         // clicar na foto ou no nome abre o perfil completo da conta
-                        TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(m.username); } }
+                        TouchArea {
+                            mouse-cursor: MouseCursor.pointer;
+                            clicked => { UserCard.open-card(m.username); }
+                            pointer-event(e) => {
+                                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                                    member-row.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                }
+                            }
+                        }
                     }
                     Cell { text: "@" + m.username; muted: true; width: (110px * Theme.ui-scale); }
                     Cell { text: m.email != "" ? m.email : "—"; muted: true; width: (190px * Theme.ui-scale); }
@@ -180,6 +193,7 @@ export component AdminPanel inherits Rectangle {
                             kind: 7;
                             y: (parent.height - self.height) / 2;
                             clicked => { Menus.open-user-admin(m.username, more.absolute-position.x - (190px * Theme.ui-scale), more.absolute-position.y + more.height); }
+                            context(x, y) => { Menus.open-user-admin(m.username, x, y); }
                         }
                     }
                 }
@@ -414,7 +428,7 @@ export component AdminPanel inherits Rectangle {
                       background: Theme.accent.with-alpha(0.14); border-width: (2px * Theme.ui-scale); border-color: Theme.accent; border-radius: (6px * Theme.ui-scale);
                       animate y { duration: 120ms; easing: ease-out; }
                   }
-                for r[ri] in Admin.roles : DataRow {
+                for r[ri] in Admin.roles : role-row := DataRow {
                     width: parent.width;
                     y: (roles-list.moving && Admin.drag-src-i != ri)
                         ? (((ri - (Admin.drag-src-i < ri ? 1 : 0)) >= roles-list.slot ? ri - (Admin.drag-src-i < ri ? 1 : 0) + 1 : ri - (Admin.drag-src-i < ri ? 1 : 0)) * Theme.table-row-h)
@@ -426,7 +440,8 @@ export component AdminPanel inherits Rectangle {
                     drag-id: r.id;
                     drag-label: r.name;
                     // clique direito: mesmo menu do ⋯
-                    context(x, y) => {
+                    context(x, y) => { self.menu(x, y); }
+                    function menu(x: length, y: length) {
                         if Perms.roles && r.can-edit {
                             root.role-menu-id = r.id;
                             root.role-menu-name = r.name;
@@ -454,17 +469,25 @@ export component AdminPanel inherits Rectangle {
                             background: cta.has-hover ? Theme.bg-hover : Theme.bg-active;
                             Icon { x: (10px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 6; tint: Theme.text-muted; }
                             cnt := Text { x: (30px * Theme.ui-scale); height: parent.height; text: r.members; color: Theme.text-normal; font-size: (13px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                            cta := TouchArea { clicked => { Admin.open-role-members(r.id); } }
+                            cta := TouchArea {
+                                clicked => { Admin.open-role-members(r.id); }
+                                pointer-event(e) => {
+                                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                                        role-row.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    }
+                                }
+                            }
                         }
                     }
                     HorizontalLayout {
                         width: (84px * Theme.ui-scale);
                         spacing: (4px * Theme.ui-scale);
                         alignment: end;
-                        if Perms.roles && r.can-edit : IconButton { kind: 8; y: (parent.height - self.height) / 2; clicked => { Admin.msg = ""; Admin.open-role-editor(r.id); } }
+                        if Perms.roles && r.can-edit : IconButton { kind: 8; y: (parent.height - self.height) / 2; clicked => { Admin.msg = ""; Admin.open-role-editor(r.id); } context(x, y) => { role-row.menu(x, y); } }
                         if Perms.roles && r.can-edit : rmore := IconButton {
                             kind: 7;
                             y: (parent.height - self.height) / 2;
+                            context(x, y) => { role-row.menu(x, y); }
                             clicked => {
                                 root.role-menu-id = r.id;
                                 root.role-menu-name = r.name;
@@ -634,7 +657,9 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { root.role-menu-id = ""; } }
         Rectangle {
-            x: root.rm-x; y: root.rm-y; width: (190px * Theme.ui-scale); height: rml.preferred-height;
+            x: max(0px, min(root.rm-x, parent.width - self.width - (8px * Theme.ui-scale)));
+            y: max(0px, min(root.rm-y, parent.height - self.height - (8px * Theme.ui-scale)));
+            width: (190px * Theme.ui-scale); height: rml.preferred-height;
             border-radius: (10px * Theme.ui-scale);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
