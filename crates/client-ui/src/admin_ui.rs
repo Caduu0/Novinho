@@ -89,7 +89,91 @@ pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
         .collect()
 }
 
+/// Conta aberta na janela de perfil e os valores originais dos campos (para saber o que mudou ao salvar).
+static CARD_USER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static CARD_ORIG: std::sync::Mutex<(String, String, String, String)> = std::sync::Mutex::new((String::new(), String::new(), String::new(), String::new()));
+
 impl Ctx {
+    /// Preenche a janela de perfil com os dados de `au` (chamar numa thread, com a API pronta).
+    /// `fresh`: também refaz os campos de texto (ao abrir e depois de salvar).
+    pub(super) fn fill_user_card(&self, api: &Api, au: AdminUser, fresh: bool) {
+        let (me, perms) = {
+            let s = self.st.lock().unwrap();
+            (s.user.clone(), s.perms.clone())
+        };
+        let Some(me) = me else { return };
+        let has = |k: &str| perms.contains(k);
+        let u = au.user.clone();
+        let is_self = u.id == me.id;
+        let manageable = me.role == Role::Owner || u.role == Role::Member;
+        let can_edit = has("edit_users") && (is_self || manageable);
+        let can_disable = has("disable_users") && !is_self && manageable;
+        let can_delete = has("delete_users") && !is_self && manageable;
+        let can_roles = has("manage_roles") && manageable && (!is_self || me.role == Role::Owner);
+        let can_reset = me.role == Role::Owner && !is_self;
+        let can_base = me.role == Role::Owner;
+        // só oferece cargos cujas permissões quem edita também tem (ninguém dá o que não tem)
+        let opts: Vec<RoleOpt> = api
+            .list_roles()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.base.is_empty() && (me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p))))
+            .map(|r| RoleOpt {
+                id: r.id.to_string().into(),
+                name: r.name.clone().into(),
+                color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
+                has: au.roles.contains(&r.id),
+            })
+            .collect();
+        let online = self.st.lock().unwrap().members.iter().any(|m| m.user.id == u.id && m.online);
+        if !extras::image_of('b', u.id).is_some() {
+            extras::fetch_into_cache(api, 'b', u.id);
+        }
+        let email = au.email.clone().unwrap_or_default();
+        *CARD_ORIG.lock().unwrap() = (u.username.clone(), u.display_name.clone(), email.clone(), au.bio.clone());
+        let joined = if au.created_at > 0 { full_date(au.created_at) } else { "—".into() };
+        let last = au.last_seen.map(full_date).unwrap_or_else(|| "Nunca entrou".into());
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let k = w.global::<UserCard>();
+            if k.get_username().as_str() != u.username.as_str() {
+                return;
+            }
+            let (ph, has_ph) = extras::photo_of(u.id);
+            k.set_name(u.display_name.clone().into());
+            k.set_initials(initials(&u.display_name).into());
+            k.set_tint(rgb(avatar_color(u.id)));
+            k.set_name_color(role_color(u.role));
+            k.set_photo(ph);
+            k.set_has_photo(has_ph);
+            let banner = extras::image_of('b', u.id);
+            k.set_has_banner(banner.is_some());
+            k.set_banner(banner.unwrap_or_default());
+            k.set_online(online);
+            k.set_role_label(role_label(u.role).into());
+            k.set_role_key(u.role.as_str().into());
+            k.set_joined(joined.into());
+            k.set_last_seen(last.into());
+            k.set_sessions(au.sessions.to_string().into());
+            k.set_messages(au.messages.to_string().into());
+            k.set_two_factor(au.two_factor);
+            k.set_disabled(au.disabled);
+            k.set_can_edit(can_edit);
+            k.set_can_disable(can_disable);
+            k.set_can_delete(can_delete);
+            k.set_can_reset(can_reset);
+            k.set_can_roles(can_roles);
+            k.set_can_base_role(can_base);
+            k.set_roles(model(opts));
+            if fresh {
+                k.set_f_username(u.username.clone().into());
+                k.set_f_nick(u.display_name.clone().into());
+                k.set_f_email(email.into());
+                k.set_f_bio(au.bio.clone().into());
+                k.set_busy(false);
+            }
+        });
+    }
+
     pub(super) fn admin_msg(&self, ok: bool, msg: impl Into<String>) {
         let msg = msg.into();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
@@ -139,6 +223,23 @@ impl Ctx {
                 }
                 1 => {
                     let users = api.list_users()?;
+                    // janela de perfil aberta: atualiza com os dados novos (cargos, desativado...)
+                    let open_user = CARD_USER.lock().unwrap().clone();
+                    if !open_user.is_empty() {
+                        match users.iter().find(|a| a.user.username == open_user) {
+                            Some(au) => self.fill_user_card(api, au.clone(), false),
+                            None => {
+                                // a conta foi excluída: fecha a janela
+                                let gone = open_user.clone();
+                                let _ = self.ui.upgrade_in_event_loop(move |w| {
+                                    let k = w.global::<UserCard>();
+                                    if k.get_username().as_str() == gone.as_str() {
+                                        k.set_username("".into());
+                                    }
+                                });
+                            }
+                        }
+                    }
                     let (me, my_id) = {
                         let s = self.st.lock().unwrap();
                         (
@@ -359,6 +460,7 @@ pub(super) fn set_tabs(a: &Admin<'_>, list: Vec<TabPref>) {
 }
 
 pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
+    wire_user_card(window, ctx);
     let a = window.global::<Admin>();
     // abas do painel: ordem e visibilidade escolhidas pela pessoa (guardadas nas preferências)
     {
@@ -918,3 +1020,116 @@ impl Ctx {
     }
 }
 
+
+
+/// Janela de perfil da conta (aba Membros): abrir, atualizar e salvar.
+fn wire_user_card(window: &MainWindow, ctx: &Ctx) {
+    let k = window.global::<UserCard>();
+    {
+        let c = ctx.clone();
+        k.on_open_card(move |username| {
+            let username = username.to_string();
+            *CARD_USER.lock().unwrap() = username.clone();
+            if let Some(w) = c.ui.upgrade() {
+                let k = w.global::<UserCard>();
+                k.set_tab(0);
+                k.set_msg("".into());
+                k.set_busy(false);
+                k.set_has_banner(false);
+                k.set_username(username.clone().into());
+            }
+            let Some(api) = c.api() else { return };
+            let c = c.clone();
+            thread::spawn(move || match api.list_users() {
+                Ok(users) => match users.into_iter().find(|a| a.user.username == username) {
+                    Some(au) => c.fill_user_card(&api, au, true),
+                    None => c.card_error("Essa conta não existe mais."),
+                },
+                Err(e) => c.card_error(e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        k.on_save(move || {
+            let Some(w) = c.ui.upgrade() else { return };
+            let k = w.global::<UserCard>();
+            let (o_user, o_nick, o_mail, o_bio) = CARD_ORIG.lock().unwrap().clone();
+            let (f_user, f_nick, f_mail, f_bio) = (
+                k.get_f_username().trim().to_string(),
+                k.get_f_nick().trim().to_string(),
+                k.get_f_email().trim().to_string(),
+                k.get_f_bio().trim().to_string(),
+            );
+            if f_user.is_empty() || f_nick.is_empty() || f_mail.is_empty() {
+                k.set_msg_ok(false);
+                k.set_msg("Nome único, apelido e e-mail não podem ficar vazios.".into());
+                return;
+            }
+            if f_bio.chars().count() > 190 {
+                k.set_msg_ok(false);
+                k.set_msg("A descrição pode ter no máximo 190 letras.".into());
+                return;
+            }
+            let req = novinho_proto::AdminUpdateUserReq {
+                username: Some(f_user.clone()).filter(|v| *v != o_user),
+                display_name: Some(f_nick).filter(|v| *v != o_nick),
+                email: Some(f_mail).filter(|v| *v != o_mail),
+                bio: Some(f_bio).filter(|v| *v != o_bio),
+            };
+            if req.username.is_none() && req.display_name.is_none() && req.email.is_none() && req.bio.is_none() {
+                k.set_msg_ok(true);
+                k.set_msg("Nada foi alterado.".into());
+                return;
+            }
+            k.set_busy(true);
+            k.set_msg("".into());
+            let Some(api) = c.api() else { return };
+            let c = c.clone();
+            thread::spawn(move || match api.admin_update_profile(&o_user, req) {
+                Ok(au) => {
+                    let new_user = au.user.username.clone();
+                    *CARD_USER.lock().unwrap() = new_user.clone();
+                    let mine = {
+                        let mut s = c.st.lock().unwrap();
+                        match s.user.as_mut() {
+                            Some(me) if me.id == au.user.id => {
+                                me.username = au.user.username.clone();
+                                me.display_name = au.user.display_name.clone();
+                                true
+                            }
+                            _ => false,
+                        }
+                    };
+                    if mine {
+                        c.push_sidebar();
+                        c.refresh_my_email();
+                    }
+                    let un = new_user.clone();
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<UserCard>().set_username(un.into()));
+                    c.fill_user_card(&api, au, true);
+                    let _ = c.ui.upgrade_in_event_loop(|w| {
+                        let k = w.global::<UserCard>();
+                        k.set_msg_ok(true);
+                        k.set_msg("Perfil atualizado.".into());
+                        push_toast(&w, true, "Perfil atualizado.".into());
+                    });
+                    c.admin_load(&api, 1);
+                }
+                Err(e) => c.card_error(e),
+            });
+        });
+    }
+}
+
+impl Ctx {
+    fn card_error(&self, msg: impl Into<String>) {
+        let msg = msg.into();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let k = w.global::<UserCard>();
+            k.set_busy(false);
+            k.set_msg_ok(false);
+            k.set_msg(msg.into());
+        });
+    }
+}

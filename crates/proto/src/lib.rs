@@ -673,6 +673,21 @@ pub struct AdminUser {
     /// A conta usa verificação em duas etapas.
     #[serde(default)]
     pub two_factor: bool,
+    /// Descrição do perfil.
+    #[serde(default)]
+    pub bio: String,
+    /// Quando a conta foi criada (ms desde 1970).
+    #[serde(default)]
+    pub created_at: i64,
+    /// Último login (ms); `None` = nunca entrou.
+    #[serde(default)]
+    pub last_seen: Option<i64>,
+    /// Quantos dispositivos estão conectados agora (sessões abertas).
+    #[serde(default)]
+    pub sessions: i64,
+    /// Mensagens enviadas.
+    #[serde(default)]
+    pub messages: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -681,6 +696,12 @@ pub struct AdminUpdateUserReq {
     pub username: Option<String>,
     #[serde(default)]
     pub email: Option<String>,
+    /// Apelido (nome de exibição).
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// Descrição; vazia apaga.
+    #[serde(default)]
+    pub bio: Option<String>,
 }
 
 /// Preferência de avisos por e-mail (`GET`/`PUT /me/notifications`). `smtp`: o servidor envia e-mail?

@@ -1,0 +1,274 @@
+import { Theme } from "../theme.slint";
+import { UserCard, Admin } from "../state.slint";
+import { Avatar } from "avatar.slint";
+import { Button } from "button.slint";
+import { TextField } from "text-field.slint";
+import { Switch } from "switch.slint";
+import { TabBar } from "tab-bar.slint";
+
+// Campo com título em cima (usado na aba Perfil).
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> tf.text;
+    in property <bool> enabled: true;
+    spacing: (6px * Theme.ui-scale);
+    Text { text: root.label; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    tf := TextField { placeholder: root.placeholder; enabled: root.enabled; read-only: !root.enabled; }
+}
+
+// Linha "título ... valor" da aba Atividade.
+component InfoRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color: Theme.text-header;
+    height: max(lab.preferred-height, val.preferred-height) + (20px * Theme.ui-scale);
+    border-radius: (12px * Theme.ui-scale);
+    background: Theme.bg-secondary;
+    HorizontalLayout {
+        padding-left: (14px * Theme.ui-scale);
+        padding-right: (14px * Theme.ui-scale);
+        spacing: (12px * Theme.ui-scale);
+        lab := Text { text: root.label; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        val := Text { text: root.value; color: root.value-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-alignment: right; wrap: word-wrap; horizontal-stretch: 1; }
+    }
+}
+
+// Botão de ação do admin (largura toda, texto à esquerda).
+component ActionRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <bool> danger: false;
+    callback clicked();
+    height: (hint-t.preferred-height + (36px * Theme.ui-scale));
+    border-radius: (12px * Theme.ui-scale);
+    background: ta.has-hover ? Theme.bg-active : Theme.bg-secondary;
+    VerticalLayout {
+        padding: (10px * Theme.ui-scale);
+        padding-left: (14px * Theme.ui-scale);
+        padding-right: (14px * Theme.ui-scale);
+        spacing: (2px * Theme.ui-scale);
+        Text { text: root.label; color: root.danger ? Theme.red : Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+        hint-t := Text { text: root.hint; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+component Title inherits Text {
+    color: Theme.accent;
+    font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+    font-weight: 700;
+}
+
+// Janela de perfil de uma conta, aberta pelo painel Administração > Membros.
+// Abas: Perfil (editar), Cargos e ações, Atividade. Cresce e encolhe com a janela: o conteúdo
+// rola por dentro e os campos empilham quando a janela é estreita.
+export component UserCardWindow inherits Rectangle {
+    property <bool> narrow: card.width < (560px * Theme.ui-scale);
+    property <bool> short: card.height < (560px * Theme.ui-scale);
+    property <length> banner-h: root.short ? (84px * Theme.ui-scale) : (130px * Theme.ui-scale);
+    property <length> av: root.short ? (72px * Theme.ui-scale) : (92px * Theme.ui-scale);
+    background: Theme.scrim;
+    TouchArea { clicked => { UserCard.username = ""; } scroll-event(e) => { return accept; } }
+    FocusScope {
+        width: 0px; height: 0px;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { UserCard.username = ""; return accept; }
+            return reject;
+        }
+    }
+    card := Rectangle {
+        width: min((720px * Theme.ui-scale), root.width - (24px * Theme.ui-scale));
+        height: min((780px * Theme.ui-scale), root.height - (24px * Theme.ui-scale));
+        border-radius: (22px * Theme.ui-scale);
+        background: Theme.bg-primary;
+        border-width: (2px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        drop-shadow-blur: (28px * Theme.ui-scale);
+        drop-shadow-color: #00000080;
+        drop-shadow-offset-y: (8px * Theme.ui-scale);
+        clip: true;
+        TouchArea { }
+
+        // banner
+        Rectangle {
+            x: 0px; y: 0px; width: parent.width; height: root.banner-h;
+            background: @linear-gradient(110deg, Theme.accent 0%, Theme.accent-2 100%);
+            if UserCard.has-banner : Image { width: 100%; height: 100%; source: UserCard.banner; image-fit: cover; }
+        }
+        // fechar
+        Rectangle {
+            x: parent.width - self.width - (12px * Theme.ui-scale); y: (12px * Theme.ui-scale);
+            width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+            border-radius: (15px * Theme.ui-scale);
+            background: #00000090;
+            Text { text: "✕"; color: #ffffff; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.username = ""; } }
+        }
+        // foto por cima do banner
+        Avatar {
+            x: (24px * Theme.ui-scale); y: root.banner-h - (root.av / 2);
+            width: root.av; height: root.av;
+            ring: Theme.bg-primary;
+            initials: UserCard.initials; tint: UserCard.tint; photo: UserCard.photo; has-photo: UserCard.has-photo;
+            show-status: true; online: UserCard.online;
+        }
+        // nome ao lado da foto
+        Rectangle {
+            x: (24px * Theme.ui-scale) + root.av + (14px * Theme.ui-scale);
+            y: root.banner-h + (6px * Theme.ui-scale);
+            width: parent.width - self.x - (16px * Theme.ui-scale);
+            height: root.av / 2 + (4px * Theme.ui-scale);
+            VerticalLayout {
+                alignment: center;
+                Text { text: UserCard.name + (UserCard.disabled ? "  (desativado)" : ""); color: UserCard.disabled ? Theme.text-muted : UserCard.name-color; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+            }
+        }
+
+        // abas + conteúdo + rodapé
+        VerticalLayout {
+            y: root.banner-h + (root.av / 2) + (10px * Theme.ui-scale);
+            height: parent.height - self.y;
+            padding-left: (20px * Theme.ui-scale);
+            padding-right: (20px * Theme.ui-scale);
+            padding-bottom: (16px * Theme.ui-scale);
+            spacing: (12px * Theme.ui-scale);
+            TabBar { tabs: ["Perfil", "Cargos e ações", "Atividade"]; current <=> UserCard.tab; }
+            Flickable {
+                min-height: 0px;
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: parent.width;
+                    spacing: (12px * Theme.ui-scale);
+                    padding-bottom: (4px * Theme.ui-scale);
+
+                    // ---------- Perfil ----------
+                    if UserCard.tab == 0 : VerticalLayout {
+                        spacing: (12px * Theme.ui-scale);
+                        if !root.narrow : HorizontalLayout {
+                            spacing: (12px * Theme.ui-scale);
+                            Field { label: "NOME ÚNICO (usado para entrar)"; placeholder: "usuario"; text <=> UserCard.f-username; enabled: UserCard.can-edit; horizontal-stretch: 1; }
+                            Field { label: "APELIDO (nome mostrado)"; placeholder: "Apelido"; text <=> UserCard.f-nick; enabled: UserCard.can-edit; horizontal-stretch: 1; }
+                        }
+                        if root.narrow : VerticalLayout {
+                            spacing: (12px * Theme.ui-scale);
+                            Field { label: "NOME ÚNICO (usado para entrar)"; placeholder: "usuario"; text <=> UserCard.f-username; enabled: UserCard.can-edit; }
+                            Field { label: "APELIDO (nome mostrado)"; placeholder: "Apelido"; text <=> UserCard.f-nick; enabled: UserCard.can-edit; }
+                        }
+                        Field { label: "E-MAIL"; placeholder: "pessoa@exemplo.com"; text <=> UserCard.f-email; enabled: UserCard.can-edit; }
+                        Field { label: "DESCRIÇÃO (até 190 letras)"; placeholder: "Sem descrição"; text <=> UserCard.f-bio; enabled: UserCard.can-edit; }
+                        if !UserCard.can-edit : Text { text: "Você não tem a permissão de editar contas."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        Text { text: "A foto e o banner só a própria pessoa troca, em Minha conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+
+                    // ---------- Cargos e ações ----------
+                    if UserCard.tab == 1 : VerticalLayout {
+                        spacing: (10px * Theme.ui-scale);
+                        Title { text: "CARGO BASE"; }
+                        Rectangle {
+                            height: (38px * Theme.ui-scale);
+                            for k[i] in ["owner", "admin", "member"] : Rectangle {
+                                x: i * (parent.width / 3);
+                                width: parent.width / 3 - (8px * Theme.ui-scale);
+                                height: parent.height;
+                                border-radius: (19px * Theme.ui-scale);
+                                background: UserCard.role-key == k ? Theme.accent.with-alpha(0.25) : (bt.has-hover && UserCard.can-base-role ? Theme.bg-active : Theme.bg-secondary);
+                                border-width: UserCard.role-key == k ? (2px * Theme.ui-scale) : 0px;
+                                border-color: Theme.accent;
+                                opacity: UserCard.can-base-role || UserCard.role-key == k ? 1 : 0.5;
+                                Text { text: Admin.base-names[i]; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; overflow: elide; }
+                                bt := TouchArea { enabled: UserCard.can-base-role && UserCard.role-key != k; clicked => { Admin.set-role(UserCard.username, k); } }
+                            }
+                        }
+                        if !UserCard.can-base-role : Text { text: "Só o dono muda o cargo base."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                        Title { text: "OUTROS CARGOS (a pessoa pode ter vários)"; }
+                        if UserCard.roles.length == 0 : Text { text: "Nenhum cargo personalizado disponível para você."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        for r in UserCard.roles : Rectangle {
+                            height: (44px * Theme.ui-scale);
+                            border-radius: (12px * Theme.ui-scale);
+                            background: Theme.bg-secondary;
+                            Rectangle { x: (14px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: r.color; }
+                            Text { x: (34px * Theme.ui-scale); width: parent.width - (100px * Theme.ui-scale); height: parent.height; text: r.name; color: r.color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                            Switch {
+                                x: parent.width - self.width - (14px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+                                checked: r.has;
+                                opacity: UserCard.can-roles ? 1 : 0.5;
+                                toggled(v) => { Admin.toggle-role(UserCard.username, r.id, v); }
+                            }
+                            if !UserCard.can-roles : TouchArea { }
+                        }
+                        if UserCard.can-disable || UserCard.can-reset || UserCard.can-delete : Title { text: "AÇÕES NA CONTA"; }
+                        if UserCard.can-reset : ActionRow {
+                            label: "Resetar senha…"; hint: "Envia uma senha temporária por e-mail e desconecta a pessoa.";
+                            clicked => {
+                                Admin.confirm-title = "Resetar senha";
+                                Admin.confirm-button = "Resetar senha";
+                                Admin.confirm-text = "Resetar a senha de " + UserCard.name + " (@" + UserCard.username + ")? Uma senha temporária é enviada para o e-mail da conta, a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova ao entrar.";
+                                Admin.confirm-arg = UserCard.username;
+                                Admin.confirm = 9;
+                            }
+                        }
+                        if UserCard.can-reset : ActionRow {
+                            label: "Resetar 2FA…"; hint: "Use quando a pessoa perdeu o celular da verificação em duas etapas.";
+                            clicked => {
+                                Admin.confirm-title = "Resetar 2FA";
+                                Admin.confirm-button = "Resetar 2FA";
+                                Admin.confirm-text = "Desligar a verificação em duas etapas de " + UserCard.name + " (@" + UserCard.username + ")? Use quando a pessoa perdeu o celular. Ela é desconectada de todos os aparelhos; se o cargo exigir, ativa de novo ao entrar.";
+                                Admin.confirm-arg = UserCard.username;
+                                Admin.confirm = 10;
+                            }
+                        }
+                        if UserCard.can-disable : ActionRow {
+                            danger: !UserCard.disabled;
+                            label: UserCard.disabled ? "Reativar conta" : "Desativar conta…";
+                            hint: UserCard.disabled ? "A pessoa volta a poder entrar." : "A pessoa é desconectada e não entra até ser reativada.";
+                            clicked => {
+                                if UserCard.disabled {
+                                    Admin.set-disabled(UserCard.username, false);
+                                } else {
+                                    Admin.confirm-title = "Desativar conta";
+                                    Admin.confirm-button = "Desativar";
+                                    Admin.confirm-text = "Desativar a conta de " + UserCard.name + "? A pessoa é desconectada e não consegue entrar até ser reativada.";
+                                    Admin.confirm-arg = UserCard.username;
+                                    Admin.confirm = 4;
+                                }
+                            }
+                        }
+                        if UserCard.can-delete : ActionRow {
+                            danger: true; label: "Excluir conta…"; hint: "As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
+                            clicked => {
+                                Admin.confirm-title = "Excluir conta";
+                                Admin.confirm-button = "Excluir";
+                                Admin.confirm-text = "Excluir a conta de " + UserCard.name + " (@" + UserCard.username + ")? As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
+                                Admin.confirm-arg = UserCard.username;
+                                Admin.confirm = 1;
+                            }
+                        }
+                    }
+
+                    // ---------- Atividade ----------
+                    if UserCard.tab == 2 : VerticalLayout {
+                        spacing: (8px * Theme.ui-scale);
+                        InfoRow { label: "Entrou em"; value: UserCard.joined; }
+                        InfoRow { label: "Último login"; value: UserCard.last-seen; }
+                        InfoRow { label: "Aparelhos conectados agora"; value: UserCard.sessions; }
+                        InfoRow { label: "Mensagens enviadas"; value: UserCard.messages; }
+                        InfoRow { label: "Verificação em duas etapas"; value: UserCard.two-factor ? "Ativa" : "Desligada"; value-color: UserCard.two-factor ? Theme.green : Theme.text-muted; }
+                        InfoRow { label: "Situação da conta"; value: UserCard.disabled ? "Desativada" : "Ativa"; value-color: UserCard.disabled ? Theme.red : Theme.green; }
+                        Text { text: "O histórico de quem fez o quê com esta conta está na aba Logs."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+                }
+            }
+            if UserCard.msg != "" : Text { text: UserCard.msg; color: UserCard.msg-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if UserCard.tab == 0 : HorizontalLayout {
+                spacing: (10px * Theme.ui-scale);
+                alignment: end;
+                Button { text: "Fechar"; kind: 1; width: (110px * Theme.ui-scale); clicked => { UserCard.username = ""; } }
+                if UserCard.can-edit : Button { text: UserCard.busy ? "Salvando…" : "Salvar"; width: (130px * Theme.ui-scale); enabled: !UserCard.busy; clicked => { UserCard.save(); } }
+            }
+        }
+    }
+}
