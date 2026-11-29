@@ -2601,7 +2601,9 @@ fn wire_drag(window: &MainWindow, ctx: &Ctx) {
         let Some(w) = c.ui.upgrade() else { return };
         let d = w.global::<Drag>();
         let (kind, id, hk, hid, after) = (d.get_kind(), d.get_id().to_string(), d.get_hover_kind(), d.get_hover_id().to_string(), d.get_hover_after());
-        if hk == 0 || id == hid {
+        // arrastar cargo usa a posição calculada na tela (as linhas abrem espaço), não o alvo sob o ponteiro
+        let slot = d.get_kind().eq(&4).then(|| w.global::<Admin>().get_drag_slot());
+        if kind != 4 && (hk == 0 || id == hid) {
             return;
         }
         let c = c.clone();
@@ -2653,13 +2655,13 @@ fn wire_drag(window: &MainWindow, ctx: &Ctx) {
                     let idx = sibs.iter().position(|i| *i == target_cat).unwrap_or(0);
                     api.move_category(src, (idx + usize::from(after)) as i32)
                 }
-                // cargo -> cargo (antes/depois dele): a nova ordem vira a hierarquia
-                (4, 3) => {
+                // cargo -> posição onde as linhas abriram espaço: a nova ordem vira a hierarquia
+                (4, _) => {
                     let Ok(src) = id.parse::<Id>() else { return };
                     let before: Vec<Id> = c.st.lock().unwrap().roles.iter().map(|r| r.id).collect();
                     let mut order: Vec<Id> = before.iter().copied().filter(|i| *i != src).collect();
-                    let Some(ti) = order.iter().position(|i| *i == hid_n) else { return };
-                    order.insert(ti + usize::from(after), src);
+                    let at = (slot.unwrap_or(0).max(0) as usize).min(order.len());
+                    order.insert(at, src);
                     // Dono fica no topo e Membro no fim; sem mudança = nada a salvar
                     if order == before || order.first() != Some(&1) || order.last() != Some(&3) {
                         return;

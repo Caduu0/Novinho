@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Admin, Perms, Menus, Access, Improve } from "../state.slint";
+import { Admin, Perms, Menus, Access, Improve, Drag } from "../state.slint";
 import { Icon } from "../components/icon.slint";
 import { IconButton } from "../components/icon-button.slint";
 import { MenuItem } from "../components/menu-item.slint";
@@ -442,12 +442,28 @@ export component AdminPanel inherits Rectangle {
                     Cell { head: true; text: "MEMBROS"; width: (90px * Theme.ui-scale); }
                     Rectangle { width: (84px * Theme.ui-scale); }
                 }
-                for r in Admin.roles : DataRow {
+                roles-list := Rectangle {
+                  height: Admin.roles.length * Theme.table-row-h;
+                  // arrastando um cargo: em que posição ele cai (as outras linhas abrem espaço)
+                  property <bool> moving: Drag.active && Drag.kind == 4;
+                  property <int> slot: max(Admin.slot-min, min(Admin.slot-max, Math.floor((Drag.y - roles-list.absolute-position.y) / Theme.table-row-h)));
+                  changed slot => { Admin.drag-slot = roles-list.slot; }
+                  if roles-list.moving : Rectangle {
+                      y: roles-list.slot * Theme.table-row-h; height: Theme.table-row-h; width: parent.width;
+                      background: Theme.accent.with-alpha(0.14); border-width: (2px * Theme.ui-scale); border-color: Theme.accent; border-radius: (6px * Theme.ui-scale);
+                      animate y { duration: 120ms; easing: ease-out; }
+                  }
+                for r[ri] in Admin.roles : DataRow {
+                    width: parent.width;
+                    y: (roles-list.moving && Admin.drag-src-i != ri)
+                        ? (((ri - (Admin.drag-src-i < ri ? 1 : 0)) >= roles-list.slot ? ri - (Admin.drag-src-i < ri ? 1 : 0) + 1 : ri - (Admin.drag-src-i < ri ? 1 : 0)) * Theme.table-row-h)
+                        : ri * Theme.table-row-h;
+                    animate y { duration: 120ms; easing: ease-out; }
+                    changed dragging => { if self.dragging { Admin.drag-src-i = ri; } }
+                    opacity: self.dragging ? 0 : 1;
                     drag-kind: (Perms.roles && r.can-drag && Admin.role-search == "") ? 4 : 0;
                     drag-id: r.id;
                     drag-label: r.name;
-                    target-kind: (Perms.roles && Admin.role-search == "") ? 3 : 0;
-                    target-id: r.id;
                     HorizontalLayout {
                         horizontal-stretch: 1;
                         spacing: (10px * Theme.ui-scale);
@@ -485,6 +501,7 @@ export component AdminPanel inherits Rectangle {
                             }
                         }
                     }
+                }
                 }
                 if Admin.roles.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum cargo encontrado."; muted: true; }
             }

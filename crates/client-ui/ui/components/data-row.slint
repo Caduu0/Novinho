@@ -15,7 +15,6 @@ export component DataRow inherits Rectangle {
     out property <bool> dragging: root.drag-kind != 0 && Drag.active && Drag.kind == root.drag-kind && Drag.id == root.drag-id;
     height: Theme.table-row-h;
     background: root.dragging ? Theme.bg-active : (!root.header && ta.has-hover ? Theme.bg-hover : transparent);
-    opacity: root.dragging ? 0.55 : 1;
     ta := Dragger {
         drag-kind: root.drag-kind;
         drag-id: root.drag-id;
