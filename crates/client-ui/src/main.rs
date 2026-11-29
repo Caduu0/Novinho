@@ -954,9 +954,17 @@ impl Ctx {
                 // um anexo escolhido num canal nunca vai para outro
                 if switched {
                     attach::clear_pending(self);
+                    // a faixa de fixadas do canal anterior some até chegar a do novo
+                    let _ = self.ui.upgrade_in_event_loop(|w| {
+                        w.global::<MsgUi>().set_pins(model(Vec::<PinItem>::new()));
+                        w.global::<MsgUi>().set_pin_idx(0);
+                    });
                 }
                 self.push_sidebar();
                 self.push_messages();
+                if switched {
+                    self.reload_pins();
+                }
             }
             Err(e) => self.set_status(e),
         }

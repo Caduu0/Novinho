@@ -64,7 +64,7 @@ impl Ctx {
         self.reload_pins();
     }
 
-    fn reload_pins(&self) {
+    pub fn reload_pins(&self) {
         let (api, channel) = {
             let s = self.st.lock().unwrap();
             (s.api.clone(), s.cur_channel)
@@ -76,16 +76,32 @@ impl Ctx {
         let ui = self.ui.clone();
         thread::spawn(move || {
             let Ok(list) = api.pins(channel) else { return };
-            let items: Vec<PinItem> = list
-                .iter()
-                .map(|m| PinItem {
-                    id: m.id.to_string().into(),
-                    author: m.author.display_name.clone().into(),
-                    time: hhmm(m.created_at).into(),
-                    text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
-                })
-                .collect();
-            let _ = ui.upgrade_in_event_loop(move |w| w.global::<MsgUi>().set_pins(model(items)));
+            let _ = ui.upgrade_in_event_loop(move |w| {
+                let items: Vec<PinItem> = list
+                    .iter()
+                    .map(|m| {
+                        let (photo, has_photo) = extras::photo_of(m.author.id);
+                        PinItem {
+                            id: m.id.to_string().into(),
+                            author: m.author.display_name.clone().into(),
+                            username: m.author.username.clone().into(),
+                            initials: initials(&m.author.display_name).into(),
+                            tint: rgb(avatar_color(m.author.id)),
+                            photo,
+                            has_photo,
+                            name_color: role_color_for(m.author.id, m.author.role),
+                            time: hhmm(m.created_at).into(),
+                            text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
+                        }
+                    })
+                    .collect();
+                let ui = w.global::<MsgUi>();
+                // se a fixada que estava na faixa sumiu, volta para a mais recente
+                if ui.get_pin_idx() as usize >= items.len() {
+                    ui.set_pin_idx(0);
+                }
+                ui.set_pins(model(items));
+            });
         });
     }
 }
