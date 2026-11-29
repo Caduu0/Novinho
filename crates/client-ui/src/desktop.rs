@@ -49,7 +49,7 @@ impl Ctx {
             let p = self.prefs.lock().unwrap();
             (p.notify_mentions, p.notify_messages)
         };
-        let mention = extras::mentions(&m.content, &me.username);
+        let mention = extras::mentions_me(&m.content, &me.username);
         let looking = current == m.channel_id && win::app_in_front();
         if wants_notice(m.author.id == me.id, mention, on_mention, on_all, looking) {
             let title = if mention {
