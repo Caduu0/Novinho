@@ -282,6 +282,17 @@ fn my_rank_of(me: &User) -> i32 {
     }
 }
 
+/// A pessoa tem o cargo `r`? Cargos base contam pelo cargo principal ou pela marcação extra; Membro é de todos.
+fn has_role(u: &User, roles: &[Id], r: &RoleDef) -> bool {
+    roles.contains(&r.id)
+        || match r.base.as_str() {
+            "owner" => u.role == Role::Owner,
+            "admin" => u.role == Role::Admin,
+            "member" => true,
+            _ => false,
+        }
+}
+
 /// Eu posso mexer na conta `target`? Mesma regra do servidor: o Dono supremo mexe em todos, ninguém
 /// mexe nele além dele mesmo, o Dono mexe em qualquer outra conta e os demais só em quem está abaixo.
 fn i_manage(me: &User, target_id: Id, target_role: Role) -> bool {
@@ -321,7 +332,8 @@ fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec
         .iter()
         .filter(|u| {
             let has = match base {
-                Some(r) => u.user.role == r,
+                Some(Role::Member) => true, // Membro: todo mundo tem
+                Some(r) => u.user.role == r || u.roles.contains(&rid),
                 None => u.roles.contains(&rid),
             };
             has == members
@@ -2521,7 +2533,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                             id: r.id.to_string().into(),
                             name: r.name.clone().into(),
                             color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
-                            has: t.roles.contains(&r.id),
+                            has: has_role(&t.user, &t.roles, r),
                         })
                         .collect(),
                     t.email.clone().unwrap_or_default(),

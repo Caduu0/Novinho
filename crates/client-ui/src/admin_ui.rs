@@ -121,12 +121,12 @@ impl Ctx {
             .list_roles()
             .unwrap_or_default()
             .into_iter()
-            .filter(|r| r.base.is_empty() && (me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p))))
+            .filter(|r| me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p)))
             .map(|r| RoleOpt {
                 id: r.id.to_string().into(),
                 name: r.name.clone().into(),
                 color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
-                has: au.roles.contains(&r.id),
+                has: has_role(&au.user, &au.roles, &r),
             })
             .collect();
         let online = self.st.lock().unwrap().members.iter().any(|m| m.user.id == u.id && m.online);
@@ -671,6 +671,11 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         a.on_toggle_role(move |username, role_id, add| {
             let (username, Ok(rid)) = (username.to_string(), role_id.parse::<Id>()) else { return };
+            if rid == 3 {
+                // Membro é o cargo padrão: não liga nem desliga
+                c.toast(false, "Membro é o cargo padrão: todo mundo tem.");
+                return;
+            }
             c.admin_task(move |c, api| match api.assign_role(&username, rid, add) {
                 Ok(u) => {
                     let mine = c.st.lock().unwrap().user.as_ref().map(|m| m.id) == Some(u.user.id);
@@ -981,10 +986,8 @@ pub(super) fn wire_role_members(window: &MainWindow, ctx: &Ctx) {
         let handler = move |id: SharedString, username: SharedString| {
             let (Ok(rid), username) = (id.parse::<Id>(), username.to_string()) else { return };
             c.admin_task(move |c, api| {
-                let res = match base_role_of(rid) {
-                    Some(r) => api.set_role(&username, if add { r } else { Role::Member }).map(|_| ()),
-                    None => api.assign_role(&username, rid, add).map(|_| ()),
-                };
+                // Dono e Admin entram e saem como qualquer outro cargo (a pessoa pode ter vários)
+                let res = api.assign_role(&username, rid, add).map(|_| ());
                 match res {
                     Ok(()) => {
                         if let Ok(users) = api.list_users() {
