@@ -654,6 +654,11 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// O nome acaba aqui? Ponto ou traço no fim da frase não faz parte dele.
+fn name_ends(rest: &str) -> bool {
+    rest.trim_start_matches(['.', '-']).chars().next().is_none_or(|c| !is_name_char(c))
+}
+
 /// O texto cita `@username` (com limite de palavra, sem diferenciar maiúsculas)?
 pub fn mentions(text: &str, username: &str) -> bool {
     let lower = text.to_lowercase();
@@ -663,8 +668,7 @@ pub fn mentions(text: &str, username: &str) -> bool {
         let start = from + i;
         let end = start + want.len();
         let before_ok = lower[..start].chars().next_back().is_none_or(|c| !is_name_char(c));
-        let after_ok = lower[end..].chars().next().is_none_or(|c| !is_name_char(c));
-        if before_ok && after_ok {
+        if before_ok && name_ends(&lower[end..]) {
             return true;
         }
         from = start + 1;
@@ -673,6 +677,90 @@ pub fn mentions(text: &str, username: &str) -> bool {
         }
     }
     false
+}
+
+/// Nome especial que marca todo mundo.
+pub const EVERYONE: &str = "Todos";
+
+/// Me marcaram (`@meu-usuario` ou `@Todos`)? A própria mensagem também conta.
+pub fn mentions_me(text: &str, username: &str) -> bool {
+    mentions(text, username) || mentions(text, EVERYONE)
+}
+
+/// Qualquer grafia de `@todos` (`@TODOS`, `@todos`) vira `@Todos`.
+pub fn normalize_everyone(text: &str) -> String {
+    // só ASCII: mantém cada letra no mesmo lugar do texto original
+    let lower = text.to_ascii_lowercase();
+    let want = format!("@{}", EVERYONE.to_ascii_lowercase());
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(i) = lower[from..].find(&want) {
+        let start = from + i;
+        let end = start + want.len();
+        let before_ok = lower[..start].chars().next_back().is_none_or(|c| !is_name_char(c));
+        out.push_str(&text[from..start]);
+        if before_ok && name_ends(&lower[end..]) {
+            out.push('@');
+            out.push_str(EVERYONE);
+        } else {
+            out.push_str(&text[start..end]);
+        }
+        from = end;
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
+/// Tipo de cada pedaço de uma mensagem.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Seg {
+    Text,
+    Mention,
+    Link,
+}
+
+/// Quebra o texto em pedaços: texto comum, menção ou link. Só vira menção `@Todos` ou `@usuário` que exista.
+/// Serve também para destacar cargos no futuro: basta passar o nome do cargo em `known`.
+pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, Seg)> {
+    let mut out: Vec<(String, Seg)> = Vec::new();
+    let mut plain = String::new();
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        let c = rest.chars().next().unwrap();
+        // o link vem antes: um @nome dentro do endereço não é menção
+        if matches!(c, 'h' | 'H') {
+            let word = rest.split_whitespace().next().unwrap_or_default();
+            if let Some(url) = first_url(word).filter(|u| word.starts_with(u.as_str())) {
+                if !plain.is_empty() {
+                    out.push((std::mem::take(&mut plain), Seg::Text));
+                }
+                i += url.len();
+                out.push((url, Seg::Link));
+                continue;
+            }
+        }
+        if c == '@' && text[..i].chars().next_back().is_none_or(|p| !is_name_char(p)) {
+            let word: String = rest[1..].chars().take_while(|c| is_name_char(*c)).collect();
+            // um ponto/traço no fim da frase não faz parte do nome
+            let trimmed = word.trim_end_matches(['.', '-']);
+            let hit = !trimmed.is_empty() && (trimmed.eq_ignore_ascii_case(EVERYONE) || known.iter().any(|k| k.eq_ignore_ascii_case(trimmed)));
+            if hit {
+                if !plain.is_empty() {
+                    out.push((std::mem::take(&mut plain), Seg::Text));
+                }
+                out.push((format!("@{}", &rest[1..1 + trimmed.len()]), Seg::Mention));
+                i += 1 + trimmed.len();
+                continue;
+            }
+        }
+        plain.push(c);
+        i += c.len_utf8();
+    }
+    if !plain.is_empty() {
+        out.push((plain, Seg::Text));
+    }
+    out
 }
 
 /// Palavra `@fulano` sendo digitada no fim do texto: devolve (posição do @, o que vem depois).
@@ -691,7 +779,7 @@ pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
     let c = ctx.clone();
     window.global::<Compose>().on_text_changed(move |text| {
         let q = open_mention(text.as_str()).map(|(_, q)| q);
-        let found: Vec<(String, String, Id)> = match q {
+        let found: Vec<(String, String, Id)> = match q.clone() {
             None => Vec::new(),
             Some(q) => {
                 let s = c.st.lock().unwrap();
@@ -704,6 +792,7 @@ pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
                 v.into_iter().take(6).map(|m| (m.user.username.clone(), m.user.display_name.clone(), m.user.id)).collect()
             }
         };
+        let everyone = q.as_deref().is_some_and(|q| EVERYONE.to_lowercase().starts_with(q));
         let Some(w) = c.ui.upgrade() else { return };
         let mut opts: Vec<MentionOpt> = found
             .into_iter()
@@ -733,6 +822,10 @@ pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
                 });
             }
         }
+        if everyone {
+            opts.insert(0, MentionOpt { username: EVERYONE.into(), name: "Todos (avisa todo mundo)".into(), initials: "@".into(), tint: rgb(0x5865f2), photo: Default::default(), has_photo: false });
+        }
+        opts.truncate(6);
         w.global::<Compose>().set_suggestions(model(opts));
     });
     window.global::<Compose>().on_pick(|text, username| {
@@ -1102,6 +1195,50 @@ mod tests {
         assert!(!mentions("oi @caduuzinho", "caduu"));
         assert!(mentions("@x @caduu", "caduu"));
         assert!(!mentions("sem mencao", "caduu"));
+    }
+
+    #[test]
+    fn everyone_and_self_mentions() {
+        assert!(mentions_me("oi @TODOS!", "ana"));
+        assert!(mentions_me("oi @ana", "ana"));
+        assert!(!mentions_me("oi @todosmundo", "ana"));
+        assert_eq!(normalize_everyone("oi @todos e @TODOS, a@todos @todosx"), "oi @Todos e @Todos, a@todos @todosx");
+    }
+
+    #[test]
+    fn mention_at_the_end_of_a_sentence_counts() {
+        assert!(mentions_me("bom dia @Todos.", "ana"));
+        assert!(mentions_me("valeu @ana...", "ana"));
+        assert!(!mentions_me("oi @ana.silva", "ana"));
+        assert_eq!(normalize_everyone("fim @todos."), "fim @Todos.");
+    }
+
+    #[test]
+    fn normalize_survives_letters_that_change_size_in_lowercase() {
+        assert_eq!(normalize_everyone("İ @todos é"), "İ @Todos é");
+        assert_eq!(normalize_everyone("\u{212A}\u{212A} @TODOS ção"), "\u{212A}\u{212A} @Todos ção");
+    }
+
+    #[test]
+    fn split_separates_only_the_link() {
+        let v = split_mentions("so o @betol @Todos veja https://exemplo.com/pagina.", &[]);
+        let want = [("so o @betol ", Seg::Text), ("@Todos", Seg::Mention), (" veja ", Seg::Text), ("https://exemplo.com/pagina", Seg::Link), (".", Seg::Text)];
+        assert_eq!(v, want.map(|(t, k)| (t.to_string(), k)));
+        // um @nome dentro do endereço é parte do link
+        let v = split_mentions("HTTP://x.com/@Todos é isso", &[]);
+        assert_eq!(v[0], ("HTTP://x.com/@Todos".to_string(), Seg::Link));
+        assert!(v.iter().all(|p| p.1 != Seg::Mention));
+        // endereço pela metade é texto comum
+        assert_eq!(split_mentions("https:// nada", &[]), vec![("https:// nada".to_string(), Seg::Text)]);
+    }
+
+    #[test]
+    fn split_marks_only_known_names() {
+        let known = vec!["caduu".to_string()];
+        let v = split_mentions("ei @Caduu, @todos e @fulano", &known);
+        let marked: Vec<&str> = v.iter().filter(|p| p.1 == Seg::Mention).map(|p| p.0.as_str()).collect();
+        assert_eq!(marked, vec!["@Caduu", "@todos"]);
+        assert_eq!(v.iter().map(|p| p.0.as_str()).collect::<String>(), "ei @Caduu, @todos e @fulano");
     }
 
     #[test]

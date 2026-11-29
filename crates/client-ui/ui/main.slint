@@ -37,7 +37,77 @@ export struct VoiceUserItem { username: string, role: string, channel-id: string
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
+// pedaço do texto da mensagem; mention = @nome que ganha borda; link = endereço clicável
+// rich: a mensagem tem menção ou link
+export struct MsgSeg { text: string, mention: bool, link: bool }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, chips: [string], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
+
+// Texto de mensagem com @menções destacadas e links clicáveis (reutilizável: cargos usam o mesmo componente).
+component MentionChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> mention: true;
+    width: ct.preferred-width + (10px * Theme.ui-scale);
+    height: ct.preferred-height + (2px * Theme.ui-scale);
+    border-radius: (6px * Theme.ui-scale);
+    background: Theme.accent.with-alpha(0.22);
+    border-width: (1.5px * Theme.ui-scale);
+    border-color: Theme.accent;
+    ct := Text { text: root.label; color: Theme.text-header; font-weight: 700; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
+}
+
+component SegView inherits Rectangle {
+    in property <MsgSeg> s;
+    callback open-link(string);
+    width: root.s.mention ? chip.width : pt.preferred-width;
+    height: (22px * Theme.ui-scale);
+    chip := MentionChip { label: root.s.text; visible: root.s.mention; }
+    pt := Text { text: root.s.mention ? "" : root.s.text; color: root.s.link ? Theme.accent : Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    if root.s.link : TouchArea { mouse-cursor: pointer; clicked => { root.open-link(root.s.text); } }
+}
+
+component MentionText inherits Rectangle {
+    in property <[MsgSeg]> segs;
+    in property <[string]> chips;
+    in property <string> text;
+    in property <bool> multiline;
+    in property <[string]> links;
+    callback open-link(string);
+    property <bool> fits: !root.multiline && meas.preferred-width <= self.width;
+    height: root.fits ? (meas.preferred-height + (4px * Theme.ui-scale)) : (wrapped.preferred-height + (4px * Theme.ui-scale));
+    // régua: mede a mensagem inteira numa linha só; aparece quando cabe
+    Rectangle {
+        visible: root.fits;
+        meas := HorizontalLayout {
+            y: (2px * Theme.ui-scale);
+            alignment: start;
+            for s in root.segs : SegView { s: s; open-link(url) => { root.open-link(url); } }
+        }
+    }
+    // longa demais: os nomes marcados vão em cima, o texto quebra no meio e os links clicáveis vão embaixo
+    Rectangle {
+        visible: !root.fits;
+        wrapped := VerticalLayout {
+            y: (2px * Theme.ui-scale);
+            spacing: (4px * Theme.ui-scale);
+            alignment: start;
+            if root.chips.length > 0 : HorizontalLayout {
+                alignment: start;
+                spacing: (6px * Theme.ui-scale);
+                for c in root.chips : MentionChip { label: c; }
+            }
+            Text { text: root.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            for url in root.links : HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: min(lt.preferred-width, root.width);
+                    height: lt.preferred-height;
+                    lt := Text { width: parent.width; text: url; overflow: elide; color: Theme.accent; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.open-link(url); } }
+                }
+            }
+        }
+    }
+}
 
 // Linha de permissão do editor de cargo (sub-row = aba do painel, recuada).
 component PermLine inherits Rectangle {
@@ -601,8 +671,8 @@ export component MainWindow inherits Window {
                               property <bool> bar-on: self.hov-n > 0;
                               changed hov-n => { if self.hov-n <= 0 { self.shift = false; } }
                               Timer { running: mrx.bar-on; interval: 90ms; triggered => { mrx.shift = Keys.shift-down(); } }
-                              background: m.mention ? Theme.yellow.with-alpha(0.12) : (mrx.bar-on ? Theme.bg-hover.with-alpha(0.55) : transparent);
-                              if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.yellow; }
+                              background: m.mention ? Theme.accent.with-alpha(0.16) : (mrx.bar-on ? Theme.bg-hover.with-alpha(0.55) : transparent);
+                              if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
                               // clique direito na mensagem: menu de ações
                               TouchArea {
                                   changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
@@ -666,11 +736,16 @@ export component MainWindow inherits Window {
                                             if !m.reply-missing : Text { x: (30px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); text: m.reply-text; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                                         }
                                     }
-                                    if m.text != "" : Rectangle {
+                                    if m.text != "" && !m.rich : Rectangle {
                                         height: mt.preferred-height;
-                                        mt := Text { width: parent.width; text: m.text; color: m.has-link ? Theme.accent : Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                                        // mensagem com link: clicar abre o primeiro link no navegador
-                                        if m.has-link : TouchArea { mouse-cursor: pointer; changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; } clicked => { root.open-link(m.text); } }
+                                        mt := Text { width: parent.width; text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    }
+                                    // mensagem com @nome ou link: o nome ganha borda na cor dos botões e só o endereço é link.
+                                    // Cabendo numa linha, tudo fica dentro da frase; se for longa, os nomes vão em cima do texto e os links embaixo.
+                                    if m.text != "" && m.rich : MentionText {
+                                        segs: m.segs; chips: m.chips; links: m.links; text: m.text;
+                                        multiline: m.multiline;
+                                        open-link(url) => { root.open-link(url); }
                                     }
                                     // uma foto só aparece grande; duas ou mais viram álbum
                                     if m.photos.length == 1 : AttachmentView {
@@ -765,7 +840,7 @@ export component MainWindow inherits Window {
                                         background: sg-ta.has-hover ? Theme.bg-hover : transparent;
                                         Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); initials: s.initials; tint: s.tint; photo: s.photo; has-photo: s.has-photo; ring: Theme.bg-popup; }
                                         Text { x: (44px * Theme.ui-scale); width: parent.width - (54px * Theme.ui-scale); height: parent.height; vertical-alignment: center; overflow: elide; text: s.name + "  @" + s.username; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                        sg-ta := TouchArea { clicked => { root.compose-text = Compose.pick(root.compose-text, s.username); Compose.text-changed(root.compose-text); msg.focus-input(); } }
+                                        sg-ta := TouchArea { clicked => { root.compose-text = Compose.pick(root.compose-text, s.username); Compose.text-changed(root.compose-text); msg.focus-input(); msg.cursor-end(); } }
                                     }
                                 }
                             }
@@ -875,6 +950,7 @@ export component MainWindow inherits Window {
                                     if Compose.suggestions.length > 0 {
                                         root.compose-text = Compose.pick(self.text, Compose.suggestions[0].username);
                                         Compose.text-changed(root.compose-text);
+                                        self.cursor-end();
                                     } else if root.editing-id != "" {
                                         root.edit-message(root.editing-id, self.text); root.editing-id = ""; root.compose-text = "";
                                     } else if MsgUi.replying-id != "" {

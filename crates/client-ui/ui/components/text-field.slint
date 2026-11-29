@@ -17,6 +17,8 @@ export component TextField inherits Rectangle {
     in-out property <bool> reveal: false;
     property <length> eye-space: root.password ? (34px * Theme.ui-scale) : 0px;
     public function focus-input() { ti.focus(); }
+    // para quando o app troca o texto: o cursor vai para o fim (o número alto é limitado ao tamanho do texto)
+    public function cursor-end() { ti.set-selection-offsets(1000000, 1000000); }
     height: (40px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale);
     background: Theme.bg-darkest;
