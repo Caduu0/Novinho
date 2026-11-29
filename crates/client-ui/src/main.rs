@@ -2102,15 +2102,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let c = ctx.clone();
-        window.on_logout(move || {
-            // "Sair" também encerra a sessão no servidor (sem travar a tela se ele não responder)
-            if let Some(api) = c.api() {
-                thread::spawn(move || {
-                    let _ = api.logout();
-                });
-            }
-            c.logout()
-        });
+        window.on_logout(move || c.sign_out());
     }
 
     // Tema "automático": reavalia o tema do Windows de vez em quando (leitura barata do registro).
@@ -2375,6 +2367,17 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
 
 impl Ctx {
     /// Sai da conta (já na thread da UI): encerra voz/gateway e volta ao login.
+    /// "Sair" (botão da pessoa): além de limpar este PC, encerra a sessão no servidor, sem travar a
+    /// tela se ele não responder. `logout` sozinho é para quando o servidor já encerrou a sessão.
+    fn sign_out(&self) {
+        if let Some(api) = self.api() {
+            thread::spawn(move || {
+                let _ = api.logout();
+            });
+        }
+        self.logout();
+    }
+
     fn logout(&self) {
         self.voice_send(VoiceCmd::Leave);
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -2461,7 +2464,7 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
     let s = window.global::<Settings>();
     {
         let c = ctx.clone();
-        s.on_logout(move || c.logout());
+        s.on_logout(move || c.sign_out());
         let c = ctx.clone();
         s.on_ptt_changed(move |p| c.set_ptt_pref(p));
         let c = ctx.clone();
