@@ -168,6 +168,9 @@ impl Ctx {
             k.set_can_roles(can_roles);
             k.set_can_base_role(can_base);
             k.set_can_crown(can_crown);
+            if !can_crown && k.get_tab() == 3 {
+                k.set_tab(0);
+            }
             k.set_roles(model(opts));
             if fresh {
                 k.set_f_username(u.username.clone().into());

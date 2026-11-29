@@ -136,7 +136,7 @@ export component UserCardWindow inherits Rectangle {
             padding-right: (20px * Theme.ui-scale);
             padding-bottom: (16px * Theme.ui-scale);
             spacing: (12px * Theme.ui-scale);
-            TabBar { tabs: ["Perfil", "Cargos e ações", "Atividade"]; current <=> UserCard.tab; }
+            TabBar { tabs: UserCard.can-crown ? ["Perfil", "Cargos e ações", "Atividade", "Coroa"] : ["Perfil", "Cargos e ações", "Atividade"]; current <=> UserCard.tab; }
             Flickable {
                 min-height: 0px;
                 vertical-stretch: 1;
@@ -149,50 +149,6 @@ export component UserCardWindow inherits Rectangle {
                     // ---------- Perfil ----------
                     if UserCard.tab == 0 : VerticalLayout {
                         spacing: (12px * Theme.ui-scale);
-                        // ---------- Coroa do Dono supremo (só aparece no perfil dele, para ele) ----------
-                        if UserCard.can-crown : VerticalLayout {
-                            spacing: (8px * Theme.ui-scale);
-                            Title { text: "COROA DO DONO (as pessoas veem só \"Dono\")"; }
-                            Text { text: "Onde ela aparece, em todo o app:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
-                            Rectangle {
-                                height: (36px * Theme.ui-scale);
-                                for k[i] in ["after", "before", "photo"] : Rectangle {
-                                    x: i * (parent.width / 3);
-                                    width: parent.width / 3 - (8px * Theme.ui-scale);
-                                    height: parent.height;
-                                    border-radius: (18px * Theme.ui-scale);
-                                    background: Crown.pos == k ? Theme.accent.with-alpha(0.25) : (pt.has-hover ? Theme.bg-active : Theme.bg-secondary);
-                                    border-width: Crown.pos == k ? (2px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    Text { text: i == 0 ? "Depois do nome" : (i == 1 ? "Antes do nome" : "Na foto"); color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; overflow: elide; }
-                                    pt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(Crown.icon, k); } }
-                                }
-                            }
-                            Text { text: "Ícone:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
-                            HorizontalLayout {
-                                spacing: (8px * Theme.ui-scale);
-                                alignment: start;
-                                for k in ["crown", "star", "diamond", "bolt", "heart"] : Rectangle {
-                                    width: (44px * Theme.ui-scale); height: (40px * Theme.ui-scale);
-                                    border-radius: (12px * Theme.ui-scale);
-                                    background: Crown.icon == k ? Theme.accent.with-alpha(0.25) : (it.has-hover ? Theme.bg-active : Theme.bg-secondary);
-                                    border-width: Crown.icon == k ? (2px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    CrownGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: k; }
-                                    it := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(k, Crown.pos); } }
-                                }
-                                Rectangle {
-                                    width: (96px * Theme.ui-scale); height: (40px * Theme.ui-scale);
-                                    border-radius: (12px * Theme.ui-scale);
-                                    background: Crown.icon == "" ? Theme.accent.with-alpha(0.25) : (ht.has-hover ? Theme.bg-active : Theme.bg-secondary);
-                                    border-width: Crown.icon == "" ? (2px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    Text { text: "Ocultar"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
-                                    ht := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save("", Crown.pos); } }
-                                }
-                            }
-                            Text { text: "Vale na hora para todo mundo. Só você vê e muda isto."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        }
                         if !root.narrow : HorizontalLayout {
                             spacing: (12px * Theme.ui-scale);
                             Field { label: "NOME ÚNICO (usado para entrar)"; placeholder: "usuario"; text <=> UserCard.f-username; enabled: UserCard.can-edit; horizontal-stretch: 1; }
@@ -293,6 +249,51 @@ export component UserCardWindow inherits Rectangle {
                                 Admin.confirm = 1;
                             }
                         }
+                    }
+
+                    // ---------- Coroa do Dono supremo (só aparece no perfil dele, para ele) ----------
+                    if UserCard.tab == 3 && UserCard.can-crown : VerticalLayout {
+                        spacing: (8px * Theme.ui-scale);
+                        Title { text: "COROA DO DONO (as pessoas veem só \"Dono\")"; }
+                        Text { text: "Onde ela aparece, em todo o app:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                        Rectangle {
+                            height: (36px * Theme.ui-scale);
+                            for k[i] in ["after", "before", "photo"] : Rectangle {
+                                x: i * (parent.width / 3);
+                                width: parent.width / 3 - (8px * Theme.ui-scale);
+                                height: parent.height;
+                                border-radius: (18px * Theme.ui-scale);
+                                background: Crown.pos == k ? Theme.accent.with-alpha(0.25) : (pt.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                border-width: Crown.pos == k ? (2px * Theme.ui-scale) : 0px;
+                                border-color: Theme.accent;
+                                Text { text: i == 0 ? "Depois do nome" : (i == 1 ? "Antes do nome" : "Na foto"); color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; overflow: elide; }
+                                pt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(Crown.icon, k); } }
+                            }
+                        }
+                        Text { text: "Ícone:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                        HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: start;
+                            for k in ["crown", "star", "diamond", "bolt", "heart"] : Rectangle {
+                                width: (44px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                                border-radius: (12px * Theme.ui-scale);
+                                background: Crown.icon == k ? Theme.accent.with-alpha(0.25) : (it.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                border-width: Crown.icon == k ? (2px * Theme.ui-scale) : 0px;
+                                border-color: Theme.accent;
+                                CrownGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: k; }
+                                it := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(k, Crown.pos); } }
+                            }
+                            Rectangle {
+                                width: (96px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                                border-radius: (12px * Theme.ui-scale);
+                                background: Crown.icon == "" ? Theme.accent.with-alpha(0.25) : (ht.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                border-width: Crown.icon == "" ? (2px * Theme.ui-scale) : 0px;
+                                border-color: Theme.accent;
+                                Text { text: "Ocultar"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                                ht := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save("", Crown.pos); } }
+                            }
+                        }
+                        Text { text: "Vale na hora para todo mundo. Só você vê e muda isto."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                     }
 
                     // ---------- Atividade ----------
