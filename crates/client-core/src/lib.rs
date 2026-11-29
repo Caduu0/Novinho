@@ -161,7 +161,27 @@ impl Api {
         self.get(&format!("/channels/{channel}/messages?limit=50"))
     }
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
-        self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into() })
+        self.send_reply(channel, content, None)
+    }
+    /// Envia uma mensagem, opcionalmente respondendo a outra do mesmo canal.
+    pub fn send_reply(&self, channel: Id, content: &str, reply_to: Option<Id>) -> Result<Message, String> {
+        self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into(), reply_to })
+    }
+    /// Reage com um emoji (repetir tira a reação).
+    pub fn react(&self, channel: Id, message: Id, emoji: &str) -> Result<(), String> {
+        self.req("POST", &format!("/channels/{channel}/messages/{message}/reactions"))
+            .send_json(serde_json::json!({ "emoji": emoji }))
+            .map_err(err_text)?;
+        Ok(())
+    }
+    /// Fixa ou desafixa uma mensagem (precisa de "Gerenciar mensagens").
+    pub fn set_pinned(&self, channel: Id, message: Id, pin: bool) -> Result<(), String> {
+        self.req(if pin { "PUT" } else { "DELETE" }, &format!("/channels/{channel}/messages/{message}/pin")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Mensagens fixadas do canal.
+    pub fn pins(&self, channel: Id) -> Result<Vec<Message>, String> {
+        self.get(&format!("/channels/{channel}/pins"))
     }
     /// Envia vários anexos numa mensagem só (até 10). Devolve a mensagem e o que o servidor recusou.
     pub fn send_attachments(&self, channel: Id, content: &str, files: &[(&str, &[u8])]) -> Result<AttachBatchResp, String> {

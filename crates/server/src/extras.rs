@@ -313,7 +313,7 @@ async fn edit_message(
     audit::record(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
 
 Depois: {content}")).await;
-    let mut msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment: None, attachments: Vec::new() };
+    let mut msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment: None, attachments: Vec::new(), reply_to: None, reactions: Vec::new(), pinned: false };
     msg.set_attachments(list);
     publish_channel(&st, gid, cid, &Event::MessageUpdate(msg)).await;
     Ok(StatusCode::NO_CONTENT)

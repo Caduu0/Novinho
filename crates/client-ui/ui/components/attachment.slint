@@ -17,6 +17,7 @@ export component AttachmentView inherits Rectangle {
     in property <AttItem> a;
     callback open();
     callback menu(length, length);
+    out property <bool> hovered: ta.has-hover;
 
     property <bool> picture: root.a.image && !root.a.removed;
     // imagem minúscula ganha um tamanho mínimo, para dar para ver e clicar
@@ -65,6 +66,9 @@ export component PhotoAlbum inherits Rectangle {
     in property <[AttItem]> photos;
     callback open(string);
     callback menu(length, length);
+    // algum quadro está sob o mouse (contador, porque sair de um e entrar em outro troca a ordem)
+    out property <bool> hovered: root.hov-n > 0;
+    property <int> hov-n: 0;
 
     property <int> count: root.photos.length;
     property <length> gap: (4px * Theme.ui-scale);
@@ -95,6 +99,7 @@ export component PhotoAlbum inherits Rectangle {
         TouchArea {
             enabled: !p.removed;
             mouse-cursor: MouseCursor.pointer;
+            changed has-hover => { if self.has-hover { root.hov-n += 1; } else { root.hov-n -= 1; } }
             clicked => { root.open(p.id); }
             pointer-event(e) => {
                 if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }

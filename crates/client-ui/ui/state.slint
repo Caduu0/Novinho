@@ -119,6 +119,9 @@ export global Menus {
     in-out property <string> msg-text;
     in-out property <bool> msg-mine: false;
     in-out property <bool> msg-del: false;
+    in-out property <string> msg-author;
+    in-out property <bool> msg-pinned: false;
+    in-out property <bool> msg-can-pin: false;
     in property <bool> can-roles: false;
     in property <bool> target-disabled: false;
     in property <string> target-email;
@@ -633,4 +636,32 @@ export global Improve {
     callback ask-close();
     callback open-zoom(string, string);
     callback save-path(string);
+}
+
+// ---------- ações rápidas nas mensagens (responder, reagir, fixar) ----------
+export struct ReactionItem { emoji: string, count: int, mine: bool }
+export struct PinItem { id: string, author: string, time: string, text: string }
+
+// Shift está apertado? (o Rust consulta o Windows; serve para mostrar a lixeira ao passar o mouse)
+export global Keys {
+    pure callback shift-down() -> bool;
+}
+
+export global MsgUi {
+    // mensagem que estou respondendo ("" = nenhuma)
+    in-out property <string> replying-id;
+    in-out property <string> replying-author;
+    in-out property <string> replying-text;
+    // seletor de emoji: "" = campo de mensagem; senão o id da mensagem que vai receber a reação
+    in-out property <bool> picker-open: false;
+    in-out property <string> picker-target;
+    in-out property <length> picker-x: 0px;
+    in-out property <length> picker-y: 0px;
+    // mensagens fixadas do canal
+    in-out property <bool> pins-open: false;
+    in property <[PinItem]> pins;
+    callback react(string, string);
+    callback pin(string, bool);
+    callback copy(string);
+    callback load-pins();
 }
