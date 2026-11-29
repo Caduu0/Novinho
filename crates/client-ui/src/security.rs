@@ -92,6 +92,7 @@ pub(crate) fn reset_ui(w: &MainWindow) {
     s.set_enabled(false);
     s.set_required(false);
     close_wizard(&s);
+    crate::devices::reset_ui(w);
 }
 
 fn close_wizard(s: &Security) {
@@ -499,6 +500,7 @@ pub(crate) fn wire(window: &MainWindow, ctx: &Ctx) {
     });
     let c = ctx.clone();
     s.on_refresh(move || {
+        crate::devices::refresh(&c);
         let c = c.clone();
         thread::spawn(move || refresh(&c));
     });

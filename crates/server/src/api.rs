@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::media::router())
         .merge(crate::mfa::router())
         .merge(crate::msgx::router())
+        .merge(crate::sessions::router())
 
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))

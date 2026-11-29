@@ -28,6 +28,22 @@ pub struct Api {
     agent: ureq::Agent,
 }
 
+/// Como este aparelho aparece na lista de dispositivos da própria conta (só letras comuns: vai num
+/// cabeçalho do pedido).
+fn device_name() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| device_label(&std::env::var("COMPUTERNAME").unwrap_or_default())).clone()
+}
+
+fn device_label(computer: &str) -> String {
+    let computer: String = computer.chars().filter(|c| c.is_ascii_graphic()).take(40).collect();
+    if computer.is_empty() {
+        "Novinho no Windows".into()
+    } else {
+        format!("Novinho no Windows - {computer}")
+    }
+}
+
 fn err_text(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, resp) => resp
@@ -51,7 +67,7 @@ impl Api {
     }
 
     fn req(&self, method: &str, path: &str) -> ureq::Request {
-        let r = self.agent.request(method, &format!("{}{}", self.base, path));
+        let r = self.agent.request(method, &format!("{}{}", self.base, path)).set(DEVICE_HEADER, &device_name());
         match &self.token {
             Some(t) => r.set("Authorization", &format!("Bearer {t}")),
             None => r,
@@ -95,6 +111,26 @@ impl Api {
             "/auth/register",
             &RegisterReq { username: username.into(), password: password.into(), invite: invite.into(), email: email.into(), remember, two_factor: true },
         )
+    }
+
+    /// Os aparelhos conectados na minha conta.
+    pub fn sessions(&self) -> Result<Vec<SessionInfo>, String> {
+        self.get("/me/sessions")
+    }
+    /// Desconecta um aparelho da minha conta.
+    pub fn end_session(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/me/sessions/{id}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Desconecta todos os meus outros aparelhos.
+    pub fn end_other_sessions(&self) -> Result<(), String> {
+        self.req("POST", "/me/sessions/end-others").call().map_err(err_text)?;
+        Ok(())
+    }
+    /// "Sair": a sessão deste aparelho deixa de valer no servidor.
+    pub fn logout(&self) -> Result<(), String> {
+        self.req("POST", "/auth/logout").call().map_err(err_text)?;
+        Ok(())
     }
 
     pub fn me(&self) -> Result<MeResp, String> {
@@ -718,6 +754,13 @@ pub fn clear_session() {
 #[cfg(test)]
 mod session_tests {
     use super::*;
+
+    #[test]
+    fn nome_do_aparelho_vai_so_com_letras_comuns() {
+        assert_eq!(device_label("PC-DA-ANA"), "Novinho no Windows - PC-DA-ANA");
+        assert_eq!(device_label("PÇ\r\n 1"), "Novinho no Windows - P1");
+        assert_eq!(device_label(""), "Novinho no Windows");
+    }
 
     /// Único teste que mexe em APPDATA (os outros não leem esta variável).
     #[test]

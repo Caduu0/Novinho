@@ -15,7 +15,7 @@ import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
 import { CheckBox } from "components/checkbox.slint";
 import { Fmt, FmtView, FmtGlyph, FmtNeed } from "format.slint";
-import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, Shortcuts, QuickItem } from "state.slint";
+import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, DeviceRow, Shortcuts, QuickItem } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
@@ -32,7 +32,7 @@ import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
+export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -278,6 +278,7 @@ export component MainWindow inherits Window {
         if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
         if Settings.open {
             if Security.disable-open { Security.disable-open = false; Security.error = ""; return true; }
+            if Security.end-id != "" { Security.end-id = ""; return true; }
             if Settings.crop-open { Settings.crop-open = false; return true; }
             if Settings.account-window != 0 { Settings.account-window = 0; Settings.msg = ""; return true; }
             if Settings.devices-open != 0 { Settings.devices-open = 0; return true; }

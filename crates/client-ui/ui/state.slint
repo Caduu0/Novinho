@@ -192,7 +192,21 @@ export global Menus {
 }
 
 // Verificação em duas etapas e troca de senha obrigatória.
+// um aparelho conectado na minha conta (página Segurança)
+export struct DeviceRow { id: string, name: string, details: string, current: bool, remember: bool }
+
 export global Security {
+    // dispositivos conectados
+    in property <[DeviceRow]> devices;
+    in property <int> other-devices: 0;
+    // aviso no lugar da lista (consultando, erro)
+    in property <string> devices-note: "Consultando…";
+    // confirmação aberta: id do aparelho, "*" = todos os outros, "" = fechada
+    in-out property <string> end-id;
+    in-out property <string> end-name;
+    callback load-devices();
+    callback end-device(string);
+
     // 2ª etapa do login (senha certa, falta o código)
     in-out property <bool> login-code: false;
     in-out property <bool> use-recovery: false;

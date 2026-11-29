@@ -31,6 +31,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 mod admin_ui;
 mod attach;
 mod desktop;
+mod devices;
 mod extras;
 mod gallery;
 mod improve;
@@ -1988,6 +1989,7 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::start_banner_animation(&window, &ctx);
     extras::wire_compose(&window, &ctx);
     richedit::wire(&window);
+    devices::wire(&window, &ctx);
     extras::wire_mic_test(&window, &ctx);
     extras::wire_hotkeys(&window, &ctx);
     shortcuts::wire(&window, &ctx);
@@ -2100,7 +2102,15 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let c = ctx.clone();
-        window.on_logout(move || c.logout());
+        window.on_logout(move || {
+            // "Sair" também encerra a sessão no servidor (sem travar a tela se ele não responder)
+            if let Some(api) = c.api() {
+                thread::spawn(move || {
+                    let _ = api.logout();
+                });
+            }
+            c.logout()
+        });
     }
 
     // Tema "automático": reavalia o tema do Windows de vez em quando (leitura barata do registro).

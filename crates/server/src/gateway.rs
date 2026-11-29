@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use axum::{
     extract::{
         ws::{Message as WsMsg, WebSocket, WebSocketUpgrade},
-        Query, State,
+        ConnectInfo, Query, State,
     },
     response::Response,
 };
@@ -25,16 +25,30 @@ pub struct GwQuery {
 pub async fn gateway(
     State(st): State<AppState>,
     Query(q): Query<GwQuery>,
+    ConnectInfo(peer): ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     ws: WebSocketUpgrade,
 ) -> AppResult<Response> {
     let user = user_from_token(&st, &q.token).await?;
     let session = token_hash(&q.token);
-    Ok(ws.on_upgrade(move |sock| run(st, user, session, sock)))
+    let ip = crate::api::client_ip(&headers, peer);
+    Ok(ws.on_upgrade(move |sock| run(st, user, session, ip, sock)))
 }
 
-async fn run(st: AppState, user: User, session: Vec<u8>, sock: WebSocket) {
+async fn run(st: AppState, user: User, session: Vec<u8>, ip: String, sock: WebSocket) {
     let became_online = st.presence.connect(user.id);
+    // com o app aberto e parado, o aparelho continua "ativo" na lista de dispositivos
+    let alive = {
+        let (db, session) = (st.db.clone(), session.clone());
+        tokio::spawn(async move {
+            loop {
+                let _ = crate::sessions::touch(&db, &session, Some(&ip), None, crate::app::now_ms()).await;
+                tokio::time::sleep(std::time::Duration::from_millis(crate::sessions::TOUCH_EVERY_MS as u64 + 1000)).await;
+            }
+        })
+    };
     run_inner(&st, &user, &session, sock, became_online).await;
+    alive.abort();
     on_close(&st, &user).await;
 }
 
@@ -122,7 +136,8 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
             ev = rx.recv() => match ev {
                 Ok(out) => {
                     if let Some(k) = out.to_user {
-                        if k == user.id && out.keep_session.as_deref() != Some(session) {
+                        let meant = out.only_session.as_deref().is_none_or(|s| s == session);
+                        if k == user.id && meant && out.keep_session.as_deref() != Some(session) {
                             let sent = sock.send(WsMsg::Binary(out.bytes.clone().into())).await;
                             if out.close || sent.is_err() {
                                 return;

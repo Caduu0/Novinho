@@ -602,6 +602,27 @@ pub struct DisableTwoFactorReq {
     pub code: String,
 }
 
+/// Cabeçalho em que o app diz o nome do aparelho (aparece só para a própria pessoa).
+pub const DEVICE_HEADER: &str = "x-novinho-device";
+
+/// Um aparelho conectado na conta de quem pede (`GET /me/sessions`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub id: Id,
+    /// Vazio = ainda não se sabe (sessão antiga ou app antigo).
+    #[serde(default)]
+    pub device: String,
+    #[serde(default)]
+    pub ip: String,
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_seen: Option<i64>,
+    /// Entrou com "manter conectado".
+    pub remember: bool,
+    /// É o aparelho de onde veio o pedido.
+    pub current: bool,
+}
+
 /// `GET /me`: a conta e a situação de segurança dela.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeResp {

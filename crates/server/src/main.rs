@@ -13,6 +13,7 @@ mod msgx;
 
 mod notify;
 mod presence;
+mod sessions;
 mod site;
 
 use std::sync::Arc;

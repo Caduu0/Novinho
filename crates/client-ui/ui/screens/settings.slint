@@ -1,7 +1,7 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
 import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts } from "../state.slint";
-import { SecurityPage, DisableWindow } from "security.slint";
+import { SecurityPage, DisableWindow, EndDeviceWindow } from "security.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
@@ -613,6 +613,9 @@ export component SettingsPage inherits Rectangle {
                 new-pw2 := TextField { password: true; placeholder: "Confirmar a nova senha"; }
             }
             if Settings.page == 7 && Security.disable-open : DisableWindow {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+            }
+            if Settings.page == 7 && Security.end-id != "" : EndDeviceWindow {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
         }
