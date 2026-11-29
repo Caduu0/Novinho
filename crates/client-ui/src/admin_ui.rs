@@ -117,9 +117,17 @@ impl Ctx {
         // opções da coroa: só o Dono supremo, no próprio perfil
         let can_crown = is_self && me.id == supreme_id();
         // só oferece cargos cujas permissões quem edita também tem (ninguém dá o que não tem)
-        let opts: Vec<RoleOpt> = api
-            .list_roles()
-            .unwrap_or_default()
+        let all_roles = api.list_roles().unwrap_or_default();
+        // todos os cargos da pessoa, do mais alto ao mais baixo, para o cabecalho do perfil
+        let roles_text = {
+            let mut mine: Vec<&RoleDef> = all_roles.iter().filter(|r| has_role(&au.user, &au.roles, r)).collect();
+            mine.sort_by_key(|r| (r.position, r.id));
+            if mine.iter().any(|r| r.base != "member") {
+                mine.retain(|r| r.base != "member");
+            }
+            if mine.is_empty() { role_label(u.role) } else { mine.iter().map(|r| r.name.clone()).collect::<Vec<_>>().join(", ") }
+        };
+        let opts: Vec<RoleOpt> = all_roles
             .into_iter()
             .filter(|r| me.role == Role::Owner || r.perms.iter().all(|p| perms.contains(p)))
             .map(|r| RoleOpt {
@@ -153,7 +161,7 @@ impl Ctx {
             k.set_has_banner(banner.is_some());
             k.set_banner(banner.unwrap_or_default());
             k.set_online(online);
-            k.set_role_label(role_label(u.role).into());
+            k.set_role_label(roles_text.into());
             k.set_role_key(u.role.as_str().into());
             k.set_joined(joined.into());
             k.set_last_seen(last.into());
@@ -278,7 +286,7 @@ impl Ctx {
                                 photo: extras::photo_of(u.id).0,
                                 has_photo: extras::photo_of(u.id).1,
                                 name: u.display_name.into(),
-                                role: role_label(u.role).into(),
+                                role: role_summary_of_user(u.id, u.role).into(),
                                 role_key: u.role.as_str().into(),
                                 // O Dono muda cargos de qualquer um; os demais, com "gerenciar cargos", só de quem está abaixo.
                                 can_edit_role: (me == Role::Owner && below) || (has("manage_roles") && below && my_id != Some(u.id)),

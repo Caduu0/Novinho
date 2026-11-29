@@ -105,6 +105,9 @@ export global Crown {
     callback save(string, string);
 }
 
+export struct RoleChip { name: string, color: color }
+export struct RoleChipRow { items: [RoleChip] }
+
 export global Profile {
     in-out property <bool> open: false;
     in-out property <bool> me: false;
@@ -119,6 +122,8 @@ export global Profile {
     in-out property <color> tint;
     in-out property <bool> online: false;
     in-out property <string> role;
+    // todos os cargos da pessoa, ja repartidos em linhas (o Rust calcula quantos cabem por linha)
+    in-out property <[RoleChipRow]> role-rows;
     in-out property <color> name-color: #ffffff;
     in-out property <image> photo;
     in-out property <bool> has-photo: false;
