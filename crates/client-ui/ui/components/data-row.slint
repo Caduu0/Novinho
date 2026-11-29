@@ -13,6 +13,8 @@ export component DataRow inherits Rectangle {
     in property <string> target-id;
     // a linha está sendo arrastada agora
     out property <bool> dragging: root.drag-kind != 0 && Drag.active && Drag.kind == root.drag-kind && Drag.id == root.drag-id;
+    // clique direito na linha (posição absoluta do mouse)
+    callback context(length, length);
     height: Theme.table-row-h;
     background: root.dragging ? Theme.bg-active : (!root.header && ta.has-hover ? Theme.bg-hover : transparent);
     ta := Dragger {
@@ -21,6 +23,7 @@ export component DataRow inherits Rectangle {
         drag-label: root.drag-label;
         target-kind: root.target-kind;
         target-id: root.target-id;
+        context(x, y) => { root.context(x, y); }
     }
     // traço mostrando onde a linha arrastada vai ficar
     if ta.zone != 0 && Drag.kind == root.drag-kind && Drag.id != root.target-id && root.target-kind != 0 : Rectangle {

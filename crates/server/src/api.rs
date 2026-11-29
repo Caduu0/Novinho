@@ -70,6 +70,7 @@ pub fn router() -> Router<AppState> {
         .route("/roles/all", get(public_roles))
         .route("/crown", get(get_crown).put(set_crown))
         .route("/admin/roles/order", put(reorder_roles))
+        .route("/admin/roles/default", put(set_default_role))
         .route("/categories/{id}", axum::routing::delete(delete_category).patch(update_category))
 
         .route("/categories/{id}/move", put(move_category))
@@ -224,9 +225,6 @@ async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<boo
     if is_supreme(st, actor).await? {
         return Ok(true);
     }
-    if actor.role == Role::Owner {
-        return Ok(true);
-    }
     // hierarquia: só quem está acima (cargo mais alto numa posição menor) mexe na conta
     Ok(rank_of(st, actor.id).await? < rank_of(st, target.id).await?)
 }
@@ -247,6 +245,28 @@ pub(crate) async fn rank_of(st: &AppState, user_id: Id) -> AppResult<i32> {
     .await?
     .unwrap_or((1_000_000,));
     Ok(rank)
+}
+
+/// Id do cargo padrão do servidor (0 = nenhum). Quem entra, ou fica sem cargo, recebe este.
+pub(crate) async fn default_role_id(st: &AppState) -> AppResult<Id> {
+    let r: Option<(Id,)> = sqlx::query_as("SELECT default_role_id FROM guilds ORDER BY id LIMIT 1").fetch_optional(&st.db).await?;
+    Ok(r.map(|x| x.0).unwrap_or(0))
+}
+
+/// Quem ficou sem nenhum cargo recebe o cargo padrão (o Dono supremo pode ficar sem nenhum).
+async fn ensure_default_for_all(st: &AppState) -> AppResult<()> {
+    let def = default_role_id(st).await?;
+    if def == 0 {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO user_roles (user_id, role_id) SELECT u.id, $1 FROM users u \
+         WHERE NOT u.supreme AND NOT EXISTS (SELECT 1 FROM user_roles x WHERE x.user_id = u.id) ON CONFLICT DO NOTHING",
+    )
+    .bind(def)
+    .execute(&st.db)
+    .await?;
+    Ok(())
 }
 
 /// Posição de um cargo (base: ids 1-3; extra: id do cargo). `None` = não existe.
@@ -538,10 +558,6 @@ async fn register(
         .fetch_one(&mut *tx)
         .await?;
     // toda conta nova vira Membro na hora (a pessoa pode perder o cargo depois); a 1ª também é Dono
-    sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, 3) ON CONFLICT DO NOTHING")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
     if role == "owner" {
         sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1, 1) ON CONFLICT DO NOTHING")
             .bind(id)
@@ -554,6 +570,15 @@ async fn register(
         Some((g,)) => g,
         None => create_default_guild(&st, &mut tx, id).await?,
     };
+    // toda conta nova recebe o cargo padrão do servidor (Membro, ou o que o dono escolheu)
+    sqlx::query(
+        "INSERT INTO user_roles (user_id, role_id) SELECT $1, default_role_id FROM guilds WHERE id = $2 AND default_role_id <> 0 \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(gid)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("INSERT INTO guild_members (guild_id, user_id, joined_at) VALUES ($1,$2,$3)")
         .bind(gid)
         .bind(id)
@@ -1300,8 +1325,8 @@ async fn set_role(
     if target.id == supreme_id(&st).await? {
         return Err(AppError::Forbidden); // o Dono supremo é fixo no cargo Dono
     }
-    if u.role != Role::Owner {
-        // quem não é Dono precisa de "gerenciar cargos" e só mexe em quem e em cargos abaixo do seu mais alto
+    if !is_supreme(&st, &u).await? {
+        // quem não é o Dono supremo precisa de "gerenciar cargos" e só mexe em quem e em cargos abaixo do seu mais alto
         let mine = perms_of(&st, &u).await?;
         let new_id = match req.role { Role::Owner => 1, Role::Admin => 2, Role::Member => 3 };
         if !mine.contains(&Perm::ManageRoles)
@@ -1928,7 +1953,7 @@ pub(crate) fn valid_color(c: &str) -> bool {
 }
 
 fn role_def(id: Id, name: String, color: String, perms: Vec<String>) -> RoleDef {
-    RoleDef { id, name, color, perms, members: 0, base: String::new(), position: 0, separate: false, mentionable: false }
+    RoleDef { id, name, color, perms, members: 0, base: String::new(), position: 0, separate: false, mentionable: false, is_default: false }
 }
 
 async fn load_role(st: &AppState, id: Id) -> AppResult<RoleDef> {
@@ -1968,6 +1993,10 @@ async fn all_role_defs(st: &AppState, with_perms: bool) -> AppResult<Vec<RoleDef
         ..role_def(id, n, c, p)
     }));
     out.sort_by_key(|r| (r.position, r.id));
+    let def = default_role_id(st).await?;
+    for r in &mut out {
+        r.is_default = r.id == def;
+    }
     if !with_perms {
         for r in &mut out {
             r.perms.clear();
@@ -2017,7 +2046,7 @@ async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleD
         } else {
             0
         };
-        out.push(RoleDef { id: idx as i64 + 1, name, color, perms, members, base: key.to_string(), position, separate, mentionable });
+        out.push(RoleDef { id: idx as i64 + 1, name, color, perms, members, base: key.to_string(), position, separate, mentionable, is_default: false });
     }
     Ok(out)
 }
@@ -2073,9 +2102,9 @@ async fn create_role(
     let mut perms: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
     perms.sort();
     let id = st.ids.next();
-    // cargo novo entra logo acima de Membro (abaixo de todos os outros)
+    // cargo novo entra no fim da lista (abaixo de todos); depois se arrasta para onde quiser
     let (position,): (i32,) = sqlx::query_as(
-        "SELECT COALESCE(max(p), 0) + 1 FROM (SELECT position AS p FROM roles UNION ALL SELECT position FROM base_roles WHERE role <> 'member') x",
+        "SELECT COALESCE(max(p), -1) + 1 FROM (SELECT position AS p FROM roles UNION ALL SELECT position FROM base_roles) x",
     )
     .fetch_one(&st.db)
     .await?;
@@ -2248,31 +2277,39 @@ async fn delete_role(
     if !can_edit_role_pos(&st, &u, id).await? {
         return Err(AppError::Forbidden); // só cargos abaixo do seu mais alto
     }
-    match base_key(id) {
-        Some("owner") => return Err(AppError::BadRequest("o cargo Dono não pode ser excluído")),
-        Some("member") => return Err(AppError::BadRequest("Membro é o cargo padrão e não pode ser excluído")),
-        Some(_) => {
-            // Excluir o Admin: quem era admin vira membro e o cargo some das listas.
-            let old = base_role_defs(&st, true).await?.into_iter().find(|r| r.base == "admin");
-            sqlx::query("UPDATE users SET role = 'member' WHERE role = 'admin'").execute(&st.db).await?;
-            sqlx::query("DELETE FROM user_roles WHERE role_id = 2").execute(&st.db).await?;
-            sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = 'admin'").execute(&st.db).await?;
-            if let Some(r) = old {
-                let name = r.name.clone();
-                let detail = deleted_role_detail(r.members, audit::RoleSnap::new(&r.name, &r.color, &r.perms));
-                audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
-            }
-
-            roles_changed(&st).await;
-            return Ok(Json(Health { status: "ok".into(), version: String::new() }));
+    if id == default_role_id(&st).await? && !is_supreme(&st, &u).await? {
+        return Err(AppError::BadRequest("este é o cargo padrão: escolha outro cargo padrão antes de excluir"));
+    }
+    if let Some(key) = base_key(id) {
+        // Dono, Admin e Membro também podem ser excluídos: o cargo some das listas e de quem o tinha.
+        let old = base_role_defs(&st, true).await?.into_iter().find(|r| r.base == key);
+        if old.is_none() {
+            return Err(AppError::NotFound);
         }
-        None => {}
+        sqlx::query("UPDATE users SET role = 'member' WHERE role = $1 AND NOT supreme").bind(key).execute(&st.db).await?;
+        sqlx::query("DELETE FROM user_roles WHERE role_id = $1").bind(id).execute(&st.db).await?;
+        sqlx::query("UPDATE base_roles SET hidden = TRUE WHERE role = $1").bind(key).execute(&st.db).await?;
+        if default_role_id(&st).await? == id {
+            sqlx::query("UPDATE guilds SET default_role_id = 0").execute(&st.db).await?;
+        }
+        ensure_default_for_all(&st).await?;
+        if let Some(r) = old {
+            let name = r.name.clone();
+            let detail = deleted_role_detail(r.members, audit::RoleSnap::new(&r.name, &r.color, &r.perms));
+            audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
+        }
+        roles_changed(&st).await;
+        return Ok(Json(Health { status: "ok".into(), version: String::new() }));
     }
     let old = load_role(&st, id).await?;
     within(&mine, &old.perms)?;
     let (members,): (i64,) = sqlx::query_as("SELECT count(*) FROM user_roles WHERE role_id = $1").bind(id).fetch_one(&st.db).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(id).execute(&st.db).await?;
     sqlx::query("DELETE FROM user_roles WHERE role_id = $1").bind(id).execute(&st.db).await?;
+    if default_role_id(&st).await? == id {
+        sqlx::query("UPDATE guilds SET default_role_id = 0").execute(&st.db).await?;
+    }
+    ensure_default_for_all(&st).await?;
     let name = old.name.clone();
     let detail = deleted_role_detail(members, audit::RoleSnap::new(&old.name, &old.color, &old.perms));
     audit::record(&st, Some(&u), "role_delete", &name, &detail).await;
@@ -2303,7 +2340,7 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
         return Err(AppError::Forbidden);
     }
     let target = find_user(&st, &username).await?;
-    if target.id == u.id && u.role != Role::Owner {
+    if target.id == u.id && !is_supreme(&st, &u).await? {
         return Err(AppError::Forbidden); // ninguém se dá cargo
     }
     if target.id != u.id && !can_act_on(&st, &u, &target).await? {
@@ -2332,6 +2369,7 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
             .execute(&st.db)
             .await?;
     }
+    ensure_default_for_all(&st).await?;
     let after = custom_role_names(&st, target.id).await?;
     let detail = format!("{}\n\nANTES\nCargos extras: {before}\n\nDEPOIS\nCargos extras: {after}", role.name);
     if before != after {
@@ -2361,20 +2399,16 @@ async fn change_base_role(
     mine: HashSet<Perm>,
 ) -> AppResult<Json<AdminUser>> {
     let target_is_supreme = target.id == supreme_id(&st).await?;
-    if key == "admin" {
-        let hidden: Option<(bool,)> = sqlx::query_as("SELECT hidden FROM base_roles WHERE role = 'admin'").fetch_optional(&st.db).await?;
+    {
+        let hidden: Option<(bool,)> = sqlx::query_as("SELECT hidden FROM base_roles WHERE role = $1").bind(key).fetch_optional(&st.db).await?;
         if add && hidden.map(|h| h.0).unwrap_or(false) {
-            return Err(AppError::BadRequest("o cargo Admin foi excluído"));
+            return Err(AppError::BadRequest("este cargo foi excluído"));
         }
     }
     // O Dono supremo pode tirar o próprio cargo Dono: as permissões e a proteção dele vêm de ser a
     // conta dele, não do cargo (veja `is_supreme`). Ninguém mais mexe na conta dele (can_act_on).
     // Dono: só quem é Dono dá e tira (como já era). Admin e Membro: só abaixo do seu cargo mais alto.
-    if key == "owner" {
-        if u.role != Role::Owner {
-            return Err(AppError::Forbidden);
-        }
-    } else if !can_edit_role_pos(&st, &u, role_id).await? {
+    if !can_edit_role_pos(&st, &u, role_id).await? {
         return Err(AppError::Forbidden);
     } else {
         let perms: Vec<String> = base_perm_set(&st, Role::parse(key)).await?.into_iter().map(|p| p.as_str().to_string()).collect();
@@ -2387,15 +2421,9 @@ async fn change_base_role(
         sqlx::query("INSERT INTO user_roles (user_id, role_id) VALUES ($1,$2) ON CONFLICT DO NOTHING")
             .bind(target.id).bind(role_id).execute(&st.db).await?;
     } else {
-        if key == "owner" && !target_is_supreme {
-            let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner' AND NOT disabled AND id <> $1")
-                .bind(target.id).fetch_one(&st.db).await?;
-            if n < 1 {
-                return Err(AppError::Conflict("precisa existir pelo menos um dono ativo"));
-            }
-        }
         sqlx::query("DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2").bind(target.id).bind(role_id).execute(&st.db).await?;
     }
+    ensure_default_for_all(&st).await?;
     // o campo `role` guarda o mais alto dos cargos base que a pessoa ficou com
     let mut now = vec![Role::Member];
     for (id,) in sqlx::query_as::<_, (i64,)>("SELECT role_id FROM user_roles WHERE user_id = $1 AND role_id IN (1, 2)")
@@ -2425,6 +2453,35 @@ async fn change_base_role(
     Ok(Json(out))
 }
 
+/// Escolhe o cargo padrão do servidor. Quem não tem nenhum cargo passa a ter este na hora.
+async fn set_default_role(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<DefaultRoleReq>,
+) -> AppResult<Json<Vec<RoleDef>>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    let all = all_role_defs(&st, false).await?;
+    if !all.iter().any(|r| r.id == req.role_id) {
+        return Err(AppError::NotFound);
+    }
+    if !can_edit_role_pos(&st, &u, req.role_id).await? {
+        return Err(AppError::Forbidden);
+    }
+    let before = all.iter().find(|r| r.is_default).map(|r| r.name.clone()).unwrap_or_else(|| "nenhum".into());
+    sqlx::query("UPDATE guilds SET default_role_id = $1").bind(req.role_id).execute(&st.db).await?;
+    ensure_default_for_all(&st).await?;
+    let now = all.iter().find(|r| r.id == req.role_id).map(|r| r.name.clone()).unwrap_or_default();
+    if before != now {
+        let detail = format!("Cargo padrão\n\nANTES\n{before}\n\nDEPOIS\n{now}");
+        audit::record(&st, Some(&u), "role_default", &now, &detail).await;
+    }
+    roles_changed(&st).await;
+    Ok(Json(all_role_defs(&st, true).await?))
+}
+
 /// Reordena os cargos (arrastar na aba Cargos). Dono fica no topo e Membro no fim; quem não é Dono só
 /// mexe nos cargos abaixo do seu mais alto, e o que está do seu cargo para cima não pode mudar.
 async fn reorder_roles(
@@ -2446,21 +2503,15 @@ async fn reorder_roles(
     if a != b {
         return Err(AppError::BadRequest("a lista de cargos não confere"));
     }
-    if req.order.first() != Some(&1) {
-        return Err(AppError::BadRequest("o cargo Dono fica sempre no topo"));
-    }
-    if req.order.last() != Some(&3) {
-        return Err(AppError::BadRequest("o cargo Membro fica sempre no fim"));
-    }
     // do cargo mais alto de quem pede para cima, nada muda
     let rank = rank_of(&st, u.id).await?;
-    let locked = old.iter().filter(|r| r.position <= rank).count();
+    let locked = if is_supreme(&st, &u).await? { 0 } else { old.iter().filter(|r| r.position <= rank).count() };
     if req.order[..locked] != old_ids[..locked] {
         return Err(AppError::Forbidden);
     }
     let mut tx = st.db.begin().await?;
     for (i, id) in req.order.iter().enumerate() {
-        let pos: i32 = if *id == 3 { 1_000_000 } else { i as i32 };
+        let pos: i32 = i as i32;
         match base_key(*id) {
             Some(key) => sqlx::query("UPDATE base_roles SET position = $2 WHERE role = $1").bind(key).bind(pos).execute(&mut *tx).await?,
             None => sqlx::query("UPDATE roles SET position = $2 WHERE id = $1").bind(id).bind(pos).execute(&mut *tx).await?,
@@ -2618,7 +2669,7 @@ async fn voice_move(
 ) -> AppResult<StatusCode> {
     require(&st, &u, Perm::MoveMembers).await?;
     let target = find_user(&st, &req.username).await?;
-    if (target.role == Role::Owner && u.role != Role::Owner) || (target.id == supreme_id(&st).await? && u.id != target.id) {
+    if target.id != u.id && !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
     let Some(cur) = st.presence.voice_of(target.id) else {
@@ -2657,7 +2708,7 @@ async fn voice_mute(
 ) -> AppResult<StatusCode> {
     require(&st, &u, Perm::MuteMembers).await?;
     let target = find_user(&st, &req.username).await?;
-    if (target.role == Role::Owner && u.role != Role::Owner) || (target.id == supreme_id(&st).await? && u.id != target.id) {
+    if target.id != u.id && !can_act_on(&st, &u, &target).await? {
         return Err(AppError::Forbidden);
     }
     let Some(call) = st.presence.voice_of(target.id) else {

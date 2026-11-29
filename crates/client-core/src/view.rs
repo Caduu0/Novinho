@@ -42,6 +42,7 @@ fn default_roles() -> Vec<RoleDef> {
         position,
         separate: true,
         mentionable: false,
+        is_default: id == 3,
     };
     vec![
         mk(1, "Dono", "#f0b232", "owner", 0),
@@ -167,6 +168,7 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "role_update" => (format!("Editou o cargo {t}"), perms(detail)),
         "role_delete" => (format!("Excluiu o cargo {t}"), d),
         "role_reorder" => ("Mudou a ordem dos cargos".into(), d),
+        "role_default" => ("Mudou o cargo padrão".into(), d),
         "role_assign" => (format!("Deu o cargo {detail} a {t}"), String::new()),
         "role_unassign" => (format!("Tirou o cargo {detail} de {t}"), String::new()),
         "guild_rename" => (format!("Renomeou o servidor para {t}"), d),
@@ -286,7 +288,7 @@ mod tests {
     }
 
     fn role(id: i64, name: &str, pos: i32, separate: bool) -> RoleDef {
-        RoleDef { id, name: name.into(), color: "#112233".into(), perms: vec![], members: 0, base: String::new(), position: pos, separate, mentionable: false }
+        RoleDef { id, name: name.into(), color: "#112233".into(), perms: vec![], members: 0, base: String::new(), position: pos, separate, mentionable: false, is_default: false }
     }
 
     #[test]
