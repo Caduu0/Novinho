@@ -127,7 +127,7 @@ export component AdminPanel inherits Rectangle {
     property <length> dd-y: 0px;
     property <length> udd-x: 0px;
     property <length> udd-y: 0px;
-    property <string> role-menu-id;
+    property <string> role-menu-id <=> Admin.role-menu-id;
     property <string> role-menu-name;
     property <string> role-menu-base;
     property <length> rm-x: 0px;
@@ -778,15 +778,6 @@ export component AdminPanel inherits Rectangle {
     }
     // print ampliado (aba Melhorias)
     if Improve.zoom-open : Rectangle {
-        // Esc fecha a imagem ampliada
-        FocusScope {
-            width: 0px; height: 0px;
-            init => { self.focus(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape { Improve.zoom-open = false; return accept; }
-                return reject;
-            }
-        }
         x: 0; y: 0; width: root.width; height: root.height;
         background: #000000e0;
         TouchArea { clicked => { Improve.zoom-open = false; } }

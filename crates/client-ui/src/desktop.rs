@@ -123,11 +123,13 @@ impl Ctx {
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
-    /// Lê o Esc só enquanto a tela cheia está aberta (fora dela, nada acorda o app).
+    /// Lê o Esc só enquanto há algo aberto que ele possa fechar (fora disso, nada acorda o app).
     static ESC_WATCH: slint::Timer = slint::Timer::default();
 }
 
-/// Esc sai da tela cheia (lido direto do teclado: vale sem depender de onde está o foco).
+/// Esc fecha a camada de cima do app, uma por vez (a ordem fica na função `escape` da tela).
+/// Lido direto do teclado: vale sem depender de onde está o foco, e não passa por cima
+/// de janelas do Windows (Abrir arquivo) nem da gravação de atalhos (onde Esc cancela).
 fn watch_escape(w: &MainWindow, on: bool) {
     let weak = w.as_weak();
     ESC_WATCH.with(|timer| {
@@ -135,10 +137,20 @@ fn watch_escape(w: &MainWindow, on: bool) {
             timer.stop();
             return;
         }
-        timer.start(slint::TimerMode::Repeated, Duration::from_millis(60), move || {
+        let was_down = std::cell::Cell::new(keys::chord_down(0x1B));
+        let was_capturing = std::cell::Cell::new(false);
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(30), move || {
             let Some(w) = weak.upgrade() else { return };
-            if keys::chord_down(0x1B) && win::app_in_front() {
-                set_fullscreen(&w, false);
+            let s = w.global::<Settings>();
+            let capturing = s.get_hk_capturing() != 0 || s.get_capturing();
+            let down = keys::chord_down(0x1B) && win::main_in_front();
+            let pressed = down && !was_down.get();
+            was_down.set(down);
+            // o Esc que cancela a gravação de um atalho não pode fechar mais nada
+            let skip = capturing || was_capturing.get();
+            was_capturing.set(capturing);
+            if pressed && !skip {
+                w.invoke_escape();
             }
         });
     });
@@ -159,7 +171,6 @@ pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
     }
     s.set_fullscreen(on);
     window.set_fullscreen(on);
-    watch_escape(w, on);
 
     if !on && WAS_MAXIMIZED.load(Ordering::SeqCst) {
         window.set_maximized(true);
@@ -297,6 +308,15 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             }
             c.apply_wallpaper();
             c.toast(true, "Plano de fundo removido.");
+        });
+    }
+    {
+        // liga/desliga a leitura do Esc conforme haja algo aberto para fechar
+        let w = window.as_weak();
+        window.global::<Keys>().on_esc_armed_changed(move |on| {
+            if let Some(w) = w.upgrade() {
+                watch_escape(&w, on);
+            }
         });
     }
     {
