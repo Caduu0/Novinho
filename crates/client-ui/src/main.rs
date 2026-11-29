@@ -39,6 +39,7 @@ mod ipc;
 mod msgx;
 mod overlay;
 mod shortcuts;
+mod richedit;
 mod richtext;
 mod security;
 mod win;
@@ -260,35 +261,28 @@ fn role_color_for(id: Id, base: Role) -> slint::Color {
     name_color_hex(&ids, &ALL_ROLES.lock().unwrap()).and_then(|h| parse_hex(&h)).unwrap_or_else(|| role_color(base))
 }
 
-/// Cargos da pessoa que aparecem na tela, do mais alto ao mais baixo. O cargo "Membro" e de todo
-/// mundo, entao so aparece quando a pessoa nao tem nenhum outro.
+/// Todos os cargos marcados na pessoa (inclusive Membro), do mais alto ao mais baixo.
 pub(crate) fn roles_shown(id: Id, base: Role) -> Vec<RoleDef> {
     let ids = roles_of_user(id, base);
     let mut mine: Vec<RoleDef> = ALL_ROLES.lock().unwrap().iter().filter(|r| ids.contains(&r.id)).cloned().collect();
     mine.sort_by_key(|r| (r.position, r.id));
-    if mine.iter().any(|r| r.base != "member") {
-        mine.retain(|r| r.base != "member");
-    }
     mine
 }
 
-/// Todos os cargos da pessoa, separados por virgula (cabecalho do perfil admin, Minha conta).
-pub(crate) fn role_names_of_user(id: Id, base: Role) -> String {
-    let mine = roles_shown(id, base);
-    if mine.is_empty() {
-        return role_label(base);
+/// "Dono, Membro". Com a lista de cargos carregada e nada marcado, é "Sem cargo"; antes de a lista
+/// chegar (ou servidor antigo), mostra o cargo principal.
+pub(crate) fn role_line(names: Vec<String>, roles_loaded: bool, base: Role) -> String {
+    match (names.is_empty(), roles_loaded) {
+        (false, _) => names.join(", "),
+        (true, true) => "Sem cargo".to_string(),
+        (true, false) => role_label(base),
     }
-    mine.into_iter().map(|r| r.name).collect::<Vec<_>>().join(", ")
 }
 
-/// Resumo curto para caber na tabela de membros: o cargo mais alto e "+N" com os demais.
-pub(crate) fn role_summary_of_user(id: Id, base: Role) -> String {
-    let mine = roles_shown(id, base);
-    match mine.len() {
-        0 => role_label(base),
-        1 => mine[0].name.clone(),
-        n => format!("{} +{}", mine[0].name, n - 1),
-    }
+/// Todos os cargos da pessoa, separados por virgula (Minha conta).
+pub(crate) fn role_names_of_user(id: Id, base: Role) -> String {
+    let loaded = !ALL_ROLES.lock().unwrap().is_empty();
+    role_line(roles_shown(id, base).into_iter().map(|r| r.name).collect(), loaded, base)
 }
 
 /// Todos os cargos da pessoa (nome e cor), do mais alto ao mais baixo, repartidos em linhas
@@ -297,7 +291,9 @@ pub(crate) fn role_chip_rows(id: Id, base: Role) -> Vec<RoleChipRow> {
     let mut chips: Vec<(String, slint::Color)> =
         roles_shown(id, base).into_iter().map(|r| (r.name, parse_hex(&r.color).unwrap_or(rgb(0x94a3b8)))).collect();
     if chips.is_empty() {
-        chips.push((role_label(base), role_color(base)));
+        let loaded = !ALL_ROLES.lock().unwrap().is_empty();
+        let color = if loaded { rgb(0x94a3b8) } else { role_color(base) };
+        chips.push((role_line(Vec::new(), loaded, base), color));
     }
     let mut rows: Vec<Vec<RoleChip>> = Vec::new();
     let mut used = 0.0f32;
@@ -312,6 +308,10 @@ pub(crate) fn role_chip_rows(id: Id, base: Role) -> Vec<RoleChipRow> {
     }
     rows.into_iter().map(|r| RoleChipRow { items: model(r) }).collect()
 }
+
+/// Aba "Coroa" da janela de perfil de uma conta (a ordem é a de `user-card.slint`).
+pub(crate) const CARD_TAB_CROWN: i32 = 4;
+
 /// O texto cita (@Nome) algum cargo que eu tenho e que está liberado para ser mencionado?
 pub(crate) fn mentions_my_role(text: &str, me: &User) -> bool {
     if !text.contains('@') {
@@ -953,7 +953,7 @@ impl Ctx {
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
                         mention: extras::mentions_me(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u)),
-                        segs: model(parts.iter().zip(flags.iter()).map(|((t, kind), (b, i, u))| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link, bold: *b, italic: *i, underline: *u }).collect::<Vec<_>>()),
+                        segs: model(parts.iter().zip(flags.iter()).map(|((t, kind), (b, i, u))| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link, bold: *b, italic: *i, underline: *u, person: *kind == extras::Seg::Mention && extras::is_person_mention(t) }).collect::<Vec<_>>()),
                         fmt,
                         styled: if fmt { richtext::styled(&runs) } else { Default::default() },
                         rich: parts.iter().any(|p| p.1 != extras::Seg::Text),
@@ -966,7 +966,7 @@ impl Ctx {
                                     seen.push(t.clone());
                                 }
                             }
-                            seen.into_iter().map(slint::SharedString::from).collect::<Vec<_>>()
+                            seen.into_iter().map(|t| MsgSeg { person: extras::is_person_mention(&t), text: t.into(), mention: true, ..Default::default() }).collect::<Vec<_>>()
                         }),
                         can_delete: can_manage || m.author.id == me_id,
                         mine: m.author.id == me_id,
@@ -1987,7 +1987,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     extras::start_banner_animation(&window, &ctx);
     extras::wire_compose(&window, &ctx);
-    richtext::wire(&window);
+    richedit::wire(&window);
     extras::wire_mic_test(&window, &ctx);
     extras::wire_hotkeys(&window, &ctx);
     shortcuts::wire(&window, &ctx);

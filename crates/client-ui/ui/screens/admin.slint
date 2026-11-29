@@ -58,67 +58,6 @@ component SmallButton inherits Rectangle {
     }
 }
 
-global RoleStyle {
-    pure public function color(key: string) -> color {
-        return key == "owner" ? Admin.base-colors[0] : (key == "admin" ? Admin.base-colors[1] : Admin.base-colors[2]);
-    }
-}
-
-// Cargo: etiqueta colorida; para o dono vira botao que abre a lista de cargos.
-component RoleChip inherits Rectangle {
-    in property <string> label;
-    in property <string> key;
-    in property <bool> editable: false;
-    callback open();
-    width: (120px * Theme.ui-scale);
-    height: (26px * Theme.ui-scale);
-    border-radius: (13px * Theme.ui-scale);
-    background: RoleStyle.color(root.key).with-alpha(ta.has-hover && root.editable ? 0.28 : 0.16);
-    Text {
-        x: (12px * Theme.ui-scale);
-        width: parent.width - (root.editable ? (30px * Theme.ui-scale) : (24px * Theme.ui-scale));
-        height: parent.height;
-        text: root.label;
-        color: RoleStyle.color(root.key);
-        font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
-        font-weight: 600;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    if root.editable : Path {
-        x: parent.width - (20px * Theme.ui-scale);
-        y: (10px * Theme.ui-scale);
-        width: (8px * Theme.ui-scale);
-        height: (5px * Theme.ui-scale);
-        commands: "M 0 0 L 4 4 L 8 0";
-        stroke: RoleStyle.color(root.key);
-        stroke-width: (1.6px * Theme.ui-scale);
-    }
-    ta := TouchArea { enabled: root.editable; clicked => { root.open(); } }
-}
-
-component RoleOption inherits Rectangle {
-    in property <string> label;
-    in property <string> key;
-    in property <bool> current: false;
-    callback picked();
-    height: (34px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
-    background: ta.has-hover ? Theme.bg-hover : transparent;
-    Rectangle { x: (10px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: RoleStyle.color(root.key); }
-    Text {
-        x: (30px * Theme.ui-scale);
-        height: parent.height;
-        text: root.label;
-        color: Theme.text-header;
-        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-        font-weight: root.current ? 700 : 400;
-        vertical-alignment: center;
-    }
-    if root.current : Rectangle { x: parent.width - (18px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (6px * Theme.ui-scale); height: (6px * Theme.ui-scale); border-radius: (3px * Theme.ui-scale); background: Theme.text-muted; }
-    ta := TouchArea { clicked => { root.picked(); } }
-}
-
 // Painel de administracao embutido em Configuracoes: abas no topo, conteudo rolavel abaixo.
 export component AdminPanel inherits Rectangle {
     property <length> body-w: self.width - (80px * Theme.ui-scale);
@@ -216,7 +155,6 @@ export component AdminPanel inherits Rectangle {
                     Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
                     Cell { head: true; text: "USUÁRIO"; width: (110px * Theme.ui-scale); }
                     Cell { head: true; text: "E-MAIL"; width: (190px * Theme.ui-scale); }
-                    Cell { head: true; text: "CARGO"; width: (120px * Theme.ui-scale); }
                     Rectangle { width: (40px * Theme.ui-scale); }
                 }
                 for m in Admin.members : DataRow {
@@ -233,20 +171,6 @@ export component AdminPanel inherits Rectangle {
                     }
                     Cell { text: "@" + m.username; muted: true; width: (110px * Theme.ui-scale); }
                     Cell { text: m.email != "" ? m.email : "—"; muted: true; width: (190px * Theme.ui-scale); }
-                    Rectangle {
-                        width: (120px * Theme.ui-scale);
-                        chip := RoleChip {
-                            x: 0px;
-                            y: (parent.height - self.height) / 2;
-                            label: m.role; key: m.role-key; editable: m.can-edit-role;
-                            open => {
-                                Admin.role-menu-user = m.username;
-                                Admin.role-menu-current = m.role-key;
-                                Admin.role-menu-x = chip.absolute-position.x;
-                                Admin.role-menu-y = chip.absolute-position.y + chip.height + (4px * Theme.ui-scale);
-                            }
-                        }
-                    }
                     Rectangle {
                         width: (40px * Theme.ui-scale);
                         if Perms.any-user-action : more := IconButton {
@@ -609,27 +533,6 @@ export component AdminPanel inherits Rectangle {
                     }
                 }
                 if Admin.chans.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum canal."; muted: true; }
-            }
-        }
-    }
-
-    // lista de cargos (abre ao clicar no cargo de alguem)
-    if Admin.role-menu-user != "" : Rectangle {
-        x: 0; y: 0; width: root.width; height: root.height;
-        TouchArea { clicked => { Admin.role-menu-user = ""; } }
-        Rectangle {
-            x: Admin.role-menu-x - root.absolute-position.x;
-            y: Admin.role-menu-y - root.absolute-position.y;
-            width: (190px * Theme.ui-scale); height: (118px * Theme.ui-scale);
-            border-radius: (10px * Theme.ui-scale);
-            background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
-            TouchArea { }
-            VerticalLayout {
-                padding: (6px * Theme.ui-scale);
-                spacing: (2px * Theme.ui-scale);
-                RoleOption { label: Admin.base-names[0]; key: "owner"; current: Admin.role-menu-current == "owner"; picked => { Admin.set-role(Admin.role-menu-user, "owner"); Admin.role-menu-user = ""; } }
-                RoleOption { label: Admin.base-names[1]; key: "admin"; current: Admin.role-menu-current == "admin"; picked => { Admin.set-role(Admin.role-menu-user, "admin"); Admin.role-menu-user = ""; } }
-                RoleOption { label: Admin.base-names[2]; key: "member"; current: Admin.role-menu-current == "member"; picked => { Admin.set-role(Admin.role-menu-user, "member"); Admin.role-menu-user = ""; } }
             }
         }
     }

@@ -13,7 +13,7 @@ import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Fmt, FmtOut } from "format.slint";
+import { Fmt, FmtView, FmtGlyph, FmtNeed } from "format.slint";
 import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, Shortcuts, QuickItem } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
@@ -31,7 +31,7 @@ import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { Fmt, FmtOut, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
+export { Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -41,8 +41,8 @@ export struct MemberItem { role: string, header: string, username: string, name:
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
 // pedaço do texto da mensagem; mention = @nome que ganha borda; link = endereço clicável
 // rich: a mensagem tem menção ou link
-export struct MsgSeg { text: string, mention: bool, link: bool, bold: bool, italic: bool, underline: bool }
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, fmt: bool, styled: styled-text, chips: [string], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
+export struct MsgSeg { text: string, mention: bool, link: bool, bold: bool, italic: bool, underline: bool, person: bool }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, fmt: bool, styled: styled-text, chips: [MsgSeg], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
 
 // Texto de mensagem com @menções destacadas e links clicáveis (reutilizável: cargos usam o mesmo componente).
 component MentionChip inherits Rectangle {
@@ -55,14 +55,26 @@ component MentionChip inherits Rectangle {
     border-width: (1.5px * Theme.ui-scale);
     border-color: Theme.accent;
     ct := Text { text: root.label; color: Theme.text-header; font-weight: 700; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
+    // menção de uma pessoa: clicar abre o perfil dela (posição do clique, em coordenadas da janela)
+    in property <bool> person: false;
+    callback open(length, length);
+    if root.person : TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && self.has-hover {
+                root.open(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
 }
 
 component SegView inherits Rectangle {
     in property <MsgSeg> s;
     callback open-link(string);
+    callback open-person(string, length, length);
     width: root.s.mention ? chip.width : pt.preferred-width;
     height: (22px * Theme.ui-scale);
-    chip := MentionChip { label: root.s.text; visible: root.s.mention; }
+    chip := MentionChip { label: root.s.text; visible: root.s.mention; person: root.s.person && self.visible; open(x, y) => { root.open-person(root.s.text, x, y); } }
     pt := Text { text: root.s.mention ? "" : root.s.text; color: root.s.link ? Theme.accent : (root.s.bold ? Theme.text-header : Theme.text-normal); font-weight: root.s.bold ? 800 : 400; font-italic: root.s.italic; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
     if root.s.underline && !root.s.mention : Rectangle { x: 0px; y: (parent.height + (15px * Theme.ui-scale) * Theme.font-scale) / 2; width: pt.preferred-width; height: (1px * Theme.ui-scale); background: pt.color; }
     if root.s.link : TouchArea { mouse-cursor: pointer; clicked => { root.open-link(root.s.text); } }
@@ -70,13 +82,14 @@ component SegView inherits Rectangle {
 
 component MentionText inherits Rectangle {
     in property <[MsgSeg]> segs;
-    in property <[string]> chips;
+    in property <[MsgSeg]> chips;
     in property <string> text;
     in property <bool> fmt;
     in property <styled-text> styled;
     in property <bool> multiline;
     in property <[string]> links;
     callback open-link(string);
+    callback open-person(string, length, length);
     property <bool> fits: !root.multiline && meas.preferred-width <= self.width;
     height: root.fits ? (meas.preferred-height + (4px * Theme.ui-scale)) : (wrapped.preferred-height + (4px * Theme.ui-scale));
     // régua: mede a mensagem inteira numa linha só; aparece quando cabe
@@ -85,7 +98,7 @@ component MentionText inherits Rectangle {
         meas := HorizontalLayout {
             y: (2px * Theme.ui-scale);
             alignment: start;
-            for s in root.segs : SegView { s: s; open-link(url) => { root.open-link(url); } }
+            for s in root.segs : SegView { s: s; open-link(url) => { root.open-link(url); } open-person(n, x, y) => { root.open-person(n, x, y); } }
         }
     }
     // longa demais: os nomes marcados vão em cima, o texto quebra no meio e os links clicáveis vão embaixo
@@ -98,7 +111,7 @@ component MentionText inherits Rectangle {
             if root.chips.length > 0 : HorizontalLayout {
                 alignment: start;
                 spacing: (6px * Theme.ui-scale);
-                for c in root.chips : MentionChip { label: c; }
+                for c in root.chips : MentionChip { label: c.text; person: c.person; open(x, y) => { root.open-person(c.text, x, y); } }
             }
             if root.fmt : StyledText { text: root.styled; default-color: Theme.text-normal; default-font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
             if !root.fmt : Text { text: root.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
@@ -332,6 +345,11 @@ export component MainWindow inherits Window {
     callback set-muted(bool);
     callback delete-message(string);
     callback open-link(string);
+    // clique numa @menção: o Rust acha a pessoa e chama `open-member`
+    callback open-mention(string, length, length);
+    public function open-member(i: int, x: length, y: length) {
+        root.open-profile(root.members[i].username, root.members[i].name, root.members[i].initials, root.members[i].tint, root.members[i].online, root.members[i].role, x, y);
+    }
     // ações do menu de clique direito da mensagem (também chamadas pelos atalhos)
     function reply-to-menu() {
         MsgUi.replying-id = Menus.target;
@@ -966,6 +984,7 @@ export component MainWindow inherits Window {
                                         segs: m.segs; chips: m.chips; links: m.links; text: m.text; fmt: m.fmt; styled: m.styled;
                                         multiline: m.multiline;
                                         open-link(url) => { root.open-link(url); }
+                                        open-person(n, x, y) => { root.open-mention(n, x, y); }
                                     }
                                     // uma foto só aparece grande; duas ou mais viram álbum
                                     if m.photos.length == 1 : AttachmentView {
@@ -1060,7 +1079,7 @@ export component MainWindow inherits Window {
                                         background: sg-ta.has-hover ? Theme.bg-hover : transparent;
                                         Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); initials: s.initials; tint: s.tint; photo: s.photo; has-photo: s.has-photo; ring: Theme.bg-popup; }
                                         Text { x: (44px * Theme.ui-scale); width: parent.width - (54px * Theme.ui-scale); height: parent.height; vertical-alignment: center; overflow: elide; text: s.name + "  @" + s.username; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                        sg-ta := TouchArea { clicked => { root.compose-text = Compose.pick(root.compose-text, s.username); Compose.text-changed(root.compose-text); msg.focus-input(); msg.cursor-end(); } }
+                                        sg-ta := TouchArea { clicked => { msg.replace-text(Compose.pick(msg.text, s.username)); Compose.text-changed(msg.text); msg.focus-input(); } }
                                     }
                                 }
                             }
@@ -1160,7 +1179,7 @@ export component MainWindow inherits Window {
                             changed focus-tick => { msg.focus-input(); }
                             msg := TextField {
                                 x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                                text <=> root.compose-text;
+                                md <=> root.compose-text;
                                 placeholder: root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "";
                                 enabled: root.current-channel != "";
                                 right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (44px * Theme.ui-scale);
@@ -1170,15 +1189,14 @@ export component MainWindow inherits Window {
                                 edited => { Compose.text-changed(self.text); }
                                 accepted => {
                                     if Compose.suggestions.length > 0 {
-                                        root.compose-text = Compose.pick(self.text, Compose.suggestions[0].username);
-                                        Compose.text-changed(root.compose-text);
-                                        self.cursor-end();
+                                        self.replace-text(Compose.pick(self.text, Compose.suggestions[0].username));
+                                        Compose.text-changed(self.text);
                                     } else if root.editing-id != "" {
-                                        root.edit-message(root.editing-id, self.text); root.editing-id = ""; root.compose-text = "";
+                                        root.edit-message(root.editing-id, self.md); root.editing-id = ""; root.compose-text = "";
                                     } else if MsgUi.replying-id != "" {
-                                        root.send-reply(self.text, MsgUi.replying-id); MsgUi.replying-id = ""; root.compose-text = ""; Compose.text-changed("");
+                                        root.send-reply(self.md, MsgUi.replying-id); MsgUi.replying-id = ""; root.compose-text = ""; Compose.text-changed("");
                                     } else {
-                                        root.send-message(self.text); root.compose-text = ""; Compose.text-changed("");
+                                        root.send-message(self.md); root.compose-text = ""; Compose.text-changed("");
                                     }
                                 }
                             }

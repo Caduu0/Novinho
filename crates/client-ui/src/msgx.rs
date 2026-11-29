@@ -176,6 +176,20 @@ fn banner_line(content: &str, atts: &[Attachment]) -> String {
 }
 
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
+    {
+        // clique numa @menção: abre o mesmo cartão do clique no nome do autor
+        let weak = window.as_weak();
+        window.on_open_mention(move |label, x, y| {
+            use slint::Model;
+            let Some(w) = weak.upgrade() else { return };
+            let name = label.trim_start_matches('@');
+            // linhas de título de grupo (DONO / ADMIN / MEMBROS) não são pessoas
+            let found = w.get_members().iter().position(|m| m.header.is_empty() && m.username.eq_ignore_ascii_case(name));
+            if let Some(i) = found {
+                w.invoke_open_member(i as i32, x, y);
+            }
+        });
+    }
     window.global::<Keys>().on_shift_down(shift_down);
 
     {

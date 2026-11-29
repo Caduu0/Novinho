@@ -122,10 +122,7 @@ impl Ctx {
         let roles_text = {
             let mut mine: Vec<&RoleDef> = all_roles.iter().filter(|r| has_role(&au.user, &au.roles, r)).collect();
             mine.sort_by_key(|r| (r.position, r.id));
-            if mine.iter().any(|r| r.base != "member") {
-                mine.retain(|r| r.base != "member");
-            }
-            if mine.is_empty() { role_label(u.role) } else { mine.iter().map(|r| r.name.clone()).collect::<Vec<_>>().join(", ") }
+            role_line(mine.iter().map(|r| r.name.clone()).collect(), !all_roles.is_empty(), u.role)
         };
         let opts: Vec<RoleOpt> = all_roles
             .into_iter()
@@ -176,7 +173,7 @@ impl Ctx {
             k.set_can_roles(can_roles);
             k.set_can_base_role(can_base);
             k.set_can_crown(can_crown);
-            if !can_crown && k.get_tab() == 3 {
+            if !can_crown && k.get_tab() == CARD_TAB_CROWN {
                 k.set_tab(0);
             }
             k.set_roles(model(opts));
@@ -256,10 +253,9 @@ impl Ctx {
                             }
                         }
                     }
-                    let (me, my_id, my_user) = {
+                    let (my_id, my_user) = {
                         let s = self.st.lock().unwrap();
                         (
-                            s.user.as_ref().map(|u| u.role).unwrap_or_default(),
                             s.user.as_ref().map(|u| u.id),
                             s.user.clone(),
                         )
@@ -286,10 +282,6 @@ impl Ctx {
                                 photo: extras::photo_of(u.id).0,
                                 has_photo: extras::photo_of(u.id).1,
                                 name: u.display_name.into(),
-                                role: role_summary_of_user(u.id, u.role).into(),
-                                role_key: u.role.as_str().into(),
-                                // O Dono muda cargos de qualquer um; os demais, com "gerenciar cargos", só de quem está abaixo.
-                                can_edit_role: (me == Role::Owner && below) || (has("manage_roles") && below && my_id != Some(u.id)),
                                 can_remove: other && has("delete_users") && manageable,
                                 email: email.into(),
                                 can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
@@ -546,134 +538,6 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 c.admin_load(&api, tab)
             }
         }));
-    }
-    {
-        let c = ctx.clone();
-        a.on_set_role(move |username, role| {
-            let username = username.to_string();
-            let role = Role::parse(&role);
-            c.admin_task(move |c, api| match api.set_role(&username, role) {
-                Ok(u) => {
-                    // Se mudei o meu próprio cargo, a tela precisa refletir (ex.: perdi o acesso).
-                    let mine = {
-                        let mut s = c.st.lock().unwrap();
-                        match s.user.as_mut() {
-                            Some(me) if me.id == u.id => {
-                                me.role = u.role;
-                                true
-                            }
-                            _ => false,
-                        }
-                    };
-                    if mine {
-                        c.push_sidebar();
-                        c.refresh_perms();
-                        if !c.st.lock().unwrap().perms.contains("admin_panel") {
-                            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_page(0));
-                            return;
-                        }
-                    }
-                    c.admin_load(&api, 1);
-                    c.admin_msg(true, "Cargo atualizado.");
-                }
-                Err(e) => c.admin_msg(false, e),
-            });
-        });
-    }
-    {
-        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário,
-        // 9 resetar senha, 10 resetar 2FA.
-        let c = ctx.clone();
-        a.on_confirm_run(move |kind, arg| {
-            let arg = arg.to_string();
-            c.admin_task(move |c, api| match kind {
-                1 => match api.delete_user(&arg) {
-                    Ok(()) => {
-                        c.admin_load(&api, 1);
-                        c.reload_members();
-                        c.notify(true, "Conta removida.");
-                    }
-                    Err(e) => c.notify(false, e),
-                },
-                2 => {
-                    let Ok(cid) = arg.parse::<Id>() else { return };
-                    match api.delete_channel(cid) {
-                        Ok(()) => {
-                            let guild = c.st.lock().unwrap().cur_guild;
-                            c.on_event(Event::ChannelDelete { guild_id: guild, channel_id: cid });
-                            c.notify(true, "Canal excluído.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                3 => {
-                    let Ok(rid) = arg.parse::<Id>() else { return };
-                    match api.delete_role(rid) {
-                        Ok(()) => {
-                            c.load_base_roles(&api);
-                            c.reload_members();
-                            c.admin_load(&api, 3);
-                            c.notify(true, "Cargo excluído.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                9 => match api.admin_reset_password(&arg) {
-                    Ok(()) => c.notify(true, "Senha temporária enviada para o e-mail da pessoa."),
-                    Err(e) => c.notify(false, e),
-                },
-                10 => match api.admin_reset_2fa(&arg) {
-                    Ok(()) => {
-                        c.admin_load(&api, 1);
-                        c.notify(true, "Verificação em duas etapas redefinida.");
-                    }
-                    Err(e) => c.notify(false, e),
-                },
-                6 => crate::improve::close_batch(c, &api),
-                8 => {
-                    if let Ok(id) = arg.parse::<Id>() {
-                        crate::gallery::purge(c, id);
-                    }
-                }
-                7 => {
-                    if let Ok(id) = arg.parse::<Id>() {
-                        crate::improve::delete(c, &api, id);
-                    }
-                }
-                5 => {
-                    let Ok(cid) = arg.parse::<Id>() else { return };
-                    match api.delete_category(cid) {
-                        Ok(()) => {
-                            let guild = c.st.lock().unwrap().cur_guild;
-                            c.reload_layout(guild);
-                            c.notify(true, "Categoria excluída.");
-                        }
-                        Err(e) => c.notify(false, e),
-                    }
-                }
-                4 => match api.set_disabled(&arg, true) {
-                    Ok(_) => {
-                        c.admin_load(&api, 1);
-                        c.notify(true, "Usuário desativado.");
-                    }
-                    Err(e) => c.notify(false, e),
-                },
-                _ => {}
-            });
-        });
-    }
-    {
-        let c = ctx.clone();
-        a.on_set_disabled(move |username, disabled| {
-            let username = username.to_string();
-            c.admin_task(move |c, api| match api.set_disabled(&username, disabled) {
-                Ok(_) => {
-                    c.admin_load(&api, 1);
-                    c.notify(true, if disabled { "Usuário desativado." } else { "Usuário reativado." });
-                }
-                Err(e) => c.notify(false, e),
-            });
-        });
     }
     {
         let c = ctx.clone();

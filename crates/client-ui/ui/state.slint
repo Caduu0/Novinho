@@ -1,8 +1,8 @@
 import { AttItem } from "components/attachment.slint";
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
-// role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
-export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, role: string, role-key: string, can-edit-role: bool, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
+// os cargos de cada pessoa aparecem e mudam no perfil dela (janela aberta pela lista)
+export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
@@ -332,10 +332,6 @@ export global Admin {
     // menu de escolha de cargo (aberto ao clicar no cargo de alguém)
     // menu "⋯" de um cargo na lista (id do cargo; "" = fechado). Fica aqui para o Esc conseguir fechar.
     in-out property <string> role-menu-id;
-    in-out property <string> role-menu-user;
-    in-out property <string> role-menu-current;
-    in-out property <length> role-menu-x: 0px;
-    in-out property <length> role-menu-y: 0px;
 
     // link do convite de conta recém-gerado
     in-out property <string> new-link;
@@ -356,7 +352,6 @@ export global Admin {
     callback load(int);
     // atualização silenciosa (sem "ocupado" nem apagar avisos): aba, filtro de ação, filtro de pessoa
     callback refresh(int, string, string);
-    callback set-role(string, string);
     callback create-invite(string, string);
     // convite universal: "Válido por" (0 nunca, 1 1 dia, 2 7 dias, 3 15 dias, 4 30 dias, 5 personalizado)
     in-out property <int> uni-preset: 0;
