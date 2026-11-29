@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
-import { Fmt, FmtBar } from "../format.slint";
+import { Fmt, FmtBar, FmtView, RichLayer } from "../format.slint";
 
 export component TextField inherits Rectangle {
     in-out property <string> text <=> ti.text;
@@ -23,12 +23,52 @@ export component TextField inherits Rectangle {
     in property <bool> formattable: false;
     property <length> fmt-w: root.formattable ? (88px * Theme.ui-scale) : 0px;
     public function focus-input() { ti.focus(); }
+    // Com `formattable`, `md` é o texto como é guardado (com os símbolos) e `text` é o texto limpo da caixa.
+    in-out property <string> md;
+    property <string> last-md;
+    property <int> editor;
+    property <int> rev;
+    property <length> text-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+    property <FmtView> rich-view: root.formattable && root.editor != 0
+        ? Fmt.view(root.editor, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, ti.width, ti.height, false, root.text-size, Fmt.tick + root.rev)
+        : { };
+    property <bool> rich: root.formattable && root.rich-view.active;
+    // texto trocado por fora (editar mensagem, emoji, limpar depois de enviar)
+    function sync() {
+        if root.formattable && root.editor != 0 && root.md != root.last-md {
+            root.last-md = root.md;
+            ti.text = Fmt.load(root.editor, root.md);
+            root.rev += 1;
+            ti.set-selection-offsets(1000000, 1000000);
+        }
+    }
+    function typed() {
+        if root.formattable {
+            root.last-md = Fmt.edited(root.editor, ti.text, ti.cursor-position-byte-offset);
+            root.md = root.last-md;
+            root.rev += 1;
+        }
+        root.edited();
+    }
+    changed md => { root.sync(); }
+    init => {
+        if root.formattable {
+            root.editor = Fmt.new-editor();
+            root.sync();
+        }
+    }
     public function format(kind: int) {
         ti.focus();
-        let r = Fmt.apply(ti.text, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, kind);
-        ti.text = r.text;
-        ti.set-selection-offsets(r.anchor, r.cursor);
+        root.last-md = Fmt.press(root.editor, kind, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset);
+        root.md = root.last-md;
+        root.rev += 1;
         root.edited();
+    }
+    // troca o texto limpo mantendo a formatação do que não mudou (ex.: completar uma @menção)
+    public function replace-text(value: string) {
+        ti.text = value;
+        ti.set-selection-offsets(1000000, 1000000);
+        root.typed();
     }
     // para quando o app troca o texto: o cursor vai para o fim (o número alto é limitado ao tamanho do texto)
     public function cursor-end() { ti.set-selection-offsets(1000000, 1000000); }
@@ -65,18 +105,33 @@ export component TextField inherits Rectangle {
             if e.modifiers.control && (e.text == "v" || e.text == "V") && root.intercept-paste() { return accept; }
             return reject;
         }
-        color: Theme.text-normal;
-        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+        color: root.rich ? transparent : Theme.text-normal;
+        font-size: root.text-size;
         vertical-alignment: center;
         single-line: true;
         enabled: root.enabled;
         read-only: root.read-only;
         input-type: root.password && !root.reveal ? InputType.password : InputType.text;
-        selection-background-color: Theme.accent;
+        selection-background-color: root.rich ? transparent : Theme.accent;
+        selection-foreground-color: root.rich ? transparent : #ffffff;
+        text-cursor-width: root.rich ? 0px : (1.5px * Theme.ui-scale);
         accepted => { root.accepted(); }
-        edited => { root.edited(); }
+        edited => { root.typed(); }
+    }
+    if root.formattable : RichLayer {
+        x: ti.x; y: ti.y; width: ti.width; height: ti.height;
+        view: root.rich-view;
+        editor: root.editor;
+        font-size: root.text-size;
+        focused: ti.has-focus;
+        anchor: ti.anchor-position-byte-offset;
+        cursor: ti.cursor-position-byte-offset;
+        select(a, c) => { ti.focus(); ti.set-selection-offsets(a, c); }
     }
     if root.formattable && root.enabled : FmtBar {
+        bold: root.rich-view.on-bold;
+        italic: root.rich-view.on-italic;
+        underline: root.rich-view.on-underline;
         x: parent.width - root.right-space - self.width - (4px * Theme.ui-scale); y: (parent.height - self.height) / 2;
         pick(k) => { root.format(k); }
     }

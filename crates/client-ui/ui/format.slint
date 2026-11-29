@@ -1,26 +1,118 @@
 import { Theme } from "theme.slint";
 
-// Formatação de texto (negrito, itálico, sublinhado). As contas são feitas no Rust (richtext.rs).
-export struct FmtOut { text: string, anchor: int, cursor: int }
+// Caixa de texto que mostra negrito, itálico e sublinhado enquanto a pessoa escreve.
+// As contas são feitas no Rust (richedit.rs); aqui só se desenha.
+export struct FmtGlyph { ch: string, x: length, y: length, w: length, bold: bool, italic: bool, underline: bool, selected: bool }
+// letra que ainda falta medir
+export struct FmtNeed { key: string, ch: string, bold: bool, italic: bool }
+// active: há texto formatado (a camada desenhada aparece); on-*: botões B I U marcados
+export struct FmtView { active: bool, has-selection: bool, glyphs: [FmtGlyph], need: [FmtNeed], caret-x: length, caret-y: length, line-h: length, height: length, on-bold: bool, on-italic: bool, on-underline: bool }
 
 export global Fmt {
-    // texto, âncora e cursor (em bytes), tipo (0 negrito, 1 itálico, 2 sublinhado) -> texto novo e seleção nova
-    callback apply(string, int, int, int) -> FmtOut;
+    callback new-editor() -> int;
+    // posições do cursor e da seleção sempre em bytes, como o TextInput usa
+    callback load(int, string) -> string;
+    callback edited(int, string, int) -> string;
+    callback press(int, int, int, int) -> string;
+    // "pure" para poder ser usado numa propriedade; os argumentos dizem quando recalcular
+    pure callback view(int, int, int, length, length, bool, length, int) -> FmtView;
+    callback hit(int, length, length) -> int;
+    callback vertical(int, int, int) -> int;
+    callback word-start(int, int) -> int;
+    callback word-end(int, int) -> int;
+    callback measured(string, length);
+    // muda quando chegam medidas novas: a tela recalcula
+    in property <int> tick;
+}
+
+component Probe inherits Rectangle {
+    in property <FmtNeed> n;
+    in property <length> font-size;
+    with-char := Text { text: "|" + root.n.ch + "|"; font-size: root.font-size; font-weight: root.n.bold ? 800 : 400; font-italic: root.n.italic; }
+    bars := Text { text: "||"; font-size: root.font-size; font-weight: root.n.bold ? 800 : 400; font-italic: root.n.italic; }
+    init => { Fmt.measured(root.n.key, with-char.preferred-width - bars.preferred-width); }
+}
+
+// Desenha o texto formatado, a seleção e o cursor por cima do TextInput (que fica invisível).
+export component RichLayer inherits Rectangle {
+    in property <FmtView> view;
+    in property <int> editor;
+    in property <length> font-size;
+    in property <bool> focused;
+    // clique ou arrasto: a caixa põe a seleção no TextInput (posições em bytes)
+    callback select(int, int);
+    in property <int> anchor;
+    in property <int> cursor;
+    clip: true;
+    property <bool> blink: true;
+    property <int> moved: root.cursor;
+    changed moved => { root.blink = true; }
+    // medidor invisível das letras novas
+    Rectangle {
+        x: 0px; y: 0px; width: 0px; height: 0px; opacity: 0;
+        for n in root.view.need : Probe { n: n; font-size: root.font-size; }
+    }
+    if root.view.active : Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        for g in root.view.glyphs : Rectangle {
+            x: g.x; y: g.y; width: g.selected ? g.w : 0px; height: root.view.line-h;
+            background: Theme.accent;
+        }
+        for g in root.view.glyphs : Rectangle {
+            x: g.x; y: g.y; width: g.w; height: root.view.line-h;
+            Text {
+                x: 0px; y: 0px; height: parent.height;
+                text: g.ch;
+                vertical-alignment: center;
+                color: g.selected ? #ffffff : (g.bold ? Theme.text-header : Theme.text-normal);
+                font-size: root.font-size;
+                font-weight: g.bold ? 800 : 400;
+                font-italic: g.italic;
+            }
+            if g.underline : Rectangle { x: 0px; y: parent.height - (2px * Theme.ui-scale); width: parent.width; height: (1px * Theme.ui-scale); background: g.selected ? #ffffff : Theme.text-normal; }
+        }
+        if root.focused && !root.view.has-selection && root.blink : Rectangle {
+            x: root.view.caret-x; y: root.view.caret-y + (1px * Theme.ui-scale); width: (1.5px * Theme.ui-scale); height: root.view.line-h - (2px * Theme.ui-scale);
+            background: Theme.text-header;
+        }
+        Timer { running: root.focused; interval: 530ms; triggered => { root.blink = !root.blink; } }
+        ta := TouchArea {
+            mouse-cursor: MouseCursor.text;
+            property <int> from;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    let at = Fmt.hit(root.editor, self.mouse-x, self.mouse-y);
+                    self.from = e.modifiers.shift ? root.anchor : at;
+                    root.select(self.from, at);
+                }
+            }
+            moved => {
+                if self.pressed { root.select(self.from, Fmt.hit(root.editor, self.mouse-x, self.mouse-y)); }
+            }
+            double-clicked => {
+                let at = Fmt.hit(root.editor, self.mouse-x, self.mouse-y);
+                root.select(Fmt.word-start(root.editor, at), Fmt.word-end(root.editor, at));
+            }
+        }
+    }
 }
 
 component FmtBtn inherits Rectangle {
     in property <string> label;
     in property <int> kind;
+    // ligado: fica marcado
+    in property <bool> on: false;
     callback clicked();
     width: (26px * Theme.ui-scale);
     height: (26px * Theme.ui-scale);
     border-radius: (8px * Theme.ui-scale);
-    background: ta.has-hover ? Theme.bg-hover : transparent;
+    background: root.on ? Theme.accent : (ta.has-hover ? Theme.bg-hover : transparent);
+    property <color> ink: root.on ? #ffffff : (ta.has-hover ? Theme.text-header : Theme.text-muted);
     Text {
         width: parent.width; height: parent.height;
         text: root.label;
         horizontal-alignment: center; vertical-alignment: center;
-        color: ta.has-hover ? Theme.text-header : Theme.text-muted;
+        color: root.ink;
         font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         font-weight: root.kind == 0 ? 800 : 500;
         font-italic: root.kind == 1;
@@ -28,20 +120,23 @@ component FmtBtn inherits Rectangle {
     if root.kind == 2 : Rectangle {
         x: (parent.width - self.width) / 2; y: parent.height / 2 + (8px * Theme.ui-scale);
         width: (9px * Theme.ui-scale); height: (1.5px * Theme.ui-scale);
-        background: ta.has-hover ? Theme.text-header : Theme.text-muted;
+        background: root.ink;
     }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
 
 // Três botões pequenos: B (negrito), I (itálico), U (sublinhado).
 export component FmtBar inherits Rectangle {
+    in property <bool> bold: false;
+    in property <bool> italic: false;
+    in property <bool> underline: false;
     callback pick(int);
     width: (84px * Theme.ui-scale);
     height: (26px * Theme.ui-scale);
     HorizontalLayout {
         spacing: (1px * Theme.ui-scale);
-        FmtBtn { label: "B"; kind: 0; clicked => { root.pick(0); } }
-        FmtBtn { label: "I"; kind: 1; clicked => { root.pick(1); } }
-        FmtBtn { label: "U"; kind: 2; clicked => { root.pick(2); } }
+        FmtBtn { label: "B"; kind: 0; on: root.bold; clicked => { root.pick(0); } }
+        FmtBtn { label: "I"; kind: 1; on: root.italic; clicked => { root.pick(1); } }
+        FmtBtn { label: "U"; kind: 2; on: root.underline; clicked => { root.pick(2); } }
     }
 }

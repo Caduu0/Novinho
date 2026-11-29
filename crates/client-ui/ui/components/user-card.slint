@@ -116,7 +116,8 @@ export component UserCardWindow inherits Rectangle {
             width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
             border-radius: (15px * Theme.ui-scale);
             background: #00000090;
-            Text { text: "✕"; color: #ffffff; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+            // o caractere "✕" não aparece no desenho por CPU: o X vem do ícone
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 3; tint: #ffffff; }
             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.username = ""; } }
         }
         // foto por cima do banner
@@ -148,7 +149,7 @@ export component UserCardWindow inherits Rectangle {
             padding-right: (20px * Theme.ui-scale);
             padding-bottom: (16px * Theme.ui-scale);
             spacing: (12px * Theme.ui-scale);
-            TabBar { tabs: UserCard.can-crown ? ["Perfil", "Cargos e ações", "Atividade", "Coroa"] : ["Perfil", "Cargos e ações", "Atividade"]; current <=> UserCard.tab; }
+            TabBar { tabs: UserCard.can-crown ? ["Perfil", "Cargos", "Ações", "Atividade", "Coroa"] : ["Perfil", "Cargos", "Ações", "Atividade"]; current <=> UserCard.tab; }
             Flickable {
                 min-height: 0px;
                 vertical-stretch: 1;
@@ -178,7 +179,7 @@ export component UserCardWindow inherits Rectangle {
 
                     }
 
-                    // ---------- Cargos e ações ----------
+                    // ---------- Cargos ----------
                     if UserCard.tab == 1 : VerticalLayout {
                         spacing: (10px * Theme.ui-scale);
                         Title { text: "CARGOS (a pessoa pode ter vários)"; }
@@ -197,6 +198,12 @@ export component UserCardWindow inherits Rectangle {
                             }
                             if !UserCard.can-roles : TouchArea { }
                         }
+                    }
+
+                    // ---------- Ações ----------
+                    if UserCard.tab == 2 : VerticalLayout {
+                        spacing: (10px * Theme.ui-scale);
+                        if !UserCard.can-reset && !UserCard.can-disable && !UserCard.can-delete : Text { text: "Nenhuma ação disponível para você nesta conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         if UserCard.can-reset : Title { text: "AÇÕES NA CONTA"; }
                         if UserCard.can-reset : HorizontalLayout {
                             spacing: (8px * Theme.ui-scale);
@@ -264,7 +271,7 @@ export component UserCardWindow inherits Rectangle {
                         }                    }
 
                     // ---------- Coroa do Dono supremo (só aparece no perfil dele, para ele) ----------
-                    if UserCard.tab == 3 && UserCard.can-crown : VerticalLayout {
+                    if UserCard.tab == 4 && UserCard.can-crown : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
                         Title { text: "COROA DO DONO (as pessoas veem só \"Dono\")"; }
                         Text { text: "Onde ela aparece, em todo o app:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
@@ -309,7 +316,7 @@ export component UserCardWindow inherits Rectangle {
                     }
 
                     // ---------- Atividade ----------
-                    if UserCard.tab == 2 : VerticalLayout {
+                    if UserCard.tab == 3 : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
                         InfoRow { label: "Entrou em"; value: UserCard.joined; }
                         InfoRow { label: "Último login"; value: UserCard.last-seen; }

@@ -766,6 +766,12 @@ pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, Seg)> {
     out
 }
 
+/// Uma menção destacada é de uma pessoa (tem perfil para abrir) quando não é `@todos`: só viram
+/// menção os nomes de usuário que existem e o `@todos` (cargos não viram pedaço clicável).
+pub fn is_person_mention(label: &str) -> bool {
+    label.strip_prefix('@').is_some_and(|n| !n.eq_ignore_ascii_case(EVERYONE))
+}
+
 /// Palavra `@fulano` sendo digitada no fim do texto: devolve (posição do @, o que vem depois).
 fn open_mention(text: &str) -> Option<(usize, String)> {
     let at = text.rfind('@')?;
@@ -1217,6 +1223,13 @@ mod tests {
         assert!(mentions_me("oi @ana", "ana"));
         assert!(!mentions_me("oi @todosmundo", "ana"));
         assert_eq!(normalize_everyone("oi @todos e @TODOS, a@todos @todosx"), "oi @Todos e @Todos, a@todos @todosx");
+    }
+
+    #[test]
+    fn so_mencao_de_pessoa_abre_perfil() {
+        assert!(is_person_mention("@Sextape"));
+        assert!(!is_person_mention(&format!("@{EVERYONE}")));
+        assert!(!is_person_mention("sem arroba"));
     }
 
     #[test]

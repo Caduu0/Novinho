@@ -26,13 +26,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub fn marker(self) -> &'static str {
-        match self {
-            Kind::Bold => "**",
-            Kind::Italic => "*",
-            Kind::Underline => "__",
-        }
-    }
     /// 0 negrito, 1 itálico, 2 sublinhado (como a interface chama).
     pub fn from_index(i: i32) -> Option<Kind> {
         match i {
@@ -63,39 +56,131 @@ fn url_at(s: &str) -> Option<usize> {
     (url.len() > "https://".len()).then_some(url.len())
 }
 
-/// Procura o símbolo que fecha, a partir de `from`. Devolve a posição dele.
-fn find_close(s: &str, from: usize, m: &str) -> Option<usize> {
-    let mut i = from;
-    while i < s.len() {
-        if let Some(n) = url_at(&s[i..]) {
-            i += n;
+/// Um símbolo de abrir ainda sem par.
+struct Open {
+    style: u8,
+    at: usize,
+    len: usize,
+    /// os dois símbolos de um `***`: a ordem entre eles só se sabe quando um fecha
+    triple: Option<usize>,
+}
+
+const B: u8 = 1;
+const I: u8 = 2;
+const U: u8 = 4;
+
+/// Um par encontrado: onde estão o símbolo que abre e o que fecha.
+struct Pair {
+    style: u8,
+    open: (usize, usize),
+    close: (usize, usize),
+}
+
+/// Casa os símbolos que abrem com os que fecham (o último aberto fecha primeiro). O que fica sem
+/// par continua como texto comum.
+fn pairs(s: &str) -> Vec<Pair> {
+    let mut found = Vec::new();
+    let mut stack: Vec<Open> = Vec::new();
+    let mut pos = 0;
+    while pos < s.len() {
+        let rest = &s[pos..];
+        if let Some(n) = url_at(rest) {
+            pos += n;
             continue;
         }
-        let rest = &s[i..];
-        let c = rest.chars().next()?;
-        if rest.starts_with(m) {
-            let prev = s[..i].chars().next_back();
-            let after = &s[i + m.len()..];
-            let ok_prev = prev.is_some_and(|p| !p.is_whitespace()) && i > from;
-            let next = after.chars().next();
-            let ok = match m {
-                // um * sozinho (os de ** ou *** são de outro símbolo)
-                "*" => ok_prev && prev != Some('*') && next != Some('*') && next.is_none_or(|n| !is_word(n)),
-                "__" => ok_prev && next.is_none_or(|n| !is_word(n)),
-                _ => ok_prev,
-            };
-            if ok {
-                return Some(i);
-            }
-            // pula o grupo inteiro de * para não pegar um pedaço dele
-            if m == "*" && c == '*' {
-                i += rest.chars().take_while(|c| *c == '*').count();
+        let c = rest.chars().next().unwrap();
+        let run = match c {
+            '*' => rest.len() - rest.trim_start_matches('*').len(),
+            // só o par de sublinhados é símbolo; um sozinho ou três são texto
+            '_' => rest.len() - rest.trim_start_matches('_').len(),
+            _ => {
+                pos += c.len_utf8();
                 continue;
             }
+        };
+        if c == '_' && run != 2 {
+            pos += run;
+            continue;
         }
-        i += c.len_utf8();
+        let prev = s[..pos].chars().next_back();
+        let next = s[pos + run..].chars().next();
+        // letra, número ou um `_` sozinho contam como "palavra"; o par `__` é símbolo
+        let (before, after) = (&s[..pos], &s[pos + run..]);
+        let word_before = prev.is_some_and(is_word) && !before.ends_with("__");
+        let word_next = next.is_some_and(is_word) && !after.starts_with("__");
+        let mut used = 0;
+        // 1) fecha o que der
+        if prev.is_some_and(|p| !p.is_whitespace()) {
+            while used < run {
+                let left = run - used;
+                // sozinho, `*` e `__` não fecham no meio de uma palavra
+                let word_after = left == run && word_next;
+                let fits = |o: &Open| match (c, o.style) {
+                    ('_', U) => !word_after,
+                    ('*', B) => left >= 2,
+                    ('*', I) => left == 1 || left >= 3 || o.triple.is_some(),
+                    _ => false,
+                };
+                let Some(mut k) = (0..stack.len()).rev().find(|&k| fits(&stack[k]) && stack[k].at + stack[k].len < pos + used) else {
+                    break;
+                };
+                // `***x** y*`: o negrito do `***` fecha antes e o itálico fica por fora
+                if let Some(group) = stack[k].triple {
+                    if left == 2 {
+                        if let Some(b) = (0..stack.len()).find(|&j| stack[j].triple == Some(group) && stack[j].style == B) {
+                            k = b;
+                        }
+                    }
+                }
+                if c == '*' && stack[k].style == I && (left == 2 || (left == 1 && word_after)) {
+                    break;
+                }
+                let o = stack.remove(k);
+                // o que foi aberto depois e não fechou fica como texto
+                let keep_partner = o.triple;
+                let mut j = k;
+                while j < stack.len() {
+                    if keep_partner.is_some() && stack[j].triple == keep_partner {
+                        j += 1;
+                    } else {
+                        stack.remove(j);
+                    }
+                }
+                let len = if o.style == I { 1 } else { 2 };
+                // num `***` o símbolo de dentro é o que fecha primeiro
+                let mut open_at = o.at;
+                if let Some(group) = o.triple {
+                    if let Some(p) = stack.iter_mut().find(|p| p.triple == Some(group)) {
+                        // quem sobra fica do lado de fora
+                        p.at = group;
+                        p.triple = None;
+                        open_at = group + p.len;
+                    }
+                }
+                found.push(Pair { style: o.style, open: (open_at, len), close: (pos + used, len) });
+                used += len;
+            }
+        }
+        // 2) o que sobrou pode abrir
+        let left = run - used;
+        if left > 0 && left <= 3 && next.is_some_and(|n| !n.is_whitespace()) {
+            // `*` e `__` não valem no meio de uma palavra (snake_case, 2*3*4, __init__)
+            let inside_word = used == 0 && word_before;
+            let at = pos + used;
+            match (c, left) {
+                ('_', _) if !inside_word => stack.push(Open { style: U, at, len: 2, triple: None }),
+                ('*', 1) if !inside_word => stack.push(Open { style: I, at, len: 1, triple: None }),
+                ('*', 2) => stack.push(Open { style: B, at, len: 2, triple: None }),
+                ('*', 3) => {
+                    stack.push(Open { style: B, at, len: 2, triple: Some(at) });
+                    stack.push(Open { style: I, at: at + 2, len: 1, triple: Some(at) });
+                }
+                _ => {}
+            }
+        }
+        pos += run;
     }
-    None
+    found
 }
 
 fn push(out: &mut Vec<Run>, text: &str, b: bool, i: bool, u: bool) {
@@ -111,67 +196,26 @@ fn push(out: &mut Vec<Run>, text: &str, b: bool, i: bool, u: bool) {
     out.push(Run { text: text.to_string(), bold: b, italic: i, underline: u });
 }
 
-fn walk(s: &str, b: bool, i: bool, u: bool, out: &mut Vec<Run>) {
-    let mut plain = String::new();
-    let mut pos = 0;
-    while pos < s.len() {
-        let rest = &s[pos..];
-        if let Some(n) = url_at(rest) {
-            plain.push_str(&rest[..n]);
-            pos += n;
-            continue;
-        }
-        let prev = s[..pos].chars().next_back();
-        // do mais longo para o mais curto: *** (negrito+itálico), **, __, *
-        let mut hit: Option<(&str, usize, usize)> = None; // (símbolo de fechar, tamanho do que abre, posição do fecho)
-        for (open, close) in [("***", "***"), ("**", "**"), ("__", "__"), ("*", "*")] {
-            if !rest.starts_with(open) {
-                continue;
-            }
-            let after = &rest[open.len()..];
-            let next = after.chars().next();
-            if next.is_none_or(|n| n.is_whitespace()) {
-                continue;
-            }
-            // * e __ não valem no meio de uma palavra (snake_case, 2*3*4, __init__)
-            if matches!(open, "*" | "__") && prev.is_some_and(is_word) {
-                continue;
-            }
-            if open == "*" && next == Some('*') {
-                continue;
-            }
-            if let Some(c) = find_close(s, pos + open.len(), close) {
-                hit = Some((close, open.len(), c));
-                break;
-            }
-        }
-        match hit {
-            Some((m, len, close)) => {
-                push(out, &plain, b, i, u);
-                plain.clear();
-                let inner = &s[pos + len..close];
-                match m {
-                    "***" => walk(inner, true, true, u, out),
-                    "**" => walk(inner, true, i, u, out),
-                    "__" => walk(inner, b, i, true, out),
-                    _ => walk(inner, b, true, u, out),
-                }
-                pos = close + m.len();
-            }
-            None => {
-                let c = rest.chars().next().unwrap();
-                plain.push(c);
-                pos += c.len_utf8();
-            }
-        }
-    }
-    push(out, &plain, b, i, u);
-}
-
 /// Separa o texto em pedaços com a formatação de cada um (sem os símbolos).
 pub fn parse(text: &str) -> Vec<Run> {
+    let found = pairs(text);
+    // 1 = este byte é um símbolo (some da tela); o resto soma os estilos dos pares em volta
+    let mut hidden = vec![false; text.len()];
+    let mut style = vec![0u8; text.len()];
+    for p in &found {
+        for (at, len) in [p.open, p.close] {
+            hidden[at..at + len].iter_mut().for_each(|h| *h = true);
+        }
+        style[p.open.0 + p.open.1..p.close.0].iter_mut().for_each(|s| *s |= p.style);
+    }
     let mut out = Vec::new();
-    walk(text, false, false, false, &mut out);
+    for (i, c) in text.char_indices() {
+        if !hidden[i] {
+            let s = style[i];
+            let mut buf = [0; 4];
+            push(&mut out, c.encode_utf8(&mut buf), s & B != 0, s & I != 0, s & U != 0);
+        }
+    }
     out
 }
 
@@ -245,72 +289,6 @@ pub fn styled(runs: &[Run]) -> slint::StyledText {
     slint::StyledText::from_markdown(&to_markdown(runs)).unwrap_or_else(|_| slint::StyledText::from_plain_text(&plain))
 }
 
-/// Liga os cálculos do Ctrl+B / Ctrl+I / Ctrl+U e dos botões B I U.
-pub fn wire(window: &crate::MainWindow) {
-    use slint::ComponentHandle;
-    window.global::<crate::Fmt>().on_apply(|text, anchor, cursor, kind| {
-        let (t, a, c) = match Kind::from_index(kind) {
-            Some(k) => toggle(text.as_str(), anchor.max(0) as usize, cursor.max(0) as usize, k),
-            None => (text.to_string(), anchor.max(0) as usize, cursor.max(0) as usize),
-        };
-        crate::FmtOut { text: t.into(), anchor: a as i32, cursor: c as i32 }
-    });
-}
-
-/// Liga ou desliga a formatação na seleção (posições em bytes). Sem seleção, abre o par e deixa o cursor no meio.
-/// Devolve (texto novo, âncora, cursor).
-pub fn toggle(text: &str, anchor: usize, cursor: usize, kind: Kind) -> (String, usize, usize) {
-    let m = kind.marker();
-    let lo = anchor.min(cursor).min(text.len());
-    let hi = anchor.max(cursor).min(text.len());
-    let (lo, hi) = (floor(text, lo), floor(text, hi));
-    // seleção já embrulhada pelos símbolos (de fora ou de dentro)? então tira
-    if lo >= m.len() && text[..lo].ends_with(m) && text[hi..].starts_with(m) && lo != hi {
-        let mut s = String::with_capacity(text.len());
-        s.push_str(&text[..lo - m.len()]);
-        s.push_str(&text[lo..hi]);
-        s.push_str(&text[hi + m.len()..]);
-        return (s, lo - m.len(), hi - m.len());
-    }
-    if hi - lo > 2 * m.len() && text[lo..hi].starts_with(m) && text[lo..hi].ends_with(m) {
-        let mut s = String::with_capacity(text.len());
-        s.push_str(&text[..lo]);
-        s.push_str(&text[lo + m.len()..hi - m.len()]);
-        s.push_str(&text[hi..]);
-        return (s, lo, hi - 2 * m.len());
-    }
-    // a seleção já tem esse símbolo no meio: tira todos (evita negrito dentro de negrito)
-    if m != "*" && lo != hi && text[lo..hi].contains(m) {
-        let inner = text[lo..hi].replace(m, "");
-        let n = inner.len();
-        return (format!("{}{}{}", &text[..lo], inner, &text[hi..]), lo, lo + n);
-    }
-    // espaços nas pontas da seleção ficam de fora (símbolo colado em espaço não funciona)
-    let sel = &text[lo..hi];
-    let lead = sel.len() - sel.trim_start().len();
-    let trail = sel.len() - sel.trim_end().len();
-    let (a, b) = if lead == sel.len() { (lo, hi) } else { (lo + lead, hi - trail) };
-    let mut s = String::with_capacity(text.len() + 2 * m.len());
-    s.push_str(&text[..a]);
-    s.push_str(m);
-    s.push_str(&text[a..b]);
-    s.push_str(m);
-    s.push_str(&text[b..]);
-    if a == b {
-        // sem seleção: cursor entre os símbolos
-        (s, a + m.len(), a + m.len())
-    } else {
-        (s, a + m.len(), b + m.len())
-    }
-}
-
-fn floor(s: &str, mut i: usize) -> usize {
-    while i > 0 && !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,20 +336,4 @@ mod tests {
         assert_eq!(to_markdown(&parse("x\ny")), "x\\\ny");
     }
 
-    #[test]
-    fn alternar() {
-        // seleciona "mundo" em "oi mundo"
-        assert_eq!(toggle("oi mundo", 3, 8, Kind::Bold), ("oi **mundo**".to_string(), 5, 10));
-        // de novo: tira
-        assert_eq!(toggle("oi **mundo**", 5, 10, Kind::Bold), ("oi mundo".to_string(), 3, 8));
-        // sem seleção
-        assert_eq!(toggle("oi ", 3, 3, Kind::Italic), ("oi **".to_string(), 4, 4));
-        assert_eq!(toggle("oi ", 3, 3, Kind::Underline), ("oi ____".to_string(), 5, 5));
-        // seleção com os símbolos incluídos
-        assert_eq!(toggle("**a**", 0, 5, Kind::Bold), ("a".to_string(), 0, 1));
-        // espaço na ponta fica de fora
-        assert_eq!(toggle("a b c", 1, 4, Kind::Bold), ("a **b** c".to_string(), 4, 5));
-        // seleção com negrito no meio: tira o que já tinha
-        assert_eq!(toggle("a **b** c", 0, 9, Kind::Bold), ("a b c".to_string(), 0, 5));
-    }
 }
