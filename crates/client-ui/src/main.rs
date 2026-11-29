@@ -38,6 +38,7 @@ mod improve;
 mod ipc;
 mod msgx;
 mod overlay;
+mod shortcuts;
 mod security;
 mod win;
 
@@ -1928,6 +1929,7 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::wire_compose(&window, &ctx);
     extras::wire_mic_test(&window, &ctx);
     extras::wire_hotkeys(&window, &ctx);
+    shortcuts::wire(&window, &ctx);
     improve::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);

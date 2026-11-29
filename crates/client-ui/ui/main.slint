@@ -13,10 +13,11 @@ import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security } from "state.slint";
+import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, Shortcuts, QuickItem } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
+import { QuickSwitcher, ShortcutHelp } from "components/shortcuts-ui.slint";
 
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
@@ -29,7 +30,7 @@ import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security }
+export { Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -287,8 +288,72 @@ export component MainWindow inherits Window {
     callback resize-window(int);
     callback minimize();
     callback toggle-maximize();
+    // ---------- atalhos de teclado do app ----------
+    // mensagem sob o mouse (a barra de ações dela está visível): R, E, P e Delete agem nela
+    property <string> hov-id;
+    property <string> hov-text;
+    property <string> hov-author;
+    property <bool> hov-mine: false;
+    property <bool> hov-del: false;
+    property <bool> hov-pinned: false;
+    // alguma janela/menu (fora a busca rápida e a lista de atalhos) está aberta
+    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.role-edit != "" || Admin.log-open || Access.open;
+    property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open;
+    // fechou uma janela: o foco volta para o app, senão os atalhos ficam mudos até o próximo clique
+    changed shortcuts-blocked => { if !root.shortcuts-blocked { rootfs.focus(); } }
+    // devolve true quando a tecla foi um atalho. typing = quem recebeu a tecla foi o campo de texto.
+    function handle-key(e: KeyEvent, typing: bool) -> bool {
+        if !root.logged-in || Security.blocking { return false; }
+        if e.text == Key.F11 { Shortcuts.toggle-fullscreen(); return true; }
+        if e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift {
+            if e.text == "k" || e.text == "K" {
+                if root.overlay-open { return false; }
+                Shortcuts.help-open = false; Shortcuts.quick-open = !Shortcuts.quick-open; return true;
+            }
+            if e.text == "/" {
+                if root.overlay-open { return false; }
+                Shortcuts.quick-open = false; Shortcuts.help-open = !Shortcuts.help-open; return true;
+            }
+            if e.text == "," && !root.shortcuts-blocked { Settings.page = 0; Settings.msg = ""; Settings.open = true; return true; }
+            if (e.text == "p" || e.text == "P") && !root.shortcuts-blocked && root.current-channel != "" { MsgUi.load-pins(); MsgUi.pins-open = true; return true; }
+            return false;
+        }
+        if root.shortcuts-blocked { return false; }
+        if e.modifiers.alt && !e.modifiers.control && !e.modifiers.shift {
+            if e.text == Key.UpArrow { Shortcuts.step-channel(-1); return true; }
+            if e.text == Key.DownArrow { Shortcuts.step-channel(1); return true; }
+            return false;
+        }
+        if e.modifiers.control || e.modifiers.alt || e.modifiers.meta { return false; }
+        if typing {
+            if e.text == Key.UpArrow && !e.modifiers.shift && root.compose-text == "" && root.editing-id == "" && root.current-channel != "" { Shortcuts.edit-last(); return true; }
+            return false;
+        }
+        if e.modifiers.shift || root.hov-id == "" { return false; }
+        if e.text == "r" || e.text == "R" {
+            MsgUi.replying-id = root.hov-id; MsgUi.replying-text = root.hov-text; MsgUi.replying-author = root.hov-author;
+            root.editing-id = ""; Files.focus-tick += 1; return true;
+        }
+        if (e.text == "e" || e.text == "E") && root.hov-mine {
+            root.editing-id = root.hov-id; root.compose-text = root.hov-text; Compose.text-changed(""); MsgUi.replying-id = ""; Files.focus-tick += 1; return true;
+        }
+        if (e.text == "p" || e.text == "P") && Perms.messages {
+            MsgUi.pin(root.hov-id, !root.hov-pinned); root.hov-pinned = !root.hov-pinned; return true;
+        }
+        if e.text == Key.Delete && root.hov-del {
+            if root.editing-id == root.hov-id { root.editing-id = ""; root.compose-text = ""; }
+            root.delete-message(root.hov-id); root.hov-id = ""; return true;
+        }
+        return false;
+    }
+
     callback close-window();
 
+    property <string> watching-now: Share.watching;
+    changed watching-now => { if root.watching-now == "" && Share.fullscreen { Share.set-fullscreen(false); } }
+    rootfs := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => { if root.handle-key(e, false) { return accept; } return reject; }
     VerticalLayout {
         TitleBar {
             // transmissão em tela cheia: some a barra de título
@@ -670,6 +735,16 @@ export component MainWindow inherits Window {
                               in-out property <bool> shift: false;
                               property <bool> bar-on: self.hov-n > 0;
                               changed hov-n => { if self.hov-n <= 0 { self.shift = false; } }
+                              // atalhos R/E/P/Delete: guarda qual mensagem está sob o mouse
+                              property <string> txt-now: m.text;
+                              property <bool> pin-now: m.pinned;
+                              changed bar-on => {
+                                  if self.bar-on {
+                                      root.hov-id = m.id; root.hov-text = m.text; root.hov-author = m.author; root.hov-mine = m.mine; root.hov-del = m.can-delete; root.hov-pinned = m.pinned;
+                                  } else if root.hov-id == m.id { root.hov-id = ""; }
+                              }
+                              changed txt-now => { if self.bar-on { root.hov-text = m.text; } }
+                              changed pin-now => { if self.bar-on { root.hov-pinned = m.pinned; } }
                               Timer { running: mrx.bar-on; interval: 90ms; triggered => { mrx.shift = Keys.shift-down(); } }
                               background: m.mention ? Theme.accent.with-alpha(0.16) : (mrx.bar-on ? Theme.bg-hover.with-alpha(0.55) : transparent);
                               if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
@@ -677,6 +752,8 @@ export component MainWindow inherits Window {
                               TouchArea {
                                   changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
                                   pointer-event(e) => {
+                                      // clicar na mensagem tira o foco da caixa de texto (R/E/P/Delete passam a valer)
+                                      if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { rootfs.focus(); }
                                       if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                                           Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.msg-author = m.author; Menus.msg-pinned = m.pinned; Menus.msg-can-pin = Perms.messages; Menus.x = self.absolute-position.x + self.mouse-x; Menus.y = self.absolute-position.y + self.mouse-y;
                                       }
@@ -945,6 +1022,7 @@ export component MainWindow inherits Window {
                                 enabled: root.current-channel != "";
                                 right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (44px * Theme.ui-scale);
                                 intercept-paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
+                                pre-key(e) => { return root.handle-key(e, true); }
                                 edited => { Compose.text-changed(self.text); }
                                 accepted => {
                                     if Compose.suggestions.length > 0 {
@@ -1035,11 +1113,25 @@ export component MainWindow inherits Window {
     }
 
     // saiu da transmissão: sai também da tela cheia
-    property <string> watching-now: Share.watching;
-    changed watching-now => { if root.watching-now == "" && Share.fullscreen { Share.set-fullscreen(false); } }
 
     // ---------- modais ----------
 
+    if Shortcuts.quick-open : QuickSwitcher {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        close => { Shortcuts.quick-open = false; }
+        pick(it) => {
+            Shortcuts.quick-open = false;
+            if it.kind == 2 {
+                root.open-profile(root.members[it.idx].username, root.members[it.idx].name, root.members[it.idx].initials, root.members[it.idx].tint, root.members[it.idx].online, root.members[it.idx].role, root.width / 2 - (150px * Theme.ui-scale), (120px * Theme.ui-scale));
+            } else {
+                root.select-channel(it.id);
+            }
+        }
+    }
+    if Shortcuts.help-open : ShortcutHelp {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        dismiss => { Shortcuts.help-open = false; }
+    }
     if Share.open : ShareModal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
@@ -1895,5 +1987,6 @@ export component MainWindow inherits Window {
         enabled: !root.maximized && !Share.fullscreen;
 
         resize(e) => { root.resize-window(e); }
+    }
     }
 }
