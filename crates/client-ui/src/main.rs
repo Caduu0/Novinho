@@ -260,6 +260,58 @@ fn role_color_for(id: Id, base: Role) -> slint::Color {
     name_color_hex(&ids, &ALL_ROLES.lock().unwrap()).and_then(|h| parse_hex(&h)).unwrap_or_else(|| role_color(base))
 }
 
+/// Cargos da pessoa que aparecem na tela, do mais alto ao mais baixo. O cargo "Membro" e de todo
+/// mundo, entao so aparece quando a pessoa nao tem nenhum outro.
+pub(crate) fn roles_shown(id: Id, base: Role) -> Vec<RoleDef> {
+    let ids = roles_of_user(id, base);
+    let mut mine: Vec<RoleDef> = ALL_ROLES.lock().unwrap().iter().filter(|r| ids.contains(&r.id)).cloned().collect();
+    mine.sort_by_key(|r| (r.position, r.id));
+    if mine.iter().any(|r| r.base != "member") {
+        mine.retain(|r| r.base != "member");
+    }
+    mine
+}
+
+/// Todos os cargos da pessoa, separados por virgula (cabecalho do perfil admin, Minha conta).
+pub(crate) fn role_names_of_user(id: Id, base: Role) -> String {
+    let mine = roles_shown(id, base);
+    if mine.is_empty() {
+        return role_label(base);
+    }
+    mine.into_iter().map(|r| r.name).collect::<Vec<_>>().join(", ")
+}
+
+/// Resumo curto para caber na tabela de membros: o cargo mais alto e "+N" com os demais.
+pub(crate) fn role_summary_of_user(id: Id, base: Role) -> String {
+    let mine = roles_shown(id, base);
+    match mine.len() {
+        0 => role_label(base),
+        1 => mine[0].name.clone(),
+        n => format!("{} +{}", mine[0].name, n - 1),
+    }
+}
+
+/// Todos os cargos da pessoa (nome e cor), do mais alto ao mais baixo, repartidos em linhas
+/// para o cartao de perfil (cada linha cabe nos ~268px uteis do cartao).
+pub(crate) fn role_chip_rows(id: Id, base: Role) -> Vec<RoleChipRow> {
+    let mut chips: Vec<(String, slint::Color)> =
+        roles_shown(id, base).into_iter().map(|r| (r.name, parse_hex(&r.color).unwrap_or(rgb(0x94a3b8)))).collect();
+    if chips.is_empty() {
+        chips.push((role_label(base), role_color(base)));
+    }
+    let mut rows: Vec<Vec<RoleChip>> = Vec::new();
+    let mut used = 0.0f32;
+    for (name, color) in chips {
+        let w = 32.0 + name.chars().count() as f32 * 7.5 + 6.0;
+        if rows.is_empty() || used + w > 268.0 {
+            rows.push(Vec::new());
+            used = 0.0;
+        }
+        used += w;
+        rows.last_mut().unwrap().push(RoleChip { name: name.into(), color });
+    }
+    rows.into_iter().map(|r| RoleChipRow { items: model(r) }).collect()
+}
 /// O texto cita (@Nome) algum cargo que eu tenho e que está liberado para ser mencionado?
 pub(crate) fn mentions_my_role(text: &str, me: &User) -> bool {
     if !text.contains('@') {
@@ -700,9 +752,7 @@ impl Ctx {
                 s.set_display_name(u.display_name.clone().into());
                 s.set_initials(initials(&u.display_name).into());
                 s.set_tint(rgb(avatar_color(u.id)));
-                s.set_role_label(
-                    role_label(u.role).into(),
-                );
+                s.set_role_label(role_names_of_user(u.id, u.role).into());
                 w.set_username(u.display_name.clone().into());
                 w.set_my_initials(initials(&u.display_name).into());
                 w.set_my_tint(rgb(avatar_color(u.id)));
