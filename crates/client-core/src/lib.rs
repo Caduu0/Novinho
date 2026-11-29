@@ -516,6 +516,14 @@ impl Api {
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
     }
+    /// Escolhe o cargo padrão do servidor (quem entra, ou fica sem cargo, recebe este).
+    pub fn set_default_role(&self, role_id: Id) -> Result<Vec<RoleDef>, String> {
+        self.req("PUT", "/admin/roles/default")
+            .send_json(serde_json::to_value(DefaultRoleReq { role_id }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?
+            .into_json()
+            .map_err(|e| e.to_string())
+    }
     pub fn create_role(&self, name: &str, color: &str, perms: Vec<String>, separate: bool, mentionable: bool) -> Result<RoleDef, String> {
         self.post(
             "/admin/roles",

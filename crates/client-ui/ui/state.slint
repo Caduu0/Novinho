@@ -6,7 +6,7 @@ export struct AdminMember { photo: image, has-photo: bool, name-color: color, us
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
-export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool }
+export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool, is-default: bool }
 export struct PermRow { key: string, label: string, on: bool, sub: bool }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
@@ -325,6 +325,11 @@ export global Admin {
     callback role-add-search-changed(string);
     callback search-roles(string);
     callback open-role-editor(string);
+    // cargo padrão do servidor (escolhido ao lado do título CARGOS)
+    callback set-default-role(string);
+    in property <string> default-name: "Membro";
+    in property <color> default-color: #94a3b8;
+    in-out property <bool> default-menu-open: false;
     callback save-role(string, string, string);
     callback toggle-role(string, string, bool);
     callback set-disabled(string, bool);

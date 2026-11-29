@@ -69,6 +69,9 @@ export component AdminPanel inherits Rectangle {
     property <string> role-menu-id <=> Admin.role-menu-id;
     property <string> role-menu-name;
     property <string> role-menu-base;
+    property <bool> role-menu-isdef;
+    property <length> dm-x: 0px;
+    property <length> dm-y: 0px;
     property <length> rm-x: 0px;
     property <length> rm-y: 0px;
     // tempo real: recarrega a aba aberta a cada poucos segundos (logs só enquanto não houver "carregar mais")
@@ -365,6 +368,29 @@ export component AdminPanel inherits Rectangle {
                     TextField { text <=> Admin.role-search; placeholder: "Buscar cargos"; edited => { Admin.search-roles(self.text); } }
                     if Perms.roles : Rectangle { width: (130px * Theme.ui-scale); Button { width: parent.width; text: "Criar cargo"; clicked => { Admin.msg = ""; Admin.open-role-editor("new"); } } }
                 }
+                HorizontalLayout {
+                    spacing: (10px * Theme.ui-scale);
+                    height: (34px * Theme.ui-scale);
+                    alignment: end;
+                    Text { text: "Cargo padrão do servidor:"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                    dsel := Rectangle {
+                        width: dname.preferred-width + (64px * Theme.ui-scale);
+                        border-radius: (8px * Theme.ui-scale);
+                        background: dta.has-hover ? Theme.bg-hover : Theme.bg-active;
+                        border-width: (1px * Theme.ui-scale); border-color: Theme.accent;
+                        Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (12px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale); background: Admin.default-color; }
+                        dname := Text { x: (30px * Theme.ui-scale); height: parent.height; text: Admin.default-name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                        Text { x: parent.width - (24px * Theme.ui-scale); height: parent.height; text: "▾"; color: Theme.text-muted; vertical-alignment: center; }
+                        dta := TouchArea {
+                            enabled: Perms.roles;
+                            clicked => {
+                                root.dm-x = dsel.absolute-position.x - root.absolute-position.x + dsel.width - (230px * Theme.ui-scale);
+                                root.dm-y = dsel.absolute-position.y - root.absolute-position.y + dsel.height + (4px * Theme.ui-scale);
+                                Admin.default-menu-open = true;
+                            }
+                        }
+                    }
+                }
                 DataRow {
                     header: true; height: (34px * Theme.ui-scale);
                     Cell { head: true; text: "CARGOS — " + Admin.roles.length; horizontal-stretch: 1; }
@@ -393,11 +419,23 @@ export component AdminPanel inherits Rectangle {
                     drag-kind: (Perms.roles && r.can-drag && Admin.role-search == "") ? 4 : 0;
                     drag-id: r.id;
                     drag-label: r.name;
+                    // clique direito: mesmo menu do ⋯
+                    context(x, y) => {
+                        if Perms.roles && r.can-edit {
+                            root.role-menu-id = r.id;
+                            root.role-menu-name = r.name;
+                            root.role-menu-base = r.base;
+                            root.role-menu-isdef = r.is-default;
+                            root.rm-x = x - root.absolute-position.x;
+                            root.rm-y = y - root.absolute-position.y;
+                        }
+                    }
                     HorizontalLayout {
                         horizontal-stretch: 1;
                         spacing: (10px * Theme.ui-scale);
                         Rectangle { width: (22px * Theme.ui-scale); Rectangle { y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: r.color; } }
                         Cell { text: r.name; horizontal-stretch: 1; }
+                        if r.is-default : Cell { text: "✓ padrão"; muted: true; width: (70px * Theme.ui-scale); }
                         if r.separate : Cell { text: "separado"; muted: true; width: (70px * Theme.ui-scale); }
                         if r.mentionable : Cell { text: "@ liberado"; muted: true; width: (76px * Theme.ui-scale); }
                     }
@@ -425,6 +463,7 @@ export component AdminPanel inherits Rectangle {
                                 root.role-menu-id = r.id;
                                 root.role-menu-name = r.name;
                                 root.role-menu-base = r.base;
+                                root.role-menu-isdef = r.is-default;
                                 root.rm-x = rmore.absolute-position.x - root.absolute-position.x - (170px * Theme.ui-scale);
                                 root.rm-y = rmore.absolute-position.y - root.absolute-position.y + rmore.height + (2px * Theme.ui-scale);
                             }
@@ -599,16 +638,44 @@ export component AdminPanel inherits Rectangle {
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
                 MenuItem { icon: 8; label: "Editar cargo"; clicked => { Admin.msg = ""; Admin.open-role-editor(root.role-menu-id); root.role-menu-id = ""; } }
-                if root.role-menu-base == "" || root.role-menu-base == "admin" : MenuItem {
+                if !root.role-menu-isdef : MenuItem { icon: 8; label: "Tornar cargo padrão"; clicked => { Admin.set-default-role(root.role-menu-id); root.role-menu-id = ""; } }
+                MenuItem {
                     icon: 3; danger: true; label: "Excluir cargo";
                     clicked => {
                         Admin.confirm-title = "Excluir cargo";
                         Admin.confirm-button = "Excluir";
-                        Admin.confirm-text = root.role-menu-base == "admin" ? "Excluir o cargo \"" + root.role-menu-name + "\"? Quem é Admin vira Membro e o cargo some das listas." : "Excluir o cargo \"" + root.role-menu-name + "\"? Ele sai de todas as pessoas que o têm.";
+                        Admin.confirm-text = "Excluir o cargo \"" + root.role-menu-name + "\"? Ele sai de todas as pessoas que o têm; quem ficar sem nenhum cargo recebe o cargo padrão.";
                         Admin.confirm-arg = root.role-menu-id;
                         Admin.confirm = 3;
                         root.role-menu-id = "";
                     }
+                }
+            }
+        }
+    }
+
+    // escolha do cargo padrão (seletor ao lado do título CARGOS)
+    if Admin.default-menu-open : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        TouchArea { clicked => { Admin.default-menu-open = false; } }
+        Rectangle {
+            x: root.dm-x; y: root.dm-y; width: (230px * Theme.ui-scale); height: dml.preferred-height;
+            border-radius: (10px * Theme.ui-scale);
+            background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
+            border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active;
+            TouchArea { }
+            dml := VerticalLayout {
+                padding: (6px * Theme.ui-scale);
+                spacing: (2px * Theme.ui-scale);
+                for r in Admin.roles : Rectangle {
+                    height: (34px * Theme.ui-scale);
+                    border-radius: (6px * Theme.ui-scale);
+                    background: dpa.has-hover && r.can-edit ? Theme.bg-hover : transparent;
+                    opacity: r.can-edit ? 1 : 0.5;
+                    Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (12px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale); background: r.color; }
+                    Text { x: (30px * Theme.ui-scale); width: parent.width - (60px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                    if r.is-default : Text { x: parent.width - (26px * Theme.ui-scale); height: parent.height; text: "✓"; color: Theme.accent; font-weight: 700; vertical-alignment: center; }
+                    dpa := TouchArea { enabled: r.can-edit; clicked => { Admin.set-default-role(r.id); Admin.default-menu-open = false; } }
                 }
             }
         }

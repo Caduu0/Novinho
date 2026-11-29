@@ -259,6 +259,15 @@ pub struct RoleDef {
     /// Qualquer pessoa pode marcar este cargo (@cargo) no chat.
     #[serde(default)]
     pub mentionable: bool,
+    /// É o cargo padrão do servidor (quem entra, ou fica sem cargo, recebe este).
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+/// Troca o cargo padrão do servidor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DefaultRoleReq {
+    pub role_id: Id,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
