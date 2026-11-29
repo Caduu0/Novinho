@@ -144,7 +144,7 @@ fn watch_escape(w: &MainWindow, on: bool) {
     });
 }
 
-fn set_fullscreen(w: &MainWindow, on: bool) {
+pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
     let s = w.global::<Share>();
     if s.get_fullscreen() == on {
         return;

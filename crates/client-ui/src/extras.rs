@@ -901,6 +901,7 @@ pub fn init_hotkey_names(window: &MainWindow, p: &novinho_client_core::prefs::Pr
     s.set_key_mic_name(hotkey_name(p.key_mic).into());
     s.set_key_deaf_name(hotkey_name(p.key_deaf).into());
     s.set_key_overlay_name(hotkey_name(p.key_overlay).into());
+    s.set_key_leave_name(hotkey_name(p.key_leave).into());
 }
 
 pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
@@ -925,11 +926,11 @@ pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
     // vigia as teclas (só acorda rápido se houver algum atalho definido)
     let c = ctx.clone();
     thread::spawn(move || {
-        let mut down = [false; 3];
+        let mut down = [false; 4];
         loop {
             let (keys_now, any) = {
                 let p = c.prefs.lock().unwrap();
-                ([p.key_mic, p.key_deaf, p.key_overlay], p.key_mic != 0 || p.key_deaf != 0 || p.key_overlay != 0)
+                ([p.key_mic, p.key_deaf, p.key_overlay, p.key_leave], p.key_mic != 0 || p.key_deaf != 0 || p.key_overlay != 0 || p.key_leave != 0)
             };
             thread::sleep(Duration::from_millis(if any { 25 } else { 300 }));
             if CAPTURING.load(Ordering::SeqCst) {
@@ -945,7 +946,15 @@ pub fn wire_hotkeys(window: &MainWindow, ctx: &Ctx) {
                         1 => {
                             let _ = c.ui.upgrade_in_event_loop(|w| w.invoke_toggle_deaf());
                         }
-                        _ => toggle_overlay(&c),
+                        2 => toggle_overlay(&c),
+                        // sair da call: só vale se eu estiver numa
+                        _ => {
+                            let _ = c.ui.upgrade_in_event_loop(|w| {
+                                if w.get_in_voice() {
+                                    w.invoke_leave_voice();
+                                }
+                            });
+                        }
                     }
                 }
                 down[i] = d;
@@ -961,6 +970,7 @@ fn set_hotkey(c: &Ctx, which: i32, vk: i32) {
             1 => p.ptt_vk = vk,
             2 => p.key_mic = vk,
             3 => p.key_deaf = vk,
+            5 => p.key_leave = vk,
             _ => p.key_overlay = vk,
         }
         save_prefs(&p);
@@ -975,6 +985,7 @@ fn set_hotkey(c: &Ctx, which: i32, vk: i32) {
             1 => s.set_ptt_key_name(name.into()),
             2 => s.set_key_mic_name(name.into()),
             3 => s.set_key_deaf_name(name.into()),
+            5 => s.set_key_leave_name(name.into()),
             _ => s.set_key_overlay_name(name.into()),
         }
     });

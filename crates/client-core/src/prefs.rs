@@ -55,6 +55,9 @@ pub struct Prefs {
     pub key_deaf: i32,
     #[serde(default)]
     pub key_overlay: i32,
+    /// Atalho global para sair da call (0 = sem atalho).
+    #[serde(default)]
+    pub key_leave: i32,
     /// Volume do meu microfone em % (0 a 200).
     #[serde(default = "mic_default")]
     pub mic_volume: u32,
@@ -96,7 +99,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self { notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
     }
 }
 

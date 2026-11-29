@@ -11,6 +11,8 @@ export component TextField inherits Rectangle {
     callback edited();
     // Ctrl+V: quem devolver true tratou a colagem (ex.: imagem copiada)
     callback intercept-paste() -> bool;
+    // atalhos de quem usa o campo (setas, Esc...): devolver true = tratou, o campo não vê a tecla
+    callback pre-key(KeyEvent) -> bool;
     // espaço reservado à direita (botão dentro da caixa)
     in property <length> right-space: 0px;
     // campos de senha: o botão do olho mostra ou esconde o que foi digitado
@@ -43,6 +45,7 @@ export component TextField inherits Rectangle {
         width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space;
         height: parent.height;
         key-pressed(e) => {
+            if root.pre-key(e) { return accept; }
             if e.modifiers.control && (e.text == "v" || e.text == "V") && root.intercept-paste() { return accept; }
             return reject;
         }

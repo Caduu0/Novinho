@@ -1,0 +1,110 @@
+import { Theme } from "../theme.slint";
+import { Shortcuts, QuickItem } from "../state.slint";
+import { TextField } from "text-field.slint";
+import { Modal } from "modal.slint";
+import { Icon } from "icon.slint";
+
+// Busca rápida (Ctrl+K): digite parte do nome de um canal, call ou pessoa e aperte Enter.
+export component QuickSwitcher inherits Rectangle {
+    callback pick(QuickItem);
+    callback close();
+    background: Theme.scrim;
+    function go() {
+        if Shortcuts.results.length > 0 { root.pick(Shortcuts.results[min(Shortcuts.sel, Shortcuts.results.length - 1)]); }
+    }
+    init => { Shortcuts.sel = 0; Shortcuts.search(""); q.text = ""; q.focus-input(); }
+    TouchArea { clicked => { root.close(); } scroll-event(e) => { return accept; } }
+    Rectangle {
+        width: min((520px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
+        height: lay.preferred-height + (28px * Theme.ui-scale);
+        x: (root.width - self.width) / 2; y: (70px * Theme.ui-scale);
+        border-radius: (20px * Theme.ui-scale);
+        background: Theme.bg-primary;
+        border-width: (2px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        drop-shadow-blur: (28px * Theme.ui-scale); drop-shadow-color: #00000080; drop-shadow-offset-y: (8px * Theme.ui-scale);
+        TouchArea { }
+        lay := VerticalLayout {
+            x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale);
+            width: parent.width - (28px * Theme.ui-scale);
+            spacing: (8px * Theme.ui-scale);
+            q := TextField {
+                placeholder: "Ir para um canal, uma call ou uma pessoa…";
+                edited => { Shortcuts.sel = 0; Shortcuts.search(self.text); }
+                accepted => { root.go(); }
+                pre-key(e) => {
+                    if e.text == Key.Escape { root.close(); return true; }
+                    if e.text == Key.DownArrow { Shortcuts.sel = Shortcuts.results.length > 0 ? mod(Shortcuts.sel + 1, Shortcuts.results.length) : 0; return true; }
+                    if e.text == Key.UpArrow { Shortcuts.sel = Shortcuts.results.length > 0 ? mod(Shortcuts.sel + Shortcuts.results.length - 1, Shortcuts.results.length) : 0; return true; }
+                    return false;
+                }
+            }
+            if Shortcuts.results.length == 0 : Text {
+                height: (34px * Theme.ui-scale);
+                text: "Nada encontrado.";
+                color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center;
+            }
+            for r[i] in Shortcuts.results : Rectangle {
+                height: (38px * Theme.ui-scale);
+                border-radius: (12px * Theme.ui-scale);
+                background: i == Shortcuts.sel ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
+                HorizontalLayout {
+                    padding-left: (10px * Theme.ui-scale); padding-right: (10px * Theme.ui-scale);
+                    spacing: (10px * Theme.ui-scale);
+                    Text { width: (22px * Theme.ui-scale); text: r.kind == 0 ? "#" : (r.kind == 1 ? "🔊" : "@"); color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; }
+                    Text { text: r.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                    Text { horizontal-stretch: 1; text: r.sub; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                }
+                ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.pick(r); } }
+            }
+            Text { text: "↑ ↓ escolher · Enter ir · Esc fechar"; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
+        }
+    }
+}
+
+component Row inherits Rectangle {
+    in property <string> keys;
+    in property <string> what;
+    height: (26px * Theme.ui-scale);
+    HorizontalLayout {
+        spacing: (12px * Theme.ui-scale);
+        Text { width: (150px * Theme.ui-scale); text: root.keys; color: Theme.accent; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+        Text { horizontal-stretch: 1; text: root.what; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+    }
+}
+
+component Head inherits Text {
+    color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; height: (28px * Theme.ui-scale); vertical-alignment: bottom;
+}
+
+// Lista de atalhos (Ctrl+/).
+export component ShortcutHelp inherits Modal {
+    title: "Atalhos do teclado";
+    card-max: (560px * Theme.ui-scale);
+    FocusScope {
+        height: 0px;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            return reject;
+        }
+    }
+    Head { text: "Navegar"; }
+    Row { keys: "Ctrl + K"; what: "Busca rápida: pular para canal, call ou pessoa"; }
+    Row { keys: "Alt + ↑ / Alt + ↓"; what: "Canal de texto anterior / próximo"; }
+    Row { keys: "Ctrl + ,"; what: "Abrir as configurações"; }
+    Row { keys: "Ctrl + P"; what: "Mensagens fixadas do canal"; }
+    Row { keys: "Ctrl + /"; what: "Mostrar esta lista"; }
+    Row { keys: "F11"; what: "Tela cheia"; }
+    Head { text: "Mensagens"; }
+    Row { keys: "↑ (campo vazio)"; what: "Editar a minha última mensagem"; }
+    Row { keys: "Enter / Shift + Enter"; what: "Enviar / quebrar linha"; }
+    Row { keys: "R (mouse em cima)"; what: "Responder a mensagem"; }
+    Row { keys: "E (mouse em cima)"; what: "Editar a mensagem (só as minhas)"; }
+    Row { keys: "P (mouse em cima)"; what: "Fixar ou desafixar a mensagem"; }
+    Row { keys: "Delete (mouse em cima)"; what: "Apagar a mensagem"; }
+    Row { keys: "Ctrl + V"; what: "Colar imagem ou arquivo"; }
+    Text { text: "R, E, P e Delete só funcionam quando você não está digitando: clique na mensagem (ou fora da caixa de texto) e deixe o mouse em cima dela."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    Head { text: "Voz (Configurações > Atalhos)"; }
+    Row { keys: "Você escolhe"; what: "Mutar microfone, mutar fone, sair da call, overlay, push-to-talk"; }
+}
