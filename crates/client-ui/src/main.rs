@@ -36,6 +36,7 @@ mod gallery;
 mod improve;
 
 mod ipc;
+mod msgx;
 mod overlay;
 mod security;
 mod win;
@@ -839,6 +840,7 @@ impl Ctx {
                             ..Default::default()
                         };
                         attach::fill_item(&mut item, &m.all_attachments());
+                        msgx::fill_item(&mut item, m, me_id);
                         item
                     })
                     .collect(),
@@ -1184,6 +1186,7 @@ impl Ctx {
                     self.push_messages();
                 }
             }
+            Event::MessageMeta { channel_id, message_id, reactions, pinned, .. } => self.apply_meta(channel_id, message_id, reactions, pinned),
             Event::ProfileUpdate { user_id } => self.profile_changed(user_id),
             Event::ChannelCreate(c) => {
                 let changed = {
@@ -1795,6 +1798,7 @@ fn main() -> Result<(), slint::PlatformError> {
     security::wire(&window, &ctx);
     wire_admin(&window, &ctx);
     extras::wire_profile(&window, &ctx);
+    msgx::wire(&window, &ctx);
     extras::init_sounds(&window, &ctx);
     {
         // 1 = volume do microfone (0 a 200), 2 = volume geral de saída (0 a 300)
@@ -1847,7 +1851,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     Ok(()) => {
                         // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
                         if let Some(me) = c.st.lock().unwrap().user.clone() {
-                            let mut m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment: None, attachments: Vec::new() };
+                            let mut m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment: None, attachments: Vec::new(), reply_to: None, reactions: Vec::new(), pinned: false };
                             m.set_attachments(attachments);
                             c.on_event(Event::MessageUpdate(m));
                         }

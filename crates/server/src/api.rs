@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::improvements::router())
         .merge(crate::media::router())
         .merge(crate::mfa::router())
+        .merge(crate::msgx::router())
 
         .route("/auth/register", post(register))
         .route("/auth/login", post(login))
@@ -1691,6 +1692,9 @@ async fn list_messages(
             edited,
             attachment: None,
             attachments: Vec::new(),
+            reply_to: None,
+            reactions: Vec::new(),
+            pinned: false,
         })
         .collect();
     out.reverse(); // cronológico
@@ -1706,6 +1710,7 @@ async fn list_messages(
             m.set_attachments(list);
         }
     }
+    crate::msgx::fill(&st, &mut out).await?;
     Ok(Json(out))
 }
 
@@ -1721,7 +1726,7 @@ async fn send_message(
     if content.is_empty() || content.chars().count() > 4000 {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
     }
-    let msg = Message {
+    let mut msg = Message {
         id: st.ids.next(),
         channel_id: cid,
         guild_id: gid,
@@ -1731,15 +1736,33 @@ async fn send_message(
         edited: false,
         attachment: None,
         attachments: Vec::new(),
+        reply_to: None,
+        reactions: Vec::new(),
+        pinned: false,
     };
-    sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at) VALUES ($1,$2,$3,$4,$5)")
+    // responder: a mensagem original precisa ser deste canal
+    if let Some(rid) = req.reply_to {
+        let ok: Option<(i32,)> =
+            sqlx::query_as("SELECT 1 FROM messages WHERE id = $1 AND channel_id = $2").bind(rid).bind(cid).fetch_optional(&st.db).await?;
+        if ok.is_none() {
+            return Err(AppError::BadRequest("a mensagem respondida não existe mais"));
+        }
+    }
+    sqlx::query("INSERT INTO messages (id, channel_id, author_id, content, created_at, reply_to) VALUES ($1,$2,$3,$4,$5,$6)")
         .bind(msg.id)
         .bind(cid)
         .bind(msg.author.id)
         .bind(&msg.content)
         .bind(msg.created_at)
+        .bind(req.reply_to)
         .execute(&st.db)
         .await?;
+    if req.reply_to.is_some() {
+        let mut one = [msg.clone()];
+        crate::msgx::fill(&st, &mut one).await?;
+        let [filled] = one;
+        msg = filled;
+    }
     crate::extras::publish_channel(&st, gid, cid, &Event::MessageCreate(msg.clone())).await;
     Ok(Json(msg))
 }
