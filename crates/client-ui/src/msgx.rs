@@ -1,8 +1,8 @@
 //! Ações rápidas nas mensagens: responder, reagir, fixar, copiar e a tecla Shift (lixeira).
 
-use std::thread;
+use std::{sync::Mutex, thread};
 
-use novinho_proto::{Id, Message};
+use novinho_proto::{Attachment, Id, Message};
 use slint::ComponentHandle;
 
 use super::*;
@@ -78,37 +78,98 @@ impl Ctx {
         if channel == 0 {
             return;
         }
-        let ui = self.ui.clone();
+        let c = self.clone();
         thread::spawn(move || {
             let Ok(list) = api.pins(channel) else { return };
-            let _ = ui.upgrade_in_event_loop(move |w| {
-                let items: Vec<PinItem> = list
-                    .iter()
-                    .map(|m| {
-                        let (photo, has_photo) = extras::photo_of(m.author.id);
-                        PinItem {
-                            id: m.id.to_string().into(),
-                            author: m.author.display_name.clone().into(),
-                            username: m.author.username.clone().into(),
-                            initials: initials(&m.author.display_name).into(),
-                            tint: rgb(avatar_color(m.author.id)),
-                            photo,
-                            has_photo,
-                            name_color: role_color_for(m.author.id, m.author.role),
-                            time: hhmm(m.created_at).into(),
-                            text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
-                            flat: if m.content.is_empty() { "(anexo)".into() } else { one_line(&m.content).into() },
-                        }
-                    })
-                    .collect();
-                let ui = w.global::<MsgUi>();
-                // se a fixada que estava na faixa sumiu, volta para a mais recente
-                if ui.get_pin_idx() as usize >= items.len() {
-                    ui.set_pin_idx(0);
+            // fotos das fixadas entram na mesma fila de miniaturas do chat (por último = baixadas primeiro)
+            let mut wanted = {
+                let s = c.st.lock().unwrap();
+                // trocou de canal enquanto a resposta vinha: descarta
+                if s.cur_channel != channel {
+                    return;
                 }
-                ui.set_pins(model(items));
-            });
+                s.messages.clone()
+            };
+            wanted.extend(list.iter().cloned());
+            *PINS.lock().unwrap() = list;
+            c.want_attachments(&wanted);
+            c.push_pins();
         });
+    }
+
+    /// Redesenha a faixa e a janela de fixadas com o que já chegou (inclusive miniaturas).
+    pub fn push_pins(&self) {
+        let st = self.st.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let channel = st.lock().unwrap().cur_channel;
+            let list = pinned_messages();
+            if list.iter().any(|m| m.channel_id != channel) {
+                return;
+            }
+            let items: Vec<PinItem> = list.iter().map(pin_item).collect();
+            let ui = w.global::<MsgUi>();
+            // se a fixada que estava na faixa sumiu, volta para a mais recente
+            if ui.get_pin_idx() as usize >= items.len() {
+                ui.set_pin_idx(0);
+            }
+            ui.set_pins(model(items));
+        });
+    }
+}
+
+/// As fixadas como o servidor mandou por último.
+static PINS: Mutex<Vec<Message>> = Mutex::new(Vec::new());
+
+pub fn pinned_messages() -> Vec<Message> {
+    PINS.lock().unwrap().clone()
+}
+
+/// Uma fixada pronta para a tela. Só na thread da interface.
+fn pin_item(m: &Message) -> PinItem {
+    let (photo, has_photo) = extras::photo_of(m.author.id);
+    let atts = m.all_attachments();
+    let (photos, files) = attach::rows(&atts);
+    PinItem {
+        id: m.id.to_string().into(),
+        author: m.author.display_name.clone().into(),
+        username: m.author.username.clone().into(),
+        initials: initials(&m.author.display_name).into(),
+        tint: rgb(avatar_color(m.author.id)),
+        photo,
+        has_photo,
+        name_color: role_color_for(m.author.id, m.author.role),
+        time: hhmm(m.created_at).into(),
+        // sem texto e sem anexo na resposta = servidor antigo, que não manda os anexos das fixadas
+        text: if m.content.is_empty() && atts.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
+        flat: banner_line(&m.content, &atts).into(),
+        // sem texto, a linha de baixo já diz o que é: não repete ao lado do nome
+        clip: if m.content.trim().is_empty() { Default::default() } else { attach_label(&atts).into() },
+        photos: model(photos),
+        files: model(files),
+    }
+}
+
+/// "1 foto", "2 arquivos", "3 anexos"; vazio sem anexo.
+fn attach_label(atts: &[Attachment]) -> String {
+    let (n, photos) = (atts.len(), atts.iter().filter(|a| a.image).count());
+    match n {
+        0 => String::new(),
+        _ if photos == n => attach::plural(n, "foto", "fotos"),
+        _ if photos == 0 => attach::plural(n, "arquivo", "arquivos"),
+        _ => attach::plural(n, "anexo", "anexos"),
+    }
+}
+
+/// A linha da faixa: o texto; sem texto, o nome do arquivo único ou o que há de anexo.
+fn banner_line(content: &str, atts: &[Attachment]) -> String {
+    let text = one_line(content);
+    if !text.is_empty() {
+        return text;
+    }
+    match atts {
+        [] => "(anexo)".into(),
+        [a] if !a.image && !a.name.is_empty() => a.name.clone(),
+        _ => attach_label(atts),
     }
 }
 
@@ -175,7 +236,25 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
 
 #[cfg(test)]
 mod tests {
-    use super::one_line;
+    use super::{attach_label, banner_line, one_line};
+    use novinho_proto::Attachment;
+
+    fn att(name: &str, image: bool) -> Attachment {
+        Attachment { id: 1, name: name.into(), mime: String::new(), size: 1, image, removed: false }
+    }
+
+    #[test]
+    fn fixada_com_anexo_diz_o_que_tem() {
+        let (foto, pdf) = (att("a.png", true), att("regras.pdf", false));
+        assert_eq!(attach_label(&[]), "");
+        assert_eq!(banner_line("", &[]), "(anexo)");
+        assert_eq!(attach_label(std::slice::from_ref(&foto)), "1 foto");
+        assert_eq!(attach_label(&[pdf.clone(), pdf.clone()]), "2 arquivos");
+        assert_eq!(attach_label(&[foto.clone(), pdf.clone()]), "2 anexos");
+        assert_eq!(banner_line("", &[foto]), "1 foto");
+        assert_eq!(banner_line("", std::slice::from_ref(&pdf)), "regras.pdf");
+        assert_eq!(banner_line("leiam   isso", &[pdf]), "leiam isso");
+    }
 
     #[test]
     fn fixada_com_varias_linhas_vira_uma_linha_so() {
