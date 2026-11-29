@@ -6,6 +6,8 @@ export component IconButton inherits Rectangle {
     in property <bool> slashed: false;
     in property <bool> active: false;
     callback clicked();
+    // clique direito em cima do botão (posição na janela): quem usa decide o que abrir
+    callback context(length, length);
     width: (32px * Theme.ui-scale);
     height: (32px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale);
@@ -17,5 +19,12 @@ export component IconButton inherits Rectangle {
         slashed: root.slashed;
         tint: root.slashed ? Theme.red : (root.active ? Theme.green : Theme.text-normal);
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.context(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
 }
