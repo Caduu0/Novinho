@@ -494,6 +494,8 @@ async fn reset_page(Path(token): Path<String>) -> Html<String> {
 
 async fn register(
     State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<RegisterReq>,
 ) -> AppResult<Json<AuthResp>> {
     if !valid_username(&req.username) {
@@ -597,13 +599,16 @@ async fn register(
     st.publish(gid, Some(id), &Event::MemberJoin { guild_id: gid, user: user.clone() });
     audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
     audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
+    let ip = client_ip(&headers, peer);
+    crate::notify::admins(&st, user.id, "Nova conta criada",
+        &format!("{} criou uma conta no Novinho (cargo {}).", user.username, user.role.as_str())).await;
     // o 1º cadastro (o dono) e cargos que exigem 2FA ativam antes de entrar
-    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
+    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor, &ip).await?))
 }
 
 /// IP de quem fez o pedido. Atrás do proxy (Traefik/Coolify, `TRUST_PROXY=1`) vale o último IP do
 /// `X-Forwarded-For`, o único que o proxy escreve; sem proxy, o IP da conexão.
-fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::SocketAddr) -> String {
+pub(crate) fn client_ip(headers: &axum::http::HeaderMap, peer: std::net::SocketAddr) -> String {
     if std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1") {
         let fwd = headers
             .get("x-forwarded-for")
@@ -645,6 +650,10 @@ async fn login(
     if !auth::verify_password(req.password, hash).await {
         st.logins.failed(&attempt, &ip, now_ms());
         audit::record(&st, None, "login_fail", &req.username, "senha incorreta").await;
+        if st.logins.blocked(&attempt, &ip, now_ms()) {
+            crate::notify::account(&st, id, Kind::Status, "Muitas tentativas de senha errada",
+                &format!("Alguém errou a senha da sua conta várias vezes seguidas (endereço {ip}). Esse endereço ficou bloqueado por alguns minutos. Se não foi você, fale com um administrador.")).await;
+        }
 
         return Err(AppError::Unauthorized);
     }
@@ -654,7 +663,7 @@ async fn login(
     }
     st.logins.succeeded(&attempt, &ip);
     let user = User { id, username, display_name, role: Role::parse(&role), avatar: None };
-    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor).await?))
+    Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor, &ip).await?))
 }
 
 async fn me(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<MeResp>> {
@@ -720,14 +729,19 @@ async fn change_password(
         .execute(&mut *tx)
         .await?;
     // Derruba as outras sessões; a de quem trocou continua.
-    sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
+    let closed = sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2")
         .bind(u.id)
         .bind(&this_session)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
     sqlx::query("DELETE FROM mfa_tickets WHERE user_id = $1").bind(u.id).execute(&mut *tx).await?;
     tx.commit().await?;
     st.kick_other_sessions(u.id, this_session);
+    if closed > 0 {
+        crate::notify::account(&st, u.id, Kind::Info, "Saímos dos outros aparelhos",
+            &format!("Ao trocar a senha, encerramos a sessão da sua conta em {closed} outro(s) aparelho(s). Neles será preciso entrar de novo.")).await;
+    }
     audit::record(&st, Some(&u), "password_change", &u.username, "").await;
     crate::notify::account(&st, u.id, Kind::Security, "Sua senha foi alterada",
  "A senha da sua conta foi alterada. Se não foi você, use \"Esqueci a senha\" e fale com um administrador.").await;
@@ -923,10 +937,17 @@ async fn admin_update_user(
         if target.id != u.id {
             let text = format!("Um administrador ({}) alterou a sua conta. {}", u.username, changes.join(". "));
             // trocou o e-mail: o endereço antigo também precisa saber
+            let mail_changed = !old_mail.eq_ignore_ascii_case(&new_mail) && !new_mail.is_empty();
             if let Some(old) = old_address.filter(|o| !o.eq_ignore_ascii_case(&new_mail)) {
                 crate::notify::send_to(&st, old, "Sua conta foi alterada", &text);
             }
-            crate::notify::account(&st, target.id, Kind::Security, "Sua conta foi alterada", &text).await;
+            if mail_changed {
+                // o endereço novo também precisa saber que agora é o da conta
+                crate::notify::send_to(&st, new_mail.clone(), "Este e-mail agora é o da sua conta",
+                    &format!("O e-mail da conta {} no Novinho passou a ser este. {}", out.user.username, text));
+            } else {
+                crate::notify::account(&st, target.id, Kind::Security, "Sua conta foi alterada", &text).await;
+            }
         }
     }
 
@@ -1368,9 +1389,6 @@ async fn set_role(
     let detail = format!("{old_role} → {new_role}\n\nANTES\nCargo: {old_role}\n\nDEPOIS\nCargo: {new_role}");
     if old_role != new_role {
         audit::record(&st, Some(&u), "role_change", &target.username, &detail).await;
-
-        crate::notify::account(&st, target.id, Kind::Role, "Seu cargo mudou",
- &format!("Seu cargo no Novinho mudou de {old_role} para {new_role}.")).await;
     }
 
     roles_changed(&st).await;
@@ -2374,10 +2392,6 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
     let detail = format!("{}\n\nANTES\nCargos extras: {before}\n\nDEPOIS\nCargos extras: {after}", role.name);
     if before != after {
         audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
-
-        let verb = if add { "recebeu" } else { "perdeu" };
-        crate::notify::account(&st, target.id, Kind::Role, "Seus cargos mudaram",
- &format!("Você {verb} o cargo {} no Novinho.", role.name)).await;
     }
 
     roles_changed(&st).await;
@@ -2442,8 +2456,6 @@ async fn change_base_role(
         let list = |v: &[Role]| v.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(", ");
         let detail = format!("{name}\n\nANTES\nCargos base: {}\n\nDEPOIS\nCargos base: {}", list(&before), list(&after));
         audit::record(&st, Some(&u), if add { "role_assign" } else { "role_unassign" }, &target.username, &detail).await;
-        let verb = if add { "recebeu" } else { "perdeu" };
-        crate::notify::account(&st, target.id, Kind::Role, "Seus cargos mudaram", &format!("Você {verb} o cargo {name} no Novinho.")).await;
     }
     roles_changed(&st).await;
     let mut out = admin_user_by_id(&st, target.id).await?;

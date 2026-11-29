@@ -161,19 +161,20 @@ pub async fn flags(st: &AppState, id: Id) -> AppResult<(bool, bool)> {
 }
 
 /// Cria a sessão e registra a entrada.
-async fn sign_in(st: &AppState, user: User, remember: bool, detail: &str) -> AppResult<AuthResp> {
+async fn sign_in(st: &AppState, user: User, remember: bool, detail: &str, ip: &str) -> AppResult<AuthResp> {
     let (_, must_change_password) = flags(st, user.id).await?;
     let token = auth::create_session(st, user.id, remember).await?;
     audit::record(st, Some(&user), "login_ok", &user.username, detail).await;
+    crate::notify::new_place(st, user.id, ip).await;
     Ok(AuthResp { token: Some(token), user: Some(user), must_change_password, ..Default::default() })
 }
 
 /// Depois da senha certa (login ou cadastro): entra direto, ou devolve um ticket para a 2ª etapa.
 /// Conta com 2FA nunca recebe sessão por aqui, qualquer que seja o app.
-pub async fn after_password(st: &AppState, user: User, remember: bool, app_supports: bool) -> AppResult<AuthResp> {
+pub async fn after_password(st: &AppState, user: User, remember: bool, app_supports: bool, ip: &str) -> AppResult<AuthResp> {
     let (enabled, _) = flags(st, user.id).await?;
     if !enabled && !required(st, &user).await? {
-        return sign_in(st, user, remember, "").await;
+        return sign_in(st, user, remember, "", ip).await;
     }
     if !app_supports {
         return Err(AppError::Conflict(
@@ -280,7 +281,13 @@ async fn use_second_factor(st: &AppState, user: Id, code: &str) -> AppResult<Opt
     Ok((r.rows_affected() == 1).then_some(Factor::Recovery))
 }
 
-async fn verify_login(State(st): State<AppState>, Json(req): Json<MfaCodeReq>) -> AppResult<Json<AuthResp>> {
+async fn verify_login(
+    State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<MfaCodeReq>,
+) -> AppResult<Json<AuthResp>> {
+    let ip = crate::api::client_ip(&headers, peer);
     let (user, remember) = ticket_user(&st, &req.ticket, "verify").await?;
     count_attempt(&st, user.id)?;
     let Some(factor) = use_second_factor(&st, user.id, &req.code).await? else {
@@ -292,11 +299,18 @@ async fn verify_login(State(st): State<AppState>, Json(req): Json<MfaCodeReq>) -
     let detail = if factor == Factor::Recovery {
         crate::notify::account(&st, user.id, Kind::Security, "Um código de recuperação foi usado",
             "Alguém entrou na sua conta com um código de recuperação. Se não foi você, troque a senha e fale com um administrador.").await;
+        let left: Option<(Option<i32>,)> =
+            sqlx::query_as("SELECT array_length(recovery_hashes, 1) FROM users WHERE id = $1").bind(user.id).fetch_optional(&st.db).await.ok().flatten();
+        let left = left.and_then(|(n,)| n).unwrap_or(0);
+        if left <= 2 {
+            crate::notify::account(&st, user.id, Kind::Info, "Seus códigos de recuperação estão acabando",
+                &format!("Restam {left} códigos de recuperação da verificação em duas etapas. Desative e ative de novo para gerar códigos novos.")).await;
+        }
         "com código de recuperação"
     } else {
         "com verificação em duas etapas"
     };
-    Ok(Json(sign_in(&st, user, remember, detail).await?))
+    Ok(Json(sign_in(&st, user, remember, detail, &ip).await?))
 }
 
 // ---------- ativar e desativar ----------
@@ -358,11 +372,17 @@ async fn ticket_setup_start(State(st): State<AppState>, Json(req): Json<MfaTicke
     Ok(Json(start_setup(&st, &user).await?))
 }
 
-async fn ticket_setup_confirm(State(st): State<AppState>, Json(req): Json<MfaCodeReq>) -> AppResult<Json<AuthResp>> {
+async fn ticket_setup_confirm(
+    State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<MfaCodeReq>,
+) -> AppResult<Json<AuthResp>> {
+    let ip = crate::api::client_ip(&headers, peer);
     let (user, remember) = ticket_user(&st, &req.ticket, "setup").await?;
     let codes = confirm_setup(&st, &user, &req.code).await?;
     spend_ticket(&st, &req.ticket).await?;
-    let mut resp = sign_in(&st, user, remember, "ativou a verificação em duas etapas").await?;
+    let mut resp = sign_in(&st, user, remember, "ativou a verificação em duas etapas", &ip).await?;
     resp.recovery_codes = codes;
     Ok(Json(resp))
 }
