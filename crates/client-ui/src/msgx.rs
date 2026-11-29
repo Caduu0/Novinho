@@ -39,6 +39,11 @@ fn shift_down() -> bool {
     false
 }
 
+/// Junta quebras de linha e espaços repetidos: a faixa do topo mostra a fixada numa linha só.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl Ctx {
     /// Atualiza as reações/fixação de uma mensagem que já está na tela.
     pub fn apply_meta(&self, channel_id: Id, message_id: Id, reactions: Vec<novinho_proto::ReactionGroup>, pinned: bool) {
@@ -92,6 +97,7 @@ impl Ctx {
                             name_color: role_color_for(m.author.id, m.author.role),
                             time: hhmm(m.created_at).into(),
                             text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
+                            line: if m.content.is_empty() { "(anexo)".into() } else { one_line(&m.content).into() },
                         }
                     })
                     .collect();
@@ -164,5 +170,16 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     {
         let c = ctx.clone();
         window.global::<MsgUi>().on_load_pins(move || c.reload_pins());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::one_line;
+
+    #[test]
+    fn fixada_com_varias_linhas_vira_uma_linha_so() {
+        let text = ["combinado:", "1) sábado", "", "  2) mapa "].join("\n");
+        assert_eq!(one_line(&text), "combinado: 1) sábado 2) mapa");
     }
 }
