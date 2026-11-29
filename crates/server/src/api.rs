@@ -650,7 +650,13 @@ pub(crate) async fn find_user(st: &AppState, username: &str) -> AppResult<User> 
 }
 
 /// Uma conta do painel: id, usuário, nome, cargo base, e-mail, desativada, cargos extras, 2FA ativo.
-type AdminRow = (i64, String, String, String, Option<String>, bool, Vec<i64>, bool);
+type AdminRow = (i64, String, String, String, Option<String>, bool, Vec<i64>, bool, String, i64, Option<i64>, i64, i64);
+
+/// Colunas extras do perfil do painel: descrição, criação, último login, sessões e mensagens.
+const ADMIN_EXTRA: &str = "u.bio, u.created_at, \
+    (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id), \
+    (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND (s.expires_at IS NULL OR s.expires_at > (extract(epoch from now()) * 1000)::bigint)), \
+    (SELECT count(*) FROM messages m WHERE m.author_id = u.id)";
 
 /// Lista contas (com cargos e estado) para quem pode ver o painel.
 async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
@@ -658,16 +664,21 @@ async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
     let see_mail = sees_emails(&perms_of(&st, &u).await?);
 
     let rows: Vec<AdminRow> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
-                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}'), u.totp_enabled \
-         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id GROUP BY u.id ORDER BY u.id",
+        &format!("SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{{}}'), u.totp_enabled, {ADMIN_EXTRA} \
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id GROUP BY u.id ORDER BY u.id"),
     )
     .fetch_all(&st.db)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role, email, disabled, roles, two_factor)| AdminUser {
+            .map(|(id, username, display_name, role, email, disabled, roles, two_factor, bio, created_at, last_seen, sessions, messages)| AdminUser {
                 two_factor,
+                bio,
+                created_at,
+                last_seen,
+                sessions,
+                messages,
                 // o próprio e-mail a pessoa sempre vê
                 email: if see_mail || id == u.id { email } else { None },
                 user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
@@ -681,9 +692,9 @@ async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json
 
 async fn admin_user_by_id(st: &AppState, id: Id) -> AppResult<AdminUser> {
     let row: AdminRow = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
-                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{}'), u.totp_enabled \
-         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 GROUP BY u.id",
+        &format!("SELECT u.id, u.username, u.display_name, u.role, u.email, u.disabled, \
+                COALESCE(array_agg(ur.role_id) FILTER (WHERE ur.role_id IS NOT NULL), '{{}}'), u.totp_enabled, {ADMIN_EXTRA} \
+         FROM users u LEFT JOIN user_roles ur ON ur.user_id = u.id WHERE u.id = $1 GROUP BY u.id"),
     )
     .bind(id)
     .fetch_one(&st.db)
@@ -694,6 +705,11 @@ async fn admin_user_by_id(st: &AppState, id: Id) -> AppResult<AdminUser> {
         roles: row.6,
         disabled: row.5,
         two_factor: row.7,
+        bio: row.8,
+        created_at: row.9,
+        last_seen: row.10,
+        sessions: row.11,
+        messages: row.12,
     })
 }
 
@@ -726,7 +742,16 @@ async fn admin_update_user(
         Some(e) => Some(normalize_email(e).ok_or(AppError::BadRequest("e-mail inválido"))?),
         None => None,
     };
-    if new_name.is_none() && new_email.is_none() {
+    let new_display = match req.display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(n) if valid_name(n) => Some(n.to_string()),
+        Some(_) => return Err(AppError::BadRequest("apelido inválido")),
+        None => None,
+    };
+    let new_bio = req.bio.as_deref().map(str::trim).map(str::to_string);
+    if new_bio.as_ref().is_some_and(|b| b.chars().count() > crate::extras::BIO_MAX) {
+        return Err(AppError::BadRequest("descrição grande demais"));
+    }
+    if new_name.is_none() && new_email.is_none() && new_display.is_none() && new_bio.is_none() {
         return Err(AppError::BadRequest("nada para alterar"));
     }
     let before = admin_user_by_id(&st, target.id).await?;
@@ -736,12 +761,14 @@ async fn admin_update_user(
 
     let res = sqlx::query(
         "UPDATE users SET \
-           display_name = CASE WHEN $2::text IS NOT NULL AND display_name = username THEN $2 ELSE display_name END, \
-           username = COALESCE($2, username), email = COALESCE($3, email) WHERE id = $1",
+           display_name = COALESCE($4, CASE WHEN $2::text IS NOT NULL AND display_name = username THEN $2 ELSE display_name END), \
+           username = COALESCE($2, username), email = COALESCE($3, email), bio = COALESCE($5, bio) WHERE id = $1",
     )
     .bind(target.id)
     .bind(&new_name)
     .bind(&new_email)
+    .bind(&new_display)
+    .bind(&new_bio)
     .execute(&st.db)
     .await;
     if let Err(sqlx::Error::Database(e)) = &res {
@@ -755,6 +782,8 @@ async fn admin_update_user(
     let changes: Vec<String> = [
         audit::changed("Usuário", &before.user.username, &out.user.username),
         audit::changed("E-mail", &old_mail, &new_mail),
+        audit::changed("Apelido", &before.user.display_name, &out.user.display_name),
+        audit::changed("Descrição", &before.bio, &out.bio),
     ]
     .into_iter()
     .flatten()

@@ -14,6 +14,49 @@ export struct ChanRow { id: string, name: string, voice: bool, category: bool, c
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string, date: string, full: string }
 
 // O que o usuário logado pode fazer (o servidor sempre valida de novo; isto só esconde botões).
+// Janela de perfil de uma conta (painel Administração > Membros, clique no nome).
+export global UserCard {
+    // "" = fechada
+    in-out property <string> username;
+    // 0 perfil, 1 cargos e ações, 2 atividade
+    in-out property <int> tab: 0;
+    in property <string> name;
+    in property <string> initials;
+    in property <color> tint: #5865f2;
+    in property <color> name-color: #ffffff;
+    in property <image> photo;
+    in property <bool> has-photo: false;
+    in property <image> banner;
+    in property <bool> has-banner: false;
+    in property <bool> online: false;
+    in property <string> role-label;
+    in property <string> role-key;
+    in property <string> joined;
+    in property <string> last-seen;
+    in property <string> sessions;
+    in property <string> messages;
+    in property <bool> two-factor: false;
+    in property <bool> disabled: false;
+    in property <bool> can-edit: false;
+    in property <bool> can-disable: false;
+    in property <bool> can-delete: false;
+    in property <bool> can-reset: false;
+    in property <bool> can-roles: false;
+    // só o dono muda o cargo base (Dono, Admin, Membro)
+    in property <bool> can-base-role: false;
+    in property <[RoleOpt]> roles;
+    // campos editáveis (o Rust compara com os valores originais ao salvar)
+    in-out property <string> f-username;
+    in-out property <string> f-nick;
+    in-out property <string> f-email;
+    in-out property <string> f-bio;
+    in-out property <bool> busy: false;
+    in-out property <string> msg;
+    in-out property <bool> msg-ok: false;
+    callback open-card(string);
+    callback save();
+}
+
 export global Perms {
     // sou dono? (o botão "Testar aviso do Windows" aparece só para donos)
     in property <bool> owner: false;

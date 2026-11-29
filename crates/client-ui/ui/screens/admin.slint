@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { Admin, Perms, Menus, Access, Improve } from "../state.slint";
+import { Admin, UserCard, Perms, Menus, Access, Improve } from "../state.slint";
 import { Icon } from "../components/icon.slint";
 import { IconButton } from "../components/icon-button.slint";
 import { MenuItem } from "../components/menu-item.slint";
@@ -220,11 +220,15 @@ export component AdminPanel inherits Rectangle {
                 }
                 for m in Admin.members : DataRow {
                     height: (54px * Theme.ui-scale);
-                    HorizontalLayout {
+                    Rectangle {
                         horizontal-stretch: 1;
-                        spacing: (10px * Theme.ui-scale);
-                        Avatar { initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
-                        Cell { text: m.disabled ? m.name + "  (desativado)" : m.name; color: m.disabled ? Theme.text-muted : m.name-color; horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: (10px * Theme.ui-scale);
+                            Avatar { initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
+                            Cell { text: m.disabled ? m.name + "  (desativado)" : m.name; color: m.disabled ? Theme.text-muted : m.name-color; horizontal-stretch: 1; }
+                        }
+                        // clicar na foto ou no nome abre o perfil completo da conta
+                        TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(m.username); } }
                     }
                     Cell { text: "@" + m.username; muted: true; width: (110px * Theme.ui-scale); }
                     Cell { text: m.email != "" ? m.email : "—"; muted: true; width: (190px * Theme.ui-scale); }

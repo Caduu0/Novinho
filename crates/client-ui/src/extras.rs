@@ -238,7 +238,7 @@ pub fn forget(id: Id) {
     c.remove(&('b', id));
 }
 
-fn fetch_into_cache(api: &Api, kind: char, id: Id) {
+pub(crate) fn fetch_into_cache(api: &Api, kind: char, id: Id) {
     let what = if kind == 'a' { "avatar" } else { "banner" };
     let img = api.fetch_image(what, id).ok().map(|o| o.and_then(|b| decode(&b, if kind == 'a' { 192 } else { 400 }).map(Arc::new)));
     // erro de rede: não grava (tenta de novo depois); "não tem": grava `None`

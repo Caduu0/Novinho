@@ -300,7 +300,10 @@ impl Api {
     }
     /// Só o painel admin muda nome de usuário e e-mail (dono: qualquer conta; admin: membros).
     pub fn admin_update_user(&self, username: &str, new_username: Option<&str>, new_email: Option<&str>) -> Result<AdminUser, String> {
-        let body = AdminUpdateUserReq { username: new_username.map(Into::into), email: new_email.map(Into::into) };
+        self.admin_update_profile(username, AdminUpdateUserReq { username: new_username.map(Into::into), email: new_email.map(Into::into), display_name: None, bio: None })
+    }
+    /// Edita nome único, e-mail, apelido e descrição de uma conta de uma vez (janela de perfil do painel).
+    pub fn admin_update_profile(&self, username: &str, body: AdminUpdateUserReq) -> Result<AdminUser, String> {
         let r = self
             .req("PATCH", &format!("/admin/users/{username}"))
             .send_json(serde_json::to_value(body).map_err(|e| e.to_string())?)
