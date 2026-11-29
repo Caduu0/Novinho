@@ -115,7 +115,7 @@ impl Ctx {
         let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id();
         let can_base = me.role == Role::Owner && u.id != supreme_id();
         // opções da coroa: só o Dono supremo, no próprio perfil
-        let can_crown = is_self && me.id == supreme_id() && me.role == Role::Owner;
+        let can_crown = is_self && me.id == supreme_id();
         // só oferece cargos cujas permissões quem edita também tem (ninguém dá o que não tem)
         let opts: Vec<RoleOpt> = api
             .list_roles()
@@ -671,11 +671,6 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         a.on_toggle_role(move |username, role_id, add| {
             let (username, Ok(rid)) = (username.to_string(), role_id.parse::<Id>()) else { return };
-            if rid == 3 {
-                // Membro é o cargo padrão: não liga nem desliga
-                c.toast(false, "Membro é o cargo padrão: todo mundo tem.");
-                return;
-            }
             c.admin_task(move |c, api| match api.assign_role(&username, rid, add) {
                 Ok(u) => {
                     let mine = c.st.lock().unwrap().user.as_ref().map(|m| m.id) == Some(u.user.id);
