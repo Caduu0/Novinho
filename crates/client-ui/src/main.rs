@@ -892,15 +892,29 @@ impl Ctx {
             let (id, name) = s.user.as_ref().map(|u| (u.id, u.username.clone())).unwrap_or_default();
             (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"), s.user.clone())
         };
+        let known: Vec<String> = self.st.lock().unwrap().members.iter().map(|m| m.user.username.clone()).collect();
         self.want_attachments(&msgs);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             w.set_messages(model(
                 msgs.iter()
                     .map(|m| {
+                        let parts = extras::split_mentions(&m.content, &known);
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
-                        mention: m.author.id != me_id
-                            && (extras::mentions(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u))),
+                        mention: extras::mentions_me(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u)),
+                        segs: model(parts.iter().map(|(t, kind)| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link }).collect::<Vec<_>>()),
+                        rich: parts.iter().any(|p| p.1 != extras::Seg::Text),
+                        links: model(parts.iter().filter(|p| p.1 == extras::Seg::Link).map(|p| slint::SharedString::from(p.0.as_str())).collect::<Vec<_>>()),
+                        multiline: m.content.contains('\n'),
+                        chips: model({
+                            let mut seen: Vec<String> = Vec::new();
+                            for (t, kind) in &parts {
+                                if *kind == extras::Seg::Mention && !seen.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                                    seen.push(t.clone());
+                                }
+                            }
+                            seen.into_iter().map(slint::SharedString::from).collect::<Vec<_>>()
+                        }),
                         can_delete: can_manage || m.author.id == me_id,
                         mine: m.author.id == me_id,
                         edited: m.edited,
@@ -911,7 +925,6 @@ impl Ctx {
                         online: online.contains(&m.author.id),
                         author: m.author.display_name.clone().into(),
                         text: m.content.clone().into(),
-                        has_link: extras::first_url(&m.content).is_some(),
                         time: hhmm(m.created_at).into(),
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
@@ -1716,7 +1729,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let c = ctx.clone();
         window.on_send_message(move |text| {
-            let text = text.trim().to_string();
+            let text = extras::normalize_everyone(text.trim());
             let channel = c.st.lock().unwrap().cur_channel;
             if channel == 0 || c.send_pending(channel, text.clone()) || text.is_empty() {
                 return;
@@ -1924,7 +1937,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let c = ctx.clone();
         window.on_edit_message(move |id, text| {
-            let text = text.trim().to_string();
+            let text = extras::normalize_everyone(text.trim());
             let Ok(mid) = id.parse::<Id>() else { return };
             let (channel, attachments) = {
                 let s = c.st.lock().unwrap();
@@ -1940,7 +1953,9 @@ fn main() -> Result<(), slint::PlatformError> {
                 match api.edit_message(channel, mid, &text) {
                     Ok(()) => {
                         // o servidor também avisa pelo gateway; aplicar já deixa a tela instantânea
-                        if let Some(me) = c.st.lock().unwrap().user.clone() {
+                        // solta a trava antes de avisar a tela: on_event tranca o mesmo dado (senão o app congela)
+                        let me = c.st.lock().unwrap().user.clone();
+                        if let Some(me) = me {
                             let mut m = Message { id: mid, channel_id: channel, guild_id: 0, author: me, content: text, created_at: 0, edited: true, attachment: None, attachments: Vec::new(), reply_to: None, reactions: Vec::new(), pinned: false };
                             m.set_attachments(attachments);
                             c.on_event(Event::MessageUpdate(m));
