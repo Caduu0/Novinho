@@ -89,6 +89,14 @@ impl FromRequestParts<AppState> for Auth {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
         let token = bearer(&parts.headers).ok_or(AppError::Unauthorized)?;
-        user_from_token(state, token).await.map(Auth)
+        let user = user_from_token(state, token).await?;
+        let ip = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+            .map(|c| crate::api::client_ip(&parts.headers, c.0));
+        let device = crate::sessions::device_of(&parts.headers);
+        // só informativo: se falhar, o pedido segue normal
+        let _ = crate::sessions::touch(&state.db, &token_hash(token), ip.as_deref(), device.as_deref(), now_ms()).await;
+        Ok(Auth(user))
     }
 }

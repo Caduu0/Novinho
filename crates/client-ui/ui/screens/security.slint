@@ -4,6 +4,7 @@ import { Theme } from "../theme.slint";
 import { Button } from "../components/button.slint";
 import { TextField } from "../components/text-field.slint";
 import { Modal } from "../components/modal.slint";
+import { Icon } from "../components/icon.slint";
 import { Settings, Security } from "../state.slint";
 
 component Label inherits Text {
@@ -207,6 +208,76 @@ component PasswordForm inherits VerticalLayout {
     }
 }
 
+// etiqueta pequena ao lado do nome do aparelho
+component Tag inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.text-muted;
+    width: tx.preferred-width + (16px * Theme.ui-scale);
+    height: (20px * Theme.ui-scale) * Theme.font-scale;
+    border-radius: self.height / 2;
+    background: root.ink.with-alpha(0.16);
+    tx := Text { text: root.text; color: root.ink; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+}
+
+// ---------- dispositivos conectados ----------
+component DevicesPanel inherits Panel {
+    HorizontalLayout {
+        spacing: (12px * Theme.ui-scale);
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: (4px * Theme.ui-scale);
+            PanelTitle { text: "Dispositivos conectados"; wrap: word-wrap; }
+            Note { text: "Sessões ativas na sua conta."; }
+        }
+        if Security.other-devices > 0 : VerticalLayout {
+            alignment: start;
+            Button {
+                width: (170px * Theme.ui-scale); text: "Encerrar as outras"; kind: 2;
+                clicked => { Security.end-name = ""; Security.end-id = "*"; }
+            }
+        }
+    }
+    if Security.devices.length == 0 : Note { text: Security.devices-note; }
+    for d in Security.devices : Rectangle {
+        border-radius: (14px * Theme.ui-scale);
+        background: Theme.bg-primary;
+        height: row.preferred-height;
+        row := HorizontalLayout {
+            padding: (12px * Theme.ui-scale);
+            spacing: (12px * Theme.ui-scale);
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: (38px * Theme.ui-scale); height: self.width; border-radius: (12px * Theme.ui-scale);
+                    background: Theme.bg-active;
+                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (20px * Theme.ui-scale); height: self.width; kind: 10; tint: Theme.text-header; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: (6px * Theme.ui-scale);
+                Text { text: d.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
+                if d.current || d.remember : HorizontalLayout {
+                    alignment: start;
+                    spacing: (6px * Theme.ui-scale);
+                    if d.current : Tag { text: "Este dispositivo"; ink: Theme.green; }
+                    if d.remember : Tag { text: "Manter conectado"; }
+                }
+                Note { text: d.details; }
+            }
+            // o aparelho em uso não se encerra por aqui: para isso existe o "Sair"
+            if !d.current : VerticalLayout {
+                alignment: center;
+                Button {
+                    width: (100px * Theme.ui-scale); text: "Encerrar"; kind: 1;
+                    clicked => { Security.end-name = d.name; Security.end-id = d.id; }
+                }
+            }
+        }
+    }
+}
+
 export component SecurityPage inherits VerticalLayout {
     init => { Security.refresh(); }
     spacing: (14px * Theme.ui-scale);
@@ -234,6 +305,26 @@ export component SecurityPage inherits VerticalLayout {
         PanelTitle { text: "Trocar senha"; }
         Note { text: "Ao trocar, os outros aparelhos conectados na sua conta precisam entrar de novo."; }
         PasswordForm { }
+    }
+    DevicesPanel { }
+}
+
+// confirmação (fica por cima da página inteira de configurações)
+export component EndDeviceWindow inherits Rectangle {
+    Modal {
+        width: 100%; height: 100%;
+        card-max: (440px * Theme.ui-scale);
+        title: Security.end-id == "*" ? "Encerrar as outras sessões" : "Encerrar sessão";
+        ok-text: "Encerrar";
+        ok-danger: true;
+        ok => { Security.end-device(Security.end-id); Security.end-id = ""; }
+        dismiss => { Security.end-id = ""; }
+        Text {
+            text: Security.end-id == "*"
+                ? "Desconectar todos os outros aparelhos da sua conta? Neles o Novinho volta para a tela de login."
+                : "Desconectar \"" + Security.end-name + "\"? Nele o Novinho volta para a tela de login.";
+            color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+        }
     }
 }
 

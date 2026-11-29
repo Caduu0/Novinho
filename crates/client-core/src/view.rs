@@ -169,6 +169,8 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "role_delete" => (format!("Excluiu o cargo {t}"), d),
         "role_reorder" => ("Mudou a ordem dos cargos".into(), d),
         "role_default" => ("Mudou o cargo padrão".into(), d),
+        "session_end" => ("Encerrou um aparelho conectado da própria conta".into(), String::new()),
+        "session_end_others" => ("Encerrou os outros aparelhos da própria conta".into(), d),
         "role_assign" => (format!("Deu o cargo {detail} a {t}"), String::new()),
         "role_unassign" => (format!("Tirou o cargo {detail} de {t}"), String::new()),
         "guild_rename" => (format!("Renomeou o servidor para {t}"), d),
