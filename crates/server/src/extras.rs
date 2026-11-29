@@ -32,19 +32,10 @@ pub fn router() -> Router<AppState> {
 
 // ---------- acesso a canais ----------
 
-fn base_role_id(r: Role) -> Id {
-    match r {
-        Role::Owner => 1,
-        Role::Admin => 2,
-        Role::Member => 3,
-    }
-}
-
 /// Regras de acesso carregadas para UMA pessoa.
 pub struct Access {
     rules: HashMap<(String, Id), Vec<(String, Id)>>,
     uid: Id,
-    base_id: Id,
     my_roles: HashSet<Id>,
     staff: bool,
 }
@@ -64,14 +55,14 @@ impl Access {
             .fetch_all(&st.db)
             .await?;
         let staff = u.role == Role::Owner || perms_of(st, u).await?.contains(&Perm::ManageChannels);
-        Ok(Access { rules, uid: u.id, base_id: base_role_id(u.role), my_roles: roles.into_iter().map(|(r,)| r).collect(), staff })
+        Ok(Access { rules, uid: u.id, my_roles: roles.into_iter().map(|(r,)| r).collect(), staff })
     }
 
     fn passes(&self, kind: &str, id: Id) -> bool {
         match self.rules.get(&(kind.to_string(), id)) {
             None => true,
             Some(list) => list.iter().any(|(k, s)| {
-                (k == "user" && *s == self.uid) || (k == "role" && (*s == self.base_id || self.my_roles.contains(s)))
+                (k == "user" && *s == self.uid) || (k == "role" && self.my_roles.contains(s))
             }),
         }
     }
