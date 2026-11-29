@@ -5,7 +5,7 @@ import { Icon } from "icon.slint";
 import { CrownName, CrownGlyph } from "crown-mark.slint";
 import { Button } from "button.slint";
 import { TextField } from "text-field.slint";
-import { Switch } from "switch.slint";
+import { CheckBox } from "checkbox.slint";
 import { TabBar } from "tab-bar.slint";
 
 // Campo com título em cima (usado na aba Perfil).
@@ -190,7 +190,7 @@ export component UserCardWindow inherits Rectangle {
                             background: Theme.bg-secondary;
                             Rectangle { x: (14px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: r.color; }
                             Text { x: (34px * Theme.ui-scale); width: parent.width - (100px * Theme.ui-scale); height: parent.height; text: r.name; color: r.color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
-                            Switch {
+                            CheckBox {
                                 x: parent.width - self.width - (14px * Theme.ui-scale); y: (parent.height - self.height) / 2;
                                 checked: r.has;
                                 opacity: UserCard.can-roles ? 1 : 0.5;
