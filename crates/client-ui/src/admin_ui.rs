@@ -116,7 +116,6 @@ impl Ctx {
         if !extras::image_of('b', u.id).is_some() {
             extras::fetch_into_cache(api, 'b', u.id);
         }
-        let banner = extras::image_of('b', u.id);
         let email = au.email.clone().unwrap_or_default();
         *CARD_ORIG.lock().unwrap() = (u.username.clone(), u.display_name.clone(), email.clone(), au.bio.clone());
         let joined = if au.created_at > 0 { full_date(au.created_at) } else { "—".into() };
@@ -133,6 +132,7 @@ impl Ctx {
             k.set_name_color(role_color(u.role));
             k.set_photo(ph);
             k.set_has_photo(has_ph);
+            let banner = extras::image_of('b', u.id);
             k.set_has_banner(banner.is_some());
             k.set_banner(banner.unwrap_or_default());
             k.set_online(online);
