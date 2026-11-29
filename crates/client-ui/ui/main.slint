@@ -660,10 +660,11 @@ export component MainWindow inherits Window {
                         property <PinItem> cur: MsgUi.pins[self.idx];
                         Rectangle { x: 0px; width: (3px * Theme.ui-scale); background: Theme.yellow; }
                         Rectangle {
+                            clip: true;
                             x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - (MsgUi.pins.length > 1 ? (130px * Theme.ui-scale) : 0px);
                             Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
                             Text { x: (26px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: "Fixada · " + pinbar.cur.author; color: pinbar.cur.name-color; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.flat; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
                         }
                         if MsgUi.pins.length > 1 : HorizontalLayout {
@@ -1438,7 +1439,7 @@ export component MainWindow inherits Window {
                         width: parent.width; spacing: (8px * Theme.ui-scale);
                         if MsgUi.pins.length == 0 : Text { text: "Nenhuma mensagem fixada neste canal."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                         for pn[pi] in MsgUi.pins : Rectangle {
-                            height: pnl.preferred-height + (24px * Theme.ui-scale);
+                            height: pnl.preferred-height;
                             border-radius: (14px * Theme.ui-scale);
                             background: Theme.bg-secondary;
                             clip: true;
@@ -1458,12 +1459,12 @@ export component MainWindow inherits Window {
                                     Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                 }
                                 if Perms.messages : Rectangle {
-                                    width: (84px * Theme.ui-scale);
+                                    width: (28px * Theme.ui-scale);
                                     Rectangle {
                                         y: 0px; width: parent.width; height: (28px * Theme.ui-scale);
                                         border-radius: (9px * Theme.ui-scale);
-                                        border-width: (1px * Theme.ui-scale); border-color: up-ta.has-hover ? Theme.red : Theme.bg-active;
-                                        Text { text: "Desafixar"; color: up-ta.has-hover ? Theme.red : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                        background: up-ta.has-hover ? Theme.red.with-alpha(0.18) : transparent;
+                                        Icon { x: (parent.width - (14px * Theme.ui-scale)) / 2; y: (parent.height - (14px * Theme.ui-scale)) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: up-ta.has-hover ? Theme.red : Theme.text-muted; }
                                         up-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin(pn.id, false); } }
                                     }
                                 }

@@ -92,6 +92,7 @@ impl Ctx {
                             name_color: role_color_for(m.author.id, m.author.role),
                             time: hhmm(m.created_at).into(),
                             text: if m.content.is_empty() { "(anexo)".into() } else { m.content.clone().into() },
+                            flat: if m.content.is_empty() { "(anexo)".into() } else { m.content.split_whitespace().collect::<Vec<_>>().join(" ").into() },
                         }
                     })
                     .collect();
