@@ -445,7 +445,7 @@ struct BioBody {
     bio: String,
 }
 
-const BIO_MAX: usize = 190;
+pub const BIO_MAX: usize = 190;
 
 async fn put_bio(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<BioBody>) -> AppResult<StatusCode> {
     let bio = req.bio.trim();
