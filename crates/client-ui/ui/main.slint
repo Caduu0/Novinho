@@ -13,6 +13,7 @@ import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
+import { CheckBox } from "components/checkbox.slint";
 import { Fmt, FmtView, FmtGlyph, FmtNeed } from "format.slint";
 import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, Shortcuts, QuickItem } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
@@ -138,8 +139,8 @@ component PermLine inherits Rectangle {
     visible: root.row-h > 0px;
     if root.sub-row : Rectangle { x: (14px * Theme.ui-scale); width: (2px * Theme.ui-scale); height: parent.height; background: Theme.bg-active; }
     Text { x: root.sub-row ? (30px * Theme.ui-scale) : (4px * Theme.ui-scale); y: 0px; width: parent.width - (root.sub-row ? (90px * Theme.ui-scale) : (64px * Theme.ui-scale)); height: root.sub-row ? parent.height : (40px * Theme.ui-scale); text: root.pr.label; color: root.sub-row ? Theme.text-muted : Theme.text-normal; font-size: (((root.sub-row ? 13px : 14px) * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-    Switch {
-        x: parent.width - (48px * Theme.ui-scale); y: ((root.sub-row ? root.row-h : (40px * Theme.ui-scale)) - self.height) / 2;
+    CheckBox {
+        x: parent.width - (34px * Theme.ui-scale); y: ((root.sub-row ? root.row-h : (40px * Theme.ui-scale)) - self.height) / 2;
         checked: root.pr.on;
         opacity: Admin.role-locked ? 0.5 : 1;
         toggled(v) => {
@@ -284,6 +285,7 @@ export component MainWindow inherits Window {
             if Admin.single-menu-open { Admin.single-menu-open = false; return true; }
             if Admin.uni-menu-open { Admin.uni-menu-open = false; return true; }
             if Admin.role-menu-id != "" { Admin.role-menu-id = ""; return true; }
+            if Admin.default-menu-open { Admin.default-menu-open = false; return true; }
             if Improve.zoom-open { Improve.zoom-open = false; return true; }
             if Improve.dest-open { Improve.dest-open = false; return true; }
             if Improve.edit-id != "" { Improve.edit-id = ""; return true; }
@@ -1535,16 +1537,28 @@ export component MainWindow inherits Window {
             }
             TextField { text <=> Admin.role-color; placeholder: "#rrggbb"; min-width: (80px * Theme.ui-scale); horizontal-stretch: 1; height: (28px * Theme.ui-scale); }
         }
-        Rectangle {
-            height: (44px * Theme.ui-scale);
-            Text { x: (4px * Theme.ui-scale); width: parent.width - (64px * Theme.ui-scale); height: parent.height; text: "Mostrar separado na lista de membros"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-            Switch { x: parent.width - (48px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } }
+        HorizontalLayout {
+            spacing: (12px * Theme.ui-scale);
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-left: (4px * Theme.ui-scale);
+                alignment: center;
+                Text { text: "Mostrar separado na lista de membros"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            }
+            Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } } }
         }
-        Rectangle {
-            height: (58px * Theme.ui-scale);
-            Text { x: (4px * Theme.ui-scale); width: parent.width - (64px * Theme.ui-scale); height: (parent.height / 2) + (4px * Theme.ui-scale); text: "Permitir mencionar este cargo"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: bottom; overflow: elide; }
-            Text { x: (4px * Theme.ui-scale); y: (parent.height / 2) + (6px * Theme.ui-scale); width: parent.width - (64px * Theme.ui-scale); text: "Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            Switch { x: parent.width - (48px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } }
+        HorizontalLayout {
+            spacing: (12px * Theme.ui-scale);
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding-left: (4px * Theme.ui-scale);
+                padding-top: (4px * Theme.ui-scale);
+                padding-bottom: (4px * Theme.ui-scale);
+                spacing: (4px * Theme.ui-scale);
+                Text { text: "Permitir mencionar este cargo"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                Text { text: "Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            }
+            Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } } }
         }
         if Admin.role-locked : Text { text: "Só o Dono supremo muda as permissões do cargo Dono."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         Text { text: "PERMISSÕES"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }

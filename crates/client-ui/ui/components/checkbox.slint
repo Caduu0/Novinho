@@ -1,0 +1,25 @@
+import { Theme } from "../theme.slint";
+
+// Caixa de marcação (✓) no lugar do interruptor.
+export component CheckBox inherits Rectangle {
+    in-out property <bool> checked: false;
+    callback toggled(bool);
+    width: (24px * Theme.ui-scale);
+    height: (24px * Theme.ui-scale);
+    border-radius: (6px * Theme.ui-scale);
+    background: root.checked ? Theme.accent : transparent;
+    border-width: root.checked ? 0px : (2px * Theme.ui-scale);
+    border-color: Theme.text-muted;
+    if root.checked : Text {
+        text: "✓"; color: #ffffff; font-weight: 700;
+        font-size: (16px * Theme.ui-scale);
+        horizontal-alignment: center; vertical-alignment: center;
+        width: parent.width; height: parent.height;
+    }
+    TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}

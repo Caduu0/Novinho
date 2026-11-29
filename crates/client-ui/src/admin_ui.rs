@@ -64,9 +64,9 @@ pub(super) fn expires_in(ms: i64) -> String {
 /// Limites da posição ao arrastar um cargo: do primeiro cargo que dá para mexer até antes do Membro.
 pub(super) fn role_slots(roles: &[RoleDef]) -> (i32, i32) {
     let my_rank = MY_RANK.load(std::sync::atomic::Ordering::Relaxed);
-    // o Dono supremo (rank -1) também não arrasta cargos para cima do Dono
-    let min = (roles.iter().filter(|r| r.position <= my_rank).count() as i32).max(1);
-    (min, (roles.len() as i32 - 2).max(min))
+    // do meu cargo para cima nada se move (o Dono supremo, rank -1, move todos)
+    let min = roles.iter().filter(|r| r.position <= my_rank).count() as i32;
+    (min, (roles.len() as i32 - 1).max(min))
 }
 
 pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
@@ -81,9 +81,10 @@ pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
             color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
             members: r.members.to_string().into(),
             perms: format!("{} permissões", r.perms.len()).into(),
-            // só se mexe em cargos abaixo do seu mais alto; Dono e Membro ficam fixos (topo e fim)
+            // só se mexe em cargos abaixo do seu mais alto (Dono e Membro são cargos comuns)
             can_edit: my_rank < r.position,
-            can_drag: my_rank < r.position && r.base != "owner" && r.base != "member",
+            can_drag: my_rank < r.position,
+            is_default: r.is_default,
             separate: r.separate,
             mentionable: r.mentionable,
         })
@@ -110,7 +111,8 @@ impl Ctx {
         let can_edit = has("edit_users") && (is_self || manageable);
         let can_disable = has("disable_users") && !is_self && manageable;
         let can_delete = has("delete_users") && !is_self && manageable;
-        let can_roles = has("manage_roles") && manageable && (!is_self || me.role == Role::Owner);
+        // nos próprios cargos só o Dono supremo mexe (mesma regra do servidor)
+        let can_roles = has("manage_roles") && manageable && (!is_self || me.id == supreme_id());
         // só o dono mexe em senha, 2FA e cargo base dos outros; nunca no Dono supremo
         let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id();
         let can_base = me.role == Role::Owner && u.id != supreme_id();
@@ -324,6 +326,9 @@ impl Ctx {
                         let (lo, hi) = role_slots(&roles);
                         a.set_slot_min(lo);
                         a.set_slot_max(hi);
+                        let def = roles.iter().find(|r| r.is_default);
+                        a.set_default_name(def.map(|r| r.name.clone()).unwrap_or_else(|| "Nenhum".into()).into());
+                        a.set_default_color(def.and_then(|r| parse_hex(&r.color)).unwrap_or_else(|| rgb(0x94a3b8)));
                         a.set_roles(model(role_rows(&roles, &q)));
                     });
                 }
@@ -564,6 +569,25 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             if let Some(w) = c.ui.upgrade() {
                 w.global::<Admin>().set_roles(model(rows));
             }
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_default_role(move |id| {
+            let Ok(rid) = id.parse::<Id>() else { return };
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                match api.set_default_role(rid) {
+                    Ok(_) => {
+                        c.load_base_roles(&api);
+                        c.reload_members();
+                        c.admin_load(&api, 3);
+                        c.notify(true, "Cargo padrão alterado.");
+                    }
+                    Err(e) => c.notify(false, e),
+                }
+            });
         });
     }
     {
