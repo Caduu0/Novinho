@@ -71,14 +71,6 @@ export component UserCardWindow inherits Rectangle {
     property <length> av: root.short ? (72px * Theme.ui-scale) : (92px * Theme.ui-scale);
     background: Theme.scrim;
     TouchArea { clicked => { UserCard.username = ""; } scroll-event(e) => { return accept; } }
-    FocusScope {
-        width: 0px; height: 0px;
-        init => { self.focus(); }
-        key-pressed(e) => {
-            if e.text == Key.Escape { UserCard.username = ""; return accept; }
-            return reject;
-        }
-    }
     card := Rectangle {
         width: min((720px * Theme.ui-scale), root.width - (24px * Theme.ui-scale));
         height: min((780px * Theme.ui-scale), root.height - (24px * Theme.ui-scale));
