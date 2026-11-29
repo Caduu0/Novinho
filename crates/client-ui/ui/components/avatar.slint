@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 
 // Circulo com as iniciais (ou foto, quando existir) e bolinha de status opcional.
+// Com foto, o fundo colorido nao e desenhado: assim nao sobra borda colorida ao redor da imagem.
 export component Avatar inherits Rectangle {
     in property <string> initials;
     in property <color> tint: Theme.accent;
@@ -15,7 +16,7 @@ export component Avatar inherits Rectangle {
         width: 100%;
         height: 100%;
         border-radius: self.width / 2;
-        background: root.tint;
+        background: root.has-photo ? transparent : root.tint;
         clip: true;
         if root.has-photo : Image {
             width: 100%;
