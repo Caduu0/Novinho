@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
-import { Settings, Admin, Perms, MicTest, Update, Security } from "../state.slint";
+import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts } from "../state.slint";
 import { SecurityPage, DisableWindow } from "security.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
@@ -527,7 +527,11 @@ export component SettingsPage inherits Rectangle {
                         HotkeyRow { title: "Mutar / desmutar o microfone"; hk: 2; icon: 0; key-name: Settings.key-mic-name; }
                         HotkeyRow { title: "Mutar / desmutar o fone"; hk: 3; icon: 1; key-name: Settings.key-deaf-name; }
                         HotkeyRow { title: "Ligar / desligar o overlay"; hk: 4; icon: 10; key-name: Settings.key-overlay-name; }
+                        HotkeyRow { title: "Sair da call"; hk: 5; icon: 11; key-name: Settings.key-leave-name; }
                         HotkeyRow { title: "Push-to-talk (segurar para falar)"; hk: 1; icon: 0; key-name: Settings.ptt-key-name; }
+                        Text { text: "Atalhos do teclado dentro do app"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: "Estes valem com o Novinho na frente. Aperte Ctrl+/ em qualquer tela para ver a lista completa."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        Button { text: "Ver lista de atalhos"; kind: 1; clicked => { Shortcuts.help-open = true; Settings.open = false; } }
                     }
 
                     if Settings.msg != "" : Text {
