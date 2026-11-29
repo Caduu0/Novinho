@@ -33,7 +33,6 @@ export component QuickSwitcher inherits Rectangle {
                 edited => { Shortcuts.sel = 0; Shortcuts.search(self.text); }
                 accepted => { root.go(); }
                 pre-key(e) => {
-                    if e.text == Key.Escape { root.close(); return true; }
                     if e.text == Key.DownArrow { Shortcuts.sel = Shortcuts.results.length > 0 ? mod(Shortcuts.sel + 1, Shortcuts.results.length) : 0; return true; }
                     if e.text == Key.UpArrow { Shortcuts.sel = Shortcuts.results.length > 0 ? mod(Shortcuts.sel + Shortcuts.results.length - 1, Shortcuts.results.length) : 0; return true; }
                     return false;
@@ -81,13 +80,10 @@ component Head inherits Text {
 export component ShortcutHelp inherits Modal {
     title: "Atalhos do teclado";
     card-max: (560px * Theme.ui-scale);
+    // tira o foco da caixa de texto; o Esc é tratado pela função `escape` da tela principal
     FocusScope {
         height: 0px;
         init => { self.focus(); }
-        key-pressed(e) => {
-            if e.text == Key.Escape { root.dismiss(); return accept; }
-            return reject;
-        }
     }
     Head { text: "Navegar"; }
     Row { keys: "Ctrl + K"; what: "Busca rápida: pular para canal, call ou pessoa"; }

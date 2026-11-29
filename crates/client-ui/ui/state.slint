@@ -711,7 +711,7 @@ export global Improve {
 
 // ---------- ações rápidas nas mensagens (responder, reagir, fixar) ----------
 export struct ReactionItem { emoji: string, count: int, mine: bool }
-export struct PinItem { id: string, author: string, username: string, initials: string, tint: color, photo: image, has-photo: bool, name-color: color, time: string, text: string, flat: string, clip: string, photos: [AttItem], files: [AttItem] }
+export struct PinItem { id: string, author: string, username: string, initials: string, tint: color, photo: image, has-photo: bool, name-color: color, time: string, text: string, flat: string, clip: string, photos: [AttItem], files: [AttItem], fmt: bool, styled: styled-text }
 
 // Shift está apertado? (o Rust consulta o Windows; serve para mostrar a lixeira ao passar o mouse)
 export global Keys {

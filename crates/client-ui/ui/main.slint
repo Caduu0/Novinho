@@ -222,7 +222,7 @@ export component MainWindow inherits Window {
         || UserCard.username != "" || root.modal != 0 || Files.view-open || Settings.open
         || Share.open || Share.fullscreen || Compose.suggestions.length > 0
         || root.editing-id != "" || MsgUi.replying-id != "" || Call.focus != ""
-        || Toasts.items.length > 0;
+        || Shortcuts.quick-open || Shortcuts.help-open || Toasts.items.length > 0;
     changed esc-armed => { Keys.esc-armed-changed(root.esc-armed); }
 
     // Fecha a camada mais de cima e devolve true. Janelas obrigatórias não fecham com Esc.
@@ -246,7 +246,6 @@ export component MainWindow inherits Window {
         if Profile.open { Profile.open = false; return true; }
         if Menus.kind != 0 { Menus.kind = 0; return true; }
         if MsgUi.picker-open { MsgUi.picker-open = false; return true; }
-        if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
         if Access.open { Access.open = false; return true; }
         if Gallery.empty-open { Gallery.empty-open = false; return true; }
         if Admin.confirm != 0 { Admin.confirm = 0; return true; }
@@ -261,6 +260,8 @@ export component MainWindow inherits Window {
         if UserCard.username != "" { UserCard.username = ""; return true; }
         if root.modal != 0 { root.modal = 0; return true; }
         if Files.view-open { Files.view-open = false; return true; }
+        // a janela de fixadas fica por baixo da imagem ampliada: fecha depois dela
+        if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
         if Settings.open {
             if Security.disable-open { Security.disable-open = false; Security.error = ""; return true; }
             if Settings.crop-open { Settings.crop-open = false; return true; }
@@ -277,6 +278,8 @@ export component MainWindow inherits Window {
             return true;
         }
         if Share.open { Share.open = false; return true; }
+        if Shortcuts.quick-open { Shortcuts.quick-open = false; return true; }
+        if Shortcuts.help-open { Shortcuts.help-open = false; return true; }
         if Share.fullscreen { Share.set-fullscreen(false); return true; }
         // texto: lista de @menções, edição e resposta de mensagem
         if Compose.suggestions.length > 0 { Compose.suggestions = []; return true; }
@@ -377,8 +380,11 @@ export component MainWindow inherits Window {
     property <bool> hov-mine: false;
     property <bool> hov-del: false;
     property <bool> hov-pinned: false;
+    // trocou de canal: a mensagem guardada ficou para trás (Delete não pode agir nela)
+    property <string> hov-channel: root.current-channel;
+    changed hov-channel => { root.hov-id = ""; }
     // alguma janela/menu (fora a busca rápida e a lista de atalhos) está aberta
-    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.role-edit != "" || Admin.log-open || Access.open;
+    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.role-edit != "" || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
     property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open;
     // fechou uma janela: o foco volta para o app, senão os atalhos ficam mudos até o próximo clique
     changed shortcuts-blocked => { if !root.shortcuts-blocked { rootfs.focus(); } }
@@ -1338,7 +1344,8 @@ export component MainWindow inherits Window {
                                         Text { text: pn.author; color: pn.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                                         Text { text: pn.time; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                     }
-                                    if pn.text != "" : Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    if pn.text != "" && pn.fmt : StyledText { text: pn.styled; default-color: Theme.text-normal; default-font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
+                                    if pn.text != "" && !pn.fmt : Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                     // anexos, com as mesmas peças do chat (clicar amplia a foto ou salva o arquivo)
                                     if pn.photos.length == 1 : AttachmentView { a: pn.photos[0]; open => { Files.open(pn.photos[0].id); } }
                                     if pn.photos.length > 1 : PhotoAlbum { photos: pn.photos; open(id) => { Files.open(id); } }
