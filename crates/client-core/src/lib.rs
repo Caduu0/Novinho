@@ -465,6 +465,18 @@ impl Api {
     pub fn my_perms(&self) -> Result<Vec<String>, String> {
         Ok(self.get::<MyPerms>("/me/permissions")?.perms)
     }
+    /// Ícone do Dono supremo ao lado do nome (vazio = oculto) e onde ele fica.
+    pub fn crown(&self) -> Result<CrownDto, String> {
+        self.get("/crown")
+    }
+    /// Troca o ícone ou a posição (só o Dono supremo consegue; o servidor confere).
+    pub fn set_crown(&self, icon: &str, pos: &str) -> Result<CrownDto, String> {
+        let r = self
+            .req("PUT", "/crown")
+            .send_json(serde_json::to_value(CrownDto { user_id: 0, icon: icon.into(), pos: pos.into() }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
     /// Nome e cor dos cargos base (dono, admin, membro), para qualquer pessoa logada.
     pub fn base_roles(&self) -> Result<Vec<RoleDef>, String> {
         self.get("/roles/base")

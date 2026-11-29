@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
-import { UserCard, Admin } from "../state.slint";
+import { UserCard, Admin, Crown } from "../state.slint";
 import { Avatar } from "avatar.slint";
+import { CrownName, CrownGlyph } from "crown-mark.slint";
 import { Button } from "button.slint";
 import { TextField } from "text-field.slint";
 import { Switch } from "switch.slint";
@@ -111,7 +112,7 @@ export component UserCardWindow inherits Rectangle {
             x: (24px * Theme.ui-scale); y: root.banner-h - (root.av / 2);
             width: root.av; height: root.av;
             ring: Theme.bg-primary;
-            initials: UserCard.initials; tint: UserCard.tint; photo: UserCard.photo; has-photo: UserCard.has-photo;
+            username: UserCard.username; initials: UserCard.initials; tint: UserCard.tint; photo: UserCard.photo; has-photo: UserCard.has-photo;
             show-status: true; online: UserCard.online;
         }
         // nome ao lado da foto
@@ -122,7 +123,7 @@ export component UserCardWindow inherits Rectangle {
             height: root.av / 2 + (4px * Theme.ui-scale);
             VerticalLayout {
                 alignment: center;
-                Text { text: UserCard.name + (UserCard.disabled ? "  (desativado)" : ""); color: UserCard.disabled ? Theme.text-muted : UserCard.name-color; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                CrownName { height: ((24px * Theme.ui-scale)) * Theme.font-scale; username: UserCard.username; text: UserCard.name + (UserCard.disabled ? "  (desativado)" : ""); name-color: UserCard.disabled ? Theme.text-muted : UserCard.name-color; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                 Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
             }
         }
@@ -148,6 +149,50 @@ export component UserCardWindow inherits Rectangle {
                     // ---------- Perfil ----------
                     if UserCard.tab == 0 : VerticalLayout {
                         spacing: (12px * Theme.ui-scale);
+                        // ---------- Coroa do Dono supremo (só aparece no perfil dele, para ele) ----------
+                        if UserCard.can-crown : VerticalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            Title { text: "COROA DO DONO (as pessoas veem só \"Dono\")"; }
+                            Text { text: "Onde ela aparece, em todo o app:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                            Rectangle {
+                                height: (36px * Theme.ui-scale);
+                                for k[i] in ["after", "before", "photo"] : Rectangle {
+                                    x: i * (parent.width / 3);
+                                    width: parent.width / 3 - (8px * Theme.ui-scale);
+                                    height: parent.height;
+                                    border-radius: (18px * Theme.ui-scale);
+                                    background: Crown.pos == k ? Theme.accent.with-alpha(0.25) : (pt.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                    border-width: Crown.pos == k ? (2px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.accent;
+                                    Text { text: i == 0 ? "Depois do nome" : (i == 1 ? "Antes do nome" : "Na foto"); color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; overflow: elide; }
+                                    pt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(Crown.icon, k); } }
+                                }
+                            }
+                            Text { text: "Ícone:"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                            HorizontalLayout {
+                                spacing: (8px * Theme.ui-scale);
+                                alignment: start;
+                                for k in ["crown", "star", "diamond", "bolt", "heart"] : Rectangle {
+                                    width: (44px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                                    border-radius: (12px * Theme.ui-scale);
+                                    background: Crown.icon == k ? Theme.accent.with-alpha(0.25) : (it.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                    border-width: Crown.icon == k ? (2px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.accent;
+                                    CrownGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: k; }
+                                    it := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save(k, Crown.pos); } }
+                                }
+                                Rectangle {
+                                    width: (96px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                                    border-radius: (12px * Theme.ui-scale);
+                                    background: Crown.icon == "" ? Theme.accent.with-alpha(0.25) : (ht.has-hover ? Theme.bg-active : Theme.bg-secondary);
+                                    border-width: Crown.icon == "" ? (2px * Theme.ui-scale) : 0px;
+                                    border-color: Theme.accent;
+                                    Text { text: "Ocultar"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+                                    ht := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Crown.save("", Crown.pos); } }
+                                }
+                            }
+                            Text { text: "Vale na hora para todo mundo. Só você vê e muda isto."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        }
                         if !root.narrow : HorizontalLayout {
                             spacing: (12px * Theme.ui-scale);
                             Field { label: "NOME ÚNICO (usado para entrar)"; placeholder: "usuario"; text <=> UserCard.f-username; enabled: UserCard.can-edit; horizontal-stretch: 1; }
@@ -162,6 +207,7 @@ export component UserCardWindow inherits Rectangle {
                         Field { label: "DESCRIÇÃO (até 190 letras)"; placeholder: "Sem descrição"; text <=> UserCard.f-bio; enabled: UserCard.can-edit; }
                         if !UserCard.can-edit : Text { text: "Você não tem a permissão de editar contas."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         Text { text: "A foto e o banner só a própria pessoa troca, em Minha conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+
                     }
 
                     // ---------- Cargos e ações ----------

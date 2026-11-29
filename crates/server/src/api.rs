@@ -67,6 +67,7 @@ pub fn router() -> Router<AppState> {
         .route("/channels/{id}/move", put(move_channel))
         .route("/roles/base", get(base_roles))
         .route("/roles/all", get(public_roles))
+        .route("/crown", get(get_crown).put(set_crown))
         .route("/admin/roles/order", put(reorder_roles))
         .route("/categories/{id}", axum::routing::delete(delete_category).patch(update_category))
 
@@ -111,20 +112,40 @@ async fn require_member(state: &AppState, guild_id: Id, user_id: Id) -> AppResul
 /// quem decide; o app só esconde botões.
 /// Permissões do cargo base (o dono pode ter editado as do admin e do membro).
 async fn base_perm_set(st: &AppState, role: Role) -> AppResult<HashSet<Perm>> {
-    if role == Role::Owner {
-        return Ok(Perm::ALL.into_iter().collect());
-    }
     let r: Option<(Option<Vec<String>>,)> = sqlx::query_as("SELECT perms FROM base_roles WHERE role = $1")
         .bind(role.as_str())
         .fetch_optional(&st.db)
         .await?;
     Ok(match r {
         Some((Some(list),)) => list.iter().filter_map(|p| Perm::parse(p)).collect(),
+        _ if role == Role::Owner => Perm::ALL.into_iter().collect(),
         _ => Perm::base(role).into_iter().collect(),
     })
 }
 
+/// Id da conta do Dono supremo (a primeira cadastrada; marcada no banco). 0 se ainda não existe.
+/// Ela é intocável, mexe em todos e nunca perde permissão.
+pub(crate) async fn supreme_id(st: &AppState) -> AppResult<Id> {
+    static CACHE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let c = CACHE.load(std::sync::atomic::Ordering::Relaxed);
+    if c != 0 {
+        return Ok(c);
+    }
+    let r: Option<(Id,)> = sqlx::query_as("SELECT id FROM users WHERE supreme").fetch_optional(&st.db).await?;
+    let id = r.map(|x| x.0).unwrap_or(0);
+    CACHE.store(id, std::sync::atomic::Ordering::Relaxed);
+    Ok(id)
+}
+
+/// `u` é o Dono supremo (e continua com o cargo Dono)?
+async fn is_supreme(st: &AppState, u: &User) -> AppResult<bool> {
+    Ok(u.role == Role::Owner && u.id == supreme_id(st).await?)
+}
+
 pub(crate) async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>> {
+    if is_supreme(st, u).await? {
+        return Ok(Perm::ALL.into_iter().collect()); // o Dono supremo nunca perde permissão
+    }
     let mut set: HashSet<Perm> = base_perm_set(st, u.role).await?;
     let rows: Vec<(Vec<String>,)> = sqlx::query_as(
         "SELECT r.perms FROM roles r JOIN user_roles ur ON ur.role_id = r.id WHERE ur.user_id = $1",
@@ -172,6 +193,14 @@ fn sees_emails(perms: &HashSet<Perm>) -> bool {
 /// `actor` pode mexer na conta `target`? Dono: qualquer uma. Os demais: só membros comuns que
 /// não tenham mais poder que eles (evita tomar a conta de alguém mais forte).
 async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<bool> {
+    // Dono supremo: só ele mexe nele mesmo e ele mexe em todos, estejam acima ou não.
+    let sup = supreme_id(st).await?;
+    if target.id == sup {
+        return Ok(actor.id == sup);
+    }
+    if is_supreme(st, actor).await? {
+        return Ok(true);
+    }
     if actor.role == Role::Owner {
         return Ok(true);
     }
@@ -207,6 +236,9 @@ async fn role_position(st: &AppState, id: Id) -> AppResult<Option<i32>> {
 /// `actor` só mexe em cargos abaixo do seu mais alto (nunca no próprio nem acima).
 async fn can_edit_role_pos(st: &AppState, actor: &User, role_id: Id) -> AppResult<bool> {
     let Some(pos) = role_position(st, role_id).await? else { return Err(AppError::NotFound) };
+    if is_supreme(st, actor).await? {
+        return Ok(true); // o Dono supremo edita todos os cargos, inclusive o Dono
+    }
     Ok(rank_of(st, actor.id).await? < pos)
 }
 
@@ -458,9 +490,10 @@ async fn register(
 
     // O primeiro usuário do sistema (convite inicial) vira DONO; os demais, membros.
     let ins = sqlx::query(
-        "INSERT INTO users (id, username, display_name, password_hash, created_at, role, email) \
+        "INSERT INTO users (id, username, display_name, password_hash, created_at, role, email, supreme) \
          VALUES ($1, $2, $2, $3, $4, \
-                 CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'owner' ELSE 'member' END, $5)",
+                 CASE WHEN NOT EXISTS (SELECT 1 FROM users) THEN 'owner' ELSE 'member' END, $5, \
+                 NOT EXISTS (SELECT 1 FROM users))",
     )
     .bind(id)
     .bind(&req.username)
@@ -643,6 +676,9 @@ async fn change_password(
 
 /// Apaga a conta. O histórico de mensagens fica (autor vira "removido").
 async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
+    if id == supreme_id(st).await? {
+        return Err(AppError::Conflict("a conta do Dono supremo não pode ser apagada"));
+    }
     if role == Role::Owner {
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM users WHERE role = 'owner'")
             .fetch_one(&st.db)
@@ -1225,6 +1261,9 @@ async fn set_role(
     Json(req): Json<SetRoleReq>,
 ) -> AppResult<Json<User>> {
     let mut target = find_user(&st, &username).await?;
+    if target.id == supreme_id(&st).await? {
+        return Err(AppError::Forbidden); // o Dono supremo é fixo no cargo Dono
+    }
     if u.role != Role::Owner {
         // quem não é Dono precisa de "gerenciar cargos" e só mexe em quem e em cargos abaixo do seu mais alto
         let mine = perms_of(&st, &u).await?;
@@ -1920,6 +1959,32 @@ async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleD
     Ok(out)
 }
 
+/// Ícone do Dono supremo ao lado do nome ("" = oculto). Qualquer pessoa logada vê.
+async fn get_crown(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<CrownDto>> {
+    let r: Option<(Id, String, String)> =
+        sqlx::query_as("SELECT id, crown_icon, crown_pos FROM users WHERE supreme").fetch_optional(&st.db).await?;
+    let (user_id, icon, pos) = r.unwrap_or_default();
+    Ok(Json(CrownDto { user_id, icon, pos }))
+}
+
+/// Só o Dono supremo troca ou oculta o ícone.
+async fn set_crown(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<CrownDto>) -> AppResult<Json<CrownDto>> {
+    if !is_supreme(&st, &u).await? {
+        return Err(AppError::Forbidden);
+    }
+    let icon = req.icon.trim().to_string();
+    if !icon.is_empty() && !CROWN_ICONS.contains(&icon.as_str()) {
+        return Err(AppError::BadRequest("ícone inválido"));
+    }
+    let pos = if req.pos.is_empty() { "after".to_string() } else { req.pos.trim().to_string() };
+    if !CROWN_POSITIONS.contains(&pos.as_str()) {
+        return Err(AppError::BadRequest("posição inválida"));
+    }
+    sqlx::query("UPDATE users SET crown_icon = $2, crown_pos = $3 WHERE id = $1").bind(u.id).bind(&icon).bind(&pos).execute(&st.db).await?;
+    roles_changed(&st).await;
+    Ok(Json(CrownDto { user_id: u.id, icon, pos }))
+}
+
 /// Nome e cor dos cargos base, para qualquer pessoa logada (aparecem na lista de membros e no perfil).
 async fn base_roles(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<Vec<RoleDef>>> {
     Ok(Json(base_role_defs(&st, false).await?))
@@ -2035,7 +2100,7 @@ async fn update_role(
     Ok(Json(RoleDef { position: old.position, separate, mentionable, ..role_def(id, req.name.trim().to_string(), color, perms) }))
 }
 
-/// Edita nome, cor e permissões de um cargo base. As do dono ficam sempre completas (sem trancar ninguém).
+/// Edita nome, cor e permissões de um cargo base. As do Dono só o Dono supremo muda (e ele nunca perde as dele).
 async fn update_base_role(
     st: &AppState,
     u: &User,
@@ -2065,7 +2130,16 @@ async fn update_base_role(
         return Err(AppError::Conflict("já existe um cargo com esse nome"));
     }
     let perms: Option<Vec<String>> = if key == "owner" {
-        None
+        // só o Dono supremo chega aqui; lista vazia = não mexe nas permissões do Dono
+        if req.perms.is_empty() {
+            let cur: Option<(Option<Vec<String>>,)> =
+                sqlx::query_as("SELECT perms FROM base_roles WHERE role = 'owner'").fetch_optional(&st.db).await?;
+            cur.and_then(|c| c.0)
+        } else {
+            let mut p: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
+            p.sort();
+            Some(p)
+        }
     } else {
         within(mine, &req.perms)?;
         let mut p: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
@@ -2401,7 +2475,7 @@ async fn voice_move(
 ) -> AppResult<StatusCode> {
     require(&st, &u, Perm::MoveMembers).await?;
     let target = find_user(&st, &req.username).await?;
-    if target.role == Role::Owner && u.role != Role::Owner {
+    if (target.role == Role::Owner && u.role != Role::Owner) || (target.id == supreme_id(&st).await? && u.id != target.id) {
         return Err(AppError::Forbidden);
     }
     let Some(cur) = st.presence.voice_of(target.id) else {
@@ -2440,7 +2514,7 @@ async fn voice_mute(
 ) -> AppResult<StatusCode> {
     require(&st, &u, Perm::MuteMembers).await?;
     let target = find_user(&st, &req.username).await?;
-    if target.role == Role::Owner && u.role != Role::Owner {
+    if (target.role == Role::Owner && u.role != Role::Owner) || (target.id == supreme_id(&st).await? && u.id != target.id) {
         return Err(AppError::Forbidden);
     }
     let Some(call) = st.presence.voice_of(target.id) else {

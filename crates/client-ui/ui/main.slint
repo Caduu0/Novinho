@@ -4,6 +4,7 @@ import { Avatar } from "components/avatar.slint";
 import { CategoryHeader } from "components/category-header.slint";
 import { ChannelRow } from "components/channel-row.slint";
 import { MemberRow } from "components/member-row.slint";
+import { CrownMark, CrownName } from "components/crown-mark.slint";
 import { IconButton } from "components/icon-button.slint";
 import { Button } from "components/button.slint";
 import { TextField } from "components/text-field.slint";
@@ -12,7 +13,7 @@ import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
 import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
-import { Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security } from "state.slint";
+import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security } from "state.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
@@ -24,7 +25,7 @@ import { LoginCodeScreen, SetupWizard, ForcePasswordWindow } from "screens/secur
 import { OverlayWindow } from "overlay.slint";
 export { OverlayWindow }
 
-export { Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security }
+export { Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
@@ -378,6 +379,7 @@ export component MainWindow inherits Window {
                                             for vu in root.voice-users : VerticalLayout {
                                                 if ch.voice && vu.channel-id == ch.id : MemberRow {
                                                     compact: true;
+                                                    username: vu.username;
                                                     name: vu.name;
                                                     name-color: vu.name-color;
                                                     forced: vu.forced;
@@ -582,7 +584,7 @@ export component MainWindow inherits Window {
                                 spacing: (12px * Theme.ui-scale);
                                 Rectangle {
                                     width: (40px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; }
+                                    Avatar { x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (40px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; }
                                     TouchArea {
                                         pointer-event(e) => {
                                             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.open-profile(m.username, m.author, m.initials, m.tint, m.online, m.role, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
@@ -597,8 +599,8 @@ export component MainWindow inherits Window {
                                         spacing: (8px * Theme.ui-scale);
                                         alignment: start;
                                         Rectangle {
-                                            width: an.preferred-width;
-                                            an := Text { text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
+                                            width: (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px) + an.preferred-width + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
+                                            an := Text { x: bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px; text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
                                             TouchArea {
                                                 mouse-cursor: pointer;
                                                 pointer-event(e) => {
@@ -606,6 +608,8 @@ export component MainWindow inherits Window {
                                                     if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Menus.open-user(m.username, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                                 }
                                             }
+                                            bf := CrownMark { x: 0px; y: (parent.height - self.height) / 2; username: m.username; slot: "before"; size: (17px) * Theme.font-scale; }
+                                            cb := CrownMark { x: an.x + an.preferred-width + (4px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: m.username; slot: "after"; size: (17px) * Theme.font-scale; }
                                         }
                                         if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
@@ -831,7 +835,7 @@ export component MainWindow inherits Window {
                                 Text { x: (16px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: parent.height; text: m.header; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; }
                             }
                             if m.header == "" : MemberRow {
-                                name: m.name; name-color: m.name-color; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo;
+                                username: m.username; name: m.name; name-color: m.name-color; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo;
                                 tapped(x, y) => { root.open-profile(m.username, m.name, m.initials, m.tint, m.online, m.role, x, y); }
                                 context(x, y) => { Menus.open-user(m.username, x, y); }
                             }
@@ -1024,7 +1028,7 @@ export component MainWindow inherits Window {
             Text { x: (4px * Theme.ui-scale); y: (parent.height / 2) + (6px * Theme.ui-scale); width: parent.width - (64px * Theme.ui-scale); text: "Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             Switch { x: parent.width - (48px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } }
         }
-        if Admin.role-locked : Text { text: "O cargo Dono sempre tem todas as permissões."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        if Admin.role-locked : Text { text: "Só o Dono supremo muda as permissões do cargo Dono."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         Text { text: "PERMISSÕES"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         // linha "Ver o painel de administração" e, logo abaixo, as abas (só com o painel ligado)
         PermLine { pr: Admin.perm-rows[0]; idx: 0; sub-row: false; row-h: (40px * Theme.ui-scale); }
@@ -1054,8 +1058,8 @@ export component MainWindow inherits Window {
             border-radius: (10px * Theme.ui-scale);
             background: mrow.has-hover ? Theme.bg-hover : transparent;
             mrow := TouchArea { }
-            Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
-            Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+            Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
+            CrownName { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); username: m.username; text: m.name; name-color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
             Text { x: (50px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; overflow: elide; }
             if m.removable : IconButton { x: parent.width - (42px * Theme.ui-scale); y: (7px * Theme.ui-scale); kind: 3; clicked => { Admin.role-member-remove(Admin.role-members-id, m.username); } }
         }
@@ -1070,8 +1074,8 @@ export component MainWindow inherits Window {
                 border-radius: (10px * Theme.ui-scale);
                 background: arow.has-hover ? Theme.bg-hover : transparent;
                 arow := TouchArea { clicked => { Admin.role-member-add(Admin.role-members-id, m.username); } }
-                Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
-                Text { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); text: m.name; color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+                Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: false; }
+                CrownName { x: (50px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); username: m.username; text: m.name; name-color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                 Text { x: (50px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; overflow: elide; }
                 Icon { x: parent.width - (34px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 4; tint: Theme.green; }
             }
@@ -1368,13 +1372,13 @@ export component MainWindow inherits Window {
                     Rectangle {
                         x: (14px * Theme.ui-scale); y: -(34px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale);
                         border-radius: (38px * Theme.ui-scale);
-                        Avatar { x: 0px; y: 0px; width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
+                        Avatar { x: 0px; y: 0px; width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); username: Profile.username; initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
                     }
                 }
                 VerticalLayout {
                     padding-left: (16px * Theme.ui-scale); padding-right: (16px * Theme.ui-scale); padding-bottom: (16px * Theme.ui-scale);
                     spacing: (4px * Theme.ui-scale);
-                    Text { text: Profile.name; color: Profile.name-color; font-size: (20px) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                    CrownName { height: (26px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Profile.name-color; font-size: (20px) * Theme.font-scale; font-weight: 700; }
                     Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
                     Rectangle { height: (8px * Theme.ui-scale); }
                     HorizontalLayout {

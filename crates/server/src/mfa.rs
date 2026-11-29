@@ -431,6 +431,9 @@ async fn owner_target(st: &AppState, actor: &User, username: &str) -> AppResult<
     if target.id == actor.id {
         return Err(AppError::BadRequest("para a sua própria conta, use Configurações > Segurança"));
     }
+    if target.id == crate::api::supreme_id(st).await? {
+        return Err(AppError::Forbidden); // ninguém mexe na conta do Dono supremo
+    }
     Ok(target)
 }
 
