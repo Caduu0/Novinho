@@ -85,6 +85,8 @@ async fn main() {
         presence: Arc::new(presence::Presence::default()),
     };
 
+    spawn_health_watch(state.clone());
+
     let app = Router::new()
         .merge(api::router())
         .route("/gateway", get(gateway::gateway))
@@ -93,4 +95,34 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
     println!("novinho-server ouvindo em {addr}");
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
+}
+
+/// Vigia o banco de dados: se ficar fora do ar por mais de 2 minutos, os donos recebem um e-mail
+/// quando ele voltar contando o que aconteceu (sem banco não dá para achar os e-mails na hora da queda).
+fn spawn_health_watch(st: AppState) {
+    tokio::spawn(async move {
+        let mut down_since: Option<i64> = None;
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let ok = sqlx::query("SELECT 1").execute(&st.db).await.is_ok();
+            match (ok, down_since) {
+                (false, None) => down_since = Some(app::now_ms()),
+                (true, Some(since)) => {
+                    down_since = None;
+                    let mins = (app::now_ms() - since) / 60_000;
+                    if mins >= 2 {
+                        let text = format!("O banco de dados do servidor ficou fora do ar por cerca de {mins} minutos e já voltou. Confira se está tudo certo.");
+                        let rows: Vec<(String,)> = sqlx::query_as("SELECT email FROM users WHERE role = 'owner' AND NOT disabled AND email IS NOT NULL")
+                            .fetch_all(&st.db)
+                            .await
+                            .unwrap_or_default();
+                        for (to,) in rows {
+                            notify::send_to(&st, to, "O servidor teve um problema", &text);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    });
 }

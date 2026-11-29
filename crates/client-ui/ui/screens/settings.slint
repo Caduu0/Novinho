@@ -497,8 +497,8 @@ export component SettingsPage inherits Rectangle {
                         ToggleRow { icon: 24; title: "Todas as mensagens"; sub: "Aviso do Windows a cada mensagem nova."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
                         ToggleRow {
 
-                            icon: 15; title: "E-mail quando meus cargos mudarem";
-                            sub: Settings.notify-email-server ? "Avisos de senha, e-mail e conta desativada ou excluída chegam sempre." : "O servidor está sem e-mail configurado.";
+                            icon: 15; title: "E-mails opcionais";
+                            sub: Settings.notify-email-server ? "Avisos de segurança (senha, e-mail, 2FA, conta) chegam sempre. Aqui: códigos acabando e aparelhos desconectados." : "O servidor está sem e-mail configurado.";
 
                             checked <=> Settings.notify-email;
                             toggled => { Settings.notify-email-changed(Settings.notify-email); }
