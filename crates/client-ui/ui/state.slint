@@ -437,6 +437,7 @@ export global Settings {
     in-out property <string> key-mic-name: "Nenhum";
     in-out property <string> key-deaf-name: "Nenhum";
     in-out property <string> key-overlay-name: "Nenhum";
+    in-out property <string> key-leave-name: "Nenhum";
     callback capture-hotkey(int);
     callback clear-hotkey(int);
 
@@ -726,4 +727,23 @@ export global MsgUi {
     callback pin(string, bool);
     callback copy(string);
     callback load-pins();
+}
+
+// Atalhos de teclado do app (Ctrl+K, Ctrl+/, Alt+setas, F11...). O Rust liga os callbacks.
+// kind: 0 canal de texto, 1 canal de voz, 2 pessoa (idx = posição em MainWindow.members)
+export struct QuickItem { kind: int, id: string, label: string, sub: string, idx: int }
+
+export global Shortcuts {
+    // busca rápida (Ctrl+K)
+    in-out property <bool> quick-open: false;
+    in property <[QuickItem]> results;
+    in-out property <int> sel: 0;
+    // lista de atalhos (Ctrl+/)
+    in-out property <bool> help-open: false;
+    callback search(string);
+    // alt+seta: -1 canal anterior, 1 próximo (só canais de texto)
+    callback step-channel(int);
+    // ↑ no campo vazio: editar a última mensagem minha
+    callback edit-last();
+    callback toggle-fullscreen();
 }
