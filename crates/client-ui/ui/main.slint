@@ -212,6 +212,81 @@ export component MainWindow inherits Window {
     property <bool> narrow-members: false;
     property <bool> members-visible: root.wide ? root.show-members : root.narrow-members;
 
+    // ---------- tecla Esc: fecha só a camada de cima, uma por vez ----------
+    // true quando há algo que o Esc possa fechar (o Rust só lê o teclado enquanto for true)
+    out property <bool> esc-armed:
+        Security.login-code || Security.wizard != 0 || root.register-mode || root.forgot-mode
+        || Update.popup || Profile.open || Menus.kind != 0 || MsgUi.picker-open || MsgUi.pins-open
+        || Access.open || Gallery.empty-open || Admin.confirm != 0 || Admin.log-open
+        || Admin.role-members-id != "" || Admin.role-edit != "" || Admin.edit-user != ""
+        || UserCard.username != "" || root.modal != 0 || Files.view-open || Settings.open
+        || Share.open || Share.fullscreen || Compose.suggestions.length > 0
+        || root.editing-id != "" || MsgUi.replying-id != "" || Call.focus != ""
+        || Toasts.items.length > 0;
+    changed esc-armed => { Keys.esc-armed-changed(root.esc-armed); }
+
+    // Fecha a camada mais de cima e devolve true. Janelas obrigatórias não fecham com Esc.
+    public function escape() -> bool {
+        if Security.blocking || Update.state == 2 || Update.state == 3 { return false; }
+        // gravando um atalho: o Esc cancela a gravação (quem grava cuida disso)
+        if Settings.hk-capturing != 0 || Settings.capturing { return false; }
+        // tela de entrada
+        if !root.logged-in {
+            if Security.wizard != 0 {
+                if Security.wizard == 1 { Security.wizard-cancel(); return true; }
+                return false;
+            }
+            if Security.login-code { Security.cancel-login(); return true; }
+            if root.forgot-mode { root.forgot-mode = false; return true; }
+            if root.register-mode { root.register-mode = false; return true; }
+            return false;
+        }
+        if Security.wizard != 0 { return false; }
+        if Update.popup { Update.popup = false; return true; }
+        if Profile.open { Profile.open = false; return true; }
+        if Menus.kind != 0 { Menus.kind = 0; return true; }
+        if MsgUi.picker-open { MsgUi.picker-open = false; return true; }
+        if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
+        if Access.open { Access.open = false; return true; }
+        if Gallery.empty-open { Gallery.empty-open = false; return true; }
+        if Admin.confirm != 0 { Admin.confirm = 0; return true; }
+        if Admin.log-open { Admin.log-open = false; return true; }
+        if Admin.role-members-id != "" {
+            if Admin.role-add-open { Admin.role-add-open = false; }
+            else { Admin.role-members-id = ""; }
+            return true;
+        }
+        if Admin.role-edit != "" { Admin.role-edit = ""; return true; }
+        if Admin.edit-user != "" { Admin.edit-user = ""; return true; }
+        if UserCard.username != "" { UserCard.username = ""; return true; }
+        if root.modal != 0 { root.modal = 0; return true; }
+        if Files.view-open { Files.view-open = false; return true; }
+        if Settings.open {
+            if Security.disable-open { Security.disable-open = false; Security.error = ""; return true; }
+            if Settings.crop-open { Settings.crop-open = false; return true; }
+            if Settings.account-window != 0 { Settings.account-window = 0; Settings.msg = ""; return true; }
+            if Settings.devices-open != 0 { Settings.devices-open = 0; return true; }
+            if Admin.tabs-menu-open { Admin.tabs-menu-open = false; return true; }
+            if Admin.single-menu-open { Admin.single-menu-open = false; return true; }
+            if Admin.uni-menu-open { Admin.uni-menu-open = false; return true; }
+            if Admin.role-menu-id != "" { Admin.role-menu-id = ""; return true; }
+            if Improve.zoom-open { Improve.zoom-open = false; return true; }
+            if Improve.dest-open { Improve.dest-open = false; return true; }
+            if Improve.edit-id != "" { Improve.edit-id = ""; return true; }
+            Settings.open = false; Settings.msg = "";
+            return true;
+        }
+        if Share.open { Share.open = false; return true; }
+        if Share.fullscreen { Share.set-fullscreen(false); return true; }
+        // texto: lista de @menções, edição e resposta de mensagem
+        if Compose.suggestions.length > 0 { Compose.suggestions = []; return true; }
+        if root.editing-id != "" { root.editing-id = ""; root.compose-text = ""; return true; }
+        if MsgUi.replying-id != "" { MsgUi.replying-id = ""; return true; }
+        if Call.focus != "" { Call.focus = ""; return true; }
+        if Toasts.items.length > 0 { Toasts.close(Toasts.items[Toasts.items.length - 1].id); return true; }
+        return false;
+    }
+
     // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
     public function toggle-mic() {
 
@@ -1298,15 +1373,6 @@ export component MainWindow inherits Window {
     if Files.view-open : Rectangle {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         background: #000000e6;
-        // Esc fecha a imagem ampliada
-        FocusScope {
-            width: 0px; height: 0px;
-            init => { self.focus(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape { Files.view-open = false; return accept; }
-                return reject;
-            }
-        }
         TouchArea { clicked => { Files.view-open = false; } scroll-event(e) => { return accept; } }
         if !Files.view-loading : Image { x: (72px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (144px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; image-fit: contain; }
         if Files.view-loading : Text { width: 100%; height: 100%; text: "Carregando…"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
@@ -1797,7 +1863,6 @@ export component MainWindow inherits Window {
                             if (e.text == "p" || e.text == "P") && Menus.msg-can-pin { MsgUi.pin(Menus.target, !Menus.msg-pinned); Menus.kind = 0; return accept; }
                             if e.modifiers.control && (e.text == "c" || e.text == "C") && Menus.msg-text != "" { MsgUi.copy(Menus.msg-text); Menus.kind = 0; return accept; }
                             if (e.text == Key.Delete || e.text == Key.Backspace) && Menus.msg-del { root.delete-from-menu(); return accept; }
-                            if e.text == Key.Escape { Menus.kind = 0; return accept; }
                             return reject;
                         }
                     }
@@ -1829,15 +1894,6 @@ export component MainWindow inherits Window {
     // cartão de perfil (clique esquerdo numa pessoa)
     if Profile.open : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
-        // Esc fecha o cartão (foto e banner do perfil)
-        FocusScope {
-            width: 0px; height: 0px;
-            init => { self.focus(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape { Profile.open = false; return accept; }
-                return reject;
-            }
-        }
         TouchArea { clicked => { Profile.open = false; } }
         Rectangle {
             width: min((300px * Theme.ui-scale), root.width - (16px * Theme.ui-scale));

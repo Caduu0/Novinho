@@ -59,6 +59,13 @@ pub fn app_in_front() -> bool {
     pid == std::process::id()
 }
 
+/// A janela principal do Novinho está na frente? (janelas do Windows, como "Abrir arquivo", não contam)
+pub fn main_in_front() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    let h = MAIN_HWND.load(Ordering::SeqCst);
+    h != 0 && unsafe { GetForegroundWindow() } as isize == h
+}
+
 /// Janela principal (guardada quando aparece): o aviso do Windows precisa de uma.
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTICE: AtomicU64 = AtomicU64::new(0);
