@@ -2617,14 +2617,15 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                     has("edit_users") && (is_self || manageable),
                     has("disable_users") && !is_self && manageable,
                     has("delete_users") && !is_self && manageable,
-                    has("manage_roles") && manageable && (!is_self || me.role == Role::Owner),
+                    // nos próprios cargos só o Dono supremo mexe
+                    has("manage_roles") && manageable && (!is_self || me.id == supreme_id()),
                 )
             } else {
                 (false, false, false, false)
             };
             let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
             // redefinir senha e 2FA de outra pessoa: só o dono, pela aba Membros
-            let can_reset = found.is_some() && me.role == Role::Owner && !is_self && user.id != supreme_id();
+            let can_reset = found.is_some() && me.role == Role::Owner && !is_self && user.id != supreme_id() && manageable;
             let can_volume = me_in_voice && in_voice && !is_self;
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
@@ -2636,8 +2637,9 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 .and_then(|v| v.into_iter().find(|x| x.user.id == user.id))
                 .map(|x| (x.forced_mic, x.forced_deaf))
                 .unwrap_or((false, false));
-            let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && (user.role != Role::Owner || me.role == Role::Owner) && (user.id != supreme_id() || is_self);
-            let can_voice = has("move_members") && in_voice && (is_self || user.role != Role::Owner || me.role == Role::Owner) && (user.role != Role::Owner || me.role == Role::Owner) && (user.id != supreme_id() || is_self);
+            // mutar e mover: só quem está abaixo no cargo (mesma regra do servidor)
+            let can_mute = has("mute_members") && in_voice && me_in_voice && !is_self && manageable;
+            let can_voice = has("move_members") && in_voice && (is_self || manageable);
             // Só oferece cargos cujas permissões a pessoa também tem (ninguém dá o que não tem).
             let (opts, email, disabled): (Vec<RoleOpt>, String, bool) = match &found {
                 Some((t, roles)) => (

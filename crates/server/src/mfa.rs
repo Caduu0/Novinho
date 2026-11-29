@@ -454,6 +454,10 @@ async fn owner_target(st: &AppState, actor: &User, username: &str) -> AppResult<
     if target.id == crate::api::supreme_id(st).await? {
         return Err(AppError::Forbidden); // ninguém mexe na conta do Dono supremo
     }
+    // o cargo Dono pode ser movido na lista: resetar também exige estar acima da pessoa
+    if !crate::api::can_act_on(st, actor, &target).await? {
+        return Err(AppError::Forbidden);
+    }
     Ok(target)
 }
 

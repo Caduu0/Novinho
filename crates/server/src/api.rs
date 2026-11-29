@@ -216,7 +216,7 @@ fn sees_emails(perms: &HashSet<Perm>) -> bool {
 
 /// `actor` pode mexer na conta `target`? Dono: qualquer uma. Os demais: só membros comuns que
 /// não tenham mais poder que eles (evita tomar a conta de alguém mais forte).
-async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<bool> {
+pub(crate) async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<bool> {
     // Dono supremo: só ele mexe nele mesmo e ele mexe em todos, estejam acima ou não.
     let sup = supreme_id(st).await?;
     if target.id == sup {
@@ -600,8 +600,13 @@ async fn register(
     audit::record(&st, Some(&user), "invite_use", &req.invite, "convite de conta").await;
     audit::record(&st, Some(&user), "register", &user.username, user.role.as_str()).await;
     let ip = client_ip(&headers, peer);
-    crate::notify::admins(&st, user.id, "Nova conta criada",
-        &format!("{} criou uma conta no Novinho (cargo {}).", user.username, user.role.as_str())).await;
+    // diz o cargo com que a pessoa entrou: o Dono (1ª conta) ou o cargo padrão do servidor, se houver
+    let joined_as = match user.role {
+        Role::Owner => Some(base_role_name(&st, Role::Owner).await),
+        _ => all_role_defs(&st, false).await.ok().and_then(|l| l.into_iter().find(|r| r.is_default)).map(|r| r.name),
+    };
+    let with = joined_as.map(|name| format!(" (cargo {name})")).unwrap_or_default();
+    crate::notify::admins(&st, user.id, "Nova conta criada", &format!("{} criou uma conta no Novinho{with}.", user.username)).await;
     // o 1º cadastro (o dono) e cargos que exigem 2FA ativam antes de entrar
     Ok(Json(crate::mfa::after_password(&st, user, req.remember, req.two_factor, &ip).await?))
 }
