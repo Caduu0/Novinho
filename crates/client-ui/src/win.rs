@@ -28,6 +28,35 @@ pub fn begin_resize(w: &slint::Window, edge: i32) {
     });
 }
 
+type Hook = Box<dyn Fn() + Send + Sync>;
+static ON_SESSION_END: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
+
+/// O que fazer quando o Windows está desligando, reiniciando ou saindo da conta (o programa é
+/// encerrado sem passar pelo X).
+pub fn on_session_end(hook: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_SESSION_END.set(Box::new(hook));
+}
+
+fn watch_session_end(hwnd: isize) {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::WM_ENDSESSION,
+        },
+    };
+    unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        // wParam diferente de zero: a sessão vai mesmo terminar (não foi cancelada)
+        if msg == WM_ENDSESSION && w != 0 {
+            if let Some(hook) = ON_SESSION_END.get() {
+                hook();
+            }
+        }
+        unsafe { DefSubclassProc(h, msg, w, l) }
+    }
+    unsafe { SetWindowSubclass(hwnd as HWND, Some(proc), 1, 0) };
+}
+
 /// Cantos arredondados (estilo Windows 11) na janela sem borda. Só vale depois da janela aparecer.
 pub fn round_corners(w: &slint::Window) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -35,6 +64,7 @@ pub fn round_corners(w: &slint::Window) {
         if let Ok(h) = ww.window_handle() {
             if let RawWindowHandle::Win32(x) = h.as_raw() {
                 MAIN_HWND.store(x.hwnd.get(), Ordering::SeqCst);
+                watch_session_end(x.hwnd.get());
 
                 // DWMWA_WINDOW_CORNER_PREFERENCE (33) = DWMWCP_ROUND (2)
                 let pref: i32 = 2;

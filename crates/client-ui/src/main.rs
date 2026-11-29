@@ -39,6 +39,7 @@ mod improve;
 mod ipc;
 mod msgx;
 mod overlay;
+mod quit;
 mod shortcuts;
 mod richedit;
 mod richtext;
@@ -868,7 +869,7 @@ impl Ctx {
                 })
                 .collect();
             if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
-                let show = ov_on && !call_users.is_empty();
+                let show = ov_on && !call_users.is_empty() && !quit::closing();
                 o.set_users(model(call_users.clone()));
                 overlay::apply(&o, show, ov_corner, ov_opacity);
             }
@@ -1592,12 +1593,6 @@ fn main() -> Result<(), slint::PlatformError> {
                 win::toggle_maximize(w.window());
             }
         });
-        let w = window.as_weak();
-        window.on_close_window(move || {
-            if let Some(w) = w.upgrade() {
-                let _ = w.hide();
-            }
-        });
     }
     let ctx = Ctx {
         ui: window.as_weak(),
@@ -1632,6 +1627,8 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
+
+    quit::wire(&window, &ctx);
 
     // Sessão salva: tenta entrar direto.
     if let Some(saved) = load_session() {
@@ -2251,6 +2248,8 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
             let Ok(exe) = std::env::current_exe() else { return };
             match update::swap_in(&exe, &update::staging_path(&exe)) {
                 Ok(_) => {
+                    // reiniciar para atualizar também é fechar: sai da call antes
+                    quit::leave_call_now(quit::LIMIT_ON_SHUTDOWN);
                     let _ = std::process::Command::new(&exe).env("NOVINHO_WAIT_PID", std::process::id().to_string()).spawn();
                     std::process::exit(0);
                 }

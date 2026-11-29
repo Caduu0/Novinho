@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use axum::{
     extract::{
@@ -12,6 +13,23 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::app::{AppResult, AppState};
+
+/// De quanto em quanto tempo o servidor pergunta "você está aí?" (ping do WebSocket; o app responde sozinho).
+const PING_EVERY: Duration = Duration::from_secs(5);
+/// Sem nenhuma resposta por este tempo, a conexão morreu sem avisar (app travado, PC desligado, rede caída).
+const DEAD_AFTER: Duration = Duration::from_secs(25);
+/// Depois que a última conexão cai, quanto se espera antes de tirar a pessoa da call (queda curta de rede).
+const VOICE_GRACE: Duration = Duration::from_secs(30);
+
+/// Envia com prazo: numa rede morta o envio fica parado para sempre e a conexão nunca seria encerrada.
+async fn send_in_time(sock: &mut WebSocket, msg: WsMsg) -> bool {
+    matches!(tokio::time::timeout(DEAD_AFTER, sock.send(msg)).await, Ok(Ok(())))
+}
+
+/// A conexão passou do limite sem dar sinal?
+fn silent_too_long(since_last: Duration) -> bool {
+    since_last >= DEAD_AFTER
+}
 use crate::auth::{token_hash, user_from_token};
 
 #[derive(Deserialize)]
@@ -74,7 +92,7 @@ async fn on_close(st: &AppState, user: &User) {
     // lista da call. Espera um pouco; se ela reconectou, o cliente reafirma onde está.
     let (st, user) = (st.clone(), user.clone());
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        tokio::time::sleep(VOICE_GRACE).await;
         if st.presence.online_ids().contains(&user.id) {
             return;
         }
@@ -131,15 +149,26 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
         return;
     }
 
+    let mut beat = tokio::time::interval(PING_EVERY);
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_heard = Instant::now();
     loop {
         tokio::select! {
+            _ = beat.tick() => {
+                if silent_too_long(last_heard.elapsed()) {
+                    return;
+                }
+                if !send_in_time(&mut sock, WsMsg::Ping(Default::default())).await {
+                    return;
+                }
+            },
             ev = rx.recv() => match ev {
                 Ok(out) => {
                     if let Some(k) = out.to_user {
                         let meant = out.only_session.as_deref().is_none_or(|s| s == session);
                         if k == user.id && meant && out.keep_session.as_deref() != Some(session) {
-                            let sent = sock.send(WsMsg::Binary(out.bytes.clone().into())).await;
-                            if out.close || sent.is_err() {
+                            let sent = send_in_time(&mut sock, WsMsg::Binary(out.bytes.clone().into())).await;
+                            if out.close || !sent {
                                 return;
                             }
                         }
@@ -154,7 +183,7 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
                         subscribed.insert(out.guild_id);
                     }
                     if subscribed.contains(&out.guild_id)
-                        && sock.send(WsMsg::Binary(out.bytes.clone().into())).await.is_err()
+                        && !send_in_time(&mut sock, WsMsg::Binary(out.bytes.clone().into())).await
                     {
                         return;
                     }
@@ -165,8 +194,25 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
             },
             msg = sock.recv() => match msg {
                 Some(Ok(WsMsg::Close(_))) | None | Some(Err(_)) => return,
-                Some(Ok(_)) => {} // ping/pong tratados pelo axum; resto ignorado
+                // inclui a resposta ao ping: qualquer sinal conta como "estou aqui"
+                Some(Ok(_)) => last_heard = Instant::now(),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queda_curta_nao_derruba_e_os_prazos_cabem_em_um_minuto() {
+        assert!(!silent_too_long(Duration::from_secs(10)), "alguns segundos sem sinal: continua");
+        assert!(!silent_too_long(DEAD_AFTER - Duration::from_millis(1)));
+        assert!(silent_too_long(DEAD_AFTER));
+        // várias perguntas sem resposta antes de desistir
+        assert!(DEAD_AFTER >= PING_EVERY * 4);
+        // sumiu sem avisar: no pior caso sai da call em cerca de um minuto
+        assert!(DEAD_AFTER + PING_EVERY + VOICE_GRACE <= Duration::from_secs(60));
     }
 }

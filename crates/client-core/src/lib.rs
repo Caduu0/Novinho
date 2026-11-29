@@ -650,6 +650,19 @@ pub enum GatewayMsg {
     Disconnected,
 }
 
+/// Com o servidor mudo por este tempo (ele pergunta a cada poucos segundos), o app reconecta.
+const QUIET_LIMIT: Duration = Duration::from_secs(40);
+
+fn limit_silence(stream: &tungstenite::stream::MaybeTlsStream<std::net::TcpStream>, limit: Duration) -> bool {
+    use tungstenite::stream::MaybeTlsStream;
+    let tcp = match stream {
+        MaybeTlsStream::Plain(s) => s,
+        MaybeTlsStream::Rustls(s) => &s.sock,
+        _ => return false,
+    };
+    tcp.set_read_timeout(Some(limit)).is_ok()
+}
+
 /// Conecta ao gateway numa thread, com reconexão e backoff. A thread termina
 /// quando o receptor é descartado.
 pub fn spawn_gateway(base: &str, token: &str, tx: Sender<GatewayMsg>) {
@@ -672,8 +685,15 @@ pub fn spawn_gateway(base: &str, token: &str, tx: Sender<GatewayMsg>) {
             }
             if let Ok((mut ws, _)) = conn {
                 backoff = 1;
+                let mut watched = false;
                 loop {
-                    match ws.read() {
+                    let incoming = ws.read();
+                    // o servidor novo pergunta "você está aí?" o tempo todo: se ele ficar mudo, a conexão
+                    // morreu sem avisar (rede caiu) e é hora de reconectar. Servidor antigo não pergunta.
+                    if !watched && matches!(incoming, Ok(tungstenite::Message::Ping(_))) {
+                        watched = limit_silence(ws.get_ref(), QUIET_LIMIT);
+                    }
+                    match incoming {
                         Ok(tungstenite::Message::Binary(b)) => {
                             if let Ok(ev) = rmp_serde::from_slice::<Event>(&b[..]) {
                                 if tx.send(GatewayMsg::Event(ev)).is_err() {
