@@ -705,13 +705,34 @@ pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
             }
         };
         let Some(w) = c.ui.upgrade() else { return };
-        let opts: Vec<MentionOpt> = found
+        let mut opts: Vec<MentionOpt> = found
             .into_iter()
             .map(|(username, name, id)| {
                 let (photo, has_photo) = photo_of(id);
                 MentionOpt { username: username.into(), initials: initials(&name).into(), name: name.into(), tint: rgb(avatar_color(id)), photo, has_photo }
             })
             .collect();
+        // cargos liberados para menção: depois das pessoas (o nome do cargo entra no texto como @Cargo)
+        if let Some(q) = open_mention(text.as_str()).map(|(_, q)| q) {
+            let roles: Vec<RoleDef> = ALL_ROLES
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.mentionable && r.name.to_lowercase().replace(' ', "").starts_with(&q))
+                .take(3)
+                .cloned()
+                .collect();
+            for r in roles {
+                opts.push(MentionOpt {
+                    username: r.name.clone().into(),
+                    initials: "@".into(),
+                    name: format!("Cargo · {}", r.name).into(),
+                    tint: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
+                    photo: Default::default(),
+                    has_photo: false,
+                });
+            }
+        }
         w.global::<Compose>().set_suggestions(model(opts));
     });
     window.global::<Compose>().on_pick(|text, username| {

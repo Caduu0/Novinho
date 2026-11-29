@@ -5,7 +5,7 @@ export struct AdminMember { photo: image, has-photo: bool, name-color: color, us
 // email == "" => convite universal; expires == "" => nunca expira
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
-export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string }
+export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool }
 export struct PermRow { key: string, label: string, on: bool, sub: bool }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
@@ -39,13 +39,13 @@ export global Perms {
 export global Drag {
     in-out property <bool> active: false;
     in-out property <bool> was-drag: false;
-    // 1 pessoa na call (id = usuário), 2 canal, 3 categoria
+    // 1 pessoa na call (id = usuário), 2 canal, 3 categoria, 4 cargo
     in-out property <int> kind: 0;
     in-out property <string> id;
     in-out property <string> label;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
-    // alvo sob o ponteiro: 1 canal, 2 categoria
+    // alvo sob o ponteiro: 1 canal, 2 categoria, 3 cargo
     in-out property <int> hover-kind: 0;
     in-out property <string> hover-id;
     in-out property <bool> hover-after: false;
@@ -234,6 +234,9 @@ export global Admin {
     in-out property <string> role-edit;
     in-out property <string> role-name;
     in-out property <string> role-color: "#5865f2";
+    // mostrar quem tem o cargo num grupo próprio na lista de membros / deixar qualquer um marcar @cargo
+    in-out property <bool> role-separate: false;
+    in-out property <bool> role-mentionable: false;
     in-out property <[PermRow]> perm-rows;
     // o cargo Dono sempre tem todas as permissões (não dá para desmarcar)
     in-out property <bool> role-locked: false;
