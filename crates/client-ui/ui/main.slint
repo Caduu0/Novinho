@@ -723,10 +723,57 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
+                    // faixa da mensagem fixada: fica sempre no topo; com mais de uma, setinha e pontinhos passam entre elas
+                    if root.current-guild != "" && MsgUi.pins.length > 0 : pinbar := Rectangle {
+                        height: (50px * Theme.ui-scale);
+                        background: Theme.bg-secondary.with-alpha(0.9);
+                        property <int> idx: MsgUi.pin-idx < MsgUi.pins.length ? MsgUi.pin-idx : 0;
+                        property <PinItem> cur: MsgUi.pins[self.idx];
+                        // os pontinhos mostram um trecho de até 5 fixadas que desliza para sempre incluir a atual
+                        property <int> dot-start: max(0, min(self.idx - 2, MsgUi.pins.length - 5));
+                        // espaço do "2 de 4", dos pontinhos (até 5) e da setinha
+                        property <length> nav-w: MsgUi.pins.length > 1 ? (110px + min(MsgUi.pins.length, 5) * 18px) * Theme.ui-scale : 0px;
+                        Rectangle { x: 0px; width: (3px * Theme.ui-scale); background: Theme.yellow; }
+                        Rectangle {
+                            clip: true;
+                            x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - pinbar.nav-w;
+                            Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
+                            Text { x: (26px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: "Fixada · " + pinbar.cur.author + (pinbar.cur.clip == "" ? "" : "  ·  " + pinbar.cur.clip); color: pinbar.cur.name-color; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.flat; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
+                        }
+                        if MsgUi.pins.length > 1 : HorizontalLayout {
+                            x: parent.width - pinbar.nav-w - (10px * Theme.ui-scale); width: pinbar.nav-w; padding-right: (6px * Theme.ui-scale); spacing: (6px * Theme.ui-scale); alignment: end;
+                            Text { text: (pinbar.idx + 1) + " de " + MsgUi.pins.length; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                            // pontinhos (até 5); o menor na ponta avisa que há mais para aquele lado
+                            for d[di] in min(MsgUi.pins.length, 5) : Rectangle {
+                                property <int> pos: pinbar.dot-start + di;
+                                property <bool> more: (di == 0 && pinbar.dot-start > 0) || (di == 4 && pinbar.dot-start + 5 < MsgUi.pins.length);
+                                width: (12px * Theme.ui-scale);
+                                Rectangle { width: (self.more-dot ? 4px : 7px) * Theme.ui-scale; height: self.width; border-radius: self.width / 2; background: parent.pos == pinbar.idx ? Theme.yellow : Theme.text-muted.with-alpha(0.5); property <bool> more-dot: parent.more; }
+                                TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin-idx = parent.pos; } }
+                            }
+                            Rectangle {
+                                width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); y: (11px * Theme.ui-scale);
+                                border-radius: (9px * Theme.ui-scale);
+                                background: nx-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
+                                Text { text: "›"; color: Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                nx-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin-idx = Math.mod(pinbar.idx + 1, MsgUi.pins.length); } }
+                            }
+                        }
+                        Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
+                    }
                     if root.current-guild != "" : Flickable {
                         content-height: msg-lay.preferred-height;
+                        // acompanha o final da conversa; quem rolou para cima não é puxado quando a faixa de fixadas aparece
+                        property <bool> at-end: true;
+                        flicked => { self.at-end = self.content-y <= self.height - self.content-height + (40px * Theme.ui-scale); }
                         changed content-height => {
+                            self.at-end = true;
                             self.content-y = min(0px, self.height - self.content-height);
+                        }
+                        changed height => {
+                            if self.at-end { self.content-y = min(0px, self.height - self.content-height); }
                         }
                         msg-lay := VerticalLayout {
                             width: parent.width;
@@ -739,8 +786,16 @@ export component MainWindow inherits Window {
                               // quantos pedaços da mensagem estão sob o mouse (a barra de ações aparece com > 0)
                               in-out property <int> hov-n: 0;
                               in-out property <bool> shift: false;
-                              property <bool> bar-on: self.hov-n > 0;
-                              changed hov-n => { if self.hov-n <= 0 { self.shift = false; } }
+                              // só a mensagem sob o mouse (MsgUi.hover-row) mostra a barra; se a conta de "mouse em cima"
+                              // desandar (a lista é refeita ao fixar), entrar em outra mensagem zera esta aqui
+                              property <bool> cur: MsgUi.hover-row == m.id;
+                              property <bool> bar-on: self.cur && self.hov-n > 0;
+                              public function hv(on: bool) { self.hov-n = max(0, self.hov-n + (on ? 1 : -1)); }
+                              changed hov-n => {
+                                  if self.hov-n > 0 { MsgUi.hover-row = m.id; }
+                                  else { self.shift = false; if MsgUi.hover-row == m.id { MsgUi.hover-row = ""; } }
+                              }
+                              changed cur => { if !self.cur { self.hov-n = 0; } }
                               // atalhos R/E/P/Delete: guarda qual mensagem está sob o mouse
                               property <string> txt-now: m.text;
                               property <bool> pin-now: m.pinned;
@@ -756,7 +811,7 @@ export component MainWindow inherits Window {
                               if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
                               // clique direito na mensagem: menu de ações
                               TouchArea {
-                                  changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
+                                  changed has-hover => { mrx.hv(self.has-hover); }
                                   pointer-event(e) => {
                                       // clicar na mensagem tira o foco da caixa de texto (R/E/P/Delete passam a valer)
                                       if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { rootfs.focus(); }
@@ -773,7 +828,7 @@ export component MainWindow inherits Window {
                                 Rectangle {
                                     width: (40px * Theme.ui-scale); height: (44px * Theme.ui-scale);
                                     TouchArea {
-                                        changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
+                                        changed has-hover => { mrx.hv(self.has-hover); }
                                         pointer-event(e) => {
                                             if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.open-profile(m.username, m.author, m.initials, m.tint, m.online, m.role, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Menus.open-user(m.username, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
@@ -793,7 +848,7 @@ export component MainWindow inherits Window {
                                             an := Text { x: bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px; text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
                                             TouchArea {
                                                 mouse-cursor: pointer;
-                                                changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
+                                                changed has-hover => { mrx.hv(self.has-hover); }
                                                 pointer-event(e) => {
                                                     if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.open-profile(m.username, m.author, m.initials, m.tint, m.online, m.role, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                                     if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Menus.open-user(m.username, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
@@ -834,7 +889,7 @@ export component MainWindow inherits Window {
                                     // uma foto só aparece grande; duas ou mais viram álbum
                                     if m.photos.length == 1 : AttachmentView {
                                         a: m.photos[0];
-                                        changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; }
+                                        changed hovered => { mrx.hv(self.hovered); }
                                         open => { Files.open(m.photos[0].id); }
                                         menu(x, y) => {
                                             Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.msg-author = m.author; Menus.msg-pinned = m.pinned; Menus.msg-can-pin = Perms.messages; Menus.x = x; Menus.y = y;
@@ -842,7 +897,7 @@ export component MainWindow inherits Window {
                                     }
                                     if m.photos.length > 1 : PhotoAlbum {
                                         photos: m.photos;
-                                        changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; }
+                                        changed hovered => { mrx.hv(self.hovered); }
                                         open(id) => { Files.open(id); }
                                         menu(x, y) => {
                                             Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.msg-author = m.author; Menus.msg-pinned = m.pinned; Menus.msg-can-pin = Perms.messages; Menus.x = x; Menus.y = y;
@@ -851,7 +906,7 @@ export component MainWindow inherits Window {
                                     // arquivos em cartões, embaixo das fotos
                                     for f in m.files : AttachmentView {
                                         a: f;
-                                        changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; }
+                                        changed hovered => { mrx.hv(self.hovered); }
                                         open => { Files.open(f.id); }
                                         menu(x, y) => {
                                             Menus.kind = 5; Menus.target = m.id; Menus.msg-text = m.text; Menus.msg-mine = m.mine; Menus.msg-del = m.can-delete; Menus.msg-author = m.author; Menus.msg-pinned = m.pinned; Menus.msg-can-pin = Perms.messages; Menus.x = x; Menus.y = y;
@@ -873,7 +928,7 @@ export component MainWindow inherits Window {
                                             rc := Text { x: (30px * Theme.ui-scale); height: parent.height; text: r.count; color: r.mine ? Theme.text-header : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                                             TouchArea {
                                                 mouse-cursor: MouseCursor.pointer;
-                                                changed has-hover => { mrx.hov-n += self.has-hover ? 1 : -1; }
+                                                changed has-hover => { mrx.hv(self.has-hover); }
                                                 clicked => { MsgUi.react(m.id, r.emoji); }
                                             }
                                         }
@@ -892,11 +947,11 @@ export component MainWindow inherits Window {
                                   drop-shadow-blur: (10px * Theme.ui-scale); drop-shadow-color: #00000055; drop-shadow-offset-y: (2px * Theme.ui-scale);
                                   barlay := HorizontalLayout {
                                       padding: (4px * Theme.ui-scale); spacing: (2px * Theme.ui-scale);
-                                      BarBtn { icon: 30; changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; } clicked => { MsgUi.picker-target = m.id; MsgUi.picker-x = self.absolute-position.x + self.width; MsgUi.picker-y = self.absolute-position.y + self.height; MsgUi.picker-open = true; } }
-                                      BarBtn { icon: 29; changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; } clicked => { MsgUi.replying-id = m.id; MsgUi.replying-author = m.author; MsgUi.replying-text = m.text; root.editing-id = ""; Files.focus-tick += 1; } }
-                                      if m.mine : BarBtn { icon: 8; changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; } clicked => { root.editing-id = m.id; root.compose-text = m.text; Compose.text-changed(""); MsgUi.replying-id = ""; } }
-                                      if Perms.messages : BarBtn { icon: 31; tint: m.pinned ? Theme.yellow : Theme.text-muted; changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; } clicked => { MsgUi.pin(m.id, !m.pinned); } }
-                                      if mrx.shift && m.can-delete : BarBtn { icon: 14; tint: Theme.red; hover-tint: Theme.red; changed hovered => { mrx.hov-n += self.hovered ? 1 : -1; } clicked => { if root.editing-id == m.id { root.editing-id = ""; root.compose-text = ""; } root.delete-message(m.id); } }
+                                      BarBtn { icon: 30; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.picker-target = m.id; MsgUi.picker-x = self.absolute-position.x + self.width; MsgUi.picker-y = self.absolute-position.y + self.height; MsgUi.picker-open = true; } }
+                                      BarBtn { icon: 29; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.replying-id = m.id; MsgUi.replying-author = m.author; MsgUi.replying-text = m.text; root.editing-id = ""; Files.focus-tick += 1; } }
+                                      if m.mine : BarBtn { icon: 8; changed hovered => { mrx.hv(self.hovered); } clicked => { root.editing-id = m.id; root.compose-text = m.text; Compose.text-changed(""); MsgUi.replying-id = ""; } }
+                                      if Perms.messages : BarBtn { icon: 31; tint: m.pinned ? Theme.yellow : Theme.text-muted; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.pin(m.id, !m.pinned); } }
+                                      if mrx.shift && m.can-delete : BarBtn { icon: 14; tint: Theme.red; hover-tint: Theme.red; changed hovered => { mrx.hv(self.hovered); } clicked => { if root.editing-id == m.id { root.editing-id = ""; root.compose-text = ""; } root.delete-message(m.id); } }
                                   }
                               }
                             }
@@ -1147,6 +1202,91 @@ export component MainWindow inherits Window {
         visible: !Security.blocking;
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
+    // mensagens fixadas do canal (caminho A: um cartão por mensagem)
+    if MsgUi.pins-open : Rectangle {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        background: Theme.scrim;
+        TouchArea { clicked => { MsgUi.pins-open = false; } scroll-event(e) => { return accept; } }
+        Rectangle {
+            // proporcional à tela (cerca de 1190x795 em 1920x1080), com mínimo, máximo e folga nas bordas
+            width: min(max((640px * Theme.ui-scale), parent.width * 0.62), min((1600px * Theme.ui-scale), parent.width - (32px * Theme.ui-scale)));
+            height: min(max((480px * Theme.ui-scale), parent.height * 0.795), min((1150px * Theme.ui-scale), parent.height - (24px * Theme.ui-scale)));
+            border-radius: (22px * Theme.ui-scale);
+            background: Theme.bg-primary;
+            border-width: (2px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            drop-shadow-blur: (28px * Theme.ui-scale); drop-shadow-color: #00000080; drop-shadow-offset-y: (8px * Theme.ui-scale);
+            clip: true;
+            TouchArea { }
+            pcl := VerticalLayout {
+                padding: (22px * Theme.ui-scale); spacing: (14px * Theme.ui-scale);
+                HorizontalLayout {
+                    spacing: (12px * Theme.ui-scale);
+                    Rectangle {
+                        width: (34px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.yellow.with-alpha(0.2);
+                        Icon { x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "Mensagens fixadas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                        Text { text: MsgUi.pins.length == 1 ? "1 mensagem neste canal" : MsgUi.pins.length + " mensagens neste canal"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                    }
+                    Rectangle {
+                        width: (32px * Theme.ui-scale); height: self.width; border-radius: (10px * Theme.ui-scale);
+                        background: pcx-ta.has-hover ? Theme.bg-hover : transparent;
+                        Icon { x: (parent.width - (14px * Theme.ui-scale)) / 2; y: (parent.height - (14px * Theme.ui-scale)) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: Theme.text-muted; }
+                        pcx-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pins-open = false; } }
+                    }
+                }
+                Flickable {
+                    min-height: 0px;
+                    vertical-stretch: 1;
+                    content-height: pbody.preferred-height;
+                    pbody := VerticalLayout {
+                        width: parent.width; spacing: (8px * Theme.ui-scale); alignment: start;
+                        if MsgUi.pins.length == 0 : Text { text: "Nenhuma mensagem fixada neste canal."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                        for pn[pi] in MsgUi.pins : Rectangle {
+                            height: pnl.preferred-height;
+                            border-radius: (14px * Theme.ui-scale);
+                            background: Theme.bg-secondary;
+                            clip: true;
+                            pnl := HorizontalLayout {
+                                padding: (12px * Theme.ui-scale); spacing: (11px * Theme.ui-scale);
+                                Rectangle {
+                                    width: (36px * Theme.ui-scale);
+                                    Avatar { y: 0px; width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: pn.username; initials: pn.initials; tint: pn.tint; photo: pn.photo; has-photo: pn.has-photo; ring: Theme.bg-secondary; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: (6px * Theme.ui-scale); alignment: start;
+                                    HorizontalLayout {
+                                        spacing: (8px * Theme.ui-scale); alignment: start;
+                                        Text { text: pn.author; color: pn.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                                        Text { text: pn.time; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    }
+                                    if pn.text != "" : Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    // anexos, com as mesmas peças do chat (clicar amplia a foto ou salva o arquivo)
+                                    if pn.photos.length == 1 : AttachmentView { a: pn.photos[0]; open => { Files.open(pn.photos[0].id); } }
+                                    if pn.photos.length > 1 : PhotoAlbum { photos: pn.photos; open(id) => { Files.open(id); } }
+                                    for fl in pn.files : AttachmentView { a: fl; open => { Files.open(fl.id); } }
+                                }
+                                if Perms.messages : Rectangle {
+                                    width: (28px * Theme.ui-scale);
+                                    Rectangle {
+                                        y: 0px; width: parent.width; height: (28px * Theme.ui-scale);
+                                        border-radius: (9px * Theme.ui-scale);
+                                        background: up-ta.has-hover ? Theme.red.with-alpha(0.18) : transparent;
+                                        Icon { x: (parent.width - (14px * Theme.ui-scale)) / 2; y: (parent.height - (14px * Theme.ui-scale)) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: up-ta.has-hover ? Theme.red : Theme.text-muted; }
+                                        up-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin(pn.id, false); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // arrastando um arquivo por cima do chat
     if Files.dropping : Rectangle {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
@@ -1451,33 +1591,6 @@ export component MainWindow inherits Window {
             Text { x: (46px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: parent.height; text: u.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
             Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: u.on; toggled(v) => { Access.users[i].on = v; Access.toggled(u.kind, u.id, v); } }
             au-ta := TouchArea { width: parent.width - (60px * Theme.ui-scale); clicked => { Access.users[i].on = !u.on; Access.toggled(u.kind, u.id, !u.on); } }
-        }
-    }
-
-    // mensagens fixadas do canal
-    if MsgUi.pins-open : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
-        card-max: (560px * Theme.ui-scale);
-        title: "Mensagens fixadas";
-        dismiss => { MsgUi.pins-open = false; }
-        if MsgUi.pins.length == 0 : Text { text: "Nenhuma mensagem fixada neste canal."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-        for pn in MsgUi.pins : Rectangle {
-            height: pnl.preferred-height + (16px * Theme.ui-scale);
-            border-radius: (12px * Theme.ui-scale);
-            background: Theme.bg-secondary;
-            pnl := VerticalLayout {
-                padding: (10px * Theme.ui-scale); spacing: (4px * Theme.ui-scale);
-                HorizontalLayout {
-                    spacing: (8px * Theme.ui-scale);
-                    Text { text: pn.author + "  ·  " + pn.time; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                    if Perms.messages : Rectangle {
-                        width: (80px * Theme.ui-scale);
-                        Text { width: 100%; text: "Desafixar"; color: up-ta.has-hover ? Theme.red : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
-                        up-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin(pn.id, false); } }
-                    }
-                }
-                Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            }
         }
     }
 

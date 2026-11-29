@@ -1,3 +1,4 @@
+import { AttItem } from "components/attachment.slint";
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
 // role-key: "owner" | "admin" | "member". can-edit-role: só o dono altera cargos.
@@ -708,7 +709,7 @@ export global Improve {
 
 // ---------- ações rápidas nas mensagens (responder, reagir, fixar) ----------
 export struct ReactionItem { emoji: string, count: int, mine: bool }
-export struct PinItem { id: string, author: string, time: string, text: string }
+export struct PinItem { id: string, author: string, username: string, initials: string, tint: color, photo: image, has-photo: bool, name-color: color, time: string, text: string, flat: string, clip: string, photos: [AttItem], files: [AttItem] }
 
 // Shift está apertado? (o Rust consulta o Windows; serve para mostrar a lixeira ao passar o mouse)
 export global Keys {
@@ -728,6 +729,10 @@ export global MsgUi {
     // mensagens fixadas do canal
     in-out property <bool> pins-open: false;
     in property <[PinItem]> pins;
+    // qual fixada aparece na faixa do topo (0 = a mais recente)
+    in-out property <int> pin-idx: 0;
+    // mensagem sob o mouse agora (só ela mostra a barra de ações)
+    in-out property <string> hover-row;
     callback react(string, string);
     callback pin(string, bool);
     callback copy(string);

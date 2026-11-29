@@ -155,6 +155,13 @@ fn thumbs() -> &'static Mutex<HashMap<Id, Option<Pixels>>> {
 /// Preenche os anexos de uma linha do chat: fotos (viram álbum) e arquivos (cartões embaixo).
 /// Só na thread da interface.
 pub fn fill_item(item: &mut MessageItem, atts: &[Attachment]) {
+    let (photos, files) = rows(atts);
+    item.photos = model(photos);
+    item.files = model(files);
+}
+
+/// Os anexos prontos para a tela, separados em (fotos, arquivos). Só na thread da interface.
+pub fn rows(atts: &[Attachment]) -> (Vec<AttItem>, Vec<AttItem>) {
     let cache = thumbs().lock().unwrap();
     let row = |a: &Attachment| {
         let mut r = AttItem {
@@ -177,8 +184,7 @@ pub fn fill_item(item: &mut MessageItem, atts: &[Attachment]) {
         r
     };
     let (photos, files): (Vec<&Attachment>, Vec<&Attachment>) = atts.iter().partition(|a| a.image);
-    item.photos = model(photos.into_iter().map(row).collect());
-    item.files = model(files.into_iter().map(row).collect());
+    (photos.into_iter().map(row).collect(), files.into_iter().map(row).collect())
 }
 
 // ---------------------------------------------------------------- escolher e enviar
@@ -486,7 +492,10 @@ impl Ctx {
             let mut cache = thumbs().lock().unwrap();
             let all: Vec<Attachment> = msgs.iter().flat_map(|m| m.all_attachments()).collect();
             if cache.len() > 150 {
-                let shown: HashSet<Id> = all.iter().map(|a| a.id).collect();
+                // as fotos das fixadas também estão em uso: não saem da memória
+                let pinned = msgx::pinned_messages();
+                let shown: HashSet<Id> =
+                    all.iter().map(|a| a.id).chain(pinned.iter().flat_map(|m| m.all_attachments()).map(|a| a.id)).collect();
                 cache.retain(|id, _| shown.contains(id));
             }
             let mut loading = LOADING.get_or_init(Default::default).lock().unwrap();
@@ -510,6 +519,7 @@ impl Ctx {
                         thumbs().lock().unwrap().insert(id, thumbnail(&bytes, 400, 300));
                         done(id);
                         c.push_messages();
+                        c.push_pins();
                     }
                     // falha de rede: tenta de novo na próxima vez que o chat for redesenhado
                     Err(_) => {
@@ -838,8 +848,10 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         f.on_open(move |id| {
             let Ok(id) = id.parse::<Id>() else { return };
-            // os anexos da mensagem que tem este
-            let found = c.st.lock().unwrap().messages.iter().map(|m| m.all_attachments()).find(|l| l.iter().any(|a| a.id == id));
+            // os anexos da mensagem que tem este (no chat ou numa fixada antiga, fora do que está carregado)
+            let has = |l: &Vec<Attachment>| l.iter().any(|a| a.id == id);
+            let in_chat = c.st.lock().unwrap().messages.iter().map(|m| m.all_attachments()).find(has);
+            let found = in_chat.or_else(|| msgx::pinned_messages().iter().map(|m| m.all_attachments()).find(has));
             let Some(list) = found else { return };
             let Some(a) = list.iter().find(|a| a.id == id && !a.removed).cloned() else { return };
             if a.image {
