@@ -1837,18 +1837,7 @@ async fn list_messages(
         })
         .collect();
     out.reverse(); // cronológico
-    let ids: Vec<i64> = out.iter().map(|m| m.id).collect();
-    let with: Vec<(i64, bool)> =
-        sqlx::query_as("SELECT id, attach_image FROM messages WHERE id = ANY($1) AND attach_image IS NOT NULL")
-            .bind(&ids)
-            .fetch_all(&st.db)
-            .await?;
-    let mut attached = crate::media::attachments_for(&st, &with).await?;
-    for m in &mut out {
-        if let Some(list) = attached.remove(&m.id) {
-            m.set_attachments(list);
-        }
-    }
+    crate::media::load_attachments(&st, &mut out).await?;
     crate::msgx::fill(&st, &mut out).await?;
     Ok(Json(out))
 }

@@ -47,6 +47,23 @@ pub fn router() -> Router<AppState> {
         .route("/admin/trash/{id}", delete(purge_media))
 }
 
+/// Coloca em cada mensagem os anexos dela (histórico do canal e lista de fixadas).
+pub async fn load_attachments(st: &AppState, msgs: &mut [Message]) -> AppResult<()> {
+    let ids: Vec<i64> = msgs.iter().map(|m| m.id).collect();
+    let with: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT id, attach_image FROM messages WHERE id = ANY($1) AND attach_image IS NOT NULL")
+            .bind(&ids)
+            .fetch_all(&st.db)
+            .await?;
+    let mut attached = attachments_for(st, &with).await?;
+    for m in msgs {
+        if let Some(list) = attached.remove(&m.id) {
+            m.set_attachments(list);
+        }
+    }
+    Ok(())
+}
+
 /// Anexos das mensagens dadas como (id, é imagem), na ordem do envio. O que foi para a Lixeira
 /// aparece como "removido"; mensagem sem nenhuma linha (tudo apagado de vez) mostra um só removido.
 pub async fn attachments_for(st: &AppState, with: &[(Id, bool)]) -> AppResult<HashMap<Id, Vec<Attachment>>> {
