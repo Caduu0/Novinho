@@ -823,13 +823,14 @@ impl Ctx {
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
                         mention: extras::mentions_me(&m.content, &me_name),
-                        segs: model(parts.iter().map(|(t, mention)| MsgSeg { text: t.as_str().into(), mention: *mention }).collect::<Vec<_>>()),
-                        has_mention_seg: parts.iter().any(|p| p.1),
+                        segs: model(parts.iter().map(|(t, kind)| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link }).collect::<Vec<_>>()),
+                        rich: parts.iter().any(|p| p.1 != extras::Seg::Text),
+                        links: model(parts.iter().filter(|p| p.1 == extras::Seg::Link).map(|p| slint::SharedString::from(p.0.as_str())).collect::<Vec<_>>()),
                         multiline: m.content.contains('\n'),
                         chips: model({
                             let mut seen: Vec<String> = Vec::new();
-                            for (t, mention) in &parts {
-                                if *mention && !seen.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                            for (t, kind) in &parts {
+                                if *kind == extras::Seg::Mention && !seen.iter().any(|x| x.eq_ignore_ascii_case(t)) {
                                     seen.push(t.clone());
                                 }
                             }
@@ -845,7 +846,6 @@ impl Ctx {
                         online: online.contains(&m.author.id),
                         author: m.author.display_name.clone().into(),
                         text: m.content.clone().into(),
-                        has_link: extras::first_url(&m.content).is_some(),
                         time: hhmm(m.created_at).into(),
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
