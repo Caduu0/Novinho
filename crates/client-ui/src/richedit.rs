@@ -147,6 +147,32 @@ fn selection_has(text: &[char], mask: &[u8], lo: usize, hi: usize, style: u8) ->
     letters.peek().is_some() && letters.all(|i| mask[i] & style != 0)
 }
 
+impl Editor {
+    /// Texto trocado por fora da caixa (editar mensagem, emoji, limpar depois de enviar).
+    fn replace(&mut self, md: &str) {
+        let (text, mask) = load(md);
+        self.cursor = text.len();
+        // caixa vazia: fica só o que foi ligado no botão, nunca o estilo do texto que estava lá
+        self.typing = if text.is_empty() { self.clicked } else { style_before(&mask, text.len()) };
+        (self.text, self.mask, self.scroll) = (text, mask, 0.0);
+    }
+
+    /// O cursor foi para `cursor` sem ser por digitação: o estilo passa a ser o do lugar.
+    fn moved(&mut self, cursor: usize) {
+        if cursor != self.cursor {
+            self.typing = style_before(&self.mask, cursor);
+            (self.cursor, self.clicked) = (cursor, 0);
+        }
+    }
+
+    /// Botão B / I / U sem nada selecionado: liga ou desliga para o que for digitado daqui em diante.
+    fn switch(&mut self, cursor: usize, style: u8) {
+        self.moved(cursor);
+        self.typing ^= style;
+        self.clicked = self.typing;
+    }
+}
+
 /// Estilo com que a próxima letra sai quando o cursor está em `cursor` (o da letra anterior).
 pub fn style_before(mask: &[u8], cursor: usize) -> u8 {
     cursor.checked_sub(1).and_then(|i| mask.get(i)).copied().unwrap_or(0)
@@ -253,6 +279,9 @@ struct Editor {
     mask: Vec<u8>,
     /// estilo com que a próxima letra vai sair (é o que os botões B I U mostram marcado)
     typing: u8,
+    /// o que a pessoa ligou no botão: continua ligado com a caixa vazia (ex.: depois de enviar),
+    /// até ela desligar ou levar o cursor para outro lugar
+    clicked: u8,
     /// última posição do cursor já tratada; se mudou sem digitar, o estilo segue a letra anterior
     cursor: usize,
     scroll: f32,
@@ -290,13 +319,7 @@ pub fn wire(window: &crate::MainWindow) {
     // texto vindo de fora (editar mensagem, emoji, limpar depois de enviar): devolve o texto limpo
     fmt.on_load(|id, md| {
         with(id, |e| {
-            let (text, mask) = load(&md);
-            e.cursor = text.len();
-            // caixa vazia mantém os botões como a pessoa deixou
-            if !text.is_empty() {
-                e.typing = style_before(&mask, text.len());
-            }
-            (e.text, e.mask, e.scroll) = (text, mask, 0.0);
+            e.replace(&md);
             e.text.iter().collect::<String>().into()
         })
     });
@@ -316,11 +339,7 @@ pub fn wire(window: &crate::MainWindow) {
                 let plain: String = e.text.iter().collect();
                 let (a, c) = (to_chars(&plain, anchor), to_chars(&plain, cursor));
                 if a == c {
-                    // sem seleção: liga ou desliga para o que for digitado daqui em diante
-                    if c != e.cursor {
-                        e.typing = style_before(&e.mask, c);
-                    }
-                    e.typing ^= style;
+                    e.switch(c, style);
                 } else {
                     toggle_selection(&e.text, &mut e.mask, a.min(c), a.max(c), style);
                     e.typing = style_before(&e.mask, a.max(c));
@@ -393,9 +412,8 @@ fn view(id: i32, anchor: i32, cursor: i32, width: f32, height: f32, multiline: b
         let plain: String = e.text.iter().collect();
         let (a, c) = (to_chars(&plain, anchor), to_chars(&plain, cursor));
         // o cursor andou sem ser por digitação (clique, setas): o estilo passa a ser o do lugar
-        if a == c && c != e.cursor {
-            e.typing = style_before(&e.mask, c);
-            e.cursor = c;
+        if a == c {
+            e.moved(c);
         }
         let shown = |style: u8| {
             if a == c { e.typing & style != 0 } else { selection_has(&e.text, &e.mask, a.min(c), a.max(c), style) }
@@ -643,6 +661,25 @@ mod tests {
         let (t, m) = load("**aa** a");
         let new = chars("aaa a");
         assert_eq!(apply_edit(&t, &m, &new, 3, 0), vec![BOLD, BOLD, 0, 0, 0]);
+    }
+
+    #[test]
+    fn caixa_vazia_so_guarda_o_que_foi_ligado_no_botao() {
+        let mut e = Editor::default();
+        // editar uma mensagem em negrito, andar dentro dela e cancelar: nada fica ligado
+        e.replace("**negrito**");
+        e.moved(3);
+        assert_eq!(e.typing, BOLD);
+        e.replace("");
+        assert_eq!(e.typing, 0);
+        // ligou no botão e enviou: continua ligado na caixa vazia
+        e.switch(0, ITALIC);
+        e.replace("");
+        assert_eq!(e.typing, ITALIC);
+        // desligou: fica desligado
+        e.switch(0, ITALIC);
+        e.replace("");
+        assert_eq!(e.typing, 0);
     }
 
     #[test]
