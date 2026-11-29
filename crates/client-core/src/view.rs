@@ -59,9 +59,10 @@ pub fn base_role_id(r: Role) -> i64 {
     }
 }
 
-/// Ids dos cargos da pessoa; sem a lista (servidor antigo), só o cargo base.
+/// Ids dos cargos da pessoa, como o servidor mandou. Pode ser vazio: Membro não é obrigatório e o
+/// Dono supremo pode ficar sem o cargo Dono (o campo `role` dele continua Dono).
 fn role_ids(m: &MemberInfo) -> Vec<i64> {
-    if m.roles.is_empty() { vec![base_role_id(m.user.role)] } else { m.roles.clone() }
+    m.roles.clone()
 }
 
 /// O cargo mais alto da pessoa (menor posição); com `only_separate`, só entre os que têm grupo próprio.
@@ -237,7 +238,7 @@ mod tests {
         MemberInfo {
             user: User { id, username: name.to_lowercase(), display_name: name.into(), role, avatar: None },
             online,
-            roles: vec![],
+            roles: vec![base_role_id(role)],
         }
     }
 

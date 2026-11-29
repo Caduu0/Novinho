@@ -246,9 +246,10 @@ static ALL_ROLES: std::sync::Mutex<Vec<RoleDef>> = std::sync::Mutex::new(Vec::ne
 /// Cargos de cada pessoa (ids; o base entra como 1, 2 ou 3), vindos da lista de membros.
 static USER_ROLES: std::sync::Mutex<Vec<(Id, Vec<Id>)>> = std::sync::Mutex::new(Vec::new());
 
-/// Ids dos cargos da pessoa (sem a lista, só o cargo base).
+/// Ids dos cargos da pessoa, como a lista de membros trouxe (pode ser vazio). Quem ainda não veio
+/// na lista cai no cargo base.
 fn roles_of_user(id: Id, base: Role) -> Vec<Id> {
-    USER_ROLES.lock().unwrap().iter().find(|(i, _)| *i == id).map(|(_, r)| r.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| vec![base_role_id(base)])
+    USER_ROLES.lock().unwrap().iter().find(|(i, _)| *i == id).map(|(_, r)| r.clone()).unwrap_or_else(|| vec![base_role_id(base)])
 }
 
 /// Cor do nome da pessoa: a do cargo mais alto que ela tem (o app antigo só usava o cargo base).
@@ -276,7 +277,7 @@ fn supreme_id() -> Id {
 
 /// Minha posição na hierarquia. O Dono supremo fica acima de todos (-1), até do cargo Dono (0).
 fn my_rank_of(me: &User) -> i32 {
-    if me.id == supreme_id() && me.role == Role::Owner {
+    if me.id == supreme_id() {
         -1
     } else {
         rank_of_user(me.id, me.role)
@@ -284,14 +285,9 @@ fn my_rank_of(me: &User) -> i32 {
 }
 
 /// A pessoa tem o cargo `r`? Cargos base contam pelo cargo principal ou pela marcação extra; Membro é de todos.
-fn has_role(u: &User, roles: &[Id], r: &RoleDef) -> bool {
+fn has_role(_u: &User, roles: &[Id], r: &RoleDef) -> bool {
+    // Dono, Admin e Membro são marcações como as dos outros cargos (o servidor manda a lista toda)
     roles.contains(&r.id)
-        || match r.base.as_str() {
-            "owner" => u.role == Role::Owner,
-            "admin" => u.role == Role::Admin,
-            "member" => true,
-            _ => false,
-        }
 }
 
 /// Eu posso mexer na conta `target`? Mesma regra do servidor: o Dono supremo mexe em todos, ninguém
@@ -300,7 +296,7 @@ fn i_manage(me: &User, target_id: Id, target_role: Role) -> bool {
     if target_id == supreme_id() {
         return me.id == supreme_id();
     }
-    if me.id == supreme_id() && me.role == Role::Owner {
+    if me.id == supreme_id() {
         return true;
     }
     me.role == Role::Owner || MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(target_id, target_role)
@@ -317,26 +313,12 @@ fn rank_of_user(id: Id, base: Role) -> i32 {
     })
 }
 
-fn base_role_of(id: Id) -> Option<Role> {
-    match id {
-        1 => Some(Role::Owner),
-        2 => Some(Role::Admin),
-        3 => Some(Role::Member),
-        _ => None,
-    }
-}
-
 fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec<RoleMember> {
-    let base = base_role_of(rid);
     let q = q.to_lowercase();
     users
         .iter()
         .filter(|u| {
-            let has = match base {
-                Some(Role::Member) => true, // Membro: todo mundo tem
-                Some(r) => u.user.role == r || u.roles.contains(&rid),
-                None => u.roles.contains(&rid),
-            };
+            let has = u.roles.contains(&rid);
             has == members
                 && (q.is_empty() || u.user.display_name.to_lowercase().contains(&q) || u.user.username.to_lowercase().contains(&q))
         })
@@ -348,7 +330,7 @@ fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec
             name_color: role_color_for(u.user.id, u.user.role),
             photo: extras::photo_of(u.user.id).0,
             has_photo: extras::photo_of(u.user.id).1,
-            removable: base != Some(Role::Member),
+            removable: true,
         })
         .collect()
 }
