@@ -711,15 +711,35 @@ pub fn normalize_everyone(text: &str) -> String {
     out
 }
 
-/// Quebra o texto em pedaços: (trecho, é_menção). Só vira menção `@Todos` ou `@usuário` que exista.
+/// Tipo de cada pedaço de uma mensagem.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Seg {
+    Text,
+    Mention,
+    Link,
+}
+
+/// Quebra o texto em pedaços: texto comum, menção ou link. Só vira menção `@Todos` ou `@usuário` que exista.
 /// Serve também para destacar cargos no futuro: basta passar o nome do cargo em `known`.
-pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, bool)> {
-    let mut out: Vec<(String, bool)> = Vec::new();
+pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, Seg)> {
+    let mut out: Vec<(String, Seg)> = Vec::new();
     let mut plain = String::new();
     let mut i = 0;
     while i < text.len() {
         let rest = &text[i..];
         let c = rest.chars().next().unwrap();
+        // o link vem antes: um @nome dentro do endereço não é menção
+        if matches!(c, 'h' | 'H') {
+            let word = rest.split_whitespace().next().unwrap_or_default();
+            if let Some(url) = first_url(word).filter(|u| word.starts_with(u.as_str())) {
+                if !plain.is_empty() {
+                    out.push((std::mem::take(&mut plain), Seg::Text));
+                }
+                i += url.len();
+                out.push((url, Seg::Link));
+                continue;
+            }
+        }
         if c == '@' && text[..i].chars().next_back().is_none_or(|p| !is_name_char(p)) {
             let word: String = rest[1..].chars().take_while(|c| is_name_char(*c)).collect();
             // um ponto/traço no fim da frase não faz parte do nome
@@ -727,9 +747,9 @@ pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, bool)> {
             let hit = !trimmed.is_empty() && (trimmed.eq_ignore_ascii_case(EVERYONE) || known.iter().any(|k| k.eq_ignore_ascii_case(trimmed)));
             if hit {
                 if !plain.is_empty() {
-                    out.push((std::mem::take(&mut plain), false));
+                    out.push((std::mem::take(&mut plain), Seg::Text));
                 }
-                out.push((format!("@{}", &rest[1..1 + trimmed.len()]), true));
+                out.push((format!("@{}", &rest[1..1 + trimmed.len()]), Seg::Mention));
                 i += 1 + trimmed.len();
                 continue;
             }
@@ -738,7 +758,7 @@ pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, bool)> {
         i += c.len_utf8();
     }
     if !plain.is_empty() {
-        out.push((plain, false));
+        out.push((plain, Seg::Text));
     }
     out
 }
@@ -1179,10 +1199,23 @@ mod tests {
     }
 
     #[test]
+    fn split_separates_only_the_link() {
+        let v = split_mentions("so o @betol @Todos veja https://exemplo.com/pagina.", &[]);
+        let want = [("so o @betol ", Seg::Text), ("@Todos", Seg::Mention), (" veja ", Seg::Text), ("https://exemplo.com/pagina", Seg::Link), (".", Seg::Text)];
+        assert_eq!(v, want.map(|(t, k)| (t.to_string(), k)));
+        // um @nome dentro do endereço é parte do link
+        let v = split_mentions("HTTP://x.com/@Todos é isso", &[]);
+        assert_eq!(v[0], ("HTTP://x.com/@Todos".to_string(), Seg::Link));
+        assert!(v.iter().all(|p| p.1 != Seg::Mention));
+        // endereço pela metade é texto comum
+        assert_eq!(split_mentions("https:// nada", &[]), vec![("https:// nada".to_string(), Seg::Text)]);
+    }
+
+    #[test]
     fn split_marks_only_known_names() {
         let known = vec!["caduu".to_string()];
         let v = split_mentions("ei @Caduu, @todos e @fulano", &known);
-        let marked: Vec<&str> = v.iter().filter(|p| p.1).map(|p| p.0.as_str()).collect();
+        let marked: Vec<&str> = v.iter().filter(|p| p.1 == Seg::Mention).map(|p| p.0.as_str()).collect();
         assert_eq!(marked, vec!["@Caduu", "@todos"]);
         assert_eq!(v.iter().map(|p| p.0.as_str()).collect::<String>(), "ei @Caduu, @todos e @fulano");
     }
