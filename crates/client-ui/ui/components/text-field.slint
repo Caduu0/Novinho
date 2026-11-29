@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { Icon } from "icon.slint";
+import { Fmt, FmtBar } from "../format.slint";
 
 export component TextField inherits Rectangle {
     in-out property <string> text <=> ti.text;
@@ -18,7 +19,17 @@ export component TextField inherits Rectangle {
     // campos de senha: o botão do olho mostra ou esconde o que foi digitado
     in-out property <bool> reveal: false;
     property <length> eye-space: root.password ? (34px * Theme.ui-scale) : 0px;
+    // com `formattable`: Ctrl+B / Ctrl+I / Ctrl+U e os botões B I U dentro da caixa
+    in property <bool> formattable: false;
+    property <length> fmt-w: root.formattable ? (88px * Theme.ui-scale) : 0px;
     public function focus-input() { ti.focus(); }
+    public function format(kind: int) {
+        ti.focus();
+        let r = Fmt.apply(ti.text, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, kind);
+        ti.text = r.text;
+        ti.set-selection-offsets(r.anchor, r.cursor);
+        root.edited();
+    }
     // para quando o app troca o texto: o cursor vai para o fim (o número alto é limitado ao tamanho do texto)
     public function cursor-end() { ti.set-selection-offsets(1000000, 1000000); }
     height: (40px * Theme.ui-scale);
@@ -32,7 +43,7 @@ export component TextField inherits Rectangle {
     }
     if ti.text == "" : Text {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w;
         height: parent.height;
         text: root.placeholder;
         color: Theme.text-muted;
@@ -42,10 +53,15 @@ export component TextField inherits Rectangle {
     }
     ti := TextInput {
         x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w;
         height: parent.height;
         key-pressed(e) => {
             if root.pre-key(e) { return accept; }
+            if root.formattable && e.modifiers.control && !e.modifiers.alt {
+                if e.text == "b" || e.text == "B" { root.format(0); return accept; }
+                if e.text == "i" || e.text == "I" { root.format(1); return accept; }
+                if e.text == "u" || e.text == "U" { root.format(2); return accept; }
+            }
             if e.modifiers.control && (e.text == "v" || e.text == "V") && root.intercept-paste() { return accept; }
             return reject;
         }
@@ -59,6 +75,10 @@ export component TextField inherits Rectangle {
         selection-background-color: Theme.accent;
         accepted => { root.accepted(); }
         edited => { root.edited(); }
+    }
+    if root.formattable && root.enabled : FmtBar {
+        x: parent.width - root.right-space - self.width - (4px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+        pick(k) => { root.format(k); }
     }
     if root.password : Rectangle {
         x: parent.width - root.right-space - self.width - (6px * Theme.ui-scale);
