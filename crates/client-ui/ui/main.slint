@@ -662,10 +662,11 @@ export component MainWindow inherits Window {
                         property <length> nav-w: MsgUi.pins.length > 1 ? (110px + min(MsgUi.pins.length, 5) * 18px) * Theme.ui-scale : 0px;
                         Rectangle { x: 0px; width: (3px * Theme.ui-scale); background: Theme.yellow; }
                         Rectangle {
+                            clip: true;
                             x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - pinbar.nav-w;
                             Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
                             Text { x: (26px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: "Fixada · " + pinbar.cur.author; color: pinbar.cur.name-color; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.line; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                            Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.flat; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
                         }
                         if MsgUi.pins.length > 1 : HorizontalLayout {
@@ -1467,12 +1468,12 @@ export component MainWindow inherits Window {
                                     Text { text: pn.text; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                 }
                                 if Perms.messages : Rectangle {
-                                    width: (84px * Theme.ui-scale);
+                                    width: (28px * Theme.ui-scale);
                                     Rectangle {
                                         y: 0px; width: parent.width; height: (28px * Theme.ui-scale);
                                         border-radius: (9px * Theme.ui-scale);
-                                        border-width: (1px * Theme.ui-scale); border-color: up-ta.has-hover ? Theme.red : Theme.bg-active;
-                                        Text { text: "Desafixar"; color: up-ta.has-hover ? Theme.red : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                        background: up-ta.has-hover ? Theme.red.with-alpha(0.18) : transparent;
+                                        Icon { x: (parent.width - (14px * Theme.ui-scale)) / 2; y: (parent.height - (14px * Theme.ui-scale)) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: up-ta.has-hover ? Theme.red : Theme.text-muted; }
                                         up-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin(pn.id, false); } }
                                     }
                                 }
