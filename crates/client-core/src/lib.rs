@@ -469,13 +469,31 @@ impl Api {
     pub fn list_roles(&self) -> Result<Vec<RoleDef>, String> {
         self.get("/admin/roles")
     }
-    pub fn create_role(&self, name: &str, color: &str, perms: Vec<String>) -> Result<RoleDef, String> {
-        self.post("/admin/roles", &RoleReq { name: name.into(), color: Some(color.into()), perms })
+    /// Todos os cargos (base e extras), do mais alto ao mais baixo, sem permissões.
+    pub fn all_roles(&self) -> Result<Vec<RoleDef>, String> {
+        self.get("/roles/all")
     }
-    pub fn update_role(&self, id: Id, name: &str, color: &str, perms: Vec<String>) -> Result<RoleDef, String> {
+    /// Salva a nova ordem dos cargos (ids do mais alto ao mais baixo; 1-3 são os cargos base).
+    pub fn reorder_roles(&self, order: Vec<Id>) -> Result<Vec<RoleDef>, String> {
+        let r = self
+            .req("PUT", "/admin/roles/order")
+            .send_json(serde_json::to_value(RoleOrderReq { order }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        r.into_json().map_err(|e| e.to_string())
+    }
+    pub fn create_role(&self, name: &str, color: &str, perms: Vec<String>, separate: bool, mentionable: bool) -> Result<RoleDef, String> {
+        self.post(
+            "/admin/roles",
+            &RoleReq { name: name.into(), color: Some(color.into()), perms, separate: Some(separate), mentionable: Some(mentionable) },
+        )
+    }
+    pub fn update_role(&self, id: Id, name: &str, color: &str, perms: Vec<String>, separate: bool, mentionable: bool) -> Result<RoleDef, String> {
         let r = self
             .req("PATCH", &format!("/admin/roles/{id}"))
-            .send_json(serde_json::to_value(RoleReq { name: name.into(), color: Some(color.into()), perms }).map_err(|e| e.to_string())?)
+            .send_json(
+                serde_json::to_value(RoleReq { name: name.into(), color: Some(color.into()), perms, separate: Some(separate), mentionable: Some(mentionable) })
+                    .map_err(|e| e.to_string())?,
+            )
             .map_err(err_text)?;
         r.into_json().map_err(|e| e.to_string())
     }

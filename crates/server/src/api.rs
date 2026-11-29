@@ -66,6 +66,8 @@ pub fn router() -> Router<AppState> {
         .route("/voice/mute", post(voice_mute))
         .route("/channels/{id}/move", put(move_channel))
         .route("/roles/base", get(base_roles))
+        .route("/roles/all", get(public_roles))
+        .route("/admin/roles/order", put(reorder_roles))
         .route("/categories/{id}", axum::routing::delete(delete_category).patch(update_category))
 
         .route("/categories/{id}/move", put(move_category))
@@ -173,14 +175,39 @@ async fn can_act_on(st: &AppState, actor: &User, target: &User) -> AppResult<boo
     if actor.role == Role::Owner {
         return Ok(true);
     }
-    if target.role != Role::Member {
-        return Ok(false);
-    }
-    let mine = perms_of(st, actor).await?;
-    let mut theirs = perms_of(st, target).await?;
-    // é uma obrigação, não um poder: não deixa a conta "mais forte"
-    theirs.remove(&Perm::RequireTwoFactor);
-    Ok(theirs.is_subset(&mine))
+    // hierarquia: só quem está acima (cargo mais alto numa posição menor) mexe na conta
+    Ok(rank_of(st, actor.id).await? < rank_of(st, target.id).await?)
+}
+
+/// Posição do cargo mais alto da conta na hierarquia (0 = Dono; menor = mais poder). Considera o
+/// cargo base e todos os cargos extras.
+pub(crate) async fn rank_of(st: &AppState, user_id: Id) -> AppResult<i32> {
+    let (rank,): (i32,) = sqlx::query_as(
+        "SELECT LEAST( \
+            COALESCE((SELECT b.position FROM base_roles b WHERE b.role = u.role), 1000000), \
+            COALESCE((SELECT min(r.position) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id), 1000000)) \
+         FROM users u WHERE u.id = $1",
+    )
+    .bind(user_id)
+    .fetch_optional(&st.db)
+    .await?
+    .unwrap_or((1_000_000,));
+    Ok(rank)
+}
+
+/// Posição de um cargo (base: ids 1-3; extra: id do cargo). `None` = não existe.
+async fn role_position(st: &AppState, id: Id) -> AppResult<Option<i32>> {
+    let r: Option<(i32,)> = match base_key(id) {
+        Some(key) => sqlx::query_as("SELECT position FROM base_roles WHERE role = $1").bind(key).fetch_optional(&st.db).await?,
+        None => sqlx::query_as("SELECT position FROM roles WHERE id = $1").bind(id).fetch_optional(&st.db).await?,
+    };
+    Ok(r.map(|x| x.0))
+}
+
+/// `actor` só mexe em cargos abaixo do seu mais alto (nunca no próprio nem acima).
+async fn can_edit_role_pos(st: &AppState, actor: &User, role_id: Id) -> AppResult<bool> {
+    let Some(pos) = role_position(st, role_id).await? else { return Err(AppError::NotFound) };
+    Ok(rank_of(st, actor.id).await? < pos)
 }
 
 fn valid_username(s: &str) -> bool {
@@ -1168,10 +1195,19 @@ async fn set_role(
     Path(username): Path<String>,
     Json(req): Json<SetRoleReq>,
 ) -> AppResult<Json<User>> {
-    if u.role != Role::Owner {
-        return Err(AppError::Forbidden);
-    }
     let mut target = find_user(&st, &username).await?;
+    if u.role != Role::Owner {
+        // quem não é Dono precisa de "gerenciar cargos" e só mexe em quem e em cargos abaixo do seu mais alto
+        let mine = perms_of(&st, &u).await?;
+        let new_id = match req.role { Role::Owner => 1, Role::Admin => 2, Role::Member => 3 };
+        if !mine.contains(&Perm::ManageRoles)
+            || target.id == u.id
+            || !can_act_on(&st, &u, &target).await?
+            || !can_edit_role_pos(&st, &u, new_id).await?
+        {
+            return Err(AppError::Forbidden);
+        }
+    }
     if req.role == Role::Admin {
         let hidden: Option<(bool,)> = sqlx::query_as("SELECT hidden FROM base_roles WHERE role = 'admin'").fetch_optional(&st.db).await?;
         if hidden.map(|h| h.0).unwrap_or(false) {
@@ -1442,11 +1478,18 @@ async fn list_members(
     .fetch_all(&st.db)
     .await?;
     let online = st.presence.online_ids();
+    let extra: Vec<(i64, i64)> = sqlx::query_as("SELECT user_id, role_id FROM user_roles").fetch_all(&st.db).await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| MemberInfo {
-                online: online.contains(&id),
-                user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
+            .map(|(id, username, display_name, role)| {
+                let base = match Role::parse(&role) { Role::Owner => 1, Role::Admin => 2, Role::Member => 3 };
+                let mut roles = vec![base];
+                roles.extend(extra.iter().filter(|(uid, _)| *uid == id).map(|(_, rid)| *rid));
+                MemberInfo {
+                    online: online.contains(&id),
+                    user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
+                    roles,
+                }
             })
             .collect(),
     ))
@@ -1761,13 +1804,17 @@ pub(crate) fn valid_color(c: &str) -> bool {
 }
 
 fn role_def(id: Id, name: String, color: String, perms: Vec<String>) -> RoleDef {
-    RoleDef { id, name, color, perms, members: 0, base: String::new() }
+    RoleDef { id, name, color, perms, members: 0, base: String::new(), position: 0, separate: false, mentionable: false }
 }
 
 async fn load_role(st: &AppState, id: Id) -> AppResult<RoleDef> {
-    let r: Option<(i64, String, String, Vec<String>)> =
-        sqlx::query_as("SELECT id, name, color, perms FROM roles WHERE id = $1").bind(id).fetch_optional(&st.db).await?;
-    r.map(|(id, n, c, p)| role_def(id, n, c, p)).ok_or(AppError::NotFound)
+    let r: Option<(i64, String, String, Vec<String>, i32, bool, bool)> =
+        sqlx::query_as("SELECT id, name, color, perms, position, separate, mentionable FROM roles WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&st.db)
+            .await?;
+    r.map(|(id, n, c, p, pos, sep, men)| RoleDef { position: pos, separate: sep, mentionable: men, ..role_def(id, n, c, p) })
+        .ok_or(AppError::NotFound)
 }
 
 /// Ninguém concede nem mexe em permissão que não tem (sem escalar privilégio).
@@ -1777,14 +1824,38 @@ fn within(mine: &HashSet<Perm>, list: &[String]) -> AppResult<()> {
 
 async fn list_roles(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<RoleDef>>> {
     require_any_admin(&st, &u).await?;
-    let rows: Vec<(i64, String, String, Vec<String>, i64)> = sqlx::query_as(
-        "SELECT r.id, r.name, r.color, r.perms, (SELECT count(*) FROM user_roles ur WHERE ur.role_id = r.id)          FROM roles r ORDER BY r.id",
+    Ok(Json(all_role_defs(&st, true).await?))
+}
+
+/// Todos os cargos (base e extras) do mais alto ao mais baixo.
+async fn all_role_defs(st: &AppState, with_perms: bool) -> AppResult<Vec<RoleDef>> {
+    let rows: Vec<(i64, String, String, Vec<String>, i64, i32, bool, bool)> = sqlx::query_as(
+        "SELECT r.id, r.name, r.color, r.perms, (SELECT count(*) FROM user_roles ur WHERE ur.role_id = r.id), \
+                r.position, r.separate, r.mentionable FROM roles r",
     )
     .fetch_all(&st.db)
     .await?;
-    let mut out = base_role_defs(&st, true).await?;
-    out.extend(rows.into_iter().map(|(id, n, c, p, m)| RoleDef { members: m, ..role_def(id, n, c, p) }));
-    Ok(Json(out))
+    let mut out = base_role_defs(st, true).await?;
+    out.extend(rows.into_iter().map(|(id, n, c, p, m, pos, sep, men)| RoleDef {
+        members: m,
+        position: pos,
+        separate: sep,
+        mentionable: men,
+        ..role_def(id, n, c, p)
+    }));
+    out.sort_by_key(|r| (r.position, r.id));
+    if !with_perms {
+        for r in &mut out {
+            r.perms.clear();
+        }
+    }
+    Ok(out)
+}
+
+/// Lista pública de cargos (nome, cor, ordem, separar, mencionar), sem permissões: o app usa para
+/// agrupar a lista de membros, pintar nomes e sugerir @cargo.
+async fn public_roles(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<Vec<RoleDef>>> {
+    Ok(Json(all_role_defs(&st, false).await?))
 }
 
 fn base_key(id: Id) -> Option<&'static str> {
@@ -1798,11 +1869,11 @@ fn base_key(id: Id) -> Option<&'static str> {
 
 /// Os cargos base (ids 1, 2, 3) com nome, cor e permissões efetivas. Excluídos ficam de fora.
 async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleDef>> {
-    let rows: Vec<(String, String, String, bool)> =
-        sqlx::query_as("SELECT role, name, color, hidden FROM base_roles").fetch_all(&st.db).await?;
+    let rows: Vec<(String, String, String, bool, i32, bool, bool)> =
+        sqlx::query_as("SELECT role, name, color, hidden, position, separate, mentionable FROM base_roles").fetch_all(&st.db).await?;
     let mut out = Vec::new();
     for (idx, key) in ["owner", "admin", "member"].into_iter().enumerate() {
-        let Some((_, name, color, hidden)) = rows.iter().find(|r| r.0 == key).cloned() else { continue };
+        let Some((_, name, color, hidden, position, separate, mentionable)) = rows.iter().find(|r| r.0 == key).cloned() else { continue };
         if hidden {
             continue;
         }
@@ -1815,7 +1886,7 @@ async fn base_role_defs(st: &AppState, with_counts: bool) -> AppResult<Vec<RoleD
         } else {
             0
         };
-        out.push(RoleDef { id: idx as i64 + 1, name, color, perms, members, base: key.to_string() });
+        out.push(RoleDef { id: idx as i64 + 1, name, color, perms, members, base: key.to_string(), position, separate, mentionable });
     }
     Ok(out)
 }
@@ -1845,12 +1916,24 @@ async fn create_role(
     let mut perms: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
     perms.sort();
     let id = st.ids.next();
-    let res = sqlx::query("INSERT INTO roles (id, name, color, perms, created_at) VALUES ($1,$2,$3,$4,$5)")
+    // cargo novo entra logo acima de Membro (abaixo de todos os outros)
+    let (position,): (i32,) = sqlx::query_as(
+        "SELECT COALESCE(max(p), 0) + 1 FROM (SELECT position AS p FROM roles UNION ALL SELECT position FROM base_roles WHERE role <> 'member') x",
+    )
+    .fetch_one(&st.db)
+    .await?;
+    let (separate, mentionable) = (req.separate.unwrap_or(false), req.mentionable.unwrap_or(false));
+    let res = sqlx::query(
+        "INSERT INTO roles (id, name, color, perms, created_at, position, separate, mentionable) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    )
         .bind(id)
         .bind(req.name.trim())
         .bind(&color)
         .bind(&perms)
         .bind(now_ms())
+        .bind(position)
+        .bind(separate)
+        .bind(mentionable)
         .execute(&st.db)
         .await;
     if let Err(sqlx::Error::Database(e)) = &res {
@@ -1862,8 +1945,9 @@ async fn create_role(
     let snap = audit::RoleSnap::new(req.name.trim(), &color, &perms);
     let detail = format!("{} permissão(ões)\n\n{}", perms.len(), audit::role_snapshot(&snap));
     audit::record(&st, Some(&u), "role_create", req.name.trim(), &detail).await;
+    roles_changed(&st).await;
 
-    Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
+    Ok(Json(RoleDef { position, separate, mentionable, ..role_def(id, req.name.trim().to_string(), color, perms) }))
 }
 
 async fn update_role(
@@ -1880,6 +1964,9 @@ async fn update_role(
         return update_base_role(&st, &u, &mine, key, req).await;
     }
     let old = load_role(&st, id).await?;
+    if !can_edit_role_pos(&st, &u, id).await? {
+        return Err(AppError::Forbidden); // só cargos abaixo do seu mais alto
+    }
     within(&mine, &old.perms)?;
     within(&mine, &req.perms)?;
     if !valid_name(&req.name) {
@@ -1891,11 +1978,14 @@ async fn update_role(
     }
     let mut perms: Vec<String> = parse_perms(&req.perms)?.into_iter().map(|p| p.as_str().to_string()).collect();
     perms.sort();
-    let res = sqlx::query("UPDATE roles SET name = $2, color = $3, perms = $4 WHERE id = $1")
+    let (separate, mentionable) = (req.separate.unwrap_or(old.separate), req.mentionable.unwrap_or(old.mentionable));
+    let res = sqlx::query("UPDATE roles SET name = $2, color = $3, perms = $4, separate = $5, mentionable = $6 WHERE id = $1")
         .bind(id)
         .bind(req.name.trim())
         .bind(&color)
         .bind(&perms)
+        .bind(separate)
+        .bind(mentionable)
         .execute(&st.db)
         .await;
     if let Err(sqlx::Error::Database(e)) = &res {
@@ -1913,7 +2003,7 @@ async fn update_role(
     }
     roles_changed(&st).await;
 
-    Ok(Json(role_def(id, req.name.trim().to_string(), color, perms)))
+    Ok(Json(RoleDef { position: old.position, separate, mentionable, ..role_def(id, req.name.trim().to_string(), color, perms) }))
 }
 
 /// Edita nome, cor e permissões de um cargo base. As do dono ficam sempre completas (sem trancar ninguém).
@@ -1924,6 +2014,10 @@ async fn update_base_role(
     key: &'static str,
     req: RoleReq,
 ) -> AppResult<Json<RoleDef>> {
+    let base_id = match key { "owner" => 1, "admin" => 2, _ => 3 };
+    if !can_edit_role_pos(st, u, base_id).await? {
+        return Err(AppError::Forbidden); // só cargos abaixo do seu mais alto
+    }
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
@@ -1950,12 +2044,15 @@ async fn update_base_role(
         Some(p)
     };
     let old = base_role_defs(st, false).await?.into_iter().find(|r| r.base == key).ok_or(AppError::NotFound)?;
-    sqlx::query("UPDATE base_roles SET name = $2, color = $3, perms = $4 WHERE role = $1")
-
+    sqlx::query(
+        "UPDATE base_roles SET name = $2, color = $3, perms = $4, separate = COALESCE($5, separate), mentionable = COALESCE($6, mentionable) WHERE role = $1",
+    )
         .bind(key)
         .bind(req.name.trim())
         .bind(&color)
         .bind(&perms)
+        .bind(req.separate)
+        .bind(req.mentionable)
         .execute(&st.db)
         .await?;
     roles_changed(st).await;
@@ -1981,6 +2078,9 @@ async fn delete_role(
     let mine = perms_of(&st, &u).await?;
     if !mine.contains(&Perm::ManageRoles) {
         return Err(AppError::Forbidden);
+    }
+    if !can_edit_role_pos(&st, &u, id).await? {
+        return Err(AppError::Forbidden); // só cargos abaixo do seu mais alto
     }
     match base_key(id) {
         Some("owner") => return Err(AppError::BadRequest("o cargo Dono não pode ser excluído")),
@@ -2042,6 +2142,9 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
         return Err(AppError::Forbidden);
     }
     let role = load_role(&st, role_id).await?;
+    if !can_edit_role_pos(&st, &u, role_id).await? {
+        return Err(AppError::Forbidden); // só dá e tira cargos abaixo do seu mais alto
+    }
     within(&mine, &role.perms)?;
     let before = custom_role_names(&st, target.id).await?;
     if add {
@@ -2074,6 +2177,66 @@ async fn change_role(st: AppState, u: User, username: String, role_id: Id, add: 
         out.email = None;
     }
     Ok(Json(out))
+}
+
+/// Reordena os cargos (arrastar na aba Cargos). Dono fica no topo e Membro no fim; quem não é Dono só
+/// mexe nos cargos abaixo do seu mais alto, e o que está do seu cargo para cima não pode mudar.
+async fn reorder_roles(
+    State(st): State<AppState>,
+    Auth(u): Auth,
+    Json(req): Json<RoleOrderReq>,
+) -> AppResult<Json<Vec<RoleDef>>> {
+    let mine = perms_of(&st, &u).await?;
+    if !mine.contains(&Perm::ManageRoles) {
+        return Err(AppError::Forbidden);
+    }
+    let old: Vec<RoleDef> = all_role_defs(&st, false).await?;
+    let old_ids: Vec<Id> = old.iter().map(|r| r.id).collect();
+    // a lista nova tem de ter exatamente os mesmos cargos, sem repetir
+    let mut a = old_ids.clone();
+    let mut b = req.order.clone();
+    a.sort();
+    b.sort();
+    if a != b {
+        return Err(AppError::BadRequest("a lista de cargos não confere"));
+    }
+    if req.order.first() != Some(&1) {
+        return Err(AppError::BadRequest("o cargo Dono fica sempre no topo"));
+    }
+    if req.order.last() != Some(&3) {
+        return Err(AppError::BadRequest("o cargo Membro fica sempre no fim"));
+    }
+    // do cargo mais alto de quem pede para cima, nada muda
+    let rank = rank_of(&st, u.id).await?;
+    let locked = old.iter().filter(|r| r.position <= rank).count();
+    if req.order[..locked] != old_ids[..locked] {
+        return Err(AppError::Forbidden);
+    }
+    let mut tx = st.db.begin().await?;
+    for (i, id) in req.order.iter().enumerate() {
+        let pos: i32 = if *id == 3 { 1_000_000 } else { i as i32 };
+        match base_key(*id) {
+            Some(key) => sqlx::query("UPDATE base_roles SET position = $2 WHERE role = $1").bind(key).bind(pos).execute(&mut *tx).await?,
+            None => sqlx::query("UPDATE roles SET position = $2 WHERE id = $1").bind(id).bind(pos).execute(&mut *tx).await?,
+        };
+    }
+    tx.commit().await?;
+    let names: Vec<String> = req
+        .order
+        .iter()
+        .filter_map(|id| old.iter().find(|r| r.id == *id).map(|r| r.name.clone()))
+        .collect();
+    let before: Vec<&str> = old.iter().map(|r| r.name.as_str()).collect();
+    if names.iter().map(String::as_str).collect::<Vec<_>>() != before {
+        let detail = format!(
+            "Ordem dos cargos\n\nANTES\n{}\n\nDEPOIS\n{}",
+            before.join(" > "),
+            names.join(" > ")
+        );
+        audit::record(&st, Some(&u), "role_reorder", "Cargos", &detail).await;
+    }
+    roles_changed(&st).await;
+    Ok(Json(all_role_defs(&st, true).await?))
 }
 
 /// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).

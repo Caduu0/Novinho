@@ -17,7 +17,7 @@ use novinho_client_core::{
     load_session,
     prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
     spawn_gateway,
-    view::{avatar_color, describe_log, full_detail, group_members, initials},
+    view::{avatar_color, base_role_id, describe_log, full_detail, group_members, initials, name_color_hex},
 
     Api, GatewayMsg,
 };
@@ -238,6 +238,46 @@ fn role_color(r: Role) -> slint::Color {
     parse_hex(&hex).unwrap_or_else(|| rgb([0xf0b232, 0x8b5cf6, 0x94a3b8][i]))
 }
 
+/// Todos os cargos (do mais alto ao mais baixo), com ordem, "separar" e "mencionar".
+/// Posição do meu cargo mais alto (0 = Dono): só mexo em cargos e pessoas abaixo dela.
+static MY_RANK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1_000_000);
+static ALL_ROLES: std::sync::Mutex<Vec<RoleDef>> = std::sync::Mutex::new(Vec::new());
+/// Cargos de cada pessoa (ids; o base entra como 1, 2 ou 3), vindos da lista de membros.
+static USER_ROLES: std::sync::Mutex<Vec<(Id, Vec<Id>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Ids dos cargos da pessoa (sem a lista, só o cargo base).
+fn roles_of_user(id: Id, base: Role) -> Vec<Id> {
+    USER_ROLES.lock().unwrap().iter().find(|(i, _)| *i == id).map(|(_, r)| r.clone()).filter(|r| !r.is_empty()).unwrap_or_else(|| vec![base_role_id(base)])
+}
+
+/// Cor do nome da pessoa: a do cargo mais alto que ela tem (o app antigo só usava o cargo base).
+fn role_color_for(id: Id, base: Role) -> slint::Color {
+    let ids = roles_of_user(id, base);
+    name_color_hex(&ids, &ALL_ROLES.lock().unwrap()).and_then(|h| parse_hex(&h)).unwrap_or_else(|| role_color(base))
+}
+
+/// O texto cita (@Nome) algum cargo que eu tenho e que está liberado para ser mencionado?
+pub(crate) fn mentions_my_role(text: &str, me: &User) -> bool {
+    if !text.contains('@') {
+        return false;
+    }
+    let mine = roles_of_user(me.id, me.role);
+    let names: Vec<String> =
+        ALL_ROLES.lock().unwrap().iter().filter(|r| r.mentionable && mine.contains(&r.id)).map(|r| r.name.clone()).collect();
+    names.iter().any(|n| extras::mentions(text, n))
+}
+
+/// Posição do cargo mais alto da pessoa (0 = Dono; menor = mais poder).
+fn rank_of_user(id: Id, base: Role) -> i32 {
+    let ids = roles_of_user(id, base);
+    let all = ALL_ROLES.lock().unwrap();
+    all.iter().filter(|r| ids.contains(&r.id)).map(|r| r.position).min().unwrap_or(match base {
+        Role::Owner => 0,
+        Role::Admin => 1,
+        Role::Member => 1_000_000,
+    })
+}
+
 fn base_role_of(id: Id) -> Option<Role> {
     match id {
         1 => Some(Role::Owner),
@@ -265,7 +305,7 @@ fn role_member_rows(users: &[AdminUser], rid: Id, q: &str, members: bool) -> Vec
             name: u.user.display_name.clone().into(),
             initials: initials(&u.user.display_name).into(),
             tint: rgb(avatar_color(u.user.id)),
-            name_color: role_color(u.user.role),
+            name_color: role_color_for(u.user.id, u.user.role),
             photo: extras::photo_of(u.user.id).0,
             has_photo: extras::photo_of(u.user.id).1,
             removable: base != Some(Role::Member),
@@ -717,7 +757,7 @@ impl Ctx {
                         name: v.user.display_name.clone().into(),
                         initials: initials(&v.user.display_name).into(),
                         tint: rgb(avatar_color(v.user.id)),
-                        name_color: role_color(v.user.role),
+                        name_color: role_color_for(v.user.id, v.user.role),
                         speaking: speaking.contains(&v.user.display_name),
                         live: live.contains(&v.user.display_name),
                         muted: muted.contains(&v.user.display_name),
@@ -736,7 +776,7 @@ impl Ctx {
                     name: v.user.display_name.clone().into(),
                     initials: initials(&v.user.display_name).into(),
                     tint: rgb(avatar_color(v.user.id)),
-                    name_color: role_color(v.user.role),
+                    name_color: role_color_for(v.user.id, v.user.role),
                     speaking: speaking.contains(&v.user.display_name),
                     live: live.contains(&v.user.display_name),
                     muted: muted.contains(&v.user.display_name),
@@ -763,21 +803,17 @@ impl Ctx {
 
     fn push_members(&self) {
         let members = self.st.lock().unwrap().members.clone();
+        *USER_ROLES.lock().unwrap() = members.iter().map(|m| (m.user.id, m.roles.clone())).collect();
+        let all_roles = ALL_ROLES.lock().unwrap().clone();
+        if let Some(me) = self.st.lock().unwrap().user.clone() {
+            MY_RANK.store(rank_of_user(me.id, me.role), std::sync::atomic::Ordering::Relaxed);
+        }
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let mut items = Vec::new();
-            for g in group_members(members) {
+            for g in group_members(members, &all_roles) {
                 items.push(MemberItem {
                     role: SharedString::new(),
-                    header: format!(
-                        "{} — {}",
-                        if g.title == novinho_client_core::view::OFFLINE_TITLE {
-                            g.title.clone()
-                        } else {
-                            g.members.first().map(|m| role_label(m.user.role)).filter(|n| !["Dono", "Admin", "Membro"].contains(&n.as_str())).map(|n| n.to_uppercase()).unwrap_or(g.title.clone())
-                        },
-                        g.members.len()
-                    )
-                    .into(),
+                    header: format!("{} — {}", g.title, g.members.len()).into(),
                     username: SharedString::new(),
                     name: SharedString::new(),
                     initials: SharedString::new(),
@@ -795,7 +831,7 @@ impl Ctx {
                         name: m.user.display_name.clone().into(),
                         initials: initials(&m.user.display_name).into(),
                         tint: rgb(avatar_color(m.user.id)),
-                        name_color: role_color(m.user.role),
+                        name_color: role_color_for(m.user.id, m.user.role),
                         online: m.online,
                         photo: extras::photo_of(m.user.id).0,
                         has_photo: extras::photo_of(m.user.id).1,
@@ -807,11 +843,11 @@ impl Ctx {
     }
 
     fn push_messages(&self) {
-        let (msgs, online, me_id, me_name, can_manage) = {
+        let (msgs, online, me_id, me_name, can_manage, me_user) = {
             let s = self.st.lock().unwrap();
             let online: HashSet<Id> = s.members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
             let (id, name) = s.user.as_ref().map(|u| (u.id, u.username.clone())).unwrap_or_default();
-            (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"))
+            (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"), s.user.clone())
         };
         self.want_attachments(&msgs);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
@@ -820,7 +856,8 @@ impl Ctx {
                     .map(|m| {
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
-                        mention: m.author.id != me_id && extras::mentions(&m.content, &me_name),
+                        mention: m.author.id != me_id
+                            && (extras::mentions(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u))),
                         can_delete: can_manage || m.author.id == me_id,
                         mine: m.author.id == me_id,
                         edited: m.edited,
@@ -835,7 +872,7 @@ impl Ctx {
                         time: hhmm(m.created_at).into(),
                         initials: initials(&m.author.display_name).into(),
                         tint: rgb(avatar_color(m.author.id)),
-                        name_color: role_color(m.author.role),
+                        name_color: role_color_for(m.author.id, m.author.role),
                             ..Default::default()
                         };
                         attach::fill_item(&mut item, &m.all_attachments());
@@ -1008,6 +1045,8 @@ impl Ctx {
     /// Baixa nome e cor dos cargos base e atualiza a interface.
     fn load_base_roles(&self, api: &Api) {
         let Ok(list) = api.base_roles() else { return };
+        // lista completa (ordem, separar, mencionar); servidor antigo não tem: fica só com os base
+        *ALL_ROLES.lock().unwrap() = api.all_roles().unwrap_or_else(|_| list.clone());
         let mut names: Vec<String> = ["Dono", "Admin", "Membro"].iter().map(|s| s.to_string()).collect();
         let mut colors: Vec<slint::Color> = vec![rgb(0xf0b232), rgb(0x8b5cf6), rgb(0x94a3b8)];
         {
@@ -2457,7 +2496,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_target_name(user.display_name.clone().into());
                 m.set_target_initials(initials(&user.display_name).into());
                 m.set_target_tint(rgb(avatar_color(user.id)));
-                m.set_target_color(role_color(user.role));
+                m.set_target_color(role_color_for(user.id, user.role));
                 let (ph, has_ph) = extras::photo_of(user.id);
                 m.set_target_photo(ph);
                 m.set_target_has_photo(has_ph);
@@ -2614,11 +2653,29 @@ fn wire_drag(window: &MainWindow, ctx: &Ctx) {
                     let idx = sibs.iter().position(|i| *i == target_cat).unwrap_or(0);
                     api.move_category(src, (idx + usize::from(after)) as i32)
                 }
+                // cargo -> cargo (antes/depois dele): a nova ordem vira a hierarquia
+                (4, 3) => {
+                    let Ok(src) = id.parse::<Id>() else { return };
+                    let before: Vec<Id> = c.st.lock().unwrap().roles.iter().map(|r| r.id).collect();
+                    let mut order: Vec<Id> = before.iter().copied().filter(|i| *i != src).collect();
+                    let Some(ti) = order.iter().position(|i| *i == hid_n) else { return };
+                    order.insert(ti + usize::from(after), src);
+                    // Dono fica no topo e Membro no fim; sem mudança = nada a salvar
+                    if order == before || order.first() != Some(&1) || order.last() != Some(&3) {
+                        return;
+                    }
+                    api.reorder_roles(order).map(|list| {
+                        c.st.lock().unwrap().roles = list;
+                        c.load_base_roles(&api);
+                        c.admin_load(&api, 3);
+                        c.toast(true, "Ordem dos cargos salva.");
+                    })
+                }
                 _ => return,
             };
             match res {
                 Ok(()) => {
-                    if kind != 1 {
+                    if kind == 2 || kind == 3 {
                         c.reload_layout(guild);
                     }
                 }

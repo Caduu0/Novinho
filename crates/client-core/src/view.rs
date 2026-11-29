@@ -1,6 +1,6 @@
 //! Lógica de apresentação pura (sem UI): iniciais, cor de avatar, agrupamento de membros.
 
-use novinho_proto::{MemberInfo, Perm, Role};
+use novinho_proto::{MemberInfo, Perm, Role, RoleDef};
 
 /// Primeira letra de cada um dos 2 primeiros nomes, em maiúsculas. Vazio → "?".
 pub fn initials(display_name: &str) -> String {
@@ -30,20 +30,86 @@ pub struct MemberGroup {
     pub members: Vec<MemberInfo>,
 }
 
-/// DONO / ADMIN / MEMBROS (só os não vazios); em cada grupo online primeiro, depois A-Z sem caixa.
-pub fn group_members(mut members: Vec<MemberInfo>) -> Vec<MemberGroup> {
+/// Cargos padrão (antes de baixar a lista do servidor): Dono, Admin e Membro.
+fn default_roles() -> Vec<RoleDef> {
+    let mk = |id, name: &str, color: &str, base: &str, position| RoleDef {
+        id,
+        name: name.into(),
+        color: color.into(),
+        perms: vec![],
+        members: 0,
+        base: base.into(),
+        position,
+        separate: true,
+        mentionable: false,
+    };
+    vec![
+        mk(1, "Dono", "#f0b232", "owner", 0),
+        mk(2, "Admin", "#8b5cf6", "admin", 1),
+        mk(3, "Membro", "#94a3b8", "member", 1_000_000),
+    ]
+}
+
+/// Id do cargo base de uma conta (1 Dono, 2 Admin, 3 Membro).
+pub fn base_role_id(r: Role) -> i64 {
+    match r {
+        Role::Owner => 1,
+        Role::Admin => 2,
+        Role::Member => 3,
+    }
+}
+
+/// Ids dos cargos da pessoa; sem a lista (servidor antigo), só o cargo base.
+fn role_ids(m: &MemberInfo) -> Vec<i64> {
+    if m.roles.is_empty() { vec![base_role_id(m.user.role)] } else { m.roles.clone() }
+}
+
+/// O cargo mais alto da pessoa (menor posição); com `only_separate`, só entre os que têm grupo próprio.
+fn top_role<'a>(ids: &[i64], roles: &'a [RoleDef], only_separate: bool) -> Option<&'a RoleDef> {
+    roles.iter().filter(|r| ids.contains(&r.id) && (!only_separate || r.separate)).min_by_key(|r| (r.position, r.id))
+}
+
+/// Cor do nome da pessoa: a do cargo mais alto que ela tem (`None` = usar a do cargo base).
+pub fn name_color_hex(ids: &[i64], roles: &[RoleDef]) -> Option<String> {
+    top_role(ids, roles, false).map(|r| r.color.clone())
+}
+
+/// Grupos da lista de membros: um por cargo "separado" (do mais alto ao mais baixo), só com quem
+/// está online e cujo cargo separado mais alto é aquele; todos os offline vão juntos no fim.
+/// Em cada grupo: online primeiro, depois A-Z sem caixa.
+pub fn group_members(mut members: Vec<MemberInfo>, roles: &[RoleDef]) -> Vec<MemberGroup> {
     members.sort_by(|a, b| {
         b.online
             .cmp(&a.online)
             .then_with(|| a.user.display_name.to_lowercase().cmp(&b.user.display_name.to_lowercase()))
     });
-    // Como no Discord: só quem está online fica nos grupos por cargo; todos os offline vão juntos
-    // para um grupo "OFFLINE" no fim.
-    let mut groups: Vec<MemberGroup> = [(Role::Owner, "DONO"), (Role::Admin, "ADMIN"), (Role::Member, "MEMBROS")]
+    let defaults;
+    let roles = if roles.is_empty() {
+        defaults = default_roles();
+        &defaults[..]
+    } else {
+        roles
+    };
+    let title_of = |r: &RoleDef| match (r.base.as_str(), r.name.as_str()) {
+        ("member", "Membro") => "MEMBROS".to_string(),
+        _ => r.name.to_uppercase(),
+    };
+    let mut order: Vec<&RoleDef> = roles.iter().filter(|r| r.separate || r.base == "member").collect();
+    order.sort_by_key(|r| (r.position, r.id));
+    let mut groups: Vec<MemberGroup> = order
         .into_iter()
-        .filter_map(|(role, title)| {
-            let ms: Vec<MemberInfo> = members.iter().filter(|m| m.online && m.user.role == role).cloned().collect();
-            (!ms.is_empty()).then(|| MemberGroup { title: title.into(), members: ms })
+        .filter_map(|role| {
+            let ms: Vec<MemberInfo> = members
+                .iter()
+                .filter(|m| m.online)
+                .filter(|m| {
+                    let ids = role_ids(m);
+                    // sem nenhum cargo separado, cai no Membro (base)
+                    top_role(&ids, roles, true).map(|t| t.id).unwrap_or(3) == role.id
+                })
+                .cloned()
+                .collect();
+            (!ms.is_empty()).then(|| MemberGroup { title: title_of(role), members: ms })
         })
         .collect();
     let off: Vec<MemberInfo> = members.iter().filter(|m| !m.online).cloned().collect();
@@ -99,6 +165,7 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "role_create" => (format!("Criou o cargo {t}"), perms(detail)),
         "role_update" => (format!("Editou o cargo {t}"), perms(detail)),
         "role_delete" => (format!("Excluiu o cargo {t}"), d),
+        "role_reorder" => ("Mudou a ordem dos cargos".into(), d),
         "role_assign" => (format!("Deu o cargo {detail} a {t}"), String::new()),
         "role_unassign" => (format!("Tirou o cargo {detail} de {t}"), String::new()),
         "guild_rename" => (format!("Renomeou o servidor para {t}"), d),
@@ -170,6 +237,7 @@ mod tests {
         MemberInfo {
             user: User { id, username: name.to_lowercase(), display_name: name.into(), role, avatar: None },
             online,
+            roles: vec![],
         }
     }
 
@@ -207,7 +275,7 @@ mod tests {
             m(4, "Ana", Role::Member, true),
             m(5, "bruno", Role::Member, true),
             m(6, "Dono Off", Role::Owner, false),
-        ]);
+        ], &[]);
         let titles: Vec<_> = g.iter().map(|x| x.title.as_str()).collect();
         assert_eq!(titles, ["DONO", "MEMBROS", "OFFLINE"]); // ADMIN sem ninguém online some
         let on: Vec<_> = g[1].members.iter().map(|x| x.user.display_name.as_str()).collect();
@@ -216,16 +284,47 @@ mod tests {
         assert_eq!(off, ["Bia", "carlos", "Dono Off"]); // A-Z, de qualquer cargo
     }
 
+    fn role(id: i64, name: &str, pos: i32, separate: bool) -> RoleDef {
+        RoleDef { id, name: name.into(), color: "#112233".into(), perms: vec![], members: 0, base: String::new(), position: pos, separate, mentionable: false }
+    }
+
+    #[test]
+    fn extra_role_with_separate_makes_its_own_group_above_lower_roles() {
+        let mut roles = default_roles();
+        roles.push(role(500, "Bypass", 2, true)); // entre Admin e Membro
+        roles.push(role(501, "Amigo", 3, false)); // não separa
+        let mut bypass = m(1, "Eva", Role::Member, true);
+        bypass.roles = vec![3, 500];
+        let mut amigo = m(2, "Rui", Role::Member, true);
+        amigo.roles = vec![3, 501];
+        let mut adm = m(3, "Lia", Role::Admin, true);
+        adm.roles = vec![2, 500]; // Admin está acima de Bypass: fica no grupo ADMIN
+        let g = group_members(vec![bypass, amigo, adm], &roles);
+        let titles: Vec<_> = g.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, ["ADMIN", "BYPASS", "MEMBROS"]);
+        assert_eq!(g[1].members[0].user.display_name, "Eva");
+        assert_eq!(g[2].members[0].user.display_name, "Rui"); // cargo sem "separar" não cria grupo
+    }
+
+    #[test]
+    fn name_color_comes_from_highest_role() {
+        let mut roles = default_roles();
+        roles.push(role(500, "Bypass", 2, false));
+        assert_eq!(name_color_hex(&[3, 500], &roles).as_deref(), Some("#112233"));
+        assert_eq!(name_color_hex(&[3], &roles).as_deref(), Some("#94a3b8"));
+        assert_eq!(name_color_hex(&[9], &roles), None);
+    }
+
     #[test]
     fn everyone_offline_is_a_single_group() {
-        let g = group_members(vec![m(1, "Zeca", Role::Owner, false), m(2, "Ana", Role::Member, false)]);
+        let g = group_members(vec![m(1, "Zeca", Role::Owner, false), m(2, "Ana", Role::Member, false)], &[]);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].title, "OFFLINE");
     }
 
     #[test]
     fn empty_groups_are_omitted() {
-        let g = group_members(vec![m(1, "Zeca", Role::Owner, true)]);
+        let g = group_members(vec![m(1, "Zeca", Role::Owner, true)], &[]);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].title, "DONO");
     }

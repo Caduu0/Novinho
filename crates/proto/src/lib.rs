@@ -233,6 +233,15 @@ pub struct RoleDef {
     /// "" = cargo personalizado; "owner" / "admin" / "member" = cargo base (ids 1, 2 e 3).
     #[serde(default)]
     pub base: String,
+    /// Ordem na hierarquia: 0 = mais alto (Dono). Menor número manda em maior.
+    #[serde(default)]
+    pub position: i32,
+    /// Quem tem o cargo aparece num grupo próprio na lista de membros.
+    #[serde(default)]
+    pub separate: bool,
+    /// Qualquer pessoa pode marcar este cargo (@cargo) no chat.
+    #[serde(default)]
+    pub mentionable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -242,6 +251,17 @@ pub struct RoleReq {
     pub color: Option<String>,
     #[serde(default)]
     pub perms: Vec<String>,
+    /// `None` = não muda (em cargo novo: desligado).
+    #[serde(default)]
+    pub separate: Option<bool>,
+    #[serde(default)]
+    pub mentionable: Option<bool>,
+}
+
+/// Nova ordem dos cargos (do mais alto ao mais baixo). Ids 1-3 são os cargos base.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoleOrderReq {
+    pub order: Vec<Id>,
 }
 
 /// Permissões efetivas de quem pergunta (cargo base + cargos personalizados).
@@ -315,6 +335,9 @@ pub struct Category {
 pub struct MemberInfo {
     pub user: User,
     pub online: bool,
+    /// Ids de todos os cargos da conta (o base entra com o id 1, 2 ou 3).
+    #[serde(default)]
+    pub roles: Vec<Id>,
 }
 
 /// Quem está em qual canal de voz.

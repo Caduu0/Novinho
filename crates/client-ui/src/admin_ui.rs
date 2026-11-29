@@ -62,6 +62,7 @@ pub(super) fn expires_in(ms: i64) -> String {
 }
 
 pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
+    let my_rank = MY_RANK.load(std::sync::atomic::Ordering::Relaxed);
     roles
         .iter()
         .filter(|r| q.is_empty() || r.name.to_lowercase().contains(q))
@@ -72,6 +73,11 @@ pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
             color: parse_hex(&r.color).unwrap_or_else(|| rgb(0x5865f2)),
             members: r.members.to_string().into(),
             perms: format!("{} permissões", r.perms.len()).into(),
+            // só se mexe em cargos abaixo do seu mais alto; Dono e Membro ficam fixos (topo e fim)
+            can_edit: my_rank < r.position,
+            can_drag: my_rank < r.position && r.base != "owner" && r.base != "member",
+            separate: r.separate,
+            mentionable: r.mentionable,
         })
         .collect()
 }
@@ -143,19 +149,21 @@ impl Ctx {
                             let disabled = au.disabled;
                             let u = au.user;
                             let other = Some(u.id) != my_id && u.role != Role::Owner;
-                            let manageable = me == Role::Owner || u.role == Role::Member;
+                            // hierarquia: só mexo em quem está abaixo do meu cargo mais alto (o Dono mexe em todos)
+                            let below = MY_RANK.load(std::sync::atomic::Ordering::Relaxed) < rank_of_user(u.id, u.role);
+                            let manageable = me == Role::Owner || below;
                             AdminMember {
                                 username: u.username.clone().into(),
                                 initials: initials(&u.display_name).into(),
                                 tint: rgb(avatar_color(u.id)),
-                                name_color: role_color(u.role),
+                                name_color: role_color_for(u.id, u.role),
                                 photo: extras::photo_of(u.id).0,
                                 has_photo: extras::photo_of(u.id).1,
                                 name: u.display_name.into(),
                                 role: role_label(u.role).into(),
                                 role_key: u.role.as_str().into(),
-                                // Só o dono muda cargos (inclusive de outros donos).
-                                can_edit_role: me == Role::Owner,
+                                // O Dono muda cargos de qualquer um; os demais, com "gerenciar cargos", só de quem está abaixo.
+                                can_edit_role: me == Role::Owner || (has("manage_roles") && below && my_id != Some(u.id)),
                                 can_remove: other && has("delete_users") && manageable,
                                 email: email.into(),
                                 can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
@@ -582,6 +590,8 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             let a = w.global::<Admin>();
             a.set_role_locked(role.as_ref().map(|r| r.base == "owner").unwrap_or(false));
             a.set_perm_rows(model(rows));
+            a.set_role_separate(role.as_ref().map(|r| r.separate).unwrap_or(false));
+            a.set_role_mentionable(role.as_ref().map(|r| r.mentionable).unwrap_or(false));
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
             a.set_role_edit(id);
@@ -607,12 +617,16 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 }
                 None => return,
             };
+            let (separate, mentionable) = match c.ui.upgrade() {
+                Some(w) => (w.global::<Admin>().get_role_separate(), w.global::<Admin>().get_role_mentionable()),
+                None => return,
+            };
             c.admin_task(move |c, api| {
                 let r = if id == "new" {
-                    api.create_role(&name, &color, perms)
+                    api.create_role(&name, &color, perms, separate, mentionable)
                 } else {
                     match id.parse::<Id>() {
-                        Ok(rid) => api.update_role(rid, &name, &color, perms),
+                        Ok(rid) => api.update_role(rid, &name, &color, perms, separate, mentionable),
                         Err(_) => return,
                     }
                 };

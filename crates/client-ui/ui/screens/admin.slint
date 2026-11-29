@@ -443,11 +443,18 @@ export component AdminPanel inherits Rectangle {
                     Rectangle { width: (84px * Theme.ui-scale); }
                 }
                 for r in Admin.roles : DataRow {
+                    drag-kind: (Perms.roles && r.can-drag && Admin.role-search == "") ? 4 : 0;
+                    drag-id: r.id;
+                    drag-label: r.name;
+                    target-kind: (Perms.roles && Admin.role-search == "") ? 3 : 0;
+                    target-id: r.id;
                     HorizontalLayout {
                         horizontal-stretch: 1;
                         spacing: (10px * Theme.ui-scale);
                         Rectangle { width: (22px * Theme.ui-scale); Rectangle { y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: r.color; } }
                         Cell { text: r.name; horizontal-stretch: 1; }
+                        if r.separate : Cell { text: "separado"; muted: true; width: (70px * Theme.ui-scale); }
+                        if r.mentionable : Cell { text: "@ liberado"; muted: true; width: (76px * Theme.ui-scale); }
                     }
                     Rectangle {
                         width: (90px * Theme.ui-scale);
@@ -465,8 +472,8 @@ export component AdminPanel inherits Rectangle {
                         width: (84px * Theme.ui-scale);
                         spacing: (4px * Theme.ui-scale);
                         alignment: end;
-                        if Perms.roles : IconButton { kind: 8; y: (parent.height - self.height) / 2; clicked => { Admin.msg = ""; Admin.open-role-editor(r.id); } }
-                        if Perms.roles : rmore := IconButton {
+                        if Perms.roles && r.can-edit : IconButton { kind: 8; y: (parent.height - self.height) / 2; clicked => { Admin.msg = ""; Admin.open-role-editor(r.id); } }
+                        if Perms.roles && r.can-edit : rmore := IconButton {
                             kind: 7;
                             y: (parent.height - self.height) / 2;
                             clicked => {
