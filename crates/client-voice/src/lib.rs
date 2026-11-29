@@ -63,6 +63,8 @@ use screen::{max_bitrate, Res, ShareQuality};
 pub enum VoiceCmd {
     Join { url: String, token: String },
     Leave,
+    /// O app vai fechar: sai da call e avisa por aqui quando a sala já foi deixada.
+    LeaveAndTell(std::sync::mpsc::Sender<()>),
     /// Mudo manual (botão).
     SetMuted(bool),
     /// Ensurdecer: cancela a assinatura do áudio dos outros.
@@ -173,6 +175,14 @@ pub struct VoiceHandle {
 impl VoiceHandle {
     pub fn send(&self, cmd: VoiceCmd) {
         let _ = self.tx.send(cmd);
+    }
+
+    /// Sai da call e espera terminar, no máximo `limit`. `false` = não deu tempo (o app fecha assim mesmo;
+    /// o servidor de voz percebe a queda sozinho).
+    pub fn leave_and_wait(&self, limit: std::time::Duration) -> bool {
+        let (done, wait) = std::sync::mpsc::channel();
+        self.send(VoiceCmd::LeaveAndTell(done));
+        wait.recv_timeout(limit).is_ok()
     }
 }
 
@@ -396,6 +406,10 @@ impl Engine {
                 }
             }
             VoiceCmd::Leave => self.leave().await,
+            VoiceCmd::LeaveAndTell(done) => {
+                self.leave().await;
+                let _ = done.send(());
+            }
             VoiceCmd::SetMuted(m) => {
                 self.muted = m;
                 self.apply_mute();
