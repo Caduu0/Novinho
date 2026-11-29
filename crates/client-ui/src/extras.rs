@@ -501,10 +501,13 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
     {
         let c = ctx.clone();
         window.global::<Profile>().on_opened(move |username| {
-            let Some(id) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| m.user.id) else { return };
+            let Some((id, base)) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| (m.user.id, m.user.role)) else { return };
             *PROFILE_ID.lock().unwrap() = id;
             if let Some(w) = c.ui.upgrade() {
                 let p = w.global::<Profile>();
+                // todos os cargos da pessoa (e a cor do nome pelo cargo mais alto)
+                p.set_role_rows(model(role_chip_rows(id, base)));
+                p.set_name_color(role_color_for(id, base));
                 if let Some(i) = image_of('a', id) {
                     p.set_photo(i);
                     p.set_has_photo(true);

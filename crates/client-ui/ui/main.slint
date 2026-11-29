@@ -237,6 +237,7 @@ export component MainWindow inherits Window {
         Profile.tint = tint;
         Profile.online = online;
         Profile.role = role;
+        Profile.role-rows = [];
         Profile.name-color = role == Admin.base-names[0] ? Admin.base-colors[0] : (role == Admin.base-names[1] ? Admin.base-colors[1] : Admin.base-colors[2]);
         Profile.x = x;
         Profile.y = y;
@@ -1656,7 +1657,22 @@ export component MainWindow inherits Window {
                     CrownName { height: (26px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Profile.name-color; font-size: (20px) * Theme.font-scale; font-weight: 700; }
                     Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
                     Rectangle { height: (8px * Theme.ui-scale); }
-                    HorizontalLayout {
+                    // todos os cargos da pessoa (uma linha de "pilulas" por vez)
+                    if Profile.role-rows.length > 0 : VerticalLayout {
+                        spacing: (6px * Theme.ui-scale);
+                        for row in Profile.role-rows : HorizontalLayout {
+                            alignment: start;
+                            spacing: (6px * Theme.ui-scale);
+                            for chip in row.items : Rectangle {
+                                height: (26px * Theme.ui-scale); width: cn.preferred-width + (32px * Theme.ui-scale);
+                                border-radius: (13px * Theme.ui-scale);
+                                background: Theme.bg-active;
+                                Rectangle { x: (10px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: (8px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale); background: chip.color; }
+                                cn := Text { x: (24px * Theme.ui-scale); text: chip.name; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                    if Profile.role-rows.length == 0 : HorizontalLayout {
                         alignment: start;
                         Rectangle {
                             height: (26px * Theme.ui-scale); width: rt.preferred-width + (22px * Theme.ui-scale);
