@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { UserCard, Admin, Crown } from "../state.slint";
 import { Avatar } from "avatar.slint";
+import { Icon } from "icon.slint";
 import { CrownName, CrownGlyph } from "crown-mark.slint";
 import { Button } from "button.slint";
 import { TextField } from "text-field.slint";
@@ -36,25 +37,44 @@ component InfoRow inherits Rectangle {
 }
 
 // Botão de ação do admin (largura toda, texto à esquerda).
-component ActionRow inherits Rectangle {
+component ActionTile inherits Rectangle {
     in property <string> label;
     in property <string> hint;
     in property <bool> danger: false;
+    in property <bool> compact: false;
+    in property <int> icon: 15;
     callback clicked();
-    height: (hint-t.preferred-height + (36px * Theme.ui-scale));
+    horizontal-stretch: 1;
+    height: root.compact ? (46px * Theme.ui-scale) : (col.preferred-height + (28px * Theme.ui-scale));
     border-radius: (12px * Theme.ui-scale);
-    background: ta.has-hover ? Theme.bg-active : Theme.bg-secondary;
-    VerticalLayout {
-        padding: (10px * Theme.ui-scale);
-        padding-left: (14px * Theme.ui-scale);
-        padding-right: (14px * Theme.ui-scale);
-        spacing: (2px * Theme.ui-scale);
-        Text { text: root.label; color: root.danger ? Theme.red : Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-        hint-t := Text { text: root.hint; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    background: ta.has-hover ? (root.danger ? Theme.red.with-alpha(0.30) : Theme.bg-active) : (root.danger ? Theme.red.with-alpha(0.14) : Theme.bg-secondary);
+    col := VerticalLayout {
+        visible: !root.compact;
+        padding: (14px * Theme.ui-scale);
+        spacing: (8px * Theme.ui-scale);
+        Rectangle {
+            height: (34px * Theme.ui-scale);
+            HorizontalLayout {
+                alignment: start;
+                Rectangle {
+                    width: (34px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+                    border-radius: (10px * Theme.ui-scale);
+                    background: Theme.bg-active;
+                    Icon { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: root.icon; tint: Theme.text-header; }
+                }
+            }
+        }
+        Text { text: root.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+        Text { text: root.hint; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    }
+    if root.compact : HorizontalLayout {
+        alignment: center;
+        spacing: (8px * Theme.ui-scale);
+        Icon { y: (13px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: (20px * Theme.ui-scale); kind: root.icon; tint: Theme.red; }
+        Text { text: root.label; color: Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
     }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
-
 component Title inherits Text {
     color: Theme.accent;
     font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
@@ -185,54 +205,71 @@ export component UserCardWindow inherits Rectangle {
                             }
                             if !UserCard.can-roles : TouchArea { }
                         }
-                        if UserCard.can-disable || UserCard.can-reset || UserCard.can-delete : Title { text: "AÇÕES NA CONTA"; }
-                        if UserCard.can-reset : ActionRow {
-                            label: "Resetar senha…"; hint: "Envia uma senha temporária por e-mail e desconecta a pessoa.";
-                            clicked => {
-                                Admin.confirm-title = "Resetar senha";
-                                Admin.confirm-button = "Resetar senha";
-                                Admin.confirm-text = "Resetar a senha de " + UserCard.name + " (@" + UserCard.username + ")? Uma senha temporária é enviada para o e-mail da conta, a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova ao entrar.";
-                                Admin.confirm-arg = UserCard.username;
-                                Admin.confirm = 9;
-                            }
-                        }
-                        if UserCard.can-reset : ActionRow {
-                            label: "Resetar 2FA…"; hint: "Use quando a pessoa perdeu o celular da verificação em duas etapas.";
-                            clicked => {
-                                Admin.confirm-title = "Resetar 2FA";
-                                Admin.confirm-button = "Resetar 2FA";
-                                Admin.confirm-text = "Desligar a verificação em duas etapas de " + UserCard.name + " (@" + UserCard.username + ")? Use quando a pessoa perdeu o celular. Ela é desconectada de todos os aparelhos; se o cargo exigir, ativa de novo ao entrar.";
-                                Admin.confirm-arg = UserCard.username;
-                                Admin.confirm = 10;
-                            }
-                        }
-                        if UserCard.can-disable : ActionRow {
-                            danger: !UserCard.disabled;
-                            label: UserCard.disabled ? "Reativar conta" : "Desativar conta…";
-                            hint: UserCard.disabled ? "A pessoa volta a poder entrar." : "A pessoa é desconectada e não entra até ser reativada.";
-                            clicked => {
-                                if UserCard.disabled {
-                                    Admin.set-disabled(UserCard.username, false);
-                                } else {
-                                    Admin.confirm-title = "Desativar conta";
-                                    Admin.confirm-button = "Desativar";
-                                    Admin.confirm-text = "Desativar a conta de " + UserCard.name + "? A pessoa é desconectada e não consegue entrar até ser reativada.";
+                        if UserCard.can-reset : Title { text: "AÇÕES NA CONTA"; }
+                        if UserCard.can-reset : HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            ActionTile {
+                                icon: 34; label: "Resetar senha"; hint: "Manda uma senha temporária por e-mail e desconecta a pessoa.";
+                                clicked => {
+                                    Admin.confirm-title = "Resetar senha";
+                                    Admin.confirm-button = "Resetar senha";
+                                    Admin.confirm-text = "Resetar a senha de " + UserCard.name + " (@" + UserCard.username + ")? Uma senha temporária é enviada para o e-mail da conta, a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova ao entrar.";
                                     Admin.confirm-arg = UserCard.username;
-                                    Admin.confirm = 4;
+                                    Admin.confirm = 9;
+                                }
+                            }
+                            ActionTile {
+                                icon: 35; label: "Resetar 2FA"; hint: "Para quem perdeu o celular da verificação em duas etapas.";
+                                clicked => {
+                                    Admin.confirm-title = "Resetar 2FA";
+                                    Admin.confirm-button = "Resetar 2FA";
+                                    Admin.confirm-text = "Desligar a verificação em duas etapas de " + UserCard.name + " (@" + UserCard.username + ")? Use quando a pessoa perdeu o celular. Ela é desconectada de todos os aparelhos; se o cargo exigir, ativa de novo ao entrar.";
+                                    Admin.confirm-arg = UserCard.username;
+                                    Admin.confirm = 10;
                                 }
                             }
                         }
-                        if UserCard.can-delete : ActionRow {
-                            danger: true; label: "Excluir conta…"; hint: "As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
-                            clicked => {
-                                Admin.confirm-title = "Excluir conta";
-                                Admin.confirm-button = "Excluir";
-                                Admin.confirm-text = "Excluir a conta de " + UserCard.name + " (@" + UserCard.username + ")? As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
-                                Admin.confirm-arg = UserCard.username;
-                                Admin.confirm = 1;
+                        if UserCard.can-disable || UserCard.can-delete : Rectangle {
+                            height: dz.preferred-height;
+                            border-radius: (14px * Theme.ui-scale);
+                            background: Theme.red.with-alpha(0.06);
+                            border-width: (1px * Theme.ui-scale);
+                            border-color: Theme.red.with-alpha(0.45);
+                            dz := VerticalLayout {
+                                padding: (12px * Theme.ui-scale);
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "ZONA DE PERIGO"; color: Theme.red; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                                HorizontalLayout {
+                                    spacing: (8px * Theme.ui-scale);
+                                    if UserCard.can-disable : ActionTile {
+                                        compact: true; danger: true; icon: 36;
+                                        label: UserCard.disabled ? "Reativar conta" : "Desativar conta";
+                                        clicked => {
+                                            if UserCard.disabled {
+                                                Admin.set-disabled(UserCard.username, false);
+                                            } else {
+                                                Admin.confirm-title = "Desativar conta";
+                                                Admin.confirm-button = "Desativar";
+                                                Admin.confirm-text = "Desativar a conta de " + UserCard.name + "? A pessoa é desconectada e não consegue entrar até ser reativada.";
+                                                Admin.confirm-arg = UserCard.username;
+                                                Admin.confirm = 4;
+                                            }
+                                        }
+                                    }
+                                    if UserCard.can-delete : ActionTile {
+                                        compact: true; danger: true; icon: 14; label: "Excluir conta";
+                                        clicked => {
+                                            Admin.confirm-title = "Excluir conta";
+                                            Admin.confirm-button = "Excluir";
+                                            Admin.confirm-text = "Excluir a conta de " + UserCard.name + " (@" + UserCard.username + ")? As mensagens ficam, com o autor \"removido\". Não dá para desfazer.";
+                                            Admin.confirm-arg = UserCard.username;
+                                            Admin.confirm = 1;
+                                        }
+                                    }
+                                }
+                                Text { text: "Sempre pede confirmação antes de executar."; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; }
                             }
-                        }
-                    }
+                        }                    }
 
                     // ---------- Coroa do Dono supremo (só aparece no perfil dele, para ele) ----------
                     if UserCard.tab == 3 && UserCard.can-crown : VerticalLayout {
