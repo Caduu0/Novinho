@@ -4,7 +4,7 @@
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, OnceLock,
+        mpsc, Mutex, OnceLock,
     },
     thread,
     time::Duration,
@@ -21,6 +21,16 @@ pub const LIMIT_ON_SHUTDOWN: Duration = Duration::from_secs(2);
 
 static CLOSING: AtomicBool = AtomicBool::new(false);
 static CTX: OnceLock<Ctx> = OnceLock::new();
+/// A saída da call em andamento (o programa só termina depois dela).
+static LEAVING: Mutex<Option<thread::JoinHandle<()>>> = Mutex::new(None);
+
+/// Chamar no fim do programa.
+pub fn wait_leaving() {
+    let leaving = LEAVING.lock().unwrap().take();
+    if let Some(t) = leaving {
+        let _ = t.join();
+    }
+}
 
 /// O app já está fechando (o overlay não volta a aparecer).
 pub fn closing() -> bool {
@@ -69,15 +79,18 @@ fn close(window: &MainWindow) {
     if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
         let _ = o.hide();
     }
+    // garantia: nenhum Novinho escondido fica para trás, mesmo que algo trave na saída
     thread::spawn(|| {
+        thread::sleep(LIMIT + Duration::from_secs(4));
+        std::process::exit(0);
+    });
+    let leaving = thread::spawn(|| {
         leave_call_now(LIMIT);
         let _ = slint::invoke_from_event_loop(|| {
             let _ = slint::quit_event_loop();
         });
-        // garantia: nenhum Novinho escondido fica para trás
-        thread::sleep(Duration::from_secs(3));
-        std::process::exit(0);
     });
+    *LEAVING.lock().unwrap() = Some(leaving);
 }
 
 pub(crate) fn wire(window: &MainWindow, ctx: &Ctx) {

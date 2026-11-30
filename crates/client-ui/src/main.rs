@@ -2135,7 +2135,10 @@ fn main() -> Result<(), slint::PlatformError> {
             }
         });
     }
-    window.run()
+    let ran = window.run();
+    // com as janelas escondidas o laço de telas já acabou: espera a saída da call antes de o programa morrer
+    quit::wait_leaving();
+    ran
 }
 
 /// Se `NOVINHO_WAIT_PID` existe, espera esse processo terminar (no máximo 15 s).
