@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/channels/{id}/messages/{mid}", axum::routing::delete(delete_message).patch(edit_message))
         .route("/channels/{id}/access", get(channel_access_get).put(channel_access_put))
         .route("/categories/{id}/access", get(category_access_get).put(category_access_put))
+        .route("/channels/{id}/viewers", get(channel_viewers_get))
         .route("/me/avatar", put(put_avatar).delete(del_avatar).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
         .route("/me/banner", put(put_banner).delete(del_banner).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
         .route("/me/bio", put(put_bio))
@@ -254,6 +255,12 @@ async fn kick_unauthorized(st: &AppState, gid: Id, kind: &str, id: Id) {
             }
         }
     }
+}
+
+/// Quem pode ver o canal: `null` se é aberto a todos (a lista de membros mostra só essas pessoas).
+async fn channel_viewers_get(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<Option<Vec<Id>>>> {
+    require_view(&st, &u, id).await?;
+    Ok(Json(channel_viewers(&st, id).await?.map(|s| s.into_iter().collect())))
 }
 
 async fn channel_access_get(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<AccessList>> {

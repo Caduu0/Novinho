@@ -305,7 +305,15 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
                 win::set_badge(false);
             }
         });
-        s.on_test_notification(|| win::notify("Novinho", "Os avisos do Windows estão funcionando."));
+        let c = ctx.clone();
+        s.on_test_notification(move || {
+            if win::notify("Novinho", "Os avisos do Windows estão funcionando.") {
+                // o Windows pode esconder o aviso (Não incomodar, ou avisos do app desligados): diz onde olhar
+                c.toast(true, "Aviso enviado. Se não apareceu, ligue os avisos do Novinho em Configurações do Windows > Sistema > Notificações.");
+            } else {
+                c.toast(false, "O Windows recusou o aviso.");
+            }
+        });
         let c = ctx.clone();
         s.on_keep_volume_changed(move |on| {
             {

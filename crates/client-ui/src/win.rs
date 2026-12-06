@@ -340,22 +340,24 @@ fn copy_wide(dest: &mut [u16], text: &str) {
 
 /// Aviso do Windows (aparece no canto da tela e na central de notificações). Usa um ícone
 /// temporário na bandeja, que some alguns segundos depois.
-pub fn notify(title: &str, text: &str) {
+pub fn notify(title: &str, text: &str) -> bool {
     use windows_sys::Win32::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Shell::{Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW},
+            Shell::{Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW},
             WindowsAndMessaging::{LoadIconW, IDI_APPLICATION},
         },
     };
     let hwnd = MAIN_HWND.load(Ordering::SeqCst);
     if hwnd == 0 {
-        return;
+        return false;
     }
     let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd as *mut core::ffi::c_void;
     data.uID = 1;
+    // começa do zero: um ícone antigo (do aviso anterior) faz o Windows ignorar o texto repetido
+    unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
     // ícone do próprio .exe (recurso 1); sem ele, o ícone padrão de programa
     data.hIcon = unsafe { LoadIconW(GetModuleHandleW(std::ptr::null()), 1 as *const u16) };
     if data.hIcon.is_null() {
@@ -363,15 +365,14 @@ pub fn notify(title: &str, text: &str) {
     }
     data.uFlags = NIF_ICON | NIF_TIP;
     copy_wide(&mut data.szTip, "Novinho");
-    unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
+    let added = unsafe { Shell_NotifyIconW(NIM_ADD, &data) } != 0;
     data.uFlags |= NIF_INFO;
     // o som é do próprio Novinho (e só quando a pessoa deixou); o do Windows tocaria por cima
-    data.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
-    data.hBalloonIcon = data.hIcon;
+    data.dwInfoFlags = NIIF_INFO | NIIF_NOSOUND;
     copy_wide(&mut data.szInfoTitle, title);
     // o Windows esconde o aviso se o texto vier vazio
     copy_wide(&mut data.szInfo, if text.trim().is_empty() { "(sem texto)" } else { text });
-    unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
+    let shown = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) } != 0;
     let this = NOTICE.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(10));
@@ -385,6 +386,7 @@ pub fn notify(title: &str, text: &str) {
         gone.uID = 1;
         unsafe { Shell_NotifyIconW(NIM_DELETE, &gone) };
     });
+    added && shown
 }
 
 const DUCK_KEY: &str = "Software\\Microsoft\\Multimedia\\Audio\0";
