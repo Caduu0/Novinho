@@ -43,6 +43,10 @@ Name: "{autodesktop}\Novinho"; Filename: "{app}\Novinho.exe"; Tasks: desktopicon
 [Run]
 Filename: "{app}\Novinho.exe"; Description: "Abrir o Novinho"; Flags: nowait postinstall skipifsilent
 
+[Registry]
+; "Abrir junto com o Windows" (ligado dentro do app): a desinstalação apaga a marcação
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Novinho"; Flags: dontcreatekey uninsdeletevalue
+
 [UninstallDelete]
 ; sobras da atualização automática
 Type: files; Name: "{app}\Novinho.old.exe"

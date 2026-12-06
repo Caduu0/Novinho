@@ -7,6 +7,10 @@ export component ChannelRow inherits Rectangle {
     in property <string> name;
     in property <bool> voice: false;
     in property <bool> selected: false;
+    // só alguns cargos ou pessoas entram: cadeado pequeno sobre o ícone
+    in property <bool> restricted: false;
+    // tem mensagem que ainda não foi vista: bolinha e nome mais claro
+    in property <bool> unread: false;
     in property <string> id;
     in property <int> drag-kind: 0;
     // mostra a barra de "soltar aqui" (um canal sendo arrastado) ou realça (pessoa sendo arrastada para a call)
@@ -31,8 +35,25 @@ export component ChannelRow inherits Rectangle {
             height: parent.height;
             text: "#";
             font-size: ((20px * Theme.ui-scale)) * Theme.font-scale;
-            color: root.selected ? Theme.text-header : Theme.text-muted;
+            color: root.selected || root.unread ? Theme.text-header : Theme.text-muted;
             vertical-alignment: center;
+        }
+        if root.restricted : Rectangle {
+            x: (18px * Theme.ui-scale);
+            y: (4px * Theme.ui-scale);
+            width: (12px * Theme.ui-scale);
+            height: (12px * Theme.ui-scale);
+            border-radius: (6px * Theme.ui-scale);
+            background: Theme.bg-secondary;
+            Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: self.width; kind: 15; tint: Theme.text-muted; }
+        }
+        if root.unread && !root.selected : Rectangle {
+            x: (1px * Theme.ui-scale);
+            y: (parent.height - self.height) / 2;
+            width: (7px * Theme.ui-scale);
+            height: (7px * Theme.ui-scale);
+            border-radius: (4px * Theme.ui-scale);
+            background: Theme.text-header;
         }
         Text {
             x: (32px * Theme.ui-scale);
@@ -40,8 +61,8 @@ export component ChannelRow inherits Rectangle {
             height: parent.height;
             text: root.name;
             font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
-            color: root.selected ? Theme.text-header : (ta.has-hover ? Theme.text-normal : Theme.text-muted);
-            font-weight: root.selected ? 600 : 400;
+            color: root.selected || root.unread ? Theme.text-header : (ta.has-hover ? Theme.text-normal : Theme.text-muted);
+            font-weight: root.selected || root.unread ? 600 : 400;
             vertical-alignment: center;
             overflow: elide;
         }

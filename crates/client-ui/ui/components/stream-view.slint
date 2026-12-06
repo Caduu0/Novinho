@@ -21,6 +21,7 @@ export component StreamView inherits Rectangle {
     clip: true;
     // mexi o mouse há pouco?
     property <bool> awake: true;
+    property <bool> names-open: false;
     property <bool> show-ui: !Share.fullscreen || root.awake;
     property <length> top-h: (48px * Theme.ui-scale);
 
@@ -56,9 +57,19 @@ export component StreamView inherits Rectangle {
         y: 0px; height: root.top-h; width: parent.width;
         background: Share.fullscreen ? #000000b0 : Theme.bg-primary;
         TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
-        Text {
-            x: (16px * Theme.ui-scale); width: parent.width - (470px * Theme.ui-scale); height: parent.height;
+        title := Text {
+            x: (16px * Theme.ui-scale); width: parent.width - (530px * Theme.ui-scale); height: parent.height;
             text: "Assistindo " + Share.watching; color: Share.fullscreen ? #ffffff : Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
+        }
+        // olho com quantos estão assistindo; os nomes aparecem ao passar o mouse (balão lá embaixo)
+        if Share.viewers.length > 0 : Rectangle {
+            x: min(title.preferred-width, title.width) + (28px * Theme.ui-scale);
+            y: (10px * Theme.ui-scale); width: (54px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+            border-radius: (9px * Theme.ui-scale);
+            background: eye-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
+            Icon { x: (8px * Theme.ui-scale); y: (parent.height - self.height) / 2; kind: 17; tint: Theme.text-header; }
+            Text { x: (30px * Theme.ui-scale); height: parent.height; text: Share.viewers.length; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            eye-ta := TouchArea { changed has-hover => { root.names-open = self.has-hover; } changed mouse-x => { root.awake = true; idle.restart(); } }
         }
         // som da transmissão: mudo e volume só para mim (0 a 300 %)
         Rectangle {
@@ -83,6 +94,20 @@ export component StreamView inherits Rectangle {
             x: parent.width - (192px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (180px * Theme.ui-scale); height: (34px * Theme.ui-scale);
             kind: 2; text: "Parar de assistir";
             clicked => { Share.unwatch(); }
+        }
+    }
+
+    if root.names-open && root.show-ui && Share.viewers.length > 0 : Rectangle {
+        x: (16px * Theme.ui-scale);
+        y: root.top-h + (4px * Theme.ui-scale);
+        width: (220px * Theme.ui-scale);
+        height: names.preferred-height;
+        border-radius: (10px * Theme.ui-scale);
+        background: Theme.bg-darkest;
+        names := VerticalLayout {
+            padding: (10px * Theme.ui-scale);
+            spacing: (4px * Theme.ui-scale);
+            for n in Share.viewers : Text { text: n; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
         }
     }
 

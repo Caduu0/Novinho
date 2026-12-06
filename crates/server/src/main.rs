@@ -4,6 +4,7 @@ mod audit;
 mod extras;
 mod auth;
 mod gateway;
+mod health;
 mod improvements;
 mod limits;
 mod mail;
@@ -86,7 +87,9 @@ async fn main() {
         presence: Arc::new(presence::Presence::default()),
     };
 
+    health::started();
     spawn_health_watch(state.clone());
+    spawn_temp_accounts(state.clone());
 
     let app = Router::new()
         .merge(api::router())
@@ -98,6 +101,32 @@ async fn main() {
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await.expect("serve");
 }
 
+/// Apaga as contas criadas por convite temporário quando o tempo delas acaba.
+fn spawn_temp_accounts(st: AppState) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            let due: Vec<(i64, String, String)> =
+                sqlx::query_as("SELECT id, role, username FROM users WHERE expires_at IS NOT NULL AND expires_at <= $1 AND role = 'member'")
+                    .bind(app::now_ms())
+                    .fetch_all(&st.db)
+                    .await
+                    .unwrap_or_default();
+            let n = due.len();
+            health::beat("temp", if n == 0 { "Nenhuma conta vencida.".to_string() } else { format!("{n} conta(s) vencida(s) tratada(s).") });
+            for (id, role, name) in due {
+                match api::remove_user(&st, id, novinho_proto::Role::parse(&role)).await {
+                    Ok(()) => audit::record(&st, None, "user_delete", &name, "Conta temporária: o tempo acabou").await,
+                    Err(_) => {
+                        // não dá para apagar (ex.: conta suprema): deixa de ser temporária
+                        let _ = sqlx::query("UPDATE users SET expires_at = NULL WHERE id = $1").bind(id).execute(&st.db).await;
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// Vigia o banco de dados: se ficar fora do ar por mais de 2 minutos, os donos recebem um e-mail
 /// quando ele voltar contando o que aconteceu (sem banco não dá para achar os e-mails na hora da queda).
 fn spawn_health_watch(st: AppState) {
@@ -106,6 +135,9 @@ fn spawn_health_watch(st: AppState) {
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(30)).await;
             let ok = sqlx::query("SELECT 1").execute(&st.db).await.is_ok();
+            if ok {
+                health::beat("db", "O banco respondeu.");
+            }
             match (ok, down_since) {
                 (false, None) => down_since = Some(app::now_ms()),
                 (true, Some(since)) => {
@@ -113,7 +145,7 @@ fn spawn_health_watch(st: AppState) {
                     let mins = (app::now_ms() - since) / 60_000;
                     if mins >= 2 {
                         let text = format!("O banco de dados do servidor ficou fora do ar por cerca de {mins} minutos e já voltou. Confira se está tudo certo.");
-                        let rows: Vec<(String,)> = sqlx::query_as("SELECT email FROM users WHERE role = 'owner' AND NOT disabled AND email IS NOT NULL")
+                        let rows: Vec<(String,)> = sqlx::query_as("SELECT email FROM users WHERE role = 'owner' AND NOT disabled AND email IS NOT NULL AND system_notify")
                             .fetch_all(&st.db)
                             .await
                             .unwrap_or_default();

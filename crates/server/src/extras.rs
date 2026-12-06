@@ -22,10 +22,12 @@ pub fn router() -> Router<AppState> {
         .route("/channels/{id}/messages/{mid}", axum::routing::delete(delete_message).patch(edit_message))
         .route("/channels/{id}/access", get(channel_access_get).put(channel_access_put))
         .route("/categories/{id}/access", get(category_access_get).put(category_access_put))
-        .route("/me/avatar", put(put_avatar).delete(del_avatar).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024 + 4096)))
-        .route("/me/banner", put(put_banner).delete(del_banner).layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024 + 4096)))
+        .route("/me/avatar", put(put_avatar).delete(del_avatar).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
+        .route("/me/banner", put(put_banner).delete(del_banner).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
         .route("/me/bio", put(put_bio))
         .route("/users/{id}/bio", get(get_bio))
+        .route("/me/colors", put(put_colors))
+        .route("/profile-colors", get(profile_colors))
         .route("/users/{id}/avatar", get(get_avatar))
         .route("/users/{id}/banner", get(get_banner))
 }
@@ -69,6 +71,12 @@ impl Access {
 
     pub fn can_view(&self, channel: Id, category: Option<Id>) -> bool {
         self.staff || (category.is_none_or(|c| self.passes("category", c)) && self.passes("channel", channel))
+    }
+
+    /// O canal (ou a categoria dele) tem lista de quem pode entrar?
+    pub fn restricted(&self, channel: Id, category: Option<Id>) -> bool {
+        self.rules.contains_key(&("channel".to_string(), channel))
+            || category.is_some_and(|c| self.rules.contains_key(&("category".to_string(), c)))
     }
 
     pub fn can_view_category(&self, category: Id) -> bool {
@@ -242,7 +250,7 @@ async fn kick_unauthorized(st: &AppState, gid: Id, kind: &str, id: Id) {
             if !a.can_view(ch, category) {
                 st.presence.set_voice(uid, None);
                 st.send_to(uid, &Event::VoiceForce { channel_id: None });
-                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user });
+                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user, status: Default::default() });
             }
         }
     }
@@ -376,12 +384,15 @@ fn image_type(b: &[u8]) -> Option<&'static str> {
 
 async fn save_image(st: &AppState, u: &User, avatar: bool, data: Option<Bytes>, max: usize) -> AppResult<StatusCode> {
     if let Some(b) = &data {
+        // quem tem "Ignorar limites" não tem teto de 2 MB (vale o teto geral de anexos)
+        let unlimited = perms_of(st, u).await?.contains(&Perm::IgnoreLimits);
+        let (max, gif_max) = if unlimited { (novinho_proto::ATTACH_MAX_UNLIMITED, novinho_proto::ATTACH_MAX_UNLIMITED) } else { (max, BANNER_GIF_MAX) };
         let kind = image_type(b).ok_or(AppError::BadRequest("formato inválido (use PNG, JPEG ou GIF)"))?;
         if kind == "image/gif" {
             // GIF na foto ou no banner: só com a permissão "GIF animado"
             require(st, u, Perm::AnimatedBanner).await.map_err(|_| AppError::BadRequest("você não tem permissão para usar GIF"))?;
-            if b.len() > BANNER_GIF_MAX {
-                return Err(AppError::BadRequest("GIF grande demais (máximo 2 MB)"));
+            if b.len() > gif_max {
+                return Err(AppError::BadRequest("GIF grande demais"));
             }
         } else if b.len() > max {
             return Err(AppError::BadRequest("imagem grande demais"));
@@ -449,6 +460,37 @@ async fn put_bio(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<BioB
         st.publish(g, None, &Event::ProfileUpdate { user_id: u.id });
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// "#rrggbb" ou vazio (volta à cor automática).
+fn valid_color(c: &str) -> bool {
+    c.is_empty() || (c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit()))
+}
+
+async fn put_colors(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<ProfileColors>) -> AppResult<StatusCode> {
+    if !valid_color(&req.avatar) || !valid_color(&req.banner) {
+        return Err(AppError::BadRequest("cor inválida (use #rrggbb)"));
+    }
+    sqlx::query("UPDATE users SET avatar_color = $2, banner_color = $3 WHERE id = $1")
+        .bind(u.id)
+        .bind(&req.avatar)
+        .bind(&req.banner)
+        .execute(&st.db)
+        .await?;
+    let guilds: Vec<(i64,)> = sqlx::query_as("SELECT guild_id FROM guild_members WHERE user_id = $1").bind(u.id).fetch_all(&st.db).await?;
+    for (g,) in guilds {
+        st.publish(g, None, &Event::ProfileUpdate { user_id: u.id });
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Só quem escolheu alguma cor (o resto usa a automática).
+async fn profile_colors(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<Vec<ProfileColors>>> {
+    let rows: Vec<(i64, String, String)> =
+        sqlx::query_as("SELECT id, avatar_color, banner_color FROM users WHERE avatar_color <> '' OR banner_color <> ''")
+            .fetch_all(&st.db)
+            .await?;
+    Ok(Json(rows.into_iter().map(|(user_id, avatar, banner)| ProfileColors { user_id, avatar, banner }).collect()))
 }
 
 async fn get_bio(State(st): State<AppState>, Auth(_u): Auth, Path(id): Path<Id>) -> AppResult<Json<BioBody>> {

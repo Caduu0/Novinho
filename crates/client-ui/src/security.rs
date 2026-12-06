@@ -85,6 +85,7 @@ pub(crate) fn reset_ui(w: &MainWindow) {
     w.set_pass_text("".into());
     let s = w.global::<Security>();
     s.set_login_code(false);
+    s.set_info("".into());
     s.set_disable_open(false);
     s.set_must_change(false);
     s.set_force_error("".into());
@@ -308,6 +309,42 @@ fn submit_login_code(c: &Ctx, code: String) {
     });
 }
 
+fn send_email_code(c: &Ctx) {
+    let Some(w) = c.ui.upgrade() else { return };
+    let Some((api, ticket)) = FLOW.lock().unwrap().login.as_ref().map(|l| (l.api.clone(), l.ticket.clone())) else {
+        back_to_login(&w, "o tempo para entrar acabou; faça o login de novo");
+        return;
+    };
+    if !begin(&w) {
+        return;
+    }
+    let (c, mine) = (c.clone(), seq());
+    thread::spawn(move || {
+        let r = api.mfa_send_email(&ticket);
+        let _ = c.ui.upgrade_in_event_loop(move |w| {
+            if mine != seq() {
+                return;
+            }
+            match r {
+                Ok(()) => {
+                    let s = w.global::<Security>();
+                    s.set_busy(false);
+                    s.set_info("Enviamos um código de 6 dígitos para o e-mail da conta. Digite-o acima.".into());
+                }
+                Err(e) => {
+                    if ticket_expired(&e) {
+                        back_to_login(&w, &e);
+                    } else {
+                        let s = w.global::<Security>();
+                        s.set_busy(false);
+                        s.set_error(e.into());
+                    }
+                }
+            }
+        });
+    });
+}
+
 fn confirm(c: &Ctx, code: String) {
     let Some(w) = c.ui.upgrade() else { return };
     let code = code.trim().to_string();
@@ -462,6 +499,8 @@ pub(crate) fn wire(window: &MainWindow, ctx: &Ctx) {
     let s = window.global::<Security>();
     let c = ctx.clone();
     s.on_submit_login_code(move |code| submit_login_code(&c, code.to_string()));
+    let c = ctx.clone();
+    s.on_send_email_code(move || send_email_code(&c));
     let ui = window.as_weak();
     s.on_cancel_login(move || {
         if let Some(w) = ui.upgrade() {

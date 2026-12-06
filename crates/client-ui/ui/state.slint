@@ -11,6 +11,8 @@ export struct PermRow { key: string, label: string, on: bool, sub: bool }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
 export struct TabPref { id: int, name: string, shown: bool }
+export struct HealthRow { name: string, desc: string, every: string, when: string, ok: bool }
+export struct HealthTable { name: string, rows: string, size: string }
 export struct ChanRow { id: string, name: string, voice: bool, category: bool, cat-name: string }
 export struct LogRow { time: string, actor: string, action: string, target: string, detail: string, date: string, full: string }
 
@@ -47,7 +49,7 @@ export global UserCard {
     in property <bool> can-roles: false;
     // só o dono muda o cargo base (Dono, Admin, Membro)
     in property <bool> can-base-role: false;
-    in property <[RoleOpt]> roles;
+    in-out property <[RoleOpt]> roles;
     // campos editáveis (o Rust compara com os valores originais ao salvar)
     in-out property <string> f-username;
     in-out property <string> f-nick;
@@ -115,6 +117,11 @@ export global Profile {
     // o Rust carrega foto e banner de quem foi aberto
     callback opened(string);
     in-out property <string> bio;
+    // a descrição sem os endereços, e os endereços (mostrados à parte, clicáveis)
+    pure callback bio-text(string) -> string;
+    pure callback bio-links(string) -> [string];
+    callback copy-link(string);
+    in property <color> banner-tint;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
     in-out property <string> username;
@@ -184,7 +191,7 @@ export global Menus {
     in property <bool> can-roles: false;
     in property <bool> target-disabled: false;
     in property <string> target-email;
-    in property <[RoleOpt]> roles;
+    in-out property <[RoleOpt]> roles;
     // pede ao Rust que prepare o menu do usuário (consulta contas e cargos)
     callback open-user(string, length, length);
     // desconectar alguém da call (usuário)
@@ -215,6 +222,9 @@ export global Security {
     in-out property <string> error;
     in-out property <bool> busy: false;
     callback submit-login-code(string);
+    callback send-email-code();
+    // mensagem de "código enviado" (diferente de erro)
+    in-out property <string> info;
     callback cancel-login();
 
     // janela de ativação: 0 fechada, 1 QR code, 2 códigos de recuperação
@@ -259,6 +269,19 @@ export global Admin {
     in-out property <int> tab: 0;
     // abas do painel na ordem escolhida (id fixo da aba, nome, visível) e o menu de personalizar
     in-out property <[TabPref]> tab-prefs;
+    // aba Saúde do Sistema
+    in-out property <bool> health-ok: true;
+    in-out property <string> health-text;
+    in-out property <[HealthRow]> health-routines;
+    in-out property <[HealthTable]> health-tables;
+    in-out property <string> health-db;
+    in-out property <string> health-tables-count;
+    in-out property <string> health-uptime;
+    in-out property <string> health-backup;
+    in-out property <bool> health-backup-ok: false;
+    in-out property <bool> health-notify: false;
+    in-out property <bool> health-smtp: false;
+    callback set-health-notify(bool);
     in-out property <bool> tabs-menu-open: false;
     // arrastar no menu: linha que está sendo arrastada e linha de destino (-1 = nenhuma)
     in-out property <int> tab-drag: -1;
@@ -344,6 +367,9 @@ export global Admin {
     in property <string> default-name: "Membro";
     in property <color> default-color: #94a3b8;
     in-out property <bool> default-menu-open: false;
+    // lista do seletor de cargo padrão (filtrada pela busca dele)
+    in property <[RoleRow]> default-roles;
+    callback default-search(string);
     callback save-role(string, string, string);
     callback toggle-role(string, string, bool);
     callback set-disabled(string, bool);
@@ -372,9 +398,10 @@ export global Admin {
     // atualização silenciosa (sem "ocupado" nem apagar avisos): aba, filtro de ação, filtro de pessoa
     callback refresh(int, string, string);
     callback create-invite(string, string);
+    callback create-temp(string, string, string);
     // convite universal: "Válido por" (0 nunca, 1 1 dia, 2 7 dias, 3 15 dias, 4 30 dias, 5 personalizado)
-    in-out property <int> uni-preset: 0;
-    in-out property <string> uni-days: "";
+    in-out property <int> uni-preset: 2;
+    in-out property <string> uni-days: "7";
     in-out property <bool> uni-menu-open: false;
     callback create-single(string, string, bool);
     callback update-user(string, string, string);
@@ -386,10 +413,17 @@ export global Admin {
 }
 
 export global Settings {
+    // abrir o Novinho junto com o Windows
+    in-out property <bool> keep-in-tray: false;
+    callback keep-in-tray-changed(bool);
+    in-out property <bool> autostart: false;
+    callback autostart-changed(bool);
     // dispositivos de áudio: 0 fechado, 1 lista de microfones aberta, 2 lista de saídas aberta
     in-out property <int> devices-open: 0;
     in property <[string]> mics;
     in property <[string]> speakers;
+    in property <[string]> cameras;
+    in-out property <string> camera;
     in-out property <string> mic;
     in-out property <string> speaker;
     callback refresh-devices();
@@ -426,15 +460,18 @@ export global Settings {
     in property <bool> can-wallpaper: false;
     in property <bool> has-wallpaper: false;
     in property <image> wallpaper;
+    in-out property <int> wallpaper-opacity: 100;
+    callback wallpaper-opacity-changed();
     callback pick-wallpaper();
     callback remove-wallpaper();
     // notificações
     in-out property <bool> notify-mentions: true;
     in-out property <bool> notify-messages: false;
+    in-out property <bool> notify-sound: true;
+    in-out property <bool> notify-badge: true;
+    in-out property <bool> notify-popup: true;
+    in-out property <bool> notify-preview: true;
     callback notify-changed();
-    in-out property <bool> notify-email: true;
-    in property <bool> notify-email-server: true;
-    callback notify-email-changed(bool);
     callback test-notification();
     // não deixar o Windows baixar o volume do resto do PC durante a call
     in-out property <bool> keep-volume: true;
@@ -453,6 +490,11 @@ export global Settings {
     callback crop-apply(float, float, float);
     in-out property <string> bio;
     callback save-bio(string);
+    // cor da foto e do banner quando não há imagem ("" = automática)
+    in property <color> banner-tint;
+    in property <string> avatar-hex;
+    in property <string> banner-hex;
+    callback set-color(int, string);
     callback remove-image(string);
     // atalhos globais: 2 microfone, 3 fone, 4 overlay (tecla 0 = sem atalho)
     in-out property <int> hk-capturing: 0;
@@ -517,6 +559,8 @@ export global Share {
     in-out property <string> current;
     // nome de quem estou assistindo ("" = ninguém) e o quadro atual
     in-out property <string> watching;
+    // quem está com a mesma transmissão aberta que eu (eu incluso)
+    in property <[string]> viewers;
     in-out property <image> frame;
     in-out property <bool> has-frame: false;
     // aviso (fonte sumiu etc.)
@@ -552,7 +596,7 @@ export global Update {
 }
 
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
-export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, banner: image, has-banner: bool, cam: image, has-cam: bool, screen: image, has-screen: bool, name-color: color, forced: bool }
+export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, banner: image, has-banner: bool, cam: image, has-cam: bool, screen: image, has-screen: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool }
 
 export global Call {
     // tela da call aberta (clicar de novo no canal de voz em que já estou)
@@ -602,6 +646,9 @@ export global Files {
     // clique num anexo do chat (id)
     callback open(string);
     in-out property <bool> view-open: false;
+    // vendo um anexo que ainda não foi enviado (não há o que salvar)
+    in property <bool> view-pending: false;
+    callback preview-pending(string);
     in property <bool> view-loading: false;
     in property <string> view-name;
     in property <image> view-image;
@@ -720,6 +767,8 @@ export global Improve {
     callback ask(int);
     callback ask-close();
     callback open-zoom(string, string);
+    // amplia um print que ainda não foi enviado
+    callback open-pending-zoom(string);
     callback save-path(string);
 }
 

@@ -140,6 +140,10 @@ impl Api {
     pub fn mfa_verify(&mut self, ticket: &str, code: &str) -> Result<AuthResp, String> {
         self.authenticate("/auth/mfa/verify", &MfaCodeReq { ticket: ticket.into(), code: code.into() })
     }
+    /// Manda um código de 6 dígitos para o e-mail da conta (quem está sem o celular).
+    pub fn mfa_send_email(&self, ticket: &str) -> Result<(), String> {
+        self.post::<_, Health>("/auth/mfa/email", &MfaTicketReq { ticket: ticket.into() }).map(|_| ())
+    }
     /// Ativação obrigatória no meio do login: pede a chave nova.
     pub fn mfa_setup_start(&self, ticket: &str) -> Result<MfaSetupResp, String> {
         self.post("/auth/mfa/setup/start", &MfaTicketReq { ticket: ticket.into() })
@@ -187,9 +191,9 @@ impl Api {
         self.get(&format!("/guilds/{guild}/voice-states"))
     }
     /// Informa ao servidor em qual canal de voz estou (`None` = saí).
-    pub fn set_voice_state(&self, channel: Option<Id>) -> Result<(), String> {
+    pub fn set_voice_state(&self, channel: Option<Id>, status: Option<VoiceStatus>) -> Result<(), String> {
         self.req("PUT", "/voice/state")
-            .send_json(serde_json::to_value(VoiceStateReq { channel_id: channel }).map_err(|e| e.to_string())?)
+            .send_json(serde_json::to_value(VoiceStateReq { channel_id: channel, status }).map_err(|e| e.to_string())?)
             .map_err(err_text)?;
         Ok(())
     }
@@ -304,6 +308,13 @@ impl Api {
         self.req("PUT", "/me/bio").send_json(serde_json::json!({ "bio": bio })).map_err(err_text)?;
         Ok(())
     }
+    pub fn profile_colors(&self) -> Result<Vec<ProfileColors>, String> {
+        self.get("/profile-colors")
+    }
+    pub fn set_profile_colors(&self, avatar: &str, banner: &str) -> Result<(), String> {
+        self.req("PUT", "/me/colors").send_json(serde_json::json!({ "avatar": avatar, "banner": banner })).map_err(err_text)?;
+        Ok(())
+    }
     /// Quem pode ver/entrar num canal (`kind` = "channel") ou categoria ("category"). Vazio = todos.
     pub fn get_access(&self, kind: &str, id: Id) -> Result<Vec<AccessRef>, String> {
         Ok(self.get::<AccessList>(&format!("/{}/{id}/access", access_plural(kind)))?.subjects)
@@ -341,7 +352,7 @@ impl Api {
     }
     /// Convite para criar conta: só admin do Novinho (uso único).
     pub fn create_account_invite(&self) -> Result<InviteResp, String> {
-        self.post("/admin/invites", &CreateInviteReq { uses: Some(1), email: None, days: None, send: false })
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(1), email: None, days: None, send: false, account_hours: None })
     }
     /// Só o dono.
     pub fn set_role(&self, username: &str, role: Role) -> Result<User, String> {
@@ -382,7 +393,7 @@ impl Api {
     pub fn create_single_invite(&self, email: &str, days: i32, send: bool) -> Result<InviteResp, String> {
         self.post(
             "/admin/invites",
-            &CreateInviteReq { uses: None, email: Some(email.into()), days: Some(days), send },
+            &CreateInviteReq { uses: None, email: Some(email.into()), days: Some(days), send, account_hours: None },
         )
     }
     pub fn delete_user(&self, username: &str) -> Result<(), String> {
@@ -403,6 +414,13 @@ impl Api {
                     .map_err(|e| e.to_string())?,
             )
             .map_err(err_text)?;
+        Ok(())
+    }
+    pub fn system_health(&self) -> Result<SystemHealth, String> {
+        self.get("/admin/health")
+    }
+    pub fn set_health_notify(&self, on: bool) -> Result<(), String> {
+        self.req("PUT", "/admin/health/notify").send_json(serde_json::json!({ "on": on })).map_err(err_text)?;
         Ok(())
     }
     pub fn overview(&self) -> Result<Overview, String> {
@@ -435,7 +453,11 @@ impl Api {
     }
     /// Convite de conta com `uses` usos (1 a 100).
     pub fn create_account_invite_n(&self, uses: i32, days: Option<i32>) -> Result<InviteResp, String> {
-        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days, send: false })
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days, send: false, account_hours: None })
+    }
+    /// Convite temporário: a conta criada por ele é apagada depois de `hours` horas (1 a 24).
+    pub fn create_temp_invite(&self, uses: i32, days: i32, hours: i32) -> Result<InviteResp, String> {
+        self.post("/admin/invites", &CreateInviteReq { uses: Some(uses), email: None, days: Some(days), send: false, account_hours: Some(hours) })
     }
     /// Dados públicos de um convite (sem login): nome do servidor e nº de membros.
     pub fn invite_preview(&self, code: &str) -> Result<InvitePreview, String> {

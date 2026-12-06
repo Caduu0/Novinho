@@ -114,7 +114,8 @@ impl Ctx {
         // nos próprios cargos só o Dono supremo mexe (mesma regra do servidor)
         let can_roles = has("manage_roles") && manageable && (!is_self || me.id == supreme_id());
         // só o dono mexe em senha e 2FA dos outros, e só de quem está abaixo; nunca no Dono supremo
-        let can_reset = me.role == Role::Owner && !is_self && u.id != supreme_id() && manageable;
+        // o Dono supremo também pode, na própria conta (desativar e excluir a si mesmo, não: sem volta)
+        let can_reset = (me.role == Role::Owner && !is_self && u.id != supreme_id() && manageable) || (is_self && me.id == supreme_id());
         let can_base = me.role == Role::Owner && u.id != supreme_id();
         // opções da coroa: só o Dono supremo, no próprio perfil
         let can_crown = is_self && me.id == supreme_id();
@@ -152,8 +153,8 @@ impl Ctx {
             let (ph, has_ph) = extras::photo_of(u.id);
             k.set_name(u.display_name.clone().into());
             k.set_initials(initials(&u.display_name).into());
-            k.set_tint(rgb(avatar_color(u.id)));
-            k.set_name_color(role_color(u.role));
+            k.set_tint(tint_of(u.id));
+            k.set_name_color(role_color_for(u.id, u.role));
             k.set_photo(ph);
             k.set_has_photo(has_ph);
             let banner = extras::image_of('b', u.id);
@@ -236,6 +237,54 @@ impl Ctx {
                         a.set_n_invites(n_inv.to_string().into());
                     });
                 }
+                9 => {
+                    let h = api.system_health()?;
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                    let routines: Vec<HealthRow> = h
+                        .routines
+                        .iter()
+                        .map(|r| HealthRow {
+                            name: r.name.clone().into(),
+                            desc: r.desc.clone().into(),
+                            every: r.every.clone().into(),
+                            when: if r.last_ms == 0 {
+                                if r.ok { "Ainda não rodou (o servidor acabou de ligar).".to_string() } else { "Nunca rodou.".to_string() }
+                            } else {
+                                format!("Última vez que deu certo: {}. {}", ago(now, r.last_ms), r.detail)
+                            }
+                            .into(),
+                            ok: r.ok,
+                        })
+                        .collect();
+                    let all_ok = h.routines.iter().all(|r| r.ok) && h.backup_ok;
+                    let late = h.routines.iter().filter(|r| !r.ok).count();
+                    let text = if late > 0 {
+                        format!("{late} rotina(s) parada(s). Veja abaixo.")
+                    } else if !h.backup_ok {
+                        "As rotinas estão rodando, mas o servidor não faz backup fora da hospedagem.".to_string()
+                    } else {
+                        "As rotinas automáticas estão rodando e o backup está atualizado.".to_string()
+                    };
+                    let tables: Vec<HealthTable> = h
+                        .tables
+                        .iter()
+                        .map(|t| HealthTable { name: t.name.clone().into(), rows: format!("{} linhas", t.rows).into(), size: human_bytes(t.bytes).into() })
+                        .collect();
+                    let _ = self.ui.upgrade_in_event_loop(move |w| {
+                        let a = w.global::<Admin>();
+                        a.set_health_ok(all_ok);
+                        a.set_health_text(text.into());
+                        a.set_health_routines(model(routines));
+                        a.set_health_tables(model(tables));
+                        a.set_health_db(human_bytes(h.db_bytes).into());
+                        a.set_health_tables_count(h.db_tables.to_string().into());
+                        a.set_health_uptime(uptime_text(h.uptime_s).into());
+                        a.set_health_backup(h.backup.into());
+                        a.set_health_backup_ok(h.backup_ok);
+                        a.set_health_notify(h.notify_me);
+                        a.set_health_smtp(h.smtp);
+                    });
+                }
                 1 => {
                     let users = api.list_users()?;
                     // janela de perfil aberta: atualiza com os dados novos (cargos, desativado...)
@@ -279,7 +328,7 @@ impl Ctx {
                             AdminMember {
                                 username: u.username.clone().into(),
                                 initials: initials(&u.display_name).into(),
-                                tint: rgb(avatar_color(u.id)),
+                                tint: tint_of(u.id),
                                 name_color: role_color_for(u.id, u.role),
                                 photo: extras::photo_of(u.id).0,
                                 has_photo: extras::photo_of(u.id).1,
@@ -426,8 +475,35 @@ impl Ctx {
     }
 }
 
-pub(super) const ADMIN_TAB_NAMES: [&str; 9] =
-    ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias", "Galeria", "Lixeira"];
+pub(super) const ADMIN_TAB_NAMES: [&str; 10] =
+    ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias", "Galeria", "Lixeira", "Saúde do Sistema"];
+
+/// "1,7 GB", "76,4 MB"...
+pub(super) fn human_bytes(b: i64) -> String {
+    let b = b.max(0) as f64;
+    let (v, unit) = if b >= 1e9 { (b / 1e9, "GB") } else if b >= 1e6 { (b / 1e6, "MB") } else if b >= 1e3 { (b / 1e3, "KB") } else { (b, "B") };
+    if unit == "B" { format!("{v:.0} B") } else { format!("{v:.1} {unit}").replace('.', ",") }
+}
+
+/// "agora há pouco", "há 5 min", "há 3 h"...
+pub(super) fn ago(now: i64, then: i64) -> String {
+    let s = ((now - then) / 1000).max(0);
+    match s {
+        0..=59 => "agora há pouco".into(),
+        60..=3599 => format!("há {} min", s / 60),
+        3600..=86399 => format!("há {} h", s / 3600),
+        _ => format!("há {} dias", s / 86400),
+    }
+}
+
+pub(super) fn uptime_text(s: i64) -> String {
+    match s {
+        0..=59 => format!("{s} s"),
+        60..=3599 => format!("{} min", s / 60),
+        3600..=86399 => format!("{} h", s / 3600),
+        _ => format!("{} dias", s / 86400),
+    }
+}
 
 /// Subaba dos Logs: 0 todos, 1 administrativos, 2 atividade.
 pub(super) static LOG_CATEGORY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
@@ -545,6 +621,101 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         }));
     }
     {
+        // Confirmações: 1 excluir usuário, 2 excluir canal, 3 excluir cargo, 4 desativar usuário,
+        // 9 resetar senha, 10 resetar 2FA.
+        let c = ctx.clone();
+        a.on_confirm_run(move |kind, arg| {
+            let arg = arg.to_string();
+            c.admin_task(move |c, api| match kind {
+                1 => match api.delete_user(&arg) {
+                    Ok(()) => {
+                        c.admin_load(&api, 1);
+                        c.reload_members();
+                        c.notify(true, "Conta removida.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
+                2 => {
+                    let Ok(cid) = arg.parse::<Id>() else { return };
+                    match api.delete_channel(cid) {
+                        Ok(()) => {
+                            let guild = c.st.lock().unwrap().cur_guild;
+                            c.on_event(Event::ChannelDelete { guild_id: guild, channel_id: cid });
+                            c.notify(true, "Canal excluído.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                3 => {
+                    let Ok(rid) = arg.parse::<Id>() else { return };
+                    match api.delete_role(rid) {
+                        Ok(()) => {
+                            c.load_base_roles(&api);
+                            c.reload_members();
+                            c.admin_load(&api, 3);
+                            c.notify(true, "Cargo excluído.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                9 => match api.admin_reset_password(&arg) {
+                    Ok(()) => c.notify(true, "Senha temporária enviada para o e-mail da pessoa."),
+                    Err(e) => c.notify(false, e),
+                },
+                10 => match api.admin_reset_2fa(&arg) {
+                    Ok(()) => {
+                        c.admin_load(&api, 1);
+                        c.notify(true, "Verificação em duas etapas redefinida.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
+                6 => crate::improve::close_batch(c, &api),
+                8 => {
+                    if let Ok(id) = arg.parse::<Id>() {
+                        crate::gallery::purge(c, id);
+                    }
+                }
+                7 => {
+                    if let Ok(id) = arg.parse::<Id>() {
+                        crate::improve::delete(c, &api, id);
+                    }
+                }
+                5 => {
+                    let Ok(cid) = arg.parse::<Id>() else { return };
+                    match api.delete_category(cid) {
+                        Ok(()) => {
+                            let guild = c.st.lock().unwrap().cur_guild;
+                            c.reload_layout(guild);
+                            c.notify(true, "Categoria excluída.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                4 => match api.set_disabled(&arg, true) {
+                    Ok(_) => {
+                        c.admin_load(&api, 1);
+                        c.notify(true, "Usuário desativado.");
+                    }
+                    Err(e) => c.notify(false, e),
+                },
+                _ => {}
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_disabled(move |username, disabled| {
+            let username = username.to_string();
+            c.admin_task(move |c, api| match api.set_disabled(&username, disabled) {
+                Ok(_) => {
+                    c.admin_load(&api, 1);
+                    c.notify(true, if disabled { "Usuário desativado." } else { "Usuário reativado." });
+                }
+                Err(e) => c.notify(false, e),
+            });
+        });
+    }
+    {
         let c = ctx.clone();
         a.on_toggle_role(move |username, role_id, add| {
             let (username, Ok(rid)) = (username.to_string(), role_id.parse::<Id>()) else { return };
@@ -563,6 +734,15 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     }
     {
         let c = ctx.clone();
+        a.on_default_search({
+            let c = c.clone();
+            move |q| {
+                let rows = role_rows(&c.st.lock().unwrap().roles, &q.to_lowercase());
+                if let Some(w) = c.ui.upgrade() {
+                    w.global::<Admin>().set_default_roles(model(rows));
+                }
+            }
+        });
         a.on_search_roles(move |q| {
             let q = q.to_lowercase();
             let rows = role_rows(&c.st.lock().unwrap().roles, &q);
@@ -676,6 +856,42 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             };
 
             c.admin_task(move |c, api| match api.create_account_invite_n(uses, days) {
+                Ok(i) => {
+                    let link = invite_link(&api.base, &i.code);
+                    let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_new_link(link.into()));
+                    c.admin_load(&api, 2);
+                }
+                Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_set_health_notify(move |on| {
+            c.admin_task(move |c, api| {
+                if let Err(e) = api.set_health_notify(on) {
+                    c.admin_msg(false, e);
+                    c.admin_load(&api, 9);
+                }
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_create_temp(move |uses, days, hours| {
+            let (uses, days) = match parse_universal(&uses, &days, false) {
+                Ok(v) => v,
+                Err(e) => {
+                    c.admin_msg(false, e);
+                    return;
+                }
+            };
+            let Some(hours) = hours.trim().parse::<i32>().ok().filter(|h| (1..=24).contains(h)) else {
+                c.admin_msg(false, "Conta dura: digite de 1 a 24 horas.");
+                return;
+            };
+            c.admin_task(move |c, api| match api.create_temp_invite(uses, days.unwrap_or(7), hours) {
                 Ok(i) => {
                     let link = invite_link(&api.base, &i.code);
                     let _ = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(link.clone()));

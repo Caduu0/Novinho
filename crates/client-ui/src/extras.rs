@@ -13,7 +13,7 @@ use std::{
 
 use novinho_client_core::{
     prefs::save_prefs,
-    view::{avatar_color, initials},
+    view::initials,
 };
 use novinho_client_voice::{keys, mic_test::MicTest as MicLoop, sound::Sound, VoiceCmd};
 use novinho_proto::{AccessRef, Id};
@@ -248,7 +248,7 @@ pub(crate) fn fetch_into_cache(api: &Api, kind: char, id: Id) {
 }
 
 /// Redimensiona e codifica a imagem escolhida: foto quadrada 256x256, banner 680x272.
-fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
+fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, gif_max: usize, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
     use image::{imageops::FilterType, DynamicImage, ImageFormat};
     // GIF animado: vai como está (na foto e no banner, só com a permissão)
     if let Ok(raw) = std::fs::read(path) {
@@ -256,8 +256,8 @@ fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, crop: Option<(f3
             if !can_gif {
                 return Err("Você não tem a permissão \"GIF animado\". Peça a um admin.".into());
             }
-            if raw.len() > 2 * 1024 * 1024 {
-                return Err("GIF grande demais: o máximo é 2 MB.".into());
+            if raw.len() > gif_max {
+                return Err(format!("GIF grande demais: o máximo é {} MB.", gif_max / (1024 * 1024)));
             }
             return Ok(raw);
         }
@@ -448,6 +448,14 @@ impl Ctx {
         self.push_my_images();
     }
 
+    /// Cores de foto/banner escolhidas pelas pessoas (servidor antigo não tem: fica a automática).
+    pub fn load_colors(&self) {
+        let Some(api) = self.api() else { return };
+        if let Ok(list) = api.profile_colors() {
+            *COLORS.lock().unwrap() = list;
+        }
+    }
+
     /// Minha descrição nas Configurações.
     pub fn load_my_bio(&self) {
         let Some(api) = self.api() else { return };
@@ -461,6 +469,13 @@ impl Ctx {
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let a = image_of('a', id);
             let b = image_of('b', id);
+            let mine = COLORS.lock().unwrap().iter().find(|c| c.user_id == id).cloned().unwrap_or_default();
+            let s = w.global::<Settings>();
+            s.set_tint(tint_of(id));
+            s.set_banner_tint(banner_of(id));
+            s.set_avatar_hex(mine.avatar.into());
+            s.set_banner_hex(mine.banner.into());
+            w.set_my_tint(tint_of(id));
             w.set_my_has_photo(a.is_some());
             w.set_my_photo(a.clone().unwrap_or_default());
             let s = w.global::<Settings>();
@@ -482,6 +497,7 @@ impl Ctx {
             if mine {
                 fetch_into_cache(&api, 'b', id);
             }
+            me.load_colors();
             if *PROFILE_ID.lock().unwrap() == id {
                 let bio = api.get_bio(id).unwrap_or_default();
                 let _ = me.ui.upgrade_in_event_loop(move |w| {
@@ -496,7 +512,66 @@ impl Ctx {
     }
 }
 
+/// Separa a descrição do perfil em texto e endereços.
+fn split_bio(bio: &str) -> (String, Vec<String>) {
+    let (mut text, mut links) = (String::new(), Vec::new());
+    for (part, kind) in split_mentions(bio, &[]) {
+        if kind == Seg::Link {
+            links.push(part);
+        } else {
+            text.push_str(&part);
+        }
+    }
+    (text.trim().to_string(), links)
+}
+
+#[cfg(test)]
+mod bio_tests {
+    #[test]
+    fn bio_links_are_taken_out_of_the_text() {
+        let (text, links) = super::split_bio("oi, veja https://novinho.caduu.com.br");
+        assert_eq!(text, "oi, veja");
+        assert_eq!(links, vec!["https://novinho.caduu.com.br".to_string()]);
+        assert_eq!(super::split_bio("https://a.com").0, "");
+    }
+}
+
 pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
+    {
+        // cor da foto (kind 0) ou do banner (kind 1) sem imagem
+        let c = ctx.clone();
+        window.global::<Settings>().on_set_color(move |kind, hex| {
+            let (c, hex) = (c.clone(), hex.trim().to_lowercase());
+            thread::spawn(move || {
+                let Some(api) = c.api() else { return };
+                let id = c.my_id();
+                let mut mine = COLORS.lock().unwrap().iter().find(|x| x.user_id == id).cloned().unwrap_or_default();
+                if kind == 0 {
+                    mine.avatar = hex;
+                } else {
+                    mine.banner = hex;
+                }
+                match api.set_profile_colors(&mine.avatar, &mine.banner) {
+                    Ok(()) => {
+                        c.load_colors();
+                        c.repaint_people();
+                        c.toast(true, "Cor salva.");
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+            });
+        });
+    }
+    {
+        let p = window.global::<Profile>();
+        p.on_bio_text(|bio| split_bio(&bio).0.into());
+        p.on_bio_links(|bio| model(split_bio(&bio).1.into_iter().map(SharedString::from).collect::<Vec<_>>()));
+        let c = ctx.clone();
+        p.on_copy_link(move |url| {
+            let ok = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(url.to_string())).is_ok();
+            c.toast(ok, if ok { "Link copiado." } else { "Não consegui copiar o link." });
+        });
+    }
     // Cartão de perfil: carrega a foto e o banner de quem foi aberto.
     {
         let c = ctx.clone();
@@ -508,6 +583,8 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
                 // todos os cargos da pessoa (e a cor do nome pelo cargo mais alto)
                 p.set_role_rows(model(role_chip_rows(id, base)));
                 p.set_name_color(role_color_for(id, base));
+                p.set_tint(tint_of(id));
+                p.set_banner_tint(banner_of(id));
                 if let Some(i) = image_of('a', id) {
                     p.set_photo(i);
                     p.set_has_photo(true);
@@ -578,8 +655,12 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
                 let is_gif = std::fs::read(&path).map(|r| r.starts_with(b"GIF8")).unwrap_or(false);
                 if is_gif {
                     // GIF animado vai como está, sem tela de corte
-                    let can_gif = c.st.lock().unwrap().perms.contains("animated_banner");
-                    match prepare(&path, avatar, can_gif, None) {
+                    let (can_gif, gif_max) = {
+                        let s = c.st.lock().unwrap();
+                        // "Ignorar limites" vale também para foto e banner
+                        (s.perms.contains("animated_banner"), if s.perms.contains("ignore_limits") { novinho_proto::ATTACH_MAX_UNLIMITED } else { 2 * 1024 * 1024 })
+                    };
+                    match prepare(&path, avatar, can_gif, gif_max, None) {
                         Ok(bytes) => upload_image(&c, &what, &bytes),
                         Err(e) => c.toast(false, e),
                     }
@@ -609,7 +690,7 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
             let c = c.clone();
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {
-                match prepare(&path, what == "avatar", false, Some((zoom, cx, cy))) {
+                match prepare(&path, what == "avatar", false, 0, Some((zoom, cx, cy))) {
                     Ok(bytes) => upload_image(&c, &what, &bytes),
                     Err(e) => c.settings_result(false, e),
                 }
@@ -807,7 +888,7 @@ pub fn wire_compose(window: &MainWindow, ctx: &Ctx) {
             .into_iter()
             .map(|(username, name, id)| {
                 let (photo, has_photo) = photo_of(id);
-                MentionOpt { username: username.into(), initials: initials(&name).into(), name: name.into(), tint: rgb(avatar_color(id)), photo, has_photo }
+                MentionOpt { username: username.into(), initials: initials(&name).into(), name: name.into(), tint: tint_of(id), photo, has_photo }
             })
             .collect();
         // cargos liberados para menção: depois das pessoas (o nome do cargo entra no texto como @Cargo)
@@ -1024,6 +1105,8 @@ fn sound_bit(s: Sound) -> u8 {
         Sound::MicMute | Sound::MicUnmute => 4,
         Sound::DeafMute | Sound::DeafUnmute => 8,
         Sound::WatchStart | Sound::WatchStop => 16,
+        // avisos de mensagem têm a própria opção (Configurações > Notificações)
+        Sound::Message | Sound::Mention => 32,
     }
 }
 
@@ -1088,7 +1171,7 @@ fn access_rows(a: &AccessState) -> (Vec<AccessRow>, Vec<AccessRow>) {
         .filter(|(_, n)| q.is_empty() || n.to_lowercase().contains(&q))
         .map(|(id, name)| {
             let (photo, has_photo) = photo_of(*id);
-            AccessRow { kind: "user".into(), id: id.to_string().into(), name: name.clone().into(), tint: rgb(avatar_color(*id)), on: a.selected.contains(&("user".to_string(), *id)), photo, has_photo, initials: initials(name).into() }
+            AccessRow { kind: "user".into(), id: id.to_string().into(), name: name.clone().into(), tint: tint_of(*id), on: a.selected.contains(&("user".to_string(), *id)), photo, has_photo, initials: initials(name).into() }
         })
         .collect();
     (roles, users)

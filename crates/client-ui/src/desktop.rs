@@ -22,6 +22,17 @@ pub fn wants_notice(mine: bool, mention: bool, on_mention: bool, on_all: bool, l
     !mine && !looking_at_it && ((mention && on_mention) || on_all)
 }
 
+/// No máximo um som por segundo: uma enxurrada de mensagens não vira metralhadora.
+fn ring_now() -> bool {
+    static LAST: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap();
+    if last.is_some_and(|t| t.elapsed() < Duration::from_secs(1)) {
+        return false;
+    }
+    *last = Some(std::time::Instant::now());
+    true
+}
+
 /// O corpo do aviso: o texto da mensagem ou, se só tem anexo, o que foi enviado.
 fn notice_text(m: &Message) -> String {
     if !m.content.is_empty() {
@@ -45,19 +56,34 @@ impl Ctx {
             let channel = s.channels.iter().find(|c| c.id == m.channel_id).map(|c| c.name.clone()).unwrap_or_default();
             (me, s.cur_channel, channel)
         };
-        let (on_mention, on_all) = {
+        let (on_mention, on_all, sound, badge, popup, preview) = {
             let p = self.prefs.lock().unwrap();
-            (p.notify_mentions, p.notify_messages)
+            (p.notify_mentions, p.notify_messages, p.notify_sound, p.notify_badge, p.notify_popup, p.notify_preview)
         };
         let mention = extras::mentions_me(&m.content, &me.username) || mentions_my_role(&m.content, &me);
-        let looking = current == m.channel_id && win::app_in_front();
-        if wants_notice(m.author.id == me.id, mention, on_mention, on_all, looking) {
+        let front = win::app_in_front();
+        let looking = current == m.channel_id && front;
+        if !wants_notice(m.author.id == me.id, mention, on_mention, on_all, looking) {
+            return;
+        }
+        if popup {
             let title = if mention {
                 format!("{} mencionou você em #{channel}", m.author.display_name)
             } else {
                 format!("{} em #{channel}", m.author.display_name)
             };
-            win::notify(&title, &notice_text(m));
+            let text = if preview { notice_text(m) } else { "Mensagem nova".into() };
+            win::notify(&title, &text);
+        }
+        // som e bolinha: só quando o Novinho não está na frente
+        if front {
+            return;
+        }
+        if sound && ring_now() {
+            novinho_client_voice::sound::play(if mention { Sound::Mention } else { Sound::Message });
+        }
+        if badge {
+            let _ = self.ui.upgrade_in_event_loop(|_| win::set_badge(true));
         }
     }
 
@@ -68,16 +94,6 @@ impl Ctx {
         }
     }
 
-    /// Minha preferência de e-mail, guardada no servidor.
-    pub fn load_notify_prefs(&self) {
-        let Some(api) = self.api() else { return };
-        let Ok(p) = api.notify_prefs() else { return };
-        let _ = self.ui.upgrade_in_event_loop(move |w| {
-            let s = w.global::<Settings>();
-            s.set_notify_email(p.email);
-            s.set_notify_email_server(p.smtp);
-        });
-    }
 }
 
 // ---------------------------------------------------------------- volume do PC na call
@@ -234,7 +250,42 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let p = ctx.prefs.lock().unwrap();
         s.set_notify_mentions(p.notify_mentions);
         s.set_notify_messages(p.notify_messages);
+        s.set_notify_sound(p.notify_sound);
+        s.set_notify_badge(p.notify_badge);
+        s.set_notify_popup(p.notify_popup);
+        s.set_notify_preview(p.notify_preview);
         s.set_keep_volume(p.keep_volume);
+        s.set_keep_in_tray(p.keep_in_tray);
+        let c = ctx.clone();
+        s.on_keep_in_tray_changed(move |on| {
+            let mut p = c.prefs.lock().unwrap();
+            p.keep_in_tray = on;
+            save_prefs(&p);
+        });
+        s.set_autostart(win::autostart());
+        let c = ctx.clone();
+        let w = window.as_weak();
+        s.on_autostart_changed(move |on| {
+            if !win::set_autostart(on) {
+                c.toast(false, "O Windows não deixou mudar a abertura automática.");
+                if let Some(w) = w.upgrade() {
+                    w.global::<Settings>().set_autostart(win::autostart());
+                }
+            }
+        });
+        s.set_wallpaper_opacity(p.wallpaper_opacity.clamp(10, 100) as i32);
+        let c = ctx.clone();
+        let w = window.as_weak();
+        s.on_wallpaper_opacity_changed(move || {
+            let Some(w) = w.upgrade() else { return };
+            let s = w.global::<Settings>();
+            // abaixo de 10% a foto some: para isso existe o "Remover"
+            let v = s.get_wallpaper_opacity().clamp(10, 100);
+            s.set_wallpaper_opacity(v);
+            let mut p = c.prefs.lock().unwrap();
+            p.wallpaper_opacity = v as u8;
+            save_prefs(&p);
+        });
     }
     {
         let c = ctx.clone();
@@ -245,23 +296,16 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             let mut p = c.prefs.lock().unwrap();
             p.notify_mentions = s.get_notify_mentions();
             p.notify_messages = s.get_notify_messages();
+            p.notify_sound = s.get_notify_sound();
+            p.notify_badge = s.get_notify_badge();
+            p.notify_popup = s.get_notify_popup();
+            p.notify_preview = s.get_notify_preview();
             save_prefs(&p);
+            if !p.notify_badge {
+                win::set_badge(false);
+            }
         });
         s.on_test_notification(|| win::notify("Novinho", "Os avisos do Windows estão funcionando."));
-        let c = ctx.clone();
-        s.on_notify_email_changed(move |on| {
-            let c = c.clone();
-            thread::spawn(move || {
-                let Some(api) = c.api() else { return };
-                match api.set_notify_email(on) {
-                    Ok(()) => c.toast(true, if on { "E-mails importantes ligados." } else { "E-mails desligados." }),
-                    Err(e) => {
-                        c.toast(false, e);
-                        c.load_notify_prefs();
-                    }
-                }
-            });
-        });
         let c = ctx.clone();
         s.on_keep_volume_changed(move |on| {
             {
@@ -368,6 +412,7 @@ mod tests {
             user: User { id, username: String::new(), display_name: String::new(), role: Default::default(), avatar: None },
             forced_mic: mic,
             forced_deaf: deaf,
+            status: Default::default(),
         };
         let states = [v(1, 7, true, false), v(2, 7, false, false), v(3, 8, true, true), v(4, 7, false, true)];
         let got = silenced_in(&states, 7);

@@ -1,0 +1,34 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Ícone de "sem microfone" ou "sem fone": ao passar o mouse mostra o que está com problema.
+export component DeviceHint inherits Rectangle {
+    in property <int> kind;
+    in property <color> tint;
+    in property <string> tip;
+    in property <length> size: 18px;
+    width: root.size;
+    height: root.size;
+    Icon { width: 100%; height: 100%; kind: root.kind; tint: root.tint; }
+    ta := TouchArea { mouse-cursor: MouseCursor.default; }
+    if ta.has-hover : Rectangle {
+        x: root.width - self.width;
+        y: -self.height - (4px * Theme.ui-scale);
+        width: min(tx.preferred-width, (230px * Theme.ui-scale)) + (16px * Theme.ui-scale);
+        height: tx.preferred-height + (10px * Theme.ui-scale);
+        border-radius: (8px * Theme.ui-scale);
+        background: Theme.bg-popup;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        drop-shadow-blur: (10px * Theme.ui-scale);
+        drop-shadow-color: #00000066;
+        tx := Text {
+            x: (8px * Theme.ui-scale); y: (5px * Theme.ui-scale);
+            width: parent.width - (16px * Theme.ui-scale);
+            text: root.tip;
+            wrap: word-wrap;
+            color: Theme.text-normal;
+            font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+        }
+    }
+}

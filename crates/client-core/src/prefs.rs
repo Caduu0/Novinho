@@ -69,6 +69,31 @@ pub struct Prefs {
     pub notify_mentions: bool,
     #[serde(default)]
     pub notify_messages: bool,
+    /// Detalhes do aviso (só valem com o app fora de foco): tocar som, bolinha no ícone da barra de
+    /// tarefas, aviso no canto da tela e se esse aviso mostra o texto da mensagem.
+    /// Câmera escolhida ("" = a primeira que o Windows achar).
+    #[serde(default)]
+    pub camera: String,
+    /// O X manda o Novinho para a bandeja (segue aberto, sem janela) em vez de fechar.
+    #[serde(default)]
+    pub keep_in_tray: bool,
+    /// Onde a janela estava ao fechar: (esquerda, topo, direita, base, maximizada).
+    #[serde(default)]
+    pub win_place: Option<(i32, i32, i32, i32, bool)>,
+    /// Até onde cada conta leu cada canal ("conta:canal" → id da mensagem).
+    #[serde(default)]
+    pub last_read: std::collections::HashMap<String, i64>,
+    /// Opacidade da foto do plano de fundo, em % (10 a 100).
+    #[serde(default = "full")]
+    pub wallpaper_opacity: u8,
+    #[serde(default = "yes")]
+    pub notify_sound: bool,
+    #[serde(default = "yes")]
+    pub notify_badge: bool,
+    #[serde(default = "yes")]
+    pub notify_popup: bool,
+    #[serde(default = "yes")]
+    pub notify_preview: bool,
     /// Não deixar o Windows abaixar o volume do PC na call; `ducking_before` guarda o que estava
     /// configurado antes de o app mudar (-1 = não existia).
     #[serde(default = "yes")]
@@ -98,7 +123,7 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
+        Self { camera: String::new(), keep_in_tray: false, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
  admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
     }
 }

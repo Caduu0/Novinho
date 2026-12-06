@@ -60,11 +60,11 @@ export component OverlayWindow inherits Window {
                 spacing: 4px;
                 if u.muted || u.deaf : Rectangle {
                     width: 16px;
-                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 0; slashed: true; tint: u.forced ? #f23f43 : #b5bac1; }
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: u.no-mic ? 40 : 0; slashed: true; tint: u.no-mic ? #f0b232 : (u.forced ? #f23f43 : #b5bac1); }
                 }
-                if u.deaf : Rectangle {
+                if u.deaf || u.no-speaker : Rectangle {
                     width: 16px;
-                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: 1; slashed: true; tint: u.forced ? #f23f43 : #b5bac1; }
+                    Icon { y: (parent.height - 16px) / 2; width: 16px; height: 16px; kind: u.no-speaker ? 39 : 1; slashed: true; tint: u.no-speaker ? #f23f43 : (u.forced ? #f23f43 : #b5bac1); }
                 }
                 if u.live : Rectangle {
                     width: 42px;

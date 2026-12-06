@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
-import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts } from "../state.slint";
+import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts, Improve } from "../state.slint";
 import { SecurityPage, DisableWindow, EndDeviceWindow } from "security.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
@@ -97,6 +97,33 @@ component ToggleRow inherits Rectangle {
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
     Text { x: (68px * Theme.ui-scale); y: (37px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.sub; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
     Switch { x: parent.width - (56px * Theme.ui-scale); y: (23px * Theme.ui-scale); checked <=> root.checked; toggled(v) => { root.toggled(); } }
+}
+
+// Cor usada enquanto não há imagem: bolinhas prontas, um código próprio ou a automática.
+component ColorPick inherits VerticalLayout {
+    in property <int> kind;
+    in property <string> current;
+    spacing: (8px * Theme.ui-scale);
+    Text { text: "COR SEM IMAGEM"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    HorizontalLayout {
+        alignment: start;
+        spacing: (8px * Theme.ui-scale);
+        for c in [
+            { hex: "#ef4444", c: #ef4444 }, { hex: "#f97316", c: #f97316 }, { hex: "#f59e0b", c: #f59e0b }, { hex: "#10b981", c: #10b981 },
+            { hex: "#06b6d4", c: #06b6d4 }, { hex: "#3b82f6", c: #3b82f6 }, { hex: "#8b5cf6", c: #8b5cf6 }, { hex: "#ec4899", c: #ec4899 },
+            { hex: "#64748b", c: #64748b },
+        ] : Rectangle {
+            width: (28px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: c.c;
+            border-width: root.current == c.hex ? (3px * Theme.ui-scale) : 0px; border-color: #ffffff;
+            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.set-color(root.kind, c.hex); } }
+        }
+    }
+    HorizontalLayout {
+        spacing: (8px * Theme.ui-scale);
+        hex := TextField { text: root.current; placeholder: "#rrggbb"; accepted => { Settings.set-color(root.kind, self.text); } }
+        Button { text: "Aplicar"; kind: 1; width: (90px * Theme.ui-scale); clicked => { Settings.set-color(root.kind, hex.text); } }
+        Button { text: "Automática"; kind: 1; width: (120px * Theme.ui-scale); clicked => { Settings.set-color(root.kind, ""); } }
+    }
 }
 
 // Botãozinho redondo com um lápis (editar).
@@ -227,6 +254,18 @@ export component SettingsPage inherits Rectangle {
                         }
                         Rectangle {
                             height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Abrir quando o computador ligar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O Novinho abre sozinho ao entrar no Windows."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.autostart; toggled(v) => { Settings.autostart-changed(v); } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Continuar aberto ao fechar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O X esconde o Novinho na bandeja, perto do relógio, em vez de fechar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.keep-in-tray; toggled(v) => { Settings.keep-in-tray-changed(v); } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Atualizar automaticamente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Ao abrir o Novinho, baixa e instala a versão nova sozinho, sem perguntar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Update.auto; toggled(v) => { Update.auto-changed(v); } }
@@ -237,7 +276,7 @@ export component SettingsPage inherits Rectangle {
                             background: Theme.bg-secondary;
                             clip: true;
                             Rectangle {
-                                x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.tint.darker(0.35);
+                                x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.banner-tint;
                                 if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
                             }
                             PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
@@ -357,6 +396,16 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                         }
+                        Rectangle {
+                            height: cam-card.preferred-height; border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            cam-card := VerticalLayout {
+                                padding: (16px * Theme.ui-scale); spacing: (6px * Theme.ui-scale);
+                                Text { text: "Câmera"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                Text { text: "A câmera usada quando você liga o vídeo na call."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                MenuItem { label: "Padrão (a primeira que o Windows achar)"; check: Settings.camera == ""; clicked => { Settings.pick-device(3, ""); } }
+                                for n in Settings.cameras : MenuItem { label: n; check: Settings.camera == n; clicked => { Settings.pick-device(3, n); } }
+                            }
+                        }
                         ToggleRow {
                             icon: 5; title: "Não deixar o Windows abaixar o volume na call";
                             sub: "Muda a opção do Windows Som > Comunicações para \"Não fazer nada\".";
@@ -450,6 +499,17 @@ export component SettingsPage inherits Rectangle {
                                     }
                                 }
                             }
+                            if Settings.has-wallpaper : HorizontalLayout {
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Opacidade da foto"; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                VolumeSlider {
+                                    horizontal-stretch: 1;
+                                    limit: 100;
+                                    value <=> Settings.wallpaper-opacity;
+                                    changed(v) => { Settings.wallpaper-opacity-changed(); }
+                                }
+                                Text { width: (46px * Theme.ui-scale); text: Settings.wallpaper-opacity + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; }
+                            }
                         }
                         Card {
                             title: "Cor principal"; subtitle: "Botões, destaques e o menu.";
@@ -492,17 +552,15 @@ export component SettingsPage inherits Rectangle {
                             if Perms.owner : Button { width: (220px * Theme.ui-scale); height: (36px * Theme.ui-scale); text: "Testar aviso do Windows"; kind: 1; clicked => { Settings.test-notification(); } }
                         }
 
-                        Text { text: "Avisos do Windows aparecem quando o Novinho não está na sua frente (ou você está em outro canal)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        ToggleRow { icon: 20; title: "Quando me mencionarem"; sub: "Aviso do Windows quando alguém escreve @seu-usuario."; checked <=> Settings.notify-mentions; toggled => { Settings.notify-changed(); } }
-                        ToggleRow { icon: 24; title: "Todas as mensagens"; sub: "Aviso do Windows a cada mensagem nova."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
-                        ToggleRow {
-
-                            icon: 15; title: "E-mails opcionais";
-                            sub: Settings.notify-email-server ? "Avisos de segurança (senha, e-mail, 2FA, conta) chegam sempre. Aqui: códigos acabando e aparelhos desconectados." : "O servidor está sem e-mail configurado.";
-
-                            checked <=> Settings.notify-email;
-                            toggled => { Settings.notify-email-changed(Settings.notify-email); }
-                        }
+                        Text { text: "Do que avisar"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        ToggleRow { icon: 20; title: "Quando me mencionarem"; sub: "Alguém escreve @seu-usuario, @Todos ou um cargo seu."; checked <=> Settings.notify-mentions; toggled => { Settings.notify-changed(); } }
+                        ToggleRow { icon: 24; title: "Todas as mensagens"; sub: "Cada mensagem nova dos canais que você pode ver."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
+                        Text { text: "Como avisar"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: "O som e a bolinha só acontecem com o Novinho fora de foco."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        ToggleRow { icon: 5; title: "Tocar um som"; sub: "Um som para mensagem e outro, mais forte, para menção."; checked <=> Settings.notify-sound; toggled => { Settings.notify-changed(); } }
+                        ToggleRow { icon: 20; title: "Bolinha na barra de tarefas"; sub: "Marca vermelha no ícone do Novinho até você voltar a ele."; checked <=> Settings.notify-badge; toggled => { Settings.notify-changed(); } }
+                        ToggleRow { icon: 10; title: "Aviso do Windows"; sub: "O cartão no canto da tela (também em outro canal)."; checked <=> Settings.notify-popup; toggled => { Settings.notify-changed(); } }
+                        ToggleRow { icon: 17; title: "Mostrar o texto no aviso"; sub: "Desligado, o cartão diz só quem escreveu e onde."; checked <=> Settings.notify-preview; toggled => { Settings.notify-changed(); } }
                     }
 
                     // ----- sons -----
@@ -531,7 +589,7 @@ export component SettingsPage inherits Rectangle {
                         HotkeyRow { title: "Push-to-talk (segurar para falar)"; hk: 1; icon: 0; key-name: Settings.ptt-key-name; }
                         Text { text: "Atalhos do teclado dentro do app"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         Text { text: "Estes valem com o Novinho na frente. Aperte Ctrl+/ em qualquer tela para ver a lista completa."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        Button { text: "Ver lista de atalhos"; kind: 1; clicked => { Shortcuts.help-open = true; Settings.open = false; } }
+                        Button { text: "Ver lista de atalhos"; kind: 1; clicked => { Shortcuts.help-open = true; } }
                     }
 
                     if Settings.msg != "" : Text {
@@ -542,8 +600,8 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
             }
-            // fechar
-            Rectangle {
+            // fechar (com uma foto aberta nas Melhorias, o X da foto toma este lugar)
+            if !(Settings.page == 4 && Improve.zoom-open) : Rectangle {
                 x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale);
                 background: close-ta.has-hover ? Theme.bg-hover : transparent;
                 Icon { x: (9px * Theme.ui-scale); y: (9px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
@@ -556,6 +614,7 @@ export component SettingsPage inherits Rectangle {
                 Text { text: "Escolha uma imagem do seu computador para o banner do perfil."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                 Button { text: Settings.has-banner ? "Trocar banner" : "Adicionar banner"; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.pick-image("banner"); } }
                 if Settings.has-banner : Button { text: "Remover banner"; kind: 2; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.remove-image("banner"); } }
+                if !Settings.has-banner : ColorPick { kind: 1; current: Settings.banner-hex; }
                 Button { text: "Fechar"; kind: 1; clicked => { Settings.account-window = 0; } }
             }
             if Settings.page == 0 && Settings.account-window == 2 : Modal {
@@ -564,6 +623,7 @@ export component SettingsPage inherits Rectangle {
                 Text { text: "Escolha uma imagem do seu computador para a sua foto."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                 Button { text: Settings.has-photo ? "Trocar foto" : "Adicionar foto"; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.pick-image("avatar"); } }
                 if Settings.has-photo : Button { text: "Remover foto"; kind: 2; enabled: !Settings.busy; clicked => { Settings.account-window = 0; Settings.remove-image("avatar"); } }
+                if !Settings.has-photo : ColorPick { kind: 0; current: Settings.avatar-hex; }
                 Button { text: "Fechar"; kind: 1; clicked => { Settings.account-window = 0; } }
             }
             // as janelas de salvar só fecham quando o servidor confirma; se der erro, continuam abertas

@@ -726,6 +726,53 @@ fn open_album(ctx: &Ctx, shots: Vec<Shot>, index: usize) {
     show_current(ctx);
 }
 
+/// Tipos que podem ser abertos no programa padrão para conferir antes de enviar (nada que execute).
+const PREVIEW_SAFE: [&str; 16] =
+    ["txt", "md", "log", "csv", "json", "pdf", "mp3", "wav", "ogg", "mp4", "webm", "mov", "docx", "xlsx", "pptx", "zip"];
+
+fn previewable(name: &str) -> bool {
+    let ext = std::path::Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    PREVIEW_SAFE.contains(&ext.as_str())
+}
+
+/// Clique num anexo que ainda não foi enviado: imagem amplia aqui; os outros abrem numa cópia.
+fn preview_pending(ctx: &Ctx, seq: u64) {
+    let found = TRAY.lock().unwrap().items.iter().find(|p| p.seq == seq).cloned();
+    let Some(item) = found else { return };
+    if image_mime(&item.bytes).is_some() {
+        VIEWING.lock().unwrap().0.clear();
+        let view = VIEW.fetch_add(1, Ordering::SeqCst) + 1;
+        let animated = if item.bytes.starts_with(b"GIF8") { gif_frames(&item.bytes) } else { None };
+        let Some(frames) = animated.or_else(|| thumbnail(&item.bytes, 1600, 1000).map(|p| vec![(p, 0)])) else {
+            ctx.toast(false, "Não consegui abrir essa imagem.");
+            return;
+        };
+        let _ = ctx.ui.upgrade_in_event_loop(move |w| {
+            ANIMATION.with(|t| t.stop());
+            let f = w.global::<Files>();
+            f.set_view_name(item.name.into());
+            f.set_view_place(Default::default());
+            f.set_view_pending(true);
+            f.set_view_open(true);
+            show_frames(&w, view, frames);
+        });
+    } else if previewable(&item.name) {
+        let dir = std::env::temp_dir().join("Novinho-previa").join(seq.to_string());
+        let name = std::path::Path::new(&item.name).file_name().map(|n| n.to_os_string());
+        let done = name.and_then(|n| {
+            std::fs::create_dir_all(&dir).ok()?;
+            let path = dir.join(n);
+            std::fs::write(&path, item.bytes.as_slice()).ok()?;
+            std::process::Command::new("explorer.exe").arg(&path).spawn().ok()
+        });
+        if done.is_none() {
+            ctx.toast(false, "Não consegui abrir a prévia desse arquivo.");
+        }
+    } else {
+        ctx.toast(false, "Esse tipo de arquivo não tem prévia antes de enviar.");
+    }
+}
+
 /// Anda `step` imagens (dá a volta no fim).
 fn step_viewer(ctx: &Ctx, step: i32) {
     {
@@ -757,6 +804,7 @@ fn show_current(ctx: &Ctx) {
         f.set_view_place(place.into());
         f.set_view_image(Default::default());
         f.set_view_loading(true);
+        f.set_view_pending(false);
         f.set_view_open(true);
     });
     let c = ctx.clone();
@@ -844,6 +892,14 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         });
     }
     {
+        let c = ctx.clone();
+        f.on_preview_pending(move |id| {
+            let Ok(seq) = id.parse::<u64>() else { return };
+            let c = c.clone();
+            thread::spawn(move || preview_pending(&c, seq));
+        });
+    }
+    {
         // clique no anexo do chat: imagem amplia, arquivo é salvo
         let c = ctx.clone();
         f.on_open(move |id| {
@@ -905,6 +961,18 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             }
             EventResult::Propagate
         });
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    #[test]
+    fn preview_never_opens_programs() {
+        assert!(super::previewable("nota.TXT"));
+        assert!(super::previewable("a.pdf"));
+        for bad in ["x.exe", "x.bat", "x.pdf.exe", "x.ps1", "x.lnk", "x.docm", "semextensao"] {
+            assert!(!super::previewable(bad), "{bad}");
+        }
     }
 }
 

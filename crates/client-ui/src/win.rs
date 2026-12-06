@@ -28,6 +28,150 @@ pub fn begin_resize(w: &slint::Window, edge: i32) {
     });
 }
 
+fn hwnd_of(w: &slint::Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    w.with_winit_window(|ww| match ww.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(x)) => Some(x.hwnd.get()),
+        _ => None,
+    })
+    .flatten()
+}
+
+/// Onde a janela está: (esquerda, topo, direita, base, maximizada). O retângulo é o do tamanho normal,
+/// mesmo com a janela maximizada.
+pub fn place(w: &slint::Window) -> Option<(i32, i32, i32, i32, bool)> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, SW_SHOWMAXIMIZED, WINDOWPLACEMENT};
+    let hwnd = hwnd_of(w)?;
+    let mut p: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    p.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    if unsafe { GetWindowPlacement(hwnd as *mut core::ffi::c_void, &mut p) } == 0 {
+        return None;
+    }
+    let r = p.rcNormalPosition;
+    Some((r.left, r.top, r.right, r.bottom, p.showCmd == SW_SHOWMAXIMIZED as u32))
+}
+
+/// Põe a janela de volta onde estava. Falso se o lugar não existe mais (monitor desligado, tamanho absurdo).
+pub fn restore_place(w: &slint::Window, p: (i32, i32, i32, i32, bool)) -> bool {
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL},
+        UI::WindowsAndMessaging::{SetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWNORMAL, WINDOWPLACEMENT},
+    };
+    let (l, t, r, b, max) = p;
+    if r - l < 600 || b - t < 400 {
+        return false;
+    }
+    let rect = RECT { left: l, top: t, right: r, bottom: b };
+    if unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) }.is_null() {
+        return false;
+    }
+    let Some(hwnd) = hwnd_of(w) else { return false };
+    let mut wp: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    wp.rcNormalPosition = rect;
+    wp.showCmd = if max { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL } as u32;
+    unsafe { SetWindowPlacement(hwnd as *mut core::ffi::c_void, &wp) != 0 }
+}
+
+// ---------- bandeja do sistema ----------
+
+const TRAY_MSG: u32 = 0x8000 + 1; // WM_APP + 1
+static IN_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ON_TRAY_QUIT: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
+
+/// O que fazer com "Sair" do menu do ícone da bandeja.
+pub fn on_tray_quit(hook: impl Fn() + Send + Sync + 'static) {
+    let _ = ON_TRAY_QUIT.set(Box::new(hook));
+}
+
+fn tray_icon(add: bool) {
+    use windows_sys::Win32::{
+        System::LibraryLoader::GetModuleHandleW,
+        UI::{
+            Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW},
+            WindowsAndMessaging::{LoadIconW, IDI_APPLICATION},
+        },
+    };
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst);
+    if hwnd == 0 {
+        return;
+    }
+    let mut data: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+    data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    data.hWnd = hwnd as *mut core::ffi::c_void;
+    data.uID = 2;
+    if add {
+        data.hIcon = unsafe { LoadIconW(GetModuleHandleW(std::ptr::null()), 1 as *const u16) };
+        if data.hIcon.is_null() {
+            data.hIcon = unsafe { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) };
+        }
+        data.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+        data.uCallbackMessage = TRAY_MSG;
+        copy_wide(&mut data.szTip, "Novinho");
+        unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
+    } else {
+        unsafe { Shell_NotifyIconW(NIM_DELETE, &data) };
+    }
+}
+
+/// Esconde a janela e deixa só o ícone na bandeja (o app segue rodando).
+pub fn hide_to_tray() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst);
+    if hwnd == 0 || IN_TRAY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tray_icon(true);
+    unsafe { ShowWindow(hwnd as *mut core::ffi::c_void, SW_HIDE) };
+}
+
+/// Traz a janela de volta da bandeja. Falso se ela não estava lá.
+pub fn restore_from_tray() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsZoomed, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW};
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst) as *mut core::ffi::c_void;
+    if !IN_TRAY.swap(false, Ordering::SeqCst) {
+        return false;
+    }
+    tray_icon(false);
+    unsafe {
+        ShowWindow(hwnd, if IsZoomed(hwnd) != 0 { SW_SHOW } else { SW_RESTORE });
+        SetForegroundWindow(hwnd);
+    }
+    true
+}
+
+fn tray_menu(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, SetForegroundWindow, TrackPopupMenu, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON},
+    };
+    unsafe {
+        let menu = CreatePopupMenu();
+        let open: Vec<u16> = "Abrir o Novinho\0".encode_utf16().collect();
+        let quit: Vec<u16> = "Sair\0".encode_utf16().collect();
+        AppendMenuW(menu, MF_STRING, 1, open.as_ptr());
+        AppendMenuW(menu, MF_STRING, 2, quit.as_ptr());
+        let mut at = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut at);
+        // sem isto o menu não fecha ao clicar fora
+        SetForegroundWindow(hwnd);
+        let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, std::ptr::null());
+        DestroyMenu(menu);
+        match pick {
+            1 => {
+                restore_from_tray();
+            }
+            2 => {
+                if let Some(hook) = ON_TRAY_QUIT.get() {
+                    hook();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 type Hook = Box<dyn Fn() + Send + Sync>;
 static ON_SESSION_END: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
 
@@ -46,6 +190,17 @@ fn watch_session_end(hwnd: isize) {
         },
     };
     unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        if msg == TRAY_MSG {
+            // clique (soltar) ou duplo clique com o esquerdo abre; o direito mostra o menu
+            match (l & 0xffff) as u32 {
+                0x202 | 0x203 => {
+                    restore_from_tray();
+                }
+                0x205 => tray_menu(h),
+                _ => {}
+            }
+            return 0;
+        }
         // wParam diferente de zero: a sessão vai mesmo terminar (não foi cancelada)
         if msg == WM_ENDSESSION && w != 0 {
             if let Some(hook) = ON_SESSION_END.get() {
@@ -96,6 +251,80 @@ pub fn main_in_front() -> bool {
     h != 0 && unsafe { GetForegroundWindow() } as isize == h
 }
 
+static BADGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A bolinha está acesa?
+pub fn has_badge() -> bool {
+    BADGE.load(Ordering::SeqCst)
+}
+
+/// Bolinha vermelha no canto do ícone na barra de tarefas. Chamar só da thread da interface.
+pub fn set_badge(on: bool) {
+    use windows::Win32::{
+        Foundation::HWND,
+        System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER},
+        UI::{
+            Shell::{ITaskbarList3, TaskbarList},
+            WindowsAndMessaging::{DestroyIcon, HICON},
+        },
+    };
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst);
+    if hwnd == 0 || BADGE.swap(on, Ordering::SeqCst) == on {
+        return;
+    }
+    unsafe {
+        let Ok(bar) = CoCreateInstance::<_, ITaskbarList3>(&TaskbarList, None, CLSCTX_INPROC_SERVER) else { return };
+        if bar.HrInit().is_err() {
+            return;
+        }
+        let window = HWND(hwnd as *mut core::ffi::c_void);
+        let icon = if on { dot_icon() } else { HICON::default() };
+        let _ = bar.SetOverlayIcon(window, icon, windows::core::w!("Mensagens novas"));
+        // o Windows guarda uma cópia
+        if !icon.is_invalid() {
+            let _ = DestroyIcon(icon);
+        }
+    }
+}
+
+/// Pontos de uma bola vermelha com borda branca, 32x32, em BGRA.
+fn dot_pixels() -> Vec<u8> {
+    let mut px = vec![0u8; 32 * 32 * 4];
+    for y in 0..32 {
+        for x in 0..32 {
+            let d = ((x as f32 - 15.5).powi(2) + (y as f32 - 15.5).powi(2)).sqrt();
+            let color: [u8; 4] = if d <= 12.5 {
+                [0x43, 0x3f, 0xf2, 0xff]
+            } else if d <= 15.5 {
+                [0xff, 0xff, 0xff, 0xff]
+            } else {
+                continue;
+            };
+            px[(y * 32 + x) * 4..][..4].copy_from_slice(&color);
+        }
+    }
+    px
+}
+
+unsafe fn dot_icon() -> windows::Win32::UI::WindowsAndMessaging::HICON {
+    use windows::Win32::{
+        Graphics::Gdi::{CreateBitmap, DeleteObject},
+        UI::WindowsAndMessaging::{CreateIconIndirect, HICON, ICONINFO},
+    };
+    let px = dot_pixels();
+    // a transparência vem do canal alfa; a máscara só precisa existir
+    let mask = [0u8; 32 * 32 / 8];
+    unsafe {
+        let color = CreateBitmap(32, 32, 1, 32, Some(px.as_ptr().cast()));
+        let bits = CreateBitmap(32, 32, 1, 1, Some(mask.as_ptr().cast()));
+        let info = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: bits, hbmColor: color };
+        let icon = CreateIconIndirect(&info).unwrap_or(HICON::default());
+        let _ = DeleteObject(color.into());
+        let _ = DeleteObject(bits.into());
+        icon
+    }
+}
+
 /// Janela principal (guardada quando aparece): o aviso do Windows precisa de uma.
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTICE: AtomicU64 = AtomicU64::new(0);
@@ -115,7 +344,7 @@ pub fn notify(title: &str, text: &str) {
     use windows_sys::Win32::{
         System::LibraryLoader::GetModuleHandleW,
         UI::{
-            Shell::{Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW},
+            Shell::{Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_TIP, NIIF_NOSOUND, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW},
             WindowsAndMessaging::{LoadIconW, IDI_APPLICATION},
         },
     };
@@ -136,7 +365,9 @@ pub fn notify(title: &str, text: &str) {
     copy_wide(&mut data.szTip, "Novinho");
     unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
     data.uFlags |= NIF_INFO;
-    data.dwInfoFlags = NIIF_USER;
+    // o som é do próprio Novinho (e só quando a pessoa deixou); o do Windows tocaria por cima
+    data.dwInfoFlags = NIIF_USER | NIIF_NOSOUND;
+    data.hBalloonIcon = data.hIcon;
     copy_wide(&mut data.szInfoTitle, title);
     // o Windows esconde o aviso se o texto vier vazio
     copy_wide(&mut data.szInfo, if text.trim().is_empty() { "(sem texto)" } else { text });
@@ -187,9 +418,37 @@ pub fn set_ducking_preference(pref: Option<u32>) -> bool {
     r == 0
 }
 
+const RUN_KEY: &str = concat!(r"Software\Microsoft\Windows\CurrentVersion\Run", "\0");
+const RUN_VALUE: &str = "Novinho\0";
+
+/// O Novinho está marcado para abrir quando a pessoa entra no Windows?
+pub fn autostart() -> bool {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let (key, value) = (wide(RUN_KEY), wide(RUN_VALUE));
+    let r = unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+    };
+    r == 0
+}
+
+/// Liga/desliga a abertura junto com o Windows (só para esta conta do Windows). Devolve se deu certo.
+pub fn set_autostart(on: bool) -> bool {
+    use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+    let (key, value) = (wide(RUN_KEY), wide(RUN_VALUE));
+    let r = if on {
+        let Ok(exe) = std::env::current_exe() else { return false };
+        let data = wide(&format!("\"{}\"\0", exe.display()));
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) }
+    } else {
+        unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr()) }
+    };
+    r == 0
+}
+
 /// Traz a janela ao primeiro plano (ex.: link de convite aberto com o app em segundo plano).
 
 pub fn focus(w: &slint::Window) {
+    restore_from_tray();
     w.set_minimized(false);
     w.with_winit_window(|ww| ww.focus_window());
 }

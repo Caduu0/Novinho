@@ -90,15 +90,19 @@ pub async fn admins(st: &AppState, except: Id, title: &str, text: &str) {
     if st.mailer.is_none() {
         return;
     }
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT email FROM users WHERE role IN ('owner', 'admin') AND NOT disabled AND email IS NOT NULL AND email_notify AND id <> $1",
+    // quem tem a permissão "Receber e-mails de administração" (donos e admins já a têm de fábrica)
+    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT id, username, role, email FROM users WHERE NOT disabled AND email IS NOT NULL AND email_notify AND system_notify AND id <> $1",
     )
     .bind(except)
     .fetch_all(&st.db)
     .await
     .unwrap_or_default();
-    for (to,) in rows {
-        send_to(st, to, title, text);
+    for (id, username, role, to) in rows {
+        let u = novinho_proto::User { id, username: username.clone(), display_name: username, role: novinho_proto::Role::parse(&role), avatar: None };
+        if crate::api::perms_of(st, &u).await.is_ok_and(|p| p.contains(&novinho_proto::Perm::ReceiveAdminMail)) {
+            send_to(st, to, title, text);
+        }
     }
 }
 

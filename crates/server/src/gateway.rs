@@ -105,7 +105,7 @@ async fn on_close(st: &AppState, user: &User) {
                 .ok()
                 .flatten();
             if let Some((gid,)) = gid {
-                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: user.clone() });
+                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: user.clone(), status: Default::default() });
             }
         }
     });

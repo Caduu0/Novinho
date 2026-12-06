@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::notify::router())
         .merge(crate::site::router())
         .merge(crate::improvements::router())
+        .merge(crate::health::router())
         .merge(crate::media::router())
         .merge(crate::mfa::router())
         .merge(crate::msgx::router())
@@ -202,7 +203,7 @@ async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -517,16 +518,16 @@ async fn register(
 
     // Só convite de conta (emitido por admin) cria conta. Convite único (com e-mail)
     // só vale para aquele e-mail e expira; o universal não expira e tem N usos.
-    let inv: Option<(Option<String>,)> = sqlx::query_as(
+    let inv: Option<(Option<String>, Option<i32>)> = sqlx::query_as(
         "UPDATE invites SET uses_left = uses_left - 1 \
          WHERE code = $1 AND uses_left > 0 \
-           AND (expires_at IS NULL OR expires_at > $2) RETURNING email",
+           AND (expires_at IS NULL OR expires_at > $2) RETURNING email, account_hours",
     )
     .bind(&req.invite)
     .bind(now_ms())
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((inv_email,)) = inv else {
+    let Some((inv_email, account_hours)) = inv else {
         return Err(AppError::BadRequest("convite inválido, expirado ou esgotado"));
     };
     if let Some(ie) = inv_email {
@@ -556,6 +557,14 @@ async fn register(
         }
     }
     ins?;
+    if let Some(h) = account_hours {
+        // convite temporário: a conta some depois de `h` horas, contadas daqui
+        sqlx::query("UPDATE users SET expires_at = $2 WHERE id = $1 AND role = 'member'")
+            .bind(id)
+            .bind(now_ms() + h.clamp(1, 24) as i64 * 3_600_000)
+            .execute(&mut *tx)
+            .await?;
+    }
     let (role,): (String,) = sqlx::query_as("SELECT role FROM users WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *tx)
@@ -756,7 +765,7 @@ async fn change_password(
 }
 
 /// Apaga a conta. O histórico de mensagens fica (autor vira "removido").
-async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
+pub(crate) async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<()> {
     if id == supreme_id(st).await? {
         return Err(AppError::Conflict("a conta do Dono supremo não pode ser apagada"));
     }
@@ -1242,6 +1251,8 @@ async fn insert_invite(
     universal_days: Option<i32>,
     // Convite único de conta: (e-mail, validade em dias).
     single: Option<(&str, i32)>,
+    // Convite temporário: horas de vida da conta criada (1..=24).
+    account_hours: Option<i32>,
 ) -> AppResult<InviteResp> {
     let code: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
@@ -1258,8 +1269,8 @@ async fn insert_invite(
         ),
     };
     sqlx::query(
-        "INSERT INTO invites (code, created_by, uses_left, max_uses, created_at, expires_at, email) \
-         VALUES ($1,$2,$3,$3,$4,$5,$6)",
+        "INSERT INTO invites (code, created_by, uses_left, max_uses, created_at, expires_at, email, account_hours) \
+         VALUES ($1,$2,$3,$3,$4,$5,$6,$7)",
     )
     .bind(&code)
     .bind(creator.id)
@@ -1267,6 +1278,7 @@ async fn insert_invite(
     .bind(now)
     .bind(expires_at)
     .bind(email)
+    .bind(account_hours)
     .execute(&st.db)
     .await?;
     let resumo = match email {
@@ -1274,7 +1286,8 @@ async fn insert_invite(
         None => "universal".to_string(),
     };
     let validade = expires_at.map(|t| format!("{} dia(s)", (t - now) / 86_400_000)).unwrap_or_else(|| "nunca expira".into());
-    audit::record(st, Some(creator), "invite_create", &code, &format!("{resumo}\n\nUsos: {uses}\nValidade: {validade}")).await;
+    let temp = account_hours.map(|h| format!("\nConta dura: {h} hora(s)")).unwrap_or_default();
+    audit::record(st, Some(creator), "invite_create", &code, &format!("{resumo}\n\nUsos: {uses}\nValidade: {validade}{temp}")).await;
 
     Ok(InviteResp { code, emailed: false })
 }
@@ -1297,7 +1310,12 @@ async fn create_account_invite(
         return Err(AppError::Unavailable("SMTP não configurado neste servidor"));
     }
     let Some(email) = email else {
-        return Ok(Json(insert_invite(&st, &u, req.uses, req.days, None).await?));
+        let hours = match req.account_hours {
+            Some(h) if (1..=24).contains(&h) => Some(h),
+            Some(_) => return Err(AppError::BadRequest("a conta temporária dura de 1 a 24 horas")),
+            None => None,
+        };
+        return Ok(Json(insert_invite(&st, &u, req.uses, req.days, None, hours).await?));
     };
     let taken: Option<(i32,)> = sqlx::query_as("SELECT 1 FROM users WHERE lower(email) = $1")
         .bind(&email)
@@ -1307,7 +1325,7 @@ async fn create_account_invite(
         return Err(AppError::Conflict("já existe uma conta com este e-mail"));
     }
     let days = req.days.unwrap_or(7).clamp(1, 365);
-    let mut resp = insert_invite(&st, &u, None, None, Some((&email, days))).await?;
+    let mut resp = insert_invite(&st, &u, None, None, Some((&email, days)), None).await?;
     if req.send {
         if let Some(m) = &st.mailer {
             let server = server_name(&st).await.unwrap_or_else(|_| "Novinho".into());
@@ -1496,18 +1514,21 @@ async fn list_channels(
 ) -> AppResult<Json<Vec<Channel>>> {
     require_member(&st, gid, u.id).await?;
     let access = crate::extras::Access::load(&st, &u).await?;
-    let rows: Vec<(i64, String, String, Option<i64>, i32)> = sqlx::query_as(
-        "SELECT id, name, kind, category_id, position FROM channels WHERE guild_id = $1 ORDER BY position, id",
+    let rows: Vec<(i64, String, String, Option<i64>, i32, Option<i64>)> = sqlx::query_as(
+        "SELECT c.id, c.name, c.kind, c.category_id, c.position, \
+         (SELECT max(m.id) FROM messages m WHERE m.channel_id = c.id) \
+         FROM channels c WHERE c.guild_id = $1 ORDER BY c.position, c.id",
     )
     .bind(gid)
     .fetch_all(&st.db)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .filter(|(id, _, _, category_id, _)| access.can_view(*id, *category_id))
-            .filter_map(|(id, name, kind, category_id, position)| {
+            .filter(|(id, _, _, category_id, _, _)| access.can_view(*id, *category_id))
+            .filter_map(|(id, name, kind, category_id, position, last_message_id)| {
+                let restricted = access.restricted(id, category_id);
                 ChannelKind::parse(&kind)
-                    .map(|kind| Channel { id, guild_id: gid, name, kind, category_id, position })
+                    .map(|kind| Channel { id, guild_id: gid, name, kind, category_id, position, restricted, last_message_id })
             })
             .collect(),
     ))
@@ -1605,6 +1626,8 @@ async fn create_channel(
         kind: req.kind,
         category_id: req.category_id,
         position,
+        restricted: false,
+        last_message_id: None,
     };
     sqlx::query(
         "INSERT INTO channels (id, guild_id, name, kind, category_id, position, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)",
@@ -1689,7 +1712,7 @@ async fn voice_states(
             .filter_map(|(channel_id, uid)| {
                 users.get(&uid).map(|user| {
                     let (forced_mic, forced_deaf) = st.presence.forced_of(uid);
-                    VoiceState { channel_id, user: user.clone(), forced_mic, forced_deaf }
+                    VoiceState { channel_id, user: user.clone(), forced_mic, forced_deaf, status: st.presence.status_of(uid) }
                 })
             })
             .collect(),
@@ -1730,7 +1753,16 @@ async fn set_voice_state(
     let prev = st.presence.set_voice(u.id, req.channel_id);
     // o cliente repete este aviso de tempos em tempos (para o servidor nunca perder quem está na call):
     // se nada mudou, não há o que avisar aos outros.
+    let status_changed = match (req.channel_id, req.status) {
+        (Some(_), Some(s)) => st.presence.set_status(u.id, s),
+        _ => false,
+    };
     if prev == req.channel_id {
+        // mesmo canal, mas mudou mudo / quem assiste: todos que veem o canal ficam sabendo
+        if let (true, Some(gid), Some(cid)) = (status_changed, new_guild, req.channel_id) {
+            let status = st.presence.status_of(u.id);
+            crate::extras::publish_channel(&st, gid, cid, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u, status }).await;
+        }
         return Ok(StatusCode::NO_CONTENT);
     }
     if prev != req.channel_id {
@@ -1744,13 +1776,14 @@ async fn set_voice_state(
     if let Some(p) = prev {
         if let Some((pg, _)) = guild_of_channel(&st, p).await? {
             if Some(pg) != new_guild {
-                st.publish(pg, None, &Event::VoiceUpdate { guild_id: pg, channel_id: None, user: u.clone() });
+                st.publish(pg, None, &Event::VoiceUpdate { guild_id: pg, channel_id: None, user: u.clone(), status: Default::default() });
             }
         }
     }
     if let (Some(gid), Some(cid)) = (new_guild, req.channel_id) {
         let still_muted = st.presence.forced_of(u.id) != (false, false);
-        crate::extras::publish_channel(&st, gid, cid, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u }).await;
+        let status = st.presence.status_of(u.id);
+        crate::extras::publish_channel(&st, gid, cid, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: u, status }).await;
         // voltou ainda mutado por moderador: todos buscam a lista e voltam a silenciar
         if still_muted {
             st.publish(gid, None, &Event::LayoutChanged { guild_id: gid });
@@ -2647,7 +2680,8 @@ async fn update_channel(
     .await?;
     let Some((id, guild_id, name, kind, category_id, position)) = r else { return Err(AppError::NotFound) };
     let kind = ChannelKind::parse(&kind).ok_or(AppError::Internal("tipo de canal".into()))?;
-    let ch = Channel { id, guild_id, name, kind, category_id, position };
+    // `restricted` e `last_message_id` o app relê na lista de canais
+    let ch = Channel { id, guild_id, name, kind, category_id, position, restricted: false, last_message_id: None };
     if old_name != ch.name {
         audit::record(&st, Some(&u), "channel_update", &ch.name, &format!("Nome: {old_name} → {}", ch.name)).await;
     }
@@ -2697,7 +2731,7 @@ async fn voice_move(
     match req.channel_id {
         None => {
             st.presence.set_voice(target.id, None);
-            st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: target.clone() });
+            st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: None, user: target.clone(), status: Default::default() });
             let from = channel_label(&st, cur).await;
             audit::record(&st, Some(&u), "voice_disconnect", &target.username, &format!("Estava em: {from}")).await;
         }
@@ -2708,7 +2742,8 @@ async fn voice_move(
             }
             if cid != cur {
                 st.presence.set_voice(target.id, Some(cid));
-                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: target.clone() });
+                let status = st.presence.status_of(target.id);
+                st.publish(gid, None, &Event::VoiceUpdate { guild_id: gid, channel_id: Some(cid), user: target.clone(), status });
                 let detail = format!("{} → {}", channel_label(&st, cur).await, channel_label(&st, cid).await);
                 audit::record(&st, Some(&u), "voice_move", &target.username, &detail).await;
             }
