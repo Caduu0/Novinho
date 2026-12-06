@@ -20,6 +20,7 @@ import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
 import { QuickSwitcher, ShortcutHelp } from "components/shortcuts-ui.slint";
+import { ZoomImage, ViewerClose } from "components/zoom-image.slint";
 
 import { ShareModal } from "components/share-modal.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
@@ -35,8 +36,8 @@ export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
-export struct ChannelItem { id: string, name: string, voice: bool, category-id: string }
-export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, name-color: color, forced: bool }
+export struct ChannelItem { id: string, name: string, voice: bool, category-id: string, restricted: bool, unread: bool }
+export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool }
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
@@ -274,6 +275,8 @@ export component MainWindow inherits Window {
         if UserCard.username != "" { UserCard.username = ""; return true; }
         if root.modal != 0 { root.modal = 0; return true; }
         if Files.view-open { Files.view-open = false; return true; }
+        // a lista de atalhos fica por cima das configurações: fecha só ela
+        if Shortcuts.help-open { Shortcuts.help-open = false; return true; }
         // a janela de fixadas fica por baixo da imagem ampliada: fecha depois dela
         if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
         if Settings.open {
@@ -295,7 +298,6 @@ export component MainWindow inherits Window {
         }
         if Share.open { Share.open = false; return true; }
         if Shortcuts.quick-open { Shortcuts.quick-open = false; return true; }
-        if Shortcuts.help-open { Shortcuts.help-open = false; return true; }
         if Share.fullscreen { Share.set-fullscreen(false); return true; }
         // texto: lista de @menções, edição e resposta de mensagem
         if Compose.suggestions.length > 0 { Compose.suggestions = []; return true; }
@@ -362,7 +364,7 @@ export component MainWindow inherits Window {
         Menus.kind = 0;
     }
     function edit-from-menu() {
-        root.editing-id = Menus.target; root.compose-text = Menus.msg-text; Compose.text-changed(""); MsgUi.replying-id = ""; Menus.kind = 0;
+        root.editing-id = Menus.target; root.compose-text = Menus.msg-text; Compose.text-changed(""); MsgUi.replying-id = ""; Menus.kind = 0; Files.focus-tick += 1;
     }
     function delete-from-menu() {
         if root.editing-id == Menus.target { root.editing-id = ""; root.compose-text = ""; }
@@ -383,6 +385,8 @@ export component MainWindow inherits Window {
     callback rename-guild(string);
     callback create-category(string);
     callback create-channel(string, bool, string);
+    callback mark-read(string);
+    callback uncategorize(string);
     callback rename-channel(string, string);
     callback rename-category(string, string);
     // nome da categoria como foi escrito (o título da lista vem em maiúsculas)
@@ -527,7 +531,7 @@ export component MainWindow inherits Window {
                                     background: root.remember-me ? Theme.accent : Theme.bg-darkest;
                                     border-width: (2px * Theme.ui-scale);
                                     border-color: root.remember-me ? Theme.accent : Theme.bg-active;
-                                    if root.remember-me : Path { x: (3px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (12px * Theme.ui-scale); height: (10px * Theme.ui-scale); viewbox-width: 12; viewbox-height: 10; commands: "M 1 5 L 4.5 8.5 L 11 1.5"; stroke: #ffffff; stroke-width: (2px * Theme.ui-scale); fill: transparent; }
+                                    if root.remember-me : Path { x: (box.width - self.width) / 2; y: (box.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (10px * Theme.ui-scale); viewbox-width: 12; viewbox-height: 10; commands: "M 1 5 L 4.5 8.5 L 11 1.5"; stroke: #ffffff; stroke-width: (2px * Theme.ui-scale); fill: transparent; }
                                 }
                                 Text { x: (32px * Theme.ui-scale); height: parent.height; text: "Manter logado (30 dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                 TouchArea { mouse-cursor: pointer; clicked => { root.remember-me = !root.remember-me; } }
@@ -567,7 +571,7 @@ export component MainWindow inherits Window {
           // com janela obrigatória na frente, o app por baixo não recebe teclado nem clique
           visible: !Security.blocking;
           // plano de fundo personalizado (só eu vejo); os painéis por cima ficam translúcidos
-          if Settings.has-wallpaper : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: Settings.wallpaper; image-fit: cover; }
+          if Settings.has-wallpaper : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: Settings.wallpaper; image-fit: cover; opacity: Settings.wallpaper-opacity / 100; }
           HorizontalLayout {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             // coluna de canais
@@ -603,7 +607,8 @@ export component MainWindow inherits Window {
                             padding-top: (8px * Theme.ui-scale);
                             alignment: start;
                             for cat in root.categories : VerticalLayout {
-                                CategoryHeader {
+                                // canais fora de categoria ficam no topo, sem título
+                                if cat.id != "" : CategoryHeader {
                                     title: cat.title;
                                     id: cat.id;
                                     drag-kind: (Perms.channels && cat.id != "") ? 3 : 0;
@@ -619,6 +624,8 @@ export component MainWindow inherits Window {
                                     for ch in root.channels : VerticalLayout {
                                         if ch.category-id == cat.id : VerticalLayout {
                                             ChannelRow {
+                                                restricted: ch.restricted;
+                                                unread: ch.unread;
                                                 name: ch.name;
                                                 id: ch.id;
                                                 drag-kind: Perms.channels ? 2 : 0;
@@ -633,7 +640,7 @@ export component MainWindow inherits Window {
                                                     }
                                                 }
                                                 context(x, y) => {
-                                                    if Perms.channels {
+                                                    if Perms.channels || !ch.voice {
                                                         Menus.kind = 1; Menus.target = ch.id; Menus.target-name = ch.name;
                                                         Menus.target-voice = ch.voice; Menus.category = ch.category-id;
                                                         Menus.x = x; Menus.y = y;
@@ -653,6 +660,9 @@ export component MainWindow inherits Window {
                                                     live: vu.live;
                                                     muted: vu.muted;
                                                     deaf: vu.deaf;
+                                                    watching: vu.watching;
+                                                    no-mic: vu.no-mic;
+                                                    no-speaker: vu.no-speaker;
                                                     photo: vu.photo;
                                                     has-photo: vu.has-photo;
                                                     watch => { Share.watch(vu.name); }
@@ -1052,7 +1062,7 @@ export component MainWindow inherits Window {
                                       padding: (4px * Theme.ui-scale); spacing: (2px * Theme.ui-scale);
                                       BarBtn { icon: 30; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.picker-target = m.id; MsgUi.picker-x = self.absolute-position.x + self.width; MsgUi.picker-y = self.absolute-position.y + self.height; MsgUi.picker-open = true; } }
                                       BarBtn { icon: 29; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.replying-id = m.id; MsgUi.replying-author = m.author; MsgUi.replying-text = m.text; root.editing-id = ""; Files.focus-tick += 1; } }
-                                      if m.mine : BarBtn { icon: 8; changed hovered => { mrx.hv(self.hovered); } clicked => { root.editing-id = m.id; root.compose-text = m.text; Compose.text-changed(""); MsgUi.replying-id = ""; } }
+                                      if m.mine : BarBtn { icon: 8; changed hovered => { mrx.hv(self.hovered); } clicked => { root.editing-id = m.id; root.compose-text = m.text; Compose.text-changed(""); MsgUi.replying-id = ""; Files.focus-tick += 1; } }
                                       if Perms.messages : BarBtn { icon: 31; tint: m.pinned ? Theme.yellow : Theme.text-muted; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.pin(m.id, !m.pinned); } }
                                       if mrx.shift && m.can-delete : BarBtn { icon: 14; tint: Theme.red; hover-tint: Theme.red; changed hovered => { mrx.hv(self.hovered); } clicked => { if root.editing-id == m.id { root.editing-id = ""; root.compose-text = ""; } root.delete-message(m.id); } }
                                   }
@@ -1115,7 +1125,7 @@ export component MainWindow inherits Window {
                             property <length> inner-w: self.width - (48px * Theme.ui-scale);
                             property <int> cols: max(1, floor(self.inner-w / (200px * Theme.ui-scale)));
                             property <length> chip-w: self.inner-w / self.cols;
-                            property <length> row-h: (54px * Theme.ui-scale);
+                            property <length> row-h: (72px * Theme.ui-scale);
                             property <int> rows: ceil(Files.pending-files.length / self.cols);
                             // até 3 linhas à vista; o resto rola
                             property <length> list-h: min(self.rows, 3) * self.row-h;
@@ -1156,14 +1166,16 @@ export component MainWindow inherits Window {
                                             x: (2px * Theme.ui-scale); y: (2px * Theme.ui-scale); width: parent.width - (6px * Theme.ui-scale); height: parent.height - (6px * Theme.ui-scale);
                                             border-radius: (10px * Theme.ui-scale);
                                             background: Theme.bg-primary;
+                                            // clicar mostra a prévia antes de enviar
+                                            pv-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.preview-pending(f.id); } }
                                             Rectangle {
-                                                x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: self.width;
-                                                border-radius: (8px * Theme.ui-scale); background: Theme.bg-darkest; clip: true;
+                                                x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (58px * Theme.ui-scale); height: self.width;
+                                                border-radius: (8px * Theme.ui-scale); background: pv-ta.has-hover ? Theme.bg-hover : Theme.bg-darkest; clip: true;
                                                 if f.has-thumb : Image { width: 100%; height: 100%; source: f.thumb; image-fit: contain; }
                                                 if !f.has-thumb : Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 28; tint: Theme.accent; }
                                             }
-                                            Text { x: (52px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: parent.width - (84px * Theme.ui-scale); text: f.name; overflow: elide; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                                            Text { x: (52px * Theme.ui-scale); y: (26px * Theme.ui-scale); width: parent.width - (84px * Theme.ui-scale); text: f.size; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                                            Text { x: (70px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (102px * Theme.ui-scale); text: f.name; overflow: elide; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                            Text { x: (70px * Theme.ui-scale); y: (36px * Theme.ui-scale); width: parent.width - (102px * Theme.ui-scale); text: f.size; overflow: elide; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
                                             Rectangle {
                                                 x: parent.width - (30px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (26px * Theme.ui-scale); height: self.width;
                                                 border-radius: self.width / 2;
@@ -1293,16 +1305,17 @@ export component MainWindow inherits Window {
             }
         }
     }
-    if Shortcuts.help-open : ShortcutHelp {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
-        dismiss => { Shortcuts.help-open = false; }
-    }
     if Share.open : ShareModal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
     }
     if Settings.open : SettingsPage {
         visible: !Security.blocking;
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+    }
+    // depois das configurações: "Ver lista de atalhos" abre por cima delas, sem fechá-las
+    if Shortcuts.help-open : ShortcutHelp {
+        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        dismiss => { Shortcuts.help-open = false; }
     }
     // mensagens fixadas do canal (caminho A: um cartão por mensagem)
     if MsgUi.pins-open : Rectangle {
@@ -1402,7 +1415,8 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         background: #000000e6;
         TouchArea { clicked => { Files.view-open = false; } scroll-event(e) => { return accept; } }
-        if !Files.view-loading : Image { x: (72px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (144px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; image-fit: contain; }
+        if !Files.view-loading : ZoomImage { x: (72px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (144px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; close => { Files.view-open = false; } }
+        ViewerClose { x: parent.width - (52px * Theme.ui-scale); y: (14px * Theme.ui-scale); clicked => { Files.view-open = false; } }
         if Files.view-loading : Text { width: 100%; height: 100%; text: "Carregando…"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
         Text { x: (24px * Theme.ui-scale); y: parent.height - (66px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); text: (Files.view-place == "" ? "" : Files.view-place + "  ·  ") + Files.view-name; overflow: elide; color: #ffffff; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
         // setas do álbum: anterior e próxima
@@ -1424,7 +1438,7 @@ export component MainWindow inherits Window {
             x: (parent.width - self.width) / 2; y: parent.height - (44px * Theme.ui-scale);
             width: (250px * Theme.ui-scale); height: (36px * Theme.ui-scale);
             spacing: (10px * Theme.ui-scale);
-            Button { text: "Salvar"; height: (36px * Theme.ui-scale); clicked => { Files.view-save(); } }
+            if !Files.view-pending : Button { text: "Salvar"; height: (36px * Theme.ui-scale); clicked => { Files.view-save(); } }
             Button { text: "Fechar"; kind: 1; height: (36px * Theme.ui-scale); clicked => { Files.view-open = false; } }
         }
     }
@@ -1456,11 +1470,20 @@ export component MainWindow inherits Window {
             Button { text: "Voz"; height: (34px * Theme.ui-scale); kind: root.new-ch-voice ? 0 : 1; clicked => { root.new-ch-voice = true; } }
         }
         Text { text: "CATEGORIA"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-        for cat in root.categories : Button {
-            text: cat.title;
+        Button {
+            text: "Sem categoria";
             height: (32px * Theme.ui-scale);
-            kind: root.new-ch-cat == cat.id ? 0 : 1;
-            clicked => { root.new-ch-cat = cat.id; }
+            kind: root.new-ch-cat == "" ? 0 : 1;
+            clicked => { root.new-ch-cat = ""; }
+        }
+        for cat in root.categories : VerticalLayout {
+            // o grupo sem título é o próprio "Sem categoria" de cima
+            if cat.id != "" : Button {
+                text: cat.title;
+                height: (32px * Theme.ui-scale);
+                kind: root.new-ch-cat == cat.id ? 0 : 1;
+                clicked => { root.new-ch-cat = cat.id; }
+            }
         }
     }
     if root.modal == 3 : Modal {
@@ -1684,8 +1707,10 @@ export component MainWindow inherits Window {
             background: ar-ta.has-hover ? Theme.bg-hover : transparent;
             Rectangle { x: (10px * Theme.ui-scale); y: (15px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale); background: r.tint; }
             Text { x: (30px * Theme.ui-scale); width: parent.width - (100px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
-            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: r.on; toggled(v) => { Access.roles[i].on = v; Access.toggled(r.kind, r.id, v); } }
-            ar-ta := TouchArea { width: parent.width - (60px * Theme.ui-scale); clicked => { Access.roles[i].on = !r.on; Access.toggled(r.kind, r.id, !r.on); } }
+            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: r.on; }
+            // um clique só, na linha inteira (chave incluída). O valor novo é guardado ANTES de mudar a
+            // linha: depois da troca `r.on` já é o novo, e o app recebia o contrário do que aparecia.
+            ar-ta := TouchArea { mouse-cursor: pointer; clicked => { let v = !r.on; Access.toggled(r.kind, r.id, v); Access.roles[i].on = v; } }
         }
         Text { text: "PESSOAS"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         TextField { text <=> Access.search; placeholder: "Buscar pessoa"; edited => { Access.search-changed(self.text); } }
@@ -1695,8 +1720,8 @@ export component MainWindow inherits Window {
             background: au-ta.has-hover ? Theme.bg-hover : transparent;
             Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale); initials: u.initials; tint: u.tint; photo: u.photo; has-photo: u.has-photo; show-status: false; }
             Text { x: (46px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: parent.height; text: u.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
-            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: u.on; toggled(v) => { Access.users[i].on = v; Access.toggled(u.kind, u.id, v); } }
-            au-ta := TouchArea { width: parent.width - (60px * Theme.ui-scale); clicked => { Access.users[i].on = !u.on; Access.toggled(u.kind, u.id, !u.on); } }
+            Switch { x: parent.width - (52px * Theme.ui-scale); y: (parent.height - self.height) / 2; checked: u.on; }
+            au-ta := TouchArea { mouse-cursor: pointer; clicked => { let v = !u.on; Access.toggled(u.kind, u.id, v); Access.users[i].on = v; } }
         }
     }
 
@@ -1764,11 +1789,13 @@ export component MainWindow inherits Window {
                 spacing: (2px * Theme.ui-scale);
                 if Menus.kind == 1 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
-                    MenuItem { icon: 8; label: "Editar canal"; clicked => { Admin.edit-ch-category = false; root.edit-ch-id = Menus.target; root.edit-ch-name = Menus.target-name; root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
+                    if !Menus.target-voice : MenuItem { icon: 9; label: "Marcar como lido"; clicked => { root.mark-read(Menus.target); Menus.kind = 0; } }
+                    if Perms.channels && Menus.category != "" : MenuItem { icon: 38; label: "Tirar da categoria"; clicked => { root.uncategorize(Menus.target); Menus.kind = 0; } }
+                    if Perms.channels : MenuItem { icon: 8; label: "Editar canal"; clicked => { Admin.edit-ch-category = false; root.edit-ch-id = Menus.target; root.edit-ch-name = Menus.target-name; root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
 
-                    MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("channel", Menus.target, Menus.target-name); } }
-                    MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
-                    MenuItem {
+                    if Perms.channels : MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("channel", Menus.target, Menus.target-name); } }
+                    if Perms.channels : MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category; root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
+                    if Perms.channels : MenuItem {
                         icon: 3; danger: true; label: "Excluir canal";
                         clicked => {
                             Admin.confirm-title = "Excluir canal";
@@ -1782,7 +1809,7 @@ export component MainWindow inherits Window {
                 }
                 if Menus.kind == 2 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
-                    MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
+                    MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category; root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem { icon: 4; label: "Criar categoria"; clicked => { root.srv-msg = ""; Menus.kind = 0; root.modal = 4; } }
                 }
                 if Menus.kind == 3 : VerticalLayout {
@@ -1910,7 +1937,7 @@ export component MainWindow inherits Window {
                 if Menus.kind == 4 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
                     Text { height: (26px * Theme.ui-scale); text: "   " + Menus.target-name; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide; }
-                    MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category != "" ? Menus.category : (root.categories.length > 0 ? root.categories[0].id : ""); root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
+                    MenuItem { icon: 4; label: "Criar canal"; clicked => { root.new-ch-voice = false; root.new-ch-cat = Menus.category; root.srv-msg = ""; Menus.kind = 0; root.modal = 2; } }
                     MenuItem { icon: 4; label: "Criar categoria"; clicked => { root.srv-msg = ""; Menus.kind = 0; root.modal = 4; } }
                     if Menus.target != "" : MenuItem { icon: 8; label: "Editar categoria"; clicked => { Admin.edit-ch-category = true; root.edit-ch-id = Menus.target; root.edit-ch-name = root.category-name(Menus.target); root.srv-msg = ""; Menus.kind = 0; root.modal = 3; } }
                     if Menus.target != "" : MenuItem { icon: 15; label: "Permissões de acesso"; clicked => { Menus.kind = 0; Access.open-for("category", Menus.target, Menus.target-name); } }
@@ -1948,7 +1975,7 @@ export component MainWindow inherits Window {
             TouchArea { }
             play := VerticalLayout {
                 Rectangle {
-                    height: (64px * Theme.ui-scale); background: Profile.tint.darker(0.25);
+                    height: (64px * Theme.ui-scale); background: Profile.banner-tint;
                     if Profile.has-banner : Image { width: 100%; height: 100%; source: Profile.banner; image-fit: cover; }
                 }
                 Rectangle {
@@ -1991,10 +2018,40 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { height: (8px * Theme.ui-scale); }
                     Rectangle {
-                        height: bio.preferred-height + (24px * Theme.ui-scale);
+                        height: biobox.preferred-height;
                         border-radius: (14px * Theme.ui-scale);
                         background: Theme.bg-secondary;
-                        bio := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: Profile.bio != "" ? Profile.bio : "Sem descrição ainda."; color: Profile.bio != "" ? Theme.text-normal : Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
+                        biobox := VerticalLayout {
+                            padding: (12px * Theme.ui-scale);
+                            spacing: (6px * Theme.ui-scale);
+                            property <string> rest: Profile.bio-text(Profile.bio);
+                            if self.rest != "" || Profile.bio == "" : Text { text: Profile.bio != "" ? biobox.rest : "Sem descrição ainda."; color: Profile.bio != "" ? Theme.text-normal : Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
+                            // clique abre no navegador; botão direito oferece copiar
+                            for url in Profile.bio-links(Profile.bio) : VerticalLayout {
+                                spacing: (4px * Theme.ui-scale);
+                                property <bool> menu: false;
+                                Rectangle {
+                                    height: lk.preferred-height;
+                                    lk := Text { width: parent.width; text: url; color: Theme.accent; font-size: (13px) * Theme.font-scale; overflow: elide; }
+                                    TouchArea {
+                                        mouse-cursor: MouseCursor.pointer;
+                                        pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.down { menu = !menu; } }
+                                        clicked => { menu = false; root.open-link(url); }
+                                    }
+                                }
+                                if menu : HorizontalLayout {
+                                    alignment: start;
+                                    Rectangle {
+                                        width: cp.preferred-width + (20px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+                                        border-radius: (8px * Theme.ui-scale);
+                                        background: cp-ta.has-hover ? Theme.bg-active : Theme.bg-popup;
+                                        border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active;
+                                        cp := Text { width: 100%; height: 100%; text: "Copiar link"; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                        cp-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { menu = false; Profile.copy-link(url); } }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

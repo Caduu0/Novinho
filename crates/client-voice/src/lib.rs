@@ -135,6 +135,8 @@ pub enum VoiceEvent {
     Joined,
     /// Microfone capturando (pode demorar até alguém entrar na sala; ver `try_start_recording`).
     MicReady,
+    /// O que o computador tinha ao entrar na call (sem microfone ou sem fone também dá para entrar).
+    Devices { mic: bool, speaker: bool },
     Left,
     Peers(Vec<Peer>),
     Error(String),
@@ -233,6 +235,8 @@ struct Session {
     speaking: HashSet<String>,
     /// Captura do microfone já iniciada?
     recording: bool,
+    /// Entrou sem microfone: nada é publicado e a pessoa aparece muda.
+    no_mic: bool,
 }
 
 struct CamState {
@@ -778,23 +782,27 @@ impl Engine {
         // Seleciona explicitamente os dispositivos padrão (índice 0 = padrão do Windows).
         let n_rec = audio.recording_devices().count();
         let n_play = audio.playout_devices().count();
-        if n_rec == 0 {
-            return Err("nenhum microfone encontrado".into());
+        // sem microfone a pessoa entra só para ouvir (e assistir), marcada como sem microfone
+        let no_mic = n_rec == 0;
+        if !no_mic {
+            apply_devices(&audio, &self.mic, &self.speaker);
         }
-        let _ = n_play;
-        apply_devices(&audio, &self.mic, &self.speaker);
         // Com o AEC embutido do Windows, a captura só inicia depois que a reprodução está
         // ativa, e o WebRTC só liga a reprodução quando chega áudio remoto. Sozinho na sala
         // ninguém ouve você, então tentamos de novo quando alguém entra (try_start_recording).
-        let recording = audio.start_recording().is_ok();
-        room.local_participant()
-            .publish_track(
-                LocalTrack::Audio(track.clone()),
-                TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() },
-            )
-            .await
-            .map_err(|e| format!("publicar microfone: {e}"))?;
-        self.session = Some(Session { room, track, audio, rx, speaking: HashSet::new(), recording });
+        // sem microfone, `recording = true` evita ficar tentando abrir um que não existe
+        let recording = no_mic || audio.start_recording().is_ok();
+        if !no_mic {
+            room.local_participant()
+                .publish_track(
+                    LocalTrack::Audio(track.clone()),
+                    TrackPublishOptions { source: TrackSource::Microphone, ..Default::default() },
+                )
+                .await
+                .map_err(|e| format!("publicar microfone: {e}"))?;
+        }
+        self.session = Some(Session { room, track, audio, rx, speaking: HashSet::new(), recording, no_mic });
+        self.emit(VoiceEvent::Devices { mic: !no_mic, speaker: n_play > 0 });
         self.applied_mute = None;
         self.apply_mute();
         self.apply_deafen();
@@ -846,7 +854,7 @@ impl Engine {
     fn publish_state(&self) {
         let Some(s) = &self.session else { return };
         let lp = s.room.local_participant();
-        let muted = self.muted || self.testing || self.forced_mic || self.deaf();
+        let muted = self.muted || self.testing || self.forced_mic || self.deaf() || s.no_mic;
         let meta = format!("{}{}", if muted { "m" } else { "" }, if self.deaf() { "d" } else { "" });
         let meta = format!("{meta}{}{}", if self.forced_mic { "M" } else { "" }, if self.forced_deaf { "D" } else { "" });
 
@@ -971,7 +979,7 @@ impl Engine {
             local: true,
             sharing: self.share.is_some(),
             camera: self.cam.is_some(),
-            muted: self.muted || self.forced_mic || self.deaf(),
+            muted: self.muted || self.forced_mic || self.deaf() || s.no_mic,
             deafened: self.deaf(),
 
             forced: self.forced_mic || self.forced_deaf,

@@ -134,7 +134,7 @@ fn pin_item(m: &Message) -> PinItem {
         author: m.author.display_name.clone().into(),
         username: m.author.username.clone().into(),
         initials: initials(&m.author.display_name).into(),
-        tint: rgb(avatar_color(m.author.id)),
+        tint: tint_of(m.author.id),
         photo,
         has_photo,
         name_color: role_color_for(m.author.id, m.author.role),

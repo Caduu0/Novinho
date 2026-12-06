@@ -19,6 +19,9 @@ pub enum Sound {
     /// Alguém começou/parou de assistir à minha transmissão.
     WatchStart,
     WatchStop,
+    /// Mensagem nova / alguém me mencionou (só com o app fora de foco).
+    Message,
+    Mention,
 }
 
 const RATE: u32 = 44_100;
@@ -135,14 +138,17 @@ fn build(s: Sound) -> Vec<u8> {
         // alguém começou a assistir: dois "dings" subindo; parou: descendo
         Sound::WatchStart => make(&[(note(440.0, 130, 0.0, 0.5), 0), (note(587.0, 200, 0.0, 0.5), 75)], 60, 0.14, 0.22),
         Sound::WatchStop => make(&[(note(659.0, 140, 0.0, 0.3), 0), (note(440.0, 180, 0.0, 0.3), 70)], 0, 0.0, 0.22),
+        // mensagem: um "ploc" curto; menção: três notas subindo, mais forte
+        Sound::Message => make(&[(note(659.0, 90, 0.0, 0.35), 0), (note(880.0, 160, 0.0, 0.35), 60)], 45, 0.14, 0.26),
+        Sound::Mention => make(&[(note(659.0, 90, 0.0, 0.6), 0), (note(880.0, 90, 0.0, 0.6), 90), (note(1175.0, 260, 0.0, 0.6), 180)], 70, 0.18, 0.34),
     }
 }
 
-fn bank() -> &'static [Vec<u8>; 10] {
-    static BANK: OnceLock<[Vec<u8>; 10]> = OnceLock::new();
+fn bank() -> &'static [Vec<u8>; 12] {
+    static BANK: OnceLock<[Vec<u8>; 12]> = OnceLock::new();
     BANK.get_or_init(|| {
         use Sound::*;
-        [Join, Leave, PeerJoin, PeerLeave, MicMute, MicUnmute, DeafMute, DeafUnmute, WatchStart, WatchStop].map(build)
+        [Join, Leave, PeerJoin, PeerLeave, MicMute, MicUnmute, DeafMute, DeafUnmute, WatchStart, WatchStop, Message, Mention].map(build)
     })
 }
 
@@ -159,6 +165,8 @@ fn index(s: Sound) -> usize {
         DeafUnmute => 7,
         WatchStart => 8,
         WatchStop => 9,
+        Message => 10,
+        Mention => 11,
     }
 }
 

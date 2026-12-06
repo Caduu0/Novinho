@@ -23,6 +23,7 @@ use crate::notify::Kind;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/auth/mfa/verify", post(verify_login))
+        .route("/auth/mfa/email", post(send_email_code))
         .route("/auth/mfa/setup/start", post(ticket_setup_start))
         .route("/auth/mfa/setup/confirm", post(ticket_setup_confirm))
         .route("/me/2fa/setup", post(my_setup))
@@ -250,6 +251,95 @@ const WRONG_CODE: &str = "código incorreto ou já usado";
 enum Factor {
     App,
     Recovery,
+    Email,
+}
+
+/// Quanto tempo vale o código enviado por e-mail.
+const EMAIL_CODE_MS: i64 = 10 * 60 * 1000;
+/// Intervalo mínimo entre dois envios para o mesmo login.
+const EMAIL_RESEND_MS: i64 = 45 * 1000;
+
+fn email_code() -> String {
+    format!("{:06}", rand::thread_rng().gen_range(0..1_000_000u32))
+}
+
+/// Confere o código enviado por e-mail e o gasta (só um pedido consegue).
+async fn use_email_code(st: &AppState, ticket: &str, code: &str) -> AppResult<bool> {
+    let compact: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+    if compact.len() != 6 {
+        return Ok(false);
+    }
+    let r = sqlx::query(
+        "UPDATE mfa_tickets SET email_code_hash = NULL WHERE token_hash = $1 AND email_code_hash = $2 AND email_code_expires > $3",
+    )
+    .bind(auth::token_hash(ticket))
+    .bind(recovery_hash(&compact))
+    .bind(now_ms())
+    .execute(&st.db)
+    .await?;
+    Ok(r.rows_affected() == 1)
+}
+
+/// E-mail do código: logo, título com a palavra em destaque, o código num quadro e o aviso de validade.
+pub(crate) fn email_code_html(base: &str, code: &str) -> String {
+    format!(
+        "<!doctype html><html lang=\"pt-BR\"><body style=\"margin:0;padding:24px 12px;background:#f2f3f5;\
+         font-family:Segoe UI,Arial,sans-serif;color:#2e3338\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr><td align=\"center\">\
+         <table role=\"presentation\" width=\"480\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;width:100%;\
+         background:#ffffff;border-radius:10px;overflow:hidden\">\
+         <tr><td align=\"center\" style=\"padding:28px 28px 0\"><img src=\"{base}/logo.png\" width=\"56\" height=\"56\" alt=\"Novinho\" \
+         style=\"display:block;border-radius:14px\"></td></tr>\
+         <tr><td align=\"center\" style=\"padding:18px 28px 0\">\
+         <p style=\"margin:0 0 6px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#80848e\">Verificação em duas etapas</p>\
+         <h1 style=\"margin:0;font-size:26px;line-height:1.25;color:#1e1f22\">Seu <span style=\"color:#d99a00\">código</span> de acesso</h1>\
+         <p style=\"margin:12px 0 0;font-size:15px;line-height:1.5;color:#4e5058\">Digite este código no Novinho para concluir a entrada na sua conta.</p>\
+         </td></tr>\
+         <tr><td align=\"center\" style=\"padding:24px 28px\">\
+         <div style=\"display:inline-block;background:#FFF4D1;border:2px solid #FFC21A;border-radius:12px;padding:16px 28px;\
+         font-family:Consolas,Menlo,monospace;font-size:38px;font-weight:700;letter-spacing:10px;color:#1e1f22\">{code}</div>\
+         <p style=\"margin:16px 0 0;font-size:13px;line-height:1.5;color:#6d6f78\">Vale por <b>10 minutos</b> e só pode ser usado <b>uma vez</b>.</p>\
+         </td></tr>\
+         <tr><td style=\"padding:0 28px 24px\"><p style=\"margin:0;font-size:13px;line-height:1.5;color:#6d6f78;text-align:center\">\
+         Se você não tentou entrar, ignore este e-mail e não passe o código a ninguém: quem pede o código não é do Novinho.</p></td></tr>\
+         <tr><td align=\"center\" style=\"background:#1e1f22;padding:16px 28px;font-size:12px;color:#949ba4\">Novinho · mensagem automática, não responda.</td></tr>\
+         </table></td></tr></table></body></html>"
+    )
+}
+
+/// Manda um código de 6 dígitos para o e-mail da conta, no meio do login (para quem está sem o celular).
+async fn send_email_code(State(st): State<AppState>, Json(req): Json<MfaTicketReq>) -> AppResult<Json<Health>> {
+    let (user, _) = ticket_user(&st, &req.ticket, "verify").await?;
+    let Some(mailer) = st.mailer.clone() else {
+        return Err(AppError::Conflict("este servidor não envia e-mails"));
+    };
+    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT email FROM users WHERE id = $1").bind(user.id).fetch_optional(&st.db).await?;
+    let Some((Some(email),)) = row else {
+        return Err(AppError::Conflict("esta conta não tem e-mail cadastrado"));
+    };
+    let now = now_ms();
+    let hash = auth::token_hash(&req.ticket);
+    let (last,): (i64,) = sqlx::query_as("SELECT email_code_expires FROM mfa_tickets WHERE token_hash = $1")
+        .bind(&hash)
+        .fetch_one(&st.db)
+        .await?;
+    if last > 0 && now < last - EMAIL_CODE_MS + EMAIL_RESEND_MS {
+        return Err(AppError::TooMany("espere alguns segundos para pedir outro código"));
+    }
+    let code = email_code();
+    sqlx::query("UPDATE mfa_tickets SET email_code_hash = $2, email_code_expires = $3 WHERE token_hash = $1")
+        .bind(&hash)
+        .bind(recovery_hash(&code))
+        .bind(now + EMAIL_CODE_MS)
+        .execute(&st.db)
+        .await?;
+    let text = format!("Seu código de acesso do Novinho: {code}\n\nVale por 10 minutos e só pode ser usado uma vez. Se você não tentou entrar, ignore este e-mail.");
+    let html = email_code_html(&st.public_url, &code);
+    let sent = tokio::time::timeout(MAIL_TIMEOUT, mailer.send_html(&email, &format!("{code} é o seu código do Novinho"), text, html)).await;
+    match sent {
+        Ok(Ok(())) => Ok(Json(ok())),
+        _ => Err(AppError::Conflict("não consegui enviar o e-mail agora; tente de novo")),
+    }
 }
 
 /// Confere um código do celular ou de recuperação e já o marca como usado.
@@ -290,13 +380,17 @@ async fn verify_login(
     let ip = crate::api::client_ip(&headers, peer);
     let (user, remember) = ticket_user(&st, &req.ticket, "verify").await?;
     count_attempt(&st, user.id)?;
-    let Some(factor) = use_second_factor(&st, user.id, &req.code).await? else {
+    let by_mail = use_email_code(&st, &req.ticket, &req.code).await?;
+    let factor = if by_mail { Some(Factor::Email) } else { use_second_factor(&st, user.id, &req.code).await? };
+    let Some(factor) = factor else {
         audit::record(&st, None, "login_fail", &user.username, "código da 2ª etapa incorreto").await;
         return Err(AppError::BadRequest(WRONG_CODE));
     };
     spend_ticket(&st, &req.ticket).await?;
     st.logins.key_succeeded(&guard_key(user.id));
-    let detail = if factor == Factor::Recovery {
+    let detail = if factor == Factor::Email {
+        "com código enviado por e-mail"
+    } else if factor == Factor::Recovery {
         crate::notify::account(&st, user.id, Kind::Security, "Um código de recuperação foi usado",
             "Alguém entrou na sua conta com um código de recuperação. Se não foi você, troque a senha e fale com um administrador.").await;
         let left: Option<(Option<i32>,)> =
@@ -448,11 +542,16 @@ async fn owner_target(st: &AppState, actor: &User, username: &str) -> AppResult<
         return Err(AppError::Forbidden);
     }
     let target = find_user(st, username).await?;
+    let supreme = crate::api::supreme_id(st).await?;
     if target.id == actor.id {
+        // só o Dono supremo usa estas ações na própria conta (ninguém está acima dele para fazer por ele)
+        if actor.id == supreme {
+            return Ok(target);
+        }
         return Err(AppError::BadRequest("para a sua própria conta, use Configurações > Segurança"));
     }
-    if target.id == crate::api::supreme_id(st).await? {
-        return Err(AppError::Forbidden); // ninguém mexe na conta do Dono supremo
+    if target.id == supreme {
+        return Err(AppError::Forbidden); // ninguém mais mexe na conta do Dono supremo
     }
     // o cargo Dono pode ser movido na lista: resetar também exige estar acima da pessoa
     if !crate::api::can_act_on(st, actor, &target).await? {
@@ -548,6 +647,17 @@ mod tests {
 
     /// Apêndice B do RFC 6238 (SHA1, 8 dígitos).
     const RFC_SECRET: &[u8] = b"12345678901234567890";
+
+    #[test]
+    fn email_code_is_six_digits_and_shown_in_the_mail() {
+        for _ in 0..50 {
+            let c = email_code();
+            assert_eq!(c.len(), 6);
+            assert!(c.chars().all(|d| d.is_ascii_digit()));
+        }
+        let html = email_code_html("https://x", "012345");
+        assert!(html.contains("012345") && html.contains("10 minutos") && html.contains("uma vez"));
+    }
 
     #[test]
     fn rfc_6238_vectors() {

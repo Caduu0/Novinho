@@ -15,6 +15,7 @@ import { Switch } from "../components/switch.slint";
 import { SubTabs } from "../components/sub-tabs.slint";
 import { MediaPanel } from "gallery.slint";
 import { IconBadge } from "../components/badge.slint";
+import { ZoomImage, ViewerClose } from "../components/zoom-image.slint";
 
 component StatCard inherits Rectangle {
     in property <string> label;
@@ -77,7 +78,7 @@ export component AdminPanel inherits Rectangle {
     // tempo real: recarrega a aba aberta a cada poucos segundos (logs só enquanto não houver "carregar mais")
     Timer {
         interval: 3s;
-        running: Admin.tab >= 0 && Admin.tab < 6 && (Admin.tab != 4 || Admin.logs.length <= 50);
+        running: (Admin.tab >= 0 && Admin.tab < 6 && (Admin.tab != 4 || Admin.logs.length <= 50)) || Admin.tab == 9;
         triggered => { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
     }
     Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -332,6 +333,41 @@ export component AdminPanel inherits Rectangle {
                         }
                     }
                 }
+                if Perms.invites : Rectangle {
+                    height: card2t.preferred-height;
+                    border-radius: (14px * Theme.ui-scale);
+                    background: Theme.bg-secondary;
+                    card2t := VerticalLayout {
+                        padding: (16px * Theme.ui-scale);
+                        spacing: (10px * Theme.ui-scale);
+                        Text { text: "Convite temporário"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: "Como o universal, mas a conta criada por ele é apagada sozinha depois do tempo escolhido, contado da criação da conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: (12px * Theme.ui-scale);
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                tuses := TextField { text: "1"; placeholder: "1 a 100"; }
+                            }
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                Text { text: "Link vale (dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                tdays := TextField { text: "7"; placeholder: "1 a 365"; }
+                            }
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                Text { text: "Conta dura (horas)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                thours := TextField { text: "24"; placeholder: "1 a 24"; accepted => { Admin.create-temp(tuses.text, tdays.text, self.text); } }
+                            }
+                            VerticalLayout {
+                                spacing: (6px * Theme.ui-scale);
+                                width: (130px * Theme.ui-scale);
+                                Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-temp(tuses.text, tdays.text, thours.text); } }
+                            }
+                        }
+                    }
+                }
                 if Admin.new-link != "" : Rectangle {
                     height: card3.preferred-height;
                     border-radius: (14px * Theme.ui-scale);
@@ -559,6 +595,90 @@ export component AdminPanel inherits Rectangle {
             }
 
             // ----- galeria e lixeira -----
+            // ----- saúde do sistema -----
+            if Admin.tab == 9 : VerticalLayout {
+                spacing: (12px * Theme.ui-scale);
+                Rectangle {
+                    height: hb.preferred-height;
+                    border-radius: (14px * Theme.ui-scale);
+                    background: (Admin.health-ok ? Theme.green : Theme.red).with-alpha(0.14);
+                    border-width: (1px * Theme.ui-scale);
+                    border-color: (Admin.health-ok ? Theme.green : Theme.red).with-alpha(0.5);
+                    hb := VerticalLayout {
+                        padding: (16px * Theme.ui-scale);
+                        spacing: (4px * Theme.ui-scale);
+                        Text { text: Admin.health-ok ? "Tudo em dia" : "Atenção"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: Admin.health-text; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+                }
+                Rectangle {
+                    height: hr.preferred-height;
+                    border-radius: (14px * Theme.ui-scale);
+                    background: Theme.bg-secondary;
+                    hr := VerticalLayout {
+                        padding: (16px * Theme.ui-scale);
+                        spacing: (10px * Theme.ui-scale);
+                        Text { text: "Rotinas automáticas"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: "O que o servidor faz sozinho, e quando foi a última vez que cada rotina deu certo."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        for r in Admin.health-routines : HorizontalLayout {
+                            spacing: (12px * Theme.ui-scale);
+                            VerticalLayout {
+                                spacing: (2px * Theme.ui-scale);
+                                Text { text: r.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                                Text { text: r.desc; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                Text { text: r.every; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                            }
+                            Text { width: (220px * Theme.ui-scale); text: r.when; color: r.ok ? Theme.text-normal : Theme.red; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; vertical-alignment: center; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: hbk.preferred-height;
+                    border-radius: (14px * Theme.ui-scale);
+                    background: Theme.bg-secondary;
+                    hbk := VerticalLayout {
+                        padding: (16px * Theme.ui-scale);
+                        spacing: (6px * Theme.ui-scale);
+                        Text { text: "Backup fora da hospedagem"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: Admin.health-backup; color: Admin.health-backup-ok ? Theme.text-normal : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+                }
+                Rectangle {
+                    height: hs.preferred-height;
+                    border-radius: (14px * Theme.ui-scale);
+                    background: Theme.bg-secondary;
+                    hs := VerticalLayout {
+                        padding: (16px * Theme.ui-scale);
+                        spacing: (10px * Theme.ui-scale);
+                        Text { text: "Armazenamento"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        Text { text: "Quanto espaço o banco de dados ocupa (mensagens, arquivos e imagens ficam nele) e onde ele está crescendo."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            spacing: (10px * Theme.ui-scale);
+                            StatCard { label: "Banco de dados"; value: Admin.health-db; icon: 6; }
+                            StatCard { label: "Tabelas"; value: Admin.health-tables-count; icon: 21; }
+                            StatCard { label: "No ar há"; value: Admin.health-uptime; icon: 13; }
+                        }
+                        Text { text: "Maiores tabelas"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                        for t in Admin.health-tables : HorizontalLayout {
+                            Text { text: t.name; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                            Text { width: (110px * Theme.ui-scale); text: t.rows; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
+                            Text { width: (90px * Theme.ui-scale); text: t.size; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: (84px * Theme.ui-scale);
+                    border-radius: (14px * Theme.ui-scale);
+                    background: Theme.bg-secondary;
+                    Text { x: (16px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: "Avisos do sistema por e-mail"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                    Text {
+                        x: (16px * Theme.ui-scale); y: (38px * Theme.ui-scale); width: parent.width - (90px * Theme.ui-scale);
+                        text: Admin.health-smtp ? "Receber no e-mail da sua conta: servidor fora do ar, conta nova criada e outros avisos de administração." : "Este servidor ainda não envia e-mails (SMTP não configurado): a opção fica salva para quando for ligado.";
+                        color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+                    }
+                    Switch { x: parent.width - (56px * Theme.ui-scale); y: (24px * Theme.ui-scale); checked <=> Admin.health-notify; toggled(v) => { Admin.set-health-notify(v); } }
+                }
+            }
             if Admin.tab == 7 : MediaPanel { body-w: root.body-w; trash: false; }
             if Admin.tab == 8 : MediaPanel { body-w: root.body-w; trash: true; }
 
@@ -669,7 +789,7 @@ export component AdminPanel inherits Rectangle {
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
                 MenuItem { icon: 8; label: "Editar cargo"; clicked => { Admin.msg = ""; Admin.open-role-editor(root.role-menu-id); root.role-menu-id = ""; } }
-                if !root.role-menu-isdef : MenuItem { icon: 8; label: "Tornar cargo padrão"; clicked => { Admin.set-default-role(root.role-menu-id); root.role-menu-id = ""; } }
+                if !root.role-menu-isdef : MenuItem { icon: 41; label: "Tornar cargo padrão"; clicked => { Admin.set-default-role(root.role-menu-id); root.role-menu-id = ""; } }
                 MenuItem {
                     icon: 3; danger: true; label: "Excluir cargo";
                     clicked => {
@@ -698,7 +818,13 @@ export component AdminPanel inherits Rectangle {
             dml := VerticalLayout {
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
-                for r in Admin.roles : Rectangle {
+                TextField {
+                    placeholder: "Buscar cargo";
+                    edited => { Admin.default-search(self.text); }
+                    init => { Admin.default-search(""); self.focus-input(); }
+                }
+                if Admin.default-roles.length == 0 : Text { height: (34px * Theme.ui-scale); text: "Nenhum cargo com esse nome."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                for r in Admin.default-roles : Rectangle {
                     height: (34px * Theme.ui-scale);
                     border-radius: (6px * Theme.ui-scale);
                     background: dpa.has-hover && r.can-edit ? Theme.bg-hover : transparent;
@@ -781,8 +907,10 @@ export component AdminPanel inherits Rectangle {
     if Improve.zoom-open : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         background: #000000e0;
-        TouchArea { clicked => { Improve.zoom-open = false; } }
-        Image { x: (24px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); height: parent.height - (76px * Theme.ui-scale); source: Improve.zoom; image-fit: contain; }
-        Text { x: (24px * Theme.ui-scale); y: parent.height - (40px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); text: Improve.zoom-name + "   ·   clique para fechar"; color: #ffffff; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+        TouchArea { clicked => { Improve.zoom-open = false; } scroll-event(e) => { return accept; } }
+        ZoomImage { x: (24px * Theme.ui-scale); y: (64px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); height: parent.height - (116px * Theme.ui-scale); source: Improve.zoom; close => { Improve.zoom-open = false; } }
+        Text { x: (24px * Theme.ui-scale); y: parent.height - (40px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale); text: Improve.zoom-name + "   ·   Ctrl + rodinha aproxima, arraste para mover"; color: #ffffff; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+        // este X fecha só a foto; o das configurações fica escondido enquanto ela está aberta
+        ViewerClose { x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); clicked => { Improve.zoom-open = false; } }
     }
 }

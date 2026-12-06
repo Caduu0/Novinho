@@ -102,6 +102,7 @@ pub enum Perm {
     AdminTabImprove,
     AdminTabGallery,
     AdminTabTrash,
+    AdminTabHealth,
     ManageServer,
     ManageChannels,
     CreateInvites,
@@ -118,10 +119,11 @@ pub enum Perm {
     CustomBackground,
     IgnoreLimits,
     RequireTwoFactor,
+    ReceiveAdminMail,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 26] = [
+    pub const ALL: [Perm; 28] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -133,6 +135,7 @@ impl Perm {
         Perm::AdminTabImprove,
         Perm::AdminTabGallery,
         Perm::AdminTabTrash,
+        Perm::AdminTabHealth,
         Perm::ManageServer,
         Perm::ManageChannels,
         Perm::CreateInvites,
@@ -149,6 +152,7 @@ impl Perm {
         Perm::CustomBackground,
         Perm::IgnoreLimits,
         Perm::RequireTwoFactor,
+        Perm::ReceiveAdminMail,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -163,6 +167,7 @@ impl Perm {
             Perm::AdminTabImprove => "admin_tab_improve",
             Perm::AdminTabGallery => "admin_tab_gallery",
             Perm::AdminTabTrash => "admin_tab_trash",
+            Perm::AdminTabHealth => "admin_tab_health",
             Perm::ManageServer => "manage_server",
             Perm::ManageChannels => "manage_channels",
             Perm::CreateInvites => "create_invites",
@@ -179,6 +184,7 @@ impl Perm {
             Perm::CustomBackground => "custom_background",
             Perm::IgnoreLimits => "ignore_limits",
             Perm::RequireTwoFactor => "require_two_factor",
+            Perm::ReceiveAdminMail => "receive_admin_mail",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -194,8 +200,9 @@ impl Perm {
             Perm::AdminTabLogs => "Aba Logs",
             Perm::AdminTabChannels => "Aba Canais",
             Perm::AdminTabImprove => "Aba Melhorias",
-            Perm::AdminTabGallery => "Aba Galeria (imagens e arquivos de todos os canais)",
-            Perm::AdminTabTrash => "Aba Lixeira (recuperar imagens e arquivos)",
+            Perm::AdminTabGallery => "Aba Galeria",
+            Perm::AdminTabTrash => "Aba Lixeira",
+            Perm::AdminTabHealth => "Aba Saúde do Sistema",
             Perm::ManageServer => "Renomear o servidor",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
@@ -206,12 +213,13 @@ impl Perm {
             Perm::ManageRoles => "Criar cargos e atribuí-los",
             Perm::ViewLogs => "Ver os logs",
             Perm::MoveMembers => "Desconectar e mover pessoas nas chamadas de voz",
-            Perm::ManageMessages => "Gerenciar mensagens (apagar as de qualquer pessoa)",
-            Perm::AnimatedBanner => "GIF animado (usar GIF na foto e no banner)",
+            Perm::ManageMessages => "Gerenciar mensagens",
+            Perm::AnimatedBanner => "GIF animado",
             Perm::MuteMembers => "Mutar microfone e fone de outras pessoas na call",
-            Perm::CustomBackground => "Plano de fundo personalizado (trocar o fundo do Novinho)",
-            Perm::IgnoreLimits => "Ignorar limites (anexos de até 25 MB e de qualquer tipo)",
+            Perm::CustomBackground => "Plano de fundo personalizado",
+            Perm::IgnoreLimits => "Ignorar limites",
             Perm::RequireTwoFactor => "2 Fatores obrigatório",
+            Perm::ReceiveAdminMail => "Receber e-mails de administração",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -230,7 +238,7 @@ impl Perm {
             // Galeria, Lixeira, "Ignorar limites" e "2 Fatores obrigatório" o dono liga à mão
             Role::Admin => Perm::ALL
                 .into_iter()
-                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::IgnoreLimits | Perm::RequireTwoFactor))
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor))
                 .collect(),
             Role::Member => Vec::new(),
         }
@@ -346,6 +354,12 @@ pub struct Channel {
     pub category_id: Option<Id>,
     #[serde(default)]
     pub position: i32,
+    /// Só alguns cargos ou pessoas entram (o app mostra um cadeado).
+    #[serde(default)]
+    pub restricted: bool,
+    /// Mensagem mais nova do canal (para saber se há algo não lido).
+    #[serde(default)]
+    pub last_message_id: Option<Id>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -366,6 +380,29 @@ pub struct MemberInfo {
     pub roles: Vec<Id>,
 }
 
+/// O que o app da própria pessoa informa sobre ela na call. O servidor repassa a todos, para os
+/// ícones aparecerem também para quem está fora da chamada.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceStatus {
+    pub self_mute: bool,
+    pub self_deaf: bool,
+    /// Entrou na call sem microfone / sem fone no computador.
+    pub no_mic: bool,
+    pub no_speaker: bool,
+    /// Nome de exibição de quem está com a transmissão aberta (vazio = ninguém).
+    pub watching: String,
+}
+
+/// Cores escolhidas para a foto e o banner sem imagem ("#rrggbb"; vazio = automática).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileColors {
+    pub user_id: Id,
+    pub avatar: String,
+    pub banner: String,
+}
+
 /// Quem está em qual canal de voz.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VoiceState {
@@ -376,6 +413,8 @@ pub struct VoiceState {
     pub forced_mic: bool,
     #[serde(default)]
     pub forced_deaf: bool,
+    #[serde(default)]
+    pub status: VoiceStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -409,6 +448,8 @@ pub struct MoveCategoryReq {
 pub struct VoiceStateReq {
     /// `None` = saiu da voz.
     pub channel_id: Option<Id>,
+    #[serde(default)]
+    pub status: Option<VoiceStatus>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -670,6 +711,9 @@ pub struct CreateInviteReq {
     /// Mandar o convite por e-mail (precisa de SMTP).
     #[serde(default)]
     pub send: bool,
+    /// Convite temporário: a conta criada por ele é apagada depois de tantas horas (1..=24).
+    #[serde(default)]
+    pub account_hours: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -718,6 +762,44 @@ pub struct VoiceTokenResp {
 }
 
 /// Contagens do painel admin.
+/// Uma rotina automática do servidor e quando deu certo pela última vez.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RoutineStat {
+    pub name: String,
+    pub desc: String,
+    pub every: String,
+    /// Última vez que deu certo (ms); 0 = ainda não rodou.
+    pub last_ms: i64,
+    pub detail: String,
+    pub ok: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TableStat {
+    pub name: String,
+    pub rows: i64,
+    pub bytes: i64,
+}
+
+/// Aba "Saúde do Sistema".
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemHealth {
+    pub version: String,
+    /// Segundos desde que o servidor ligou.
+    pub uptime_s: i64,
+    pub routines: Vec<RoutineStat>,
+    /// Texto sobre o backup fora da hospedagem e se está em dia.
+    pub backup: String,
+    pub backup_ok: bool,
+    pub db_bytes: i64,
+    pub db_tables: i64,
+    pub tables: Vec<TableStat>,
+    /// Esta pessoa recebe os avisos do sistema por e-mail?
+    pub notify_me: bool,
+    /// O servidor consegue mandar e-mail?
+    pub smtp: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Overview {
     pub users: i64,
@@ -872,7 +954,13 @@ pub enum Event {
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.
-    VoiceUpdate { guild_id: Id, channel_id: Option<Id>, user: User },
+    VoiceUpdate {
+        guild_id: Id,
+        channel_id: Option<Id>,
+        user: User,
+        #[serde(default)]
+        status: VoiceStatus,
+    },
 }
 
 /// Print anexado a um pedido de melhoria (os bytes vêm de `GET /admin/improvement-files/{id}`).
@@ -947,12 +1035,13 @@ mod tab_perm_tests {
         assert_eq!(Perm::tab(6), Some(Perm::AdminTabImprove));
         assert_eq!(Perm::tab(7), Some(Perm::AdminTabGallery));
         assert_eq!(Perm::tab(8), Some(Perm::AdminTabTrash));
-        assert_eq!(Perm::tab(9), None);
-        for p in [Perm::AdminTabGallery, Perm::AdminTabTrash, Perm::IgnoreLimits] {
+        assert_eq!(Perm::tab(9), Some(Perm::AdminTabHealth));
+        assert_eq!(Perm::tab(10), None);
+        for p in [Perm::AdminTabGallery, Perm::AdminTabTrash, Perm::AdminTabHealth, Perm::IgnoreLimits] {
             assert!(!Perm::base(Role::Admin).contains(&p) && Perm::base(Role::Owner).contains(&p));
         }
         assert!(!Perm::AdminPanel.is_tab());
-        assert_eq!((0..9).filter_map(Perm::tab).count(), 9);
+        assert_eq!((0..10).filter_map(Perm::tab).count(), 10);
         for p in Perm::ALL {
             assert_eq!(Perm::parse(p.as_str()), Some(p));
         }

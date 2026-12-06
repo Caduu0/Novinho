@@ -182,9 +182,9 @@ export component UserCardWindow inherits Rectangle {
                     // ---------- Cargos ----------
                     if UserCard.tab == 1 : VerticalLayout {
                         spacing: (10px * Theme.ui-scale);
-                        Title { text: "CARGOS (a pessoa pode ter vários)"; }
+                        Title { text: "CARGOS"; }
                         if UserCard.roles.length == 0 : Text { text: "Nenhum cargo disponível para você."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        for r in UserCard.roles : Rectangle {
+                        for r[i] in UserCard.roles : Rectangle {
                             height: (44px * Theme.ui-scale);
                             border-radius: (12px * Theme.ui-scale);
                             background: Theme.bg-secondary;
@@ -194,9 +194,13 @@ export component UserCardWindow inherits Rectangle {
                                 x: parent.width - self.width - (14px * Theme.ui-scale); y: (parent.height - self.height) / 2;
                                 checked: r.has;
                                 opacity: UserCard.can-roles ? 1 : 0.5;
-                                toggled(v) => { Admin.toggle-role(UserCard.username, r.id, v); }
                             }
-                            if !UserCard.can-roles : TouchArea { }
+                            // a linha inteira marca e desmarca (a caixinha não recebe clique próprio)
+                            TouchArea {
+                                enabled: UserCard.can-roles;
+                                mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                                clicked => { let v = !r.has; Admin.toggle-role(UserCard.username, r.id, v); UserCard.roles[i].has = v; }
+                            }
                         }
                     }
 

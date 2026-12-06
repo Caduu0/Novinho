@@ -1,5 +1,5 @@
 //! Fechar o app. Fechar de verdade (X, Alt+F4, Windows desligando, reiniciar para atualizar) sai da
-//! call antes de encerrar. Minimizar NÃO é fechar: a pessoa continua na call. Não há modo "bandeja".
+//! call antes de encerrar. Minimizar NÃO é fechar: a pessoa continua na call. Com a opção "bandeja", o X só esconde a janela.
 
 use std::{
     sync::{
@@ -53,7 +53,7 @@ fn leave(ctx: &Ctx, limit: Duration) {
         Some(api) => {
             let (done, wait) = mpsc::channel();
             thread::spawn(move || {
-                let _ = api.set_voice_state(None);
+                let _ = api.set_voice_state(None, None);
                 let _ = done.send(());
             });
             Some(wait)
@@ -74,6 +74,12 @@ fn close(window: &MainWindow) {
     if CLOSING.swap(true, Ordering::SeqCst) {
         return;
     }
+    // lembra onde a janela estava para abrir no mesmo lugar (e no mesmo monitor) da próxima vez
+    if let (Some(ctx), Some(p)) = (CTX.get(), win::place(window.window())) {
+        let mut prefs = ctx.prefs.lock().unwrap();
+        prefs.win_place = Some(p);
+        novinho_client_core::prefs::save_prefs(&prefs);
+    }
     let _ = window.hide();
     // o overlay é outra janela: aberto, ele sozinho mantinha o programa rodando
     if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
@@ -93,22 +99,43 @@ fn close(window: &MainWindow) {
     *LEAVING.lock().unwrap() = Some(leaving);
 }
 
+/// X, Alt+F4 ou "Fechar janela": vai para a bandeja (se a pessoa escolheu isso) ou fecha de verdade.
+fn closing_requested(window: &MainWindow) {
+    let tray = CTX.get().is_some_and(|c| c.prefs.lock().unwrap().keep_in_tray);
+    if tray && !CLOSING.load(Ordering::SeqCst) {
+        win::hide_to_tray();
+    } else {
+        close(window);
+    }
+}
+
 pub(crate) fn wire(window: &MainWindow, ctx: &Ctx) {
     let _ = CTX.set(ctx.clone());
     // o X da barra de título
     let w = window.as_weak();
     window.on_close_window(move || {
         if let Some(w) = w.upgrade() {
-            close(&w);
+            closing_requested(&w);
         }
     });
     // Alt+F4 e "Fechar janela" da barra de tarefas
     let w = window.as_weak();
     window.window().on_close_requested(move || {
         if let Some(w) = w.upgrade() {
-            close(&w);
+            closing_requested(&w);
         }
         CloseRequestResponse::KeepWindowShown
+    });
+    // "Sair" do menu do ícone da bandeja: fecha de verdade
+    let w = window.as_weak();
+    win::on_tray_quit(move || {
+        let w = w.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(w) = w.upgrade() {
+                win::restore_from_tray();
+                close(&w);
+            }
+        });
     });
     // Windows desligando, reiniciando ou saindo da conta
     win::on_session_end(|| {

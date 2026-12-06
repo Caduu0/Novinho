@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
-use novinho_proto::Id;
+use novinho_proto::{Id, VoiceStatus};
 
 #[derive(Default)]
 struct Inner {
@@ -14,6 +14,8 @@ struct Inner {
     voice: HashMap<Id, Id>,
     /// user_id -> (mic mutado por moderador, fone mutado por moderador).
     forced: HashMap<Id, (bool, bool)>,
+    /// user_id -> o que o app da pessoa informou (mudo, sem microfone, a quem assiste).
+    status: HashMap<Id, VoiceStatus>,
 }
 
 #[derive(Default)]
@@ -56,8 +58,24 @@ impl Presence {
         match channel {
             Some(c) => g.voice.insert(user_id, c),
             // o mudo de moderador fica: sair e voltar para a call não livra ninguém
-            None => g.voice.remove(&user_id),
+            None => {
+                g.status.remove(&user_id);
+                g.voice.remove(&user_id)
+            }
         }
+    }
+
+    /// Guarda o estado informado pelo app; `true` se mudou.
+    pub fn set_status(&self, user_id: Id, mut status: VoiceStatus) -> bool {
+        // veio do cliente: o nome não pode crescer sem limite
+        status.watching = status.watching.chars().take(64).collect();
+        let mut g = self.inner.lock().unwrap();
+        let old = g.status.insert(user_id, status.clone()).unwrap_or_default();
+        old != status
+    }
+
+    pub fn status_of(&self, user_id: Id) -> VoiceStatus {
+        self.inner.lock().unwrap().status.get(&user_id).cloned().unwrap_or_default()
     }
 
     /// Mute imposto por moderador; devolve o estado novo (mic, fone).
@@ -123,6 +141,20 @@ mod tests {
         assert_eq!(p.set_voice(1, Some(6)), Some(5));
         assert_eq!(p.set_voice(1, None), Some(6));
         assert_eq!(p.voice_of(1), None);
+    }
+
+    #[test]
+    fn self_status_is_kept_while_in_voice_and_cleared_on_leave() {
+        let p = Presence::default();
+        p.set_voice(1, Some(5));
+        let s = VoiceStatus { self_mute: true, watching: "x".repeat(200), ..Default::default() };
+        assert!(p.set_status(1, s.clone()));
+        assert!(!p.set_status(1, s));
+        assert_eq!(p.status_of(1).watching.len(), 64);
+        p.set_voice(1, Some(6));
+        assert!(p.status_of(1).self_mute);
+        p.set_voice(1, None);
+        assert_eq!(p.status_of(1), VoiceStatus::default());
     }
 
     #[test]

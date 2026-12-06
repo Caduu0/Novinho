@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { Avatar } from "avatar.slint";
 import { Icon } from "icon.slint";
+import { DeviceHint } from "device-hint.slint";
 import { CrownMark } from "crown-mark.slint";
 import { Call, CallUser, Share } from "../state.slint";
 
@@ -70,18 +71,21 @@ component Tile inherits Rectangle {
         }
     }
     // ícones de mudo no canto inferior direito (microfone cortado; fone cortado se ensurdecido)
-    if u.muted || u.deaf : Rectangle {
+    if u.muted || u.deaf || u.no-speaker || u.watching : Rectangle {
         x: root.width - self.width - (10px * Theme.ui-scale);
         y: root.height - self.height - (10px * Theme.ui-scale);
-        width: (u.deaf ? 62px : 32px) * Theme.ui-scale;
+        width: (8px + ((u.muted || u.deaf) ? 24px : 0px) + ((u.deaf || u.no-speaker) ? 24px : 0px) + (u.watching ? 24px : 0px)) * Theme.ui-scale;
         height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
         border-radius: (10px * Theme.ui-scale);
         background: #000000a0;
         HorizontalLayout {
             alignment: center;
             spacing: (6px * Theme.ui-scale);
-            Icon { kind: 0; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
-            if u.deaf : Icon { kind: 1; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if u.watching : Icon { kind: 17; tint: #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if (u.muted || u.deaf) && !u.no-mic : Icon { kind: 0; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if (u.muted || u.deaf) && u.no-mic : DeviceHint { kind: 40; tint: u.forced ? Theme.red : Theme.yellow; size: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; tip: "Problema no microfone: esta pessoa entrou sem um microfone configurado."; }
+            if (u.deaf || u.no-speaker) && !u.no-speaker : Icon { kind: 1; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
+            if u.no-speaker : DeviceHint { kind: 39; tint: Theme.red; size: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; tip: "Problema no fone: esta pessoa entrou sem um fone (saída de áudio) configurado."; }
         }
     }
     // a minha própria transmissão: selo AO VIVO no canto

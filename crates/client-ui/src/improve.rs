@@ -714,6 +714,18 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     });
 
     let c = ctx.clone();
+    im.on_open_pending_zoom(move |id| {
+        let Ok(id) = id.parse::<u64>() else { return };
+        let found = st().lock().unwrap().pending.iter().find(|p| p.id == id).map(|p| (p.name.clone(), p.bytes.clone()));
+        let Some((name, bytes)) = found else { return };
+        let (Some(w), Some(img)) = (c.ui.upgrade(), to_image(&bytes, 2400)) else { return };
+        let im = w.global::<Improve>();
+        im.set_zoom(img);
+        im.set_zoom_name(name.into());
+        im.set_zoom_open(true);
+    });
+
+    let c = ctx.clone();
     im.on_save_path(move |p| {
         let mut pr = c.prefs.lock().unwrap();
         let p = p.trim();

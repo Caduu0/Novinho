@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Avatar } from "avatar.slint";
 import { Dragger } from "dragger.slint";
 import { Icon } from "icon.slint";
+import { DeviceHint } from "device-hint.slint";
 import { CrownMark } from "crown-mark.slint";
 
 // Linha de membro (lista da direita) e de usuario dentro de canal de voz (compacta).
@@ -24,8 +25,14 @@ export component MemberRow inherits Rectangle {
     in property <bool> muted: false;
     in property <bool> deaf: false;
     in property <bool> forced: false;
+    // está com uma transmissão aberta (olho); entrou sem microfone / sem fone
+    in property <bool> watching: false;
+    in property <bool> no-mic: false;
+    in property <bool> no-speaker: false;
     property <length> right-pad: root.live ? (66px * Theme.ui-scale) : (10px * Theme.ui-scale);
-    property <length> icons-w: (root.deaf ? 36px : (root.muted ? 18px : 0px)) * Theme.ui-scale;
+    property <bool> show-mic: root.muted || root.deaf;
+    property <bool> show-head: root.deaf || root.no-speaker;
+    property <length> icons-w: ((root.show-mic ? 18px : 0px) + (root.show-head ? 18px : 0px) + (root.watching ? 18px : 0px)) * Theme.ui-scale;
     callback watch();
     callback tapped(length, length);
     height: root.compact ? Theme.chan-row-h - (4px * Theme.ui-scale) : Theme.member-row-h;
@@ -76,15 +83,18 @@ export component MemberRow inherits Rectangle {
     }
     callback context(length, length);
     // ícones de mudo (como no Discord): microfone cortado e, se ensurdecido, o fone também
-    if root.muted || root.deaf : HorizontalLayout {
+    if root.show-mic || root.show-head || root.watching : HorizontalLayout {
         x: parent.width - root.right-pad - root.icons-w - (4px * Theme.ui-scale) + (6px * Theme.ui-scale);
         width: root.icons-w;
         y: (parent.height - (16px * Theme.ui-scale)) / 2;
         height: (16px * Theme.ui-scale);
         alignment: end;
         spacing: (2px * Theme.ui-scale);
-        Icon { kind: 0; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
-        if root.deaf : Icon { kind: 1; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        if root.watching : Icon { kind: 17; tint: Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        if root.show-mic && !root.no-mic : Icon { kind: 0; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        if root.show-mic && root.no-mic : DeviceHint { kind: 40; tint: root.forced ? Theme.red : Theme.yellow; size: (16px * Theme.ui-scale); tip: "Problema no microfone: esta pessoa entrou sem um microfone configurado."; }
+        if root.show-head && !root.no-speaker : Icon { kind: 1; slashed: true; tint: root.forced ? Theme.red : Theme.text-muted; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
+        if root.no-speaker : DeviceHint { kind: 39; tint: Theme.red; size: (16px * Theme.ui-scale); tip: "Problema no fone: esta pessoa entrou sem um fone (saída de áudio) configurado."; }
     }
         if root.live : Rectangle {
             x: parent.width - self.width - (14px * Theme.ui-scale);

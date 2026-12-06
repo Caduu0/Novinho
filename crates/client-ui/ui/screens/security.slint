@@ -71,7 +71,12 @@ export component LoginCodeScreen inherits Rectangle {
                 accepted => { Security.submit-login-code(Security.code); }
             }
             if Security.error != "" : Text { text: Security.error; color: Theme.red; wrap: word-wrap; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+            if Security.info != "" : Text { text: Security.info; color: Theme.text-muted; wrap: word-wrap; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
             Button { text: Security.busy ? "Aguarde…" : "Confirmar"; enabled: !Security.busy && Security.code != ""; clicked => { Security.submit-login-code(Security.code); } }
+            if !Security.use-recovery : Link {
+                text: "Sem o celular · receber o código por e-mail";
+                clicked => { Security.error = ""; Security.info = ""; Security.send-email-code(); }
+            }
             Link {
                 text: Security.use-recovery ? "Voltar ao código do celular" : "Perdi o celular · usar código de recuperação";
                 clicked => { Security.use-recovery = !Security.use-recovery; Security.code = ""; Security.error = ""; }
