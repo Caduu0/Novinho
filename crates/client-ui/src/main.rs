@@ -72,6 +72,8 @@ struct State {
     categories: Vec<Category>,
     channels: Vec<Channel>,
     members: Vec<MemberInfo>,
+    /// Quem pode ver o canal aberto (`None` = todo mundo): a lista da direita mostra só essas pessoas.
+    viewers: Option<HashSet<Id>>,
     voice_states: Vec<VoiceState>,
     /// Nomes de quem está falando agora (vindo do LiveKit).
     speaking: HashSet<String>,
@@ -981,9 +983,36 @@ impl Ctx {
         });
     }
 
+    /// Baixa quem pode ver o canal aberto e redesenha a lista de membros se mudou.
+    fn refresh_viewers(&self) {
+        let (Some(api), channel) = (self.api(), self.st.lock().unwrap().cur_channel) else { return };
+        if channel == 0 {
+            return;
+        }
+        let viewers = api.channel_viewers(channel).map(|v| v.into_iter().collect::<HashSet<Id>>());
+        let changed = {
+            let mut s = self.st.lock().unwrap();
+            // o canal pode ter mudado enquanto a resposta vinha
+            if s.cur_channel != channel {
+                return;
+            }
+            let changed = s.viewers != viewers;
+            s.viewers = viewers;
+            changed
+        };
+        if changed {
+            self.push_members();
+        }
+    }
+
     fn push_members(&self) {
         let members = self.st.lock().unwrap().members.clone();
         *USER_ROLES.lock().unwrap() = members.iter().map(|m| (m.user.id, m.roles.clone())).collect();
+        // canal privado: só aparece quem tem acesso a ele
+        let members: Vec<MemberInfo> = match &self.st.lock().unwrap().viewers {
+            Some(v) => members.into_iter().filter(|m| v.contains(&m.user.id)).collect(),
+            None => members,
+        };
         let all_roles = ALL_ROLES.lock().unwrap().clone();
         if let Some(me) = self.st.lock().unwrap().user.clone() {
             MY_RANK.store(my_rank_of(&me), std::sync::atomic::Ordering::Relaxed);
@@ -1127,6 +1156,7 @@ impl Ctx {
                 if switched {
                     self.reload_pins();
                 }
+                self.refresh_viewers();
             }
             Err(e) => self.set_status(e),
         }
@@ -1140,6 +1170,7 @@ impl Ctx {
         if let Ok(m) = api.members(guild) {
             self.st.lock().unwrap().members = m;
             self.push_members();
+            self.refresh_viewers();
             self.want_avatars();
         }
     }
@@ -1198,6 +1229,7 @@ impl Ctx {
         self.push_channels();
         self.push_sidebar();
         self.sync_forced();
+        self.refresh_viewers();
         // painel aberto na aba Canais: mostra o nome novo
         if self.tab_allowed(5) {
             let c = self.clone();

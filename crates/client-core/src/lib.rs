@@ -184,6 +184,10 @@ impl Api {
     pub fn categories(&self, guild: Id) -> Result<Vec<Category>, String> {
         self.get(&format!("/guilds/{guild}/categories"))
     }
+    /// Quem pode ver o canal (`None` = todo mundo; servidor antigo também devolve `None`).
+    pub fn channel_viewers(&self, channel: Id) -> Option<Vec<Id>> {
+        self.get::<Option<Vec<Id>>>(&format!("/channels/{channel}/viewers")).ok().flatten()
+    }
     pub fn members(&self, guild: Id) -> Result<Vec<MemberInfo>, String> {
         self.get(&format!("/guilds/{guild}/members"))
     }

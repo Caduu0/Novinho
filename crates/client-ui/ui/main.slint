@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { TitleBar, ResizeEdges } from "components/window-chrome.slint";
 import { Avatar } from "components/avatar.slint";
+import { Dragger } from "components/dragger.slint";
 import { CategoryHeader } from "components/category-header.slint";
 import { ChannelRow } from "components/channel-row.slint";
 import { MemberRow } from "components/member-row.slint";
@@ -606,6 +607,20 @@ export component MainWindow inherits Window {
                             width: parent.width;
                             padding-top: (8px * Theme.ui-scale);
                             alignment: start;
+                            // arrastando um canal ou call: faixa para soltar fora de qualquer categoria
+                            if Drag.active && Drag.kind == 2 : Rectangle {
+                                height: (30px * Theme.ui-scale);
+                                Rectangle {
+                                    x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
+                                    y: (2px * Theme.ui-scale); height: parent.height - (4px * Theme.ui-scale);
+                                    border-radius: (10px * Theme.ui-scale);
+                                    border-width: (1px * Theme.ui-scale);
+                                    border-color: out-ta.zone != 0 ? Theme.accent : Theme.text-muted.with-alpha(0.5);
+                                    background: out-ta.zone != 0 ? Theme.accent.with-alpha(0.3) : transparent;
+                                    Text { text: "Soltar aqui: fora das categorias"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                                }
+                                out-ta := Dragger { target-kind: 2; target-id: ""; }
+                            }
                             for cat in root.categories : VerticalLayout {
                                 // canais fora de categoria ficam no topo, sem título
                                 if cat.id != "" : CategoryHeader {

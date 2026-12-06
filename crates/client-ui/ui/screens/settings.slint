@@ -253,24 +253,6 @@ export component SettingsPage inherits Rectangle {
                             Text { text: "Minha conta"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
-                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Abrir quando o computador ligar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O Novinho abre sozinho ao entrar no Windows."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.autostart; toggled(v) => { Settings.autostart-changed(v); } }
-                        }
-                        Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
-                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Continuar aberto ao fechar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O X esconde o Novinho na bandeja, perto do relógio, em vez de fechar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.keep-in-tray; toggled(v) => { Settings.keep-in-tray-changed(v); } }
-                        }
-                        Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
-                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Atualizar automaticamente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Ao abrir o Novinho, baixa e instala a versão nova sozinho, sem perguntar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Update.auto; toggled(v) => { Update.auto-changed(v); } }
-                        }
-                        Rectangle {
                             height: (250px * Theme.ui-scale);
                             border-radius: (14px * Theme.ui-scale);
                             background: Theme.bg-secondary;
@@ -298,6 +280,24 @@ export component SettingsPage inherits Rectangle {
                                 font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; overflow: elide;
                             }
                             PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.account-window = 4; } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Abrir quando o computador ligar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O Novinho abre sozinho ao entrar no Windows."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.autostart; toggled(v) => { Settings.autostart-changed(v); } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Continuar aberto ao fechar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O X esconde o Novinho na bandeja, perto do relógio, em vez de fechar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.keep-in-tray; toggled(v) => { Settings.keep-in-tray-changed(v); } }
+                        }
+                        Rectangle {
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Atualizar automaticamente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Ao abrir o Novinho, baixa e instala a versão nova sozinho, sem perguntar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Update.auto; toggled(v) => { Update.auto-changed(v); } }
                         }
                     }
 
@@ -483,6 +483,9 @@ export component SettingsPage inherits Rectangle {
                         Card {
                             title: "Plano de fundo";
                             subtitle: Settings.can-wallpaper ? "Uma foto sua no fundo do Novinho. Fica só neste computador e só você vê." : "Peça a um admin a permissão \"Plano de fundo personalizado\".";
+                            VerticalLayout {
+                                spacing: (10px * Theme.ui-scale);
+                                min-width: (460px * Theme.ui-scale);
                             HorizontalLayout {
                                 spacing: (10px * Theme.ui-scale);
                                 alignment: start;
@@ -509,6 +512,7 @@ export component SettingsPage inherits Rectangle {
                                     changed(v) => { Settings.wallpaper-opacity-changed(); }
                                 }
                                 Text { width: (46px * Theme.ui-scale); text: Settings.wallpaper-opacity + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; }
+                            }
                             }
                         }
                         Card {
