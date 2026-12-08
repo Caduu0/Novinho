@@ -12,7 +12,7 @@ component Tile inherits Rectangle {
     callback clicked();
     callback right(length, length);
     callback watch();
-    border-radius: (14px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: u.tint.darker(0.75);
     border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
     border-color: Theme.green;
@@ -28,7 +28,7 @@ component Tile inherits Rectangle {
     if u.has-screen && u.has-cam : Rectangle {
         x: root.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
         width: root.width * 0.24; height: self.width * 0.5625;
-        border-radius: (10px * Theme.ui-scale); clip: true;
+        border-radius: (10px * Theme.ui-scale * Theme.corner); clip: true;
         Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
     }
     if !u.has-cam && !u.has-screen : Avatar {
@@ -47,7 +47,7 @@ component Tile inherits Rectangle {
         y: root.height - self.height - (10px * Theme.ui-scale);
         width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px), root.width - (20px * Theme.ui-scale));
         height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
-        border-radius: (10px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: #000000a0;
         lbl := Text {
             x: (10px * Theme.ui-scale) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
@@ -76,7 +76,7 @@ component Tile inherits Rectangle {
         y: root.height - self.height - (10px * Theme.ui-scale);
         width: (8px + ((u.muted || u.deaf) ? 24px : 0px) + ((u.deaf || u.no-speaker) ? 24px : 0px) + (u.watching ? 24px : 0px)) * Theme.ui-scale;
         height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
-        border-radius: (10px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: #000000a0;
         HorizontalLayout {
             alignment: center;
@@ -92,7 +92,7 @@ component Tile inherits Rectangle {
     if u.has-screen : Rectangle {
         x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
         width: (root.small ? 56px : 72px) * Theme.ui-scale; height: (root.small ? 18px : 22px) * Theme.ui-scale;
-        border-radius: (5px * Theme.ui-scale); background: Theme.red;
+        border-radius: (5px * Theme.ui-scale * Theme.corner); background: Theme.red;
         Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 10px : 12px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
     }
     // Quem está transmitindo: a foto inteira vira um convite "AO VIVO · clique para assistir".
@@ -106,7 +106,7 @@ component Tile inherits Rectangle {
                 Rectangle {
                     width: (root.small ? 64px : 84px) * Theme.ui-scale;
                     height: (root.small ? 20px : 26px) * Theme.ui-scale;
-                    border-radius: (10px * Theme.ui-scale);
+                    border-radius: (10px * Theme.ui-scale * Theme.corner);
                     background: Theme.red;
                     Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 11px : 14px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
                 }
@@ -133,7 +133,7 @@ component Tile inherits Rectangle {
         y: (10px * Theme.ui-scale);
         width: (58px * Theme.ui-scale);
         height: (20px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: bta.has-hover ? #d83c3e : Theme.red;
         Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         bta := TouchArea { clicked => { root.watch(); } }
@@ -151,7 +151,7 @@ export component BarButton inherits Rectangle {
     callback clicked();
     width: root.red ? (64px * Theme.ui-scale) : (44px * Theme.ui-scale);
     height: (44px * Theme.ui-scale);
-    border-radius: (10px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: root.red ? (ta.has-hover ? #d83c3e : Theme.red) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
     Icon {
         x: (parent.width - self.width) / 2;

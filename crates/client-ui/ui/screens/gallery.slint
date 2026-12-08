@@ -31,7 +31,7 @@ component Check inherits Rectangle {
     callback clicked();
     width: (24px * Theme.ui-scale);
     height: self.width;
-    border-radius: (7px * Theme.ui-scale);
+    border-radius: (7px * Theme.ui-scale * Theme.corner);
     background: root.on ? Theme.accent : (ta.has-hover ? #000000d0 : #00000090);
     border-width: (2px * Theme.ui-scale);
     border-color: root.on ? Theme.accent : #ffffffd0;
@@ -110,13 +110,13 @@ export component MediaPanel inherits VerticalLayout {
             width: root.cell-w; height: root.cell-h;
             Rectangle {
                 x: 0px; y: 0px; width: parent.width - (10px * Theme.ui-scale); height: parent.height - (10px * Theme.ui-scale);
-                border-radius: (14px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
                 background: Theme.bg-secondary;
                 border-width: m.selected ? (2px * Theme.ui-scale) : 0px;
                 border-color: Theme.accent;
                 pic := Rectangle {
                     x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: (140px * Theme.ui-scale);
-                    border-radius: (10px * Theme.ui-scale);
+                    border-radius: (10px * Theme.ui-scale * Theme.corner);
                     background: Theme.bg-darkest;
                     clip: true;
                     if m.has-thumb : Image { width: 100%; height: 100%; source: m.thumb; image-fit: contain; }
@@ -139,7 +139,7 @@ export component MediaPanel inherits VerticalLayout {
         spacing: (8px * Theme.ui-scale);
         for m in Gallery.items : Rectangle {
             height: (64px * Theme.ui-scale);
-            border-radius: (14px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-secondary;
             border-width: m.selected ? (2px * Theme.ui-scale) : 0px;
             border-color: Theme.accent;

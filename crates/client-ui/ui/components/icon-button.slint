@@ -10,7 +10,7 @@ export component IconButton inherits Rectangle {
     callback context(length, length);
     width: (32px * Theme.ui-scale);
     height: (32px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: ta.has-hover ? Theme.bg-hover : transparent;
     Icon {
         x: (parent.width - self.width) / 2;

@@ -31,6 +31,8 @@ export global UserCard {
     in property <bool> has-photo: false;
     // só o Dono supremo, no próprio perfil: mostra as opções da coroa
     in property <bool> can-crown: false;
+    // mostra a aba DM (donos e "Gerenciar DMs")
+    in property <bool> can-dms: false;
     in property <image> banner;
     in property <bool> has-banner: false;
     in property <bool> online: false;
@@ -79,6 +81,8 @@ export global Perms {
     in property <bool> move-members: false;
     // apagar mensagens de qualquer pessoa
     in property <bool> messages: false;
+    // pode usar o assistente de IA
+    in property <bool> ai: false;
     // algum item do menu de usuário está disponível
     out property <bool> any-user-action: edit-users || disable-users || delete-users || roles;
 }
@@ -112,6 +116,7 @@ export struct RoleChip { name: string, color: color }
 export struct RoleChipRow { items: [RoleChip] }
 
 export global Profile {
+    in property <bool> can-dm: false;
     in-out property <bool> open: false;
     in-out property <bool> me: false;
     // o Rust carrega foto e banner de quem foi aberto
@@ -146,7 +151,46 @@ export global Toasts {
     callback close(int);
 }
 
+export struct DmItem {
+    username: string, name: string, initials: string, tint: color, name-color: color,
+    photo: image, has-photo: bool, online: bool, pinned: bool, blocked: bool, disabled: bool,
+    unread: int, time: string, current: bool,
+}
+export struct DmAdminItem {
+    username: string, name: string, initials: string, tint: color, photo: image, has-photo: bool,
+    status: string, pinned: bool, blocked: bool, disabled: bool,
+}
+
+// Mensagem direta: a aba "DM's" e a aba DM do cartão do membro.
+export global Dm {
+    // tenho a permissão "Mensagens diretas"
+    in property <bool> available: false;
+    in property <bool> tab-open: false;
+    in property <[DmItem]> items;
+    in property <int> unread: 0;
+    in property <string> pinned-name;
+    // conversa aberta
+    in property <string> current;
+    in property <string> current-name;
+    in property <bool> current-online: false;
+    in property <bool> blocked-by-me: false;
+    in property <bool> blocked-me: false;
+    in property <bool> reset: false;
+    // botão direito numa pessoa da lista
+    in-out property <bool> menu-pinned: false;
+    in-out property <bool> menu-blocked: false;
+    callback show(bool);
+    callback open(string);
+    callback pin(string, bool);
+    callback unblock(string);
+    in property <[DmAdminItem]> admin-rows;
+    callback admin-load(string);
+    // (membro, outra pessoa, "block" ou "pin", ligar)
+    callback admin-set(string, string, string, bool);
+}
+
 export global Menus {
+    in property <bool> can-dm: false;
     in-out property <int> kind: 0;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
@@ -282,6 +326,11 @@ export global Admin {
     in-out property <bool> health-notify: false;
     in-out property <bool> health-smtp: false;
     callback set-health-notify(bool);
+    // backup completo (só o Dono supremo)
+    in property <bool> health-supreme: false;
+    in property <string> backup-busy;
+    callback download-backup();
+    callback import-backup();
     in-out property <bool> tabs-menu-open: false;
     // arrastar no menu: linha que está sendo arrastada e linha de destino (-1 = nenhuma)
     in-out property <int> tab-drag: -1;
@@ -751,6 +800,19 @@ export global Improve {
     in-out property <bool> zoom-open: false;
     in property <image> zoom;
     in property <string> zoom-name;
+    // "2 de 5" (vazio quando é um print só)
+    in property <string> zoom-place;
+    callback zoom-step(int);
+    // janela "Prompt enviado ao Claude"
+    in-out property <bool> prompt-open: false;
+    in-out property <string> prompt-prefix;
+    in-out property <string> prompt-place;
+    in-out property <string> prompt-item;
+    in-out property <string> prompt-suffix;
+    callback open-prompt();
+    callback default-prompt();
+    callback save-prompt();
+    pure callback preview-prompt(string, string, string, string) -> string;
     callback send();
     callback attach();
     callback paste() -> bool;
@@ -763,7 +825,7 @@ export global Improve {
     callback reopen(string);
     callback copy(string);
     callback toggle-batch(int);
-    // 0 Claude Code na pasta, 1 chat do Claude, 2 só gravar e copiar
+    // 0 Claude Code na pasta, 2 só gravar e copiar
     callback ask(int);
     callback ask-close();
     callback open-zoom(string, string);
@@ -823,4 +885,57 @@ export global Shortcuts {
     // ↑ no campo vazio: editar a última mensagem minha
     callback edit-last();
     callback toggle-fullscreen();
+}
+
+export struct AiLine { mine: bool, text: string }
+
+// Assistente de IA (cada pessoa usa a própria chave)
+export global Ai {
+    in-out property <bool> open: false;
+    in property <bool> has-key: false;
+    in property <bool> busy: false;
+    in property <[AiLine]> lines;
+    // pergunta de confirmação antes de enviar uma mensagem ("" = nenhuma)
+    in property <string> confirm;
+    in property <int> model: 0;
+    in property <int> effort: 1;
+    in-out property <string> input;
+    in-out property <string> key-input;
+    callback opened();
+    callback save-key();
+    callback remove-key();
+    callback pick-model(int);
+    callback pick-effort(int);
+    callback send(string);
+    callback answer(bool);
+    callback clear();
+}
+
+// Moldura da foto (todos veem)
+export global Frames {
+    in property <int> rev: 0;
+    in property <int> mine: 0;
+    pure callback of(string, int) -> int;
+    callback pick(int);
+}
+
+// Personalização
+export global Style {
+    in-out property <string> accent2;
+    in property <bool> general-wallpaper: false;
+    in property <bool> channel-wallpaper: false;
+    in property <bool> own-message: false;
+    in property <bool> own-mention: false;
+    // apelido: "" = janela fechada
+    in-out property <string> nick-user;
+    in-out property <string> nick-name;
+    in-out property <string> nick-text;
+    callback changed();
+    callback open-nick(string, string);
+    callback save-nick();
+    callback pick-sound(bool);
+    callback default-sound(bool);
+    callback play-sound(bool);
+    callback pick-channel-wallpaper();
+    callback remove-channel-wallpaper();
 }

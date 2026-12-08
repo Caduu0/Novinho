@@ -81,6 +81,7 @@ fn close(window: &MainWindow) {
         novinho_client_core::prefs::save_prefs(&prefs);
     }
     let _ = window.hide();
+    win::remove_tray_icon();
     // o overlay é outra janela: aberto, ele sozinho mantinha o programa rodando
     if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
         let _ = o.hide();

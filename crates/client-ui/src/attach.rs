@@ -534,7 +534,7 @@ impl Ctx {
 // ---------------------------------------------------------------- salvar
 
 /// Janela do Windows "Salvar como" (bloqueia: chamar fora da thread da interface).
-fn save_dialog(suggested: &str) -> Option<PathBuf> {
+pub(crate) fn save_dialog(suggested: &str) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetSaveFileNameW, OFN_EXPLORER, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW,

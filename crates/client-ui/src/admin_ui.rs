@@ -2,6 +2,10 @@
 
 use super::*;
 
+fn backup_busy(c: &Ctx, text: &'static str) {
+    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Admin>().set_backup_busy(text.into()));
+}
+
 pub(super) fn dmhm(ms: i64) -> String {
     use chrono::TimeZone;
     chrono::Local
@@ -119,6 +123,8 @@ impl Ctx {
         let can_base = me.role == Role::Owner && u.id != supreme_id();
         // opções da coroa: só o Dono supremo, no próprio perfil
         let can_crown = is_self && me.id == supreme_id();
+        // aba DM: donos e quem tem "Gerenciar DMs", em quem está abaixo (ou em si)
+        let can_dms = (me.role == Role::Owner || has("manage_dms")) && (is_self || manageable);
         // só oferece cargos cujas permissões quem edita também tem (ninguém dá o que não tem)
         let all_roles = api.list_roles().unwrap_or_default();
         // todos os cargos da pessoa, do mais alto ao mais baixo, para o cabecalho do perfil
@@ -176,6 +182,7 @@ impl Ctx {
             k.set_can_roles(can_roles);
             k.set_can_base_role(can_base);
             k.set_can_crown(can_crown);
+            k.set_can_dms(can_dms);
             if !can_crown && k.get_tab() == CARD_TAB_CROWN {
                 k.set_tab(0);
             }
@@ -261,7 +268,7 @@ impl Ctx {
                     let text = if late > 0 {
                         format!("{late} rotina(s) parada(s). Veja abaixo.")
                     } else if !h.backup_ok {
-                        "As rotinas estão rodando, mas o servidor não faz backup fora da hospedagem.".to_string()
+                        "As rotinas estão rodando, mas falta um backup recente fora da hospedagem.".to_string()
                     } else {
                         "As rotinas automáticas estão rodando e o backup está atualizado.".to_string()
                     };
@@ -270,8 +277,11 @@ impl Ctx {
                         .iter()
                         .map(|t| HealthTable { name: t.name.clone().into(), rows: format!("{} linhas", t.rows).into(), size: human_bytes(t.bytes).into() })
                         .collect();
+                    let me = self.st.lock().unwrap().user.as_ref().map(|u| u.id);
+                    let supreme = me == Some(supreme_id());
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                         let a = w.global::<Admin>();
+                        a.set_health_supreme(supreme);
                         a.set_health_ok(all_ok);
                         a.set_health_text(text.into());
                         a.set_health_routines(model(routines));
@@ -627,6 +637,27 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         a.on_confirm_run(move |kind, arg| {
             let arg = arg.to_string();
             c.admin_task(move |c, api| match kind {
+                // bloquear alguém na minha DM
+                12 => c.dm_block(&arg, true),
+                // zerar a conversa de uma dupla (aba DM do membro): "membro outro"
+                13 => {
+                    let Some((member, other)) = arg.split_once(' ') else { return };
+                    match api.member_dm_reset(member, other) {
+                        Ok(()) => {
+                            c.member_dms_load(member);
+                            c.notify(true, "Conversa zerada.");
+                        }
+                        Err(e) => c.notify(false, e),
+                    }
+                }
+                11 => {
+                    backup_busy(c, "Enviando e restaurando…");
+                    match api.import_backup(std::path::Path::new(&arg)) {
+                        Ok(()) => c.notify(true, "Backup restaurado. O servidor reinicia em instantes; entre de novo se o app pedir."),
+                        Err(e) => c.notify(false, e),
+                    }
+                    backup_busy(c, "");
+                }
                 1 => match api.delete_user(&arg) {
                     Ok(()) => {
                         c.admin_load(&api, 1);
@@ -863,6 +894,45 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     c.admin_load(&api, 2);
                 }
                 Err(e) => c.admin_msg(false, e),
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_download_backup(move || {
+            let c = c.clone();
+            thread::spawn(move || {
+                let name = format!("novinho-backup-{}.zip", chrono::Local::now().format("%Y-%m-%d-%H%M"));
+                let Some(path) = attach::save_dialog(&name) else { return };
+                let Some(api) = c.api() else { return };
+                backup_busy(&c, "Baixando o backup…");
+                match api.download_backup(&path) {
+                    Ok(()) => {
+                        c.toast(true, format!("Backup salvo em {}", path.display()));
+                        c.admin_load(&api, 9);
+                    }
+                    Err(e) => c.toast(false, e),
+                }
+                backup_busy(&c, "");
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
+        a.on_import_backup(move || {
+            let c = c.clone();
+            thread::spawn(move || {
+                let Some(path) = extras::pick_backup() else { return };
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let path = path.to_string_lossy().to_string();
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    let a = w.global::<Admin>();
+                    a.set_confirm_title("Importar backup".into());
+                    a.set_confirm_button("Substituir tudo".into());
+                    a.set_confirm_text(format!("Voltar o servidor para o backup \"{name}\"? TUDO o que existe hoje (contas, mensagens, fotos, configurações) é substituído, e o que foi criado depois do backup se perde. Baixe um backup de agora antes, se quiser poder voltar.").into());
+                    a.set_confirm_arg(path.into());
+                    a.set_confirm(11);
+                });
             });
         });
     }
@@ -1154,6 +1224,7 @@ fn wire_user_card(window: &MainWindow, ctx: &Ctx) {
             if let Some(w) = c.ui.upgrade() {
                 let k = w.global::<UserCard>();
                 k.set_tab(0);
+                w.global::<Dm>().set_admin_rows(Default::default());
                 k.set_msg("".into());
                 k.set_busy(false);
                 k.set_has_banner(false);

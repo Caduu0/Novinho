@@ -23,7 +23,7 @@ pub fn fill_item(item: &mut MessageItem, m: &Message, me_id: Id) {
         item.reply = true;
         item.reply_id = r.id.to_string().into();
         item.reply_missing = r.missing;
-        item.reply_author = r.author_name.clone().into();
+        item.reply_author = crate::style::nick_by_name(&r.author_name).into();
         item.reply_text = crate::richtext::strip(&r.snippet).into();
     }
 }
@@ -131,9 +131,9 @@ fn pin_item(m: &Message) -> PinItem {
     let (photos, files) = attach::rows(&atts);
     PinItem {
         id: m.id.to_string().into(),
-        author: m.author.display_name.clone().into(),
+        author: crate::style::nick(&m.author.username, &m.author.display_name).into(),
         username: m.author.username.clone().into(),
-        initials: initials(&m.author.display_name).into(),
+        initials: initials(&crate::style::nick(&m.author.username, &m.author.display_name)).into(),
         tint: tint_of(m.author.id),
         photo,
         has_photo,

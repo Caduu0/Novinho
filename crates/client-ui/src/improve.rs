@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use novinho_client_core::prefs::PromptTpl;
 use novinho_proto::{Id, Improvement, ImprovementFile, ImprovementsList};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
@@ -20,7 +21,19 @@ fn closes_editor(editing: &str, text: &str, saved: Id, sent: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::closes_editor;
+    use super::{build_prompt, closes_editor, fill, PromptTpl};
+
+    #[test]
+    fn prompt_keys_are_replaced_once() {
+        assert_eq!(fill("{lote}-{x}-{texto}", &[("lote", "5"), ("texto", "{lote}")]), "5-{x}-{lote}");
+    }
+
+    #[test]
+    fn edited_template_wins_over_the_default() {
+        let item = novinho_proto::Improvement { id: 1, body: "a  b".into(), kind: "bug".into(), area: Some("Chat".into()), batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new() };
+        let tpl = PromptTpl { prefix: "Lote {lote} ({quantidade})".into(), item: "{numero}) {tipo}/{area}: {texto} {prints}".into(), suffix: "fim".into(), ..Default::default() };
+        assert_eq!(build_prompt(&tpl, &[item], 7, true, usize::MAX), "Lote 7 (1)\n\n1) Bug/Chat: a b\n\nfim");
+    }
 
     #[test]
     fn late_answer_never_closes_another_edit() {
@@ -57,6 +70,38 @@ fn st() -> &'static Mutex<St> {
 }
 fn files() -> &'static Mutex<HashMap<Id, Arc<Vec<u8>>>> {
     FILES.get_or_init(Default::default)
+}
+
+#[derive(Clone)]
+enum Zoom {
+    Saved(Id, String),
+    Pending(u64),
+}
+
+/// Os prints que estão abertos na ampliação e qual deles está na tela.
+static ZOOM: Mutex<(Vec<Zoom>, usize)> = Mutex::new((Vec::new(), 0));
+
+fn show_zoom(c: &Ctx) {
+    let (current, place) = {
+        let z = ZOOM.lock().unwrap();
+        let place = if z.0.len() > 1 { format!("{} de {}", z.1 + 1, z.0.len()) } else { String::new() };
+        (z.0.get(z.1).cloned(), place)
+    };
+    let found = match current {
+        Some(Zoom::Saved(id, name)) => files().lock().unwrap().get(&id).cloned().map(|b| (name, b)),
+        Some(Zoom::Pending(id)) => st().lock().unwrap().pending.iter().find(|p| p.id == id).map(|p| (p.name.clone(), Arc::new(p.bytes.clone()))),
+        None => return,
+    };
+    let Some((name, bytes)) = found else {
+        c.toast(false, "O print ainda está carregando.");
+        return;
+    };
+    let (Some(w), Some(img)) = (c.ui.upgrade(), to_image(&bytes, 2400)) else { return };
+    let im = w.global::<Improve>();
+    im.set_zoom(img);
+    im.set_zoom_name(name.into());
+    im.set_zoom_place(place.into());
+    im.set_zoom_open(true);
 }
 
 thread_local! {
@@ -114,7 +159,7 @@ fn item_row(it: &Improvement) -> ImpItem {
     }
 }
 
-fn format_local(ms: i64, fmt: &str) -> String {
+pub(super) fn format_local(ms: i64, fmt: &str) -> String {
     use chrono::TimeZone;
     chrono::Local.timestamp_millis_opt(ms).single().map(|t| t.format(fmt).to_string()).unwrap_or_default()
 }
@@ -322,8 +367,46 @@ fn clip(s: &str, n: usize) -> String {
     }
 }
 
-fn build_prompt(items: &[Improvement], batch: i32, with_files: bool, clip_len: usize) -> String {
-    let resumo = if clip_len == 0 {
+const PREFIX: &str = "Aplique no Novinho (este projeto) o lote {lote} de melhorias que anotei na aba Melhorias do painel admin.\n\n{onde}\n\n{quantidade} pedido(s) no lote:";
+const PLACE: &str = "Leia primeiro a pasta melhorias/lote-{lote}/ deste projeto: lote.md tem os textos completos e os arquivos pedido-NN-print-N.png são os prints (abra e olhe cada um, eles mostram exatamente o que eu quero).";
+const ITEM: &str = "{numero}. [{tipo}] {texto} {prints}";
+const SUFFIX: &str = "Como trabalhar:\n- ANTES de começar qualquer coisa, rode `git pull` para garantir que o código local está igual ao do GitHub (se houver mudanças não salvas, use `git pull --rebase --autostash`).\n- Siga as convenções do projeto (migrations só aditivas, testes, versão).\n- Faça um pedido por vez. Se algum estiver ambíguo, escolha a opção mais simples e me avise.\n- No fim, diga por número o que foi feito e o que ficou de fora.";
+const NOT_SAVED: &str = "Os textos completos estão abaixo. Se existirem prints, eles não foram gravados na pasta do projeto (confira o destino na aba Melhorias).";
+
+/// O modelo com os campos vazios trocados pelo padrão.
+fn filled(t: &PromptTpl) -> PromptTpl {
+    let or = |v: &str, d: &str| if v.trim().is_empty() { d.to_string() } else { v.to_string() };
+    PromptTpl { prefix: or(&t.prefix, PREFIX), place: or(&t.place, PLACE), item: or(&t.item, ITEM), suffix: or(&t.suffix, SUFFIX) }
+}
+
+/// Troca as chaves `{nome}` numa passada só: uma chave escrita dentro do texto do pedido fica como está.
+fn fill(template: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        match vars.iter().find(|(k, _)| rest[1..].strip_prefix(k).is_some_and(|r| r.starts_with('}'))) {
+            Some((k, v)) => {
+                out.push_str(v);
+                rest = &rest[k.len() + 2..];
+            }
+            None => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn build_prompt(tpl: &PromptTpl, items: &[Improvement], batch: i32, with_files: bool, clip_len: usize) -> String {
+    let t = filled(tpl);
+    let (lote, total) = (batch.to_string(), items.len().to_string());
+    let onde = if with_files { fill(&t.place, &[("lote", &lote), ("quantidade", &total)]) } else { NOT_SAVED.to_string() };
+    let common = [("lote", lote.as_str()), ("quantidade", total.as_str()), ("onde", onde.as_str())];
+    let list = if clip_len == 0 {
         String::new()
     } else {
         items
@@ -332,32 +415,26 @@ fn build_prompt(items: &[Improvement], batch: i32, with_files: bool, clip_len: u
             .map(|(i, it)| {
                 let body = it.body.split_whitespace().collect::<Vec<_>>().join(" ");
                 let body = if body.is_empty() { "(só print)".to_string() } else { clip(&body, clip_len) };
-                let prints = if it.files.is_empty() { String::new() } else { format!(" ({} {})", it.files.len(), if it.files.len() == 1 { "print" } else { "prints" }) };
-                format!("{}. [{}] {body}{prints}", i + 1, head(it))
+                let prints = match it.files.len() {
+                    0 => String::new(),
+                    1 => "(1 print)".to_string(),
+                    n => format!("({n} prints)"),
+                };
+                let number = (i + 1).to_string();
+                let mut vars = common.to_vec();
+                vars.extend([
+                    ("numero", number.as_str()),
+                    ("tipo", KIND_LABEL[kind_index(&it.kind) as usize]),
+                    ("area", it.area.as_deref().unwrap_or_default()),
+                    ("texto", body.as_str()),
+                    ("prints", prints.as_str()),
+                ]);
+                fill(&t.item, &vars).trim_end().to_string()
             })
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let onde = if with_files {
-        format!("Leia primeiro a pasta melhorias/lote-{batch}/ deste projeto: lote.md tem os textos completos e os arquivos pedido-NN-print-N.png são os prints (abra e olhe cada um, eles mostram exatamente o que eu quero).")
-    } else {
-        "Os textos completos estão abaixo. Se existirem prints, eles não foram gravados na pasta do projeto (confira o destino na aba Melhorias).".to_string()
-    };
-    [
-        format!("Aplique no Novinho (este projeto) o lote {batch} de melhorias que anotei na aba Melhorias do painel admin."),
-        String::new(),
-        onde,
-        String::new(),
-        format!("{} no lote{}", plural(items.len()), if clip_len == 0 { "." } else { ":" }),
-        resumo,
-        String::new(),
-        "Como trabalhar:".to_string(),
-        "- ANTES de começar qualquer coisa, rode `git pull` para garantir que o código local está igual ao do GitHub (se houver mudanças não salvas, use `git pull --rebase --autostash`).".to_string(),
-        "- Siga as convenções do projeto (migrations só aditivas, testes, versão).".to_string(),
-        "- Faça um pedido por vez. Se algum estiver ambíguo, escolha a opção mais simples e me avise.".to_string(),
-        "- No fim, diga por número o que foi feito e o que ficou de fora.".to_string(),
-    ]
-    .join("\n")
+    [fill(&t.prefix, &common), list, fill(&t.suffix, &common)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
 fn pct(s: &str) -> String {
@@ -367,14 +444,14 @@ fn pct(s: &str) -> String {
 }
 
 /// O app do Claude aceita ~14 mil caracteres no link; passou disso, o resumo encurta (o lote.md continua completo).
-fn fit_prompt(items: &[Improvement], batch: i32, with_files: bool) -> String {
+fn fit_prompt(tpl: &PromptTpl, items: &[Improvement], batch: i32, with_files: bool) -> String {
     for n in [usize::MAX, 280, 120, 50] {
-        let p = build_prompt(items, batch, with_files, n);
+        let p = build_prompt(tpl, items, batch, with_files, n);
         if pct(&p).len() <= 11000 {
             return p;
         }
     }
-    build_prompt(items, batch, with_files, 0)
+    build_prompt(tpl, items, batch, with_files, 0)
 }
 
 fn open_url(url: &str) {
@@ -430,18 +507,14 @@ fn ask(c: &Ctx, mode: i32) {
         } else {
             note = " A pasta do projeto não existe: confira em Destino. O prompt segue sem os prints.".into();
         }
-        let prompt = fit_prompt(&open, next, saved);
+        let tpl = c.prefs.lock().unwrap().prompt.clone();
+        let prompt = fit_prompt(&tpl, &open, next, saved);
         let copied = arboard::Clipboard::new().and_then(|mut cb| cb.set_text(prompt.clone())).is_ok();
         let where_ = if saved { format!("Lote {next} gravado em melhorias/lote-{next}.") } else { format!("Prompt do lote {next} pronto.{note}") };
         match mode {
             2 => c.toast(copied, format!("{where_} {}", if copied { "Prompt copiado." } else { "Não consegui copiar o prompt." })),
-            m => {
-                let url = if m == 0 {
-                    format!("claude://code/new?q={}&folder={}", pct(&prompt), pct(&path))
-                } else {
-                    format!("claude://claude.ai/new?q={}", pct(&prompt))
-                };
-                open_url(&url);
+            _ => {
+                open_url(&format!("claude://code/new?q={}&folder={}", pct(&prompt), pct(&path)));
                 c.toast(true, format!("{where_} Abrindo o Claude{}.", if copied { " (prompt também copiado)" } else { "" }));
             }
         }
@@ -485,6 +558,24 @@ fn upload_files(c: &Ctx, api: &Api, id: Id, prints: &[(String, Vec<u8>)]) {
         if let Err(e) = api.add_improvement_file(id, name, bytes) {
             c.toast(false, e);
         }
+    }
+}
+
+fn set_prompt_fields(w: &MainWindow, t: &PromptTpl) {
+    let im = w.global::<Improve>();
+    im.set_prompt_prefix(t.prefix.as_str().into());
+    im.set_prompt_place(t.place.as_str().into());
+    im.set_prompt_item(t.item.as_str().into());
+    im.set_prompt_suffix(t.suffix.as_str().into());
+}
+
+fn prompt_fields(w: &MainWindow) -> PromptTpl {
+    let im = w.global::<Improve>();
+    PromptTpl {
+        prefix: im.get_prompt_prefix().into(),
+        place: im.get_prompt_place().into(),
+        item: im.get_prompt_item().into(),
+        suffix: im.get_prompt_suffix().into(),
     }
 }
 
@@ -651,7 +742,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     im.on_ask_close(move || {
         if let Some(w) = c.ui.upgrade() {
             let n = w.global::<Improve>().get_open_count();
-            let text = format!("Marcar {n} {} como aplicados? Eles vão para o histórico do lote.", if n == 1 { "pedido" } else { "pedidos" });
+            let text = format!("Marcar {n} {} como aplicados? Eles vão para o histórico do lote e os prints vão para a Lixeira.", if n == 1 { "pedido" } else { "pedidos" });
             confirm(&w, 6, "Marcar como aplicado", &text, "Marcar como aplicado", "");
         }
     });
@@ -698,31 +789,87 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     let c = ctx.clone();
     im.on_ask(move |mode| ask(&c, mode));
 
+    // abre o print junto com os outros do mesmo pedido, para passar de um para o outro
     let c = ctx.clone();
-    im.on_open_zoom(move |id, name| {
+    im.on_open_zoom(move |id, _| {
         let Ok(id) = id.parse::<Id>() else { return };
-        let bytes = files().lock().unwrap().get(&id).cloned();
-        let Some(bytes) = bytes else {
-            c.toast(false, "O print ainda está carregando.");
-            return;
+        let album: Vec<Zoom> = {
+            let s = st().lock().unwrap();
+            let item = s.list.as_ref().and_then(|l| l.items.iter().find(|i| i.files.iter().any(|f| f.id == id)));
+            item.map(|i| i.files.iter().map(|f| Zoom::Saved(f.id, f.name.clone())).collect()).unwrap_or_default()
         };
-        let (Some(w), Some(img)) = (c.ui.upgrade(), to_image(&bytes, 2400)) else { return };
-        let im = w.global::<Improve>();
-        im.set_zoom(img);
-        im.set_zoom_name(name);
-        im.set_zoom_open(true);
+        let index = album.iter().position(|z| matches!(z, Zoom::Saved(x, _) if *x == id)).unwrap_or(0);
+        *ZOOM.lock().unwrap() = (album, index);
+        show_zoom(&c);
     });
 
     let c = ctx.clone();
     im.on_open_pending_zoom(move |id| {
         let Ok(id) = id.parse::<u64>() else { return };
-        let found = st().lock().unwrap().pending.iter().find(|p| p.id == id).map(|p| (p.name.clone(), p.bytes.clone()));
-        let Some((name, bytes)) = found else { return };
-        let (Some(w), Some(img)) = (c.ui.upgrade(), to_image(&bytes, 2400)) else { return };
-        let im = w.global::<Improve>();
-        im.set_zoom(img);
-        im.set_zoom_name(name.into());
-        im.set_zoom_open(true);
+        let album: Vec<Zoom> = st().lock().unwrap().pending.iter().map(|p| Zoom::Pending(p.id)).collect();
+        let index = album.iter().position(|z| matches!(z, Zoom::Pending(x) if *x == id)).unwrap_or(0);
+        *ZOOM.lock().unwrap() = (album, index);
+        show_zoom(&c);
+    });
+
+    let c = ctx.clone();
+    im.on_zoom_step(move |step| {
+        {
+            let mut z = ZOOM.lock().unwrap();
+            let n = z.0.len() as i32;
+            if n < 2 {
+                return;
+            }
+            z.1 = (z.1 as i32 + step).rem_euclid(n) as usize;
+        }
+        show_zoom(&c);
+    });
+
+    let c = ctx.clone();
+    im.on_open_prompt(move || {
+        let Some(w) = c.ui.upgrade() else { return };
+        set_prompt_fields(&w, &filled(&c.prefs.lock().unwrap().prompt));
+        w.global::<Improve>().set_prompt_open(true);
+    });
+
+    let c = ctx.clone();
+    im.on_default_prompt(move || {
+        if let Some(w) = c.ui.upgrade() {
+            set_prompt_fields(&w, &filled(&PromptTpl::default()));
+        }
+    });
+
+    let c = ctx.clone();
+    im.on_save_prompt(move || {
+        let Some(w) = c.ui.upgrade() else { return };
+        let typed = prompt_fields(&w);
+        {
+            let mut p = c.prefs.lock().unwrap();
+            // o que está igual ao padrão não é gravado: assim ele acompanha o padrão novo
+            let keep = |v: String, d: &str| if v == d { String::new() } else { v };
+            p.prompt = PromptTpl { prefix: keep(typed.prefix, PREFIX), place: keep(typed.place, PLACE), item: keep(typed.item, ITEM), suffix: keep(typed.suffix, SUFFIX) };
+            save_prefs(&p);
+        }
+        w.global::<Improve>().set_prompt_open(false);
+        c.toast(true, "Prompt salvo.");
+    });
+
+    // prévia com os pedidos abertos (ou um de exemplo)
+    let c = ctx.clone();
+    im.on_preview_prompt(move |prefix, place, item, suffix| {
+        let tpl = PromptTpl { prefix: prefix.into(), place: place.into(), item: item.into(), suffix: suffix.into() };
+        let (mut open, next): (Vec<Improvement>, i32) = {
+            let s = st().lock().unwrap();
+            match &s.list {
+                Some(l) => (l.items.iter().filter(|i| i.batch.is_none()).cloned().collect(), l.next_batch),
+                None => (Vec::new(), 1),
+            }
+        };
+        let _ = &c;
+        if open.is_empty() {
+            open.push(Improvement { id: 0, body: "Exemplo de pedido".into(), kind: "melhoria".into(), area: None, batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new() });
+        }
+        build_prompt(&tpl, &open, next, true, usize::MAX).into()
     });
 
     let c = ctx.clone();

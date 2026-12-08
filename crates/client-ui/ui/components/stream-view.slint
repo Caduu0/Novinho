@@ -65,7 +65,7 @@ export component StreamView inherits Rectangle {
         if Share.viewers.length > 0 : Rectangle {
             x: min(title.preferred-width, title.width) + (28px * Theme.ui-scale);
             y: (10px * Theme.ui-scale); width: (54px * Theme.ui-scale); height: (28px * Theme.ui-scale);
-            border-radius: (9px * Theme.ui-scale);
+            border-radius: (9px * Theme.ui-scale * Theme.corner);
             background: eye-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
             Icon { x: (8px * Theme.ui-scale); y: (parent.height - self.height) / 2; kind: 17; tint: Theme.text-header; }
             Text { x: (30px * Theme.ui-scale); height: parent.height; text: Share.viewers.length; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
@@ -74,7 +74,7 @@ export component StreamView inherits Rectangle {
         // som da transmissão: mudo e volume só para mim (0 a 300 %)
         Rectangle {
             x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-            border-radius: (10px * Theme.ui-scale);
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
             Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; low: Share.stream-volume < 50; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
             mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
@@ -102,7 +102,7 @@ export component StreamView inherits Rectangle {
         y: root.top-h + (4px * Theme.ui-scale);
         width: (220px * Theme.ui-scale);
         height: names.preferred-height;
-        border-radius: (10px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-darkest;
         names := VerticalLayout {
             padding: (10px * Theme.ui-scale);
@@ -118,7 +118,7 @@ export component StreamView inherits Rectangle {
         height: (60px * Theme.ui-scale);
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - (16px * Theme.ui-scale);
-        border-radius: (16px * Theme.ui-scale);
+        border-radius: (16px * Theme.ui-scale * Theme.corner);
         background: #000000a8;
         TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
         CallBar {
@@ -141,7 +141,7 @@ export component StreamView inherits Rectangle {
         height: (48px * Theme.ui-scale);
         x: parent.width - self.width - (16px * Theme.ui-scale);
         y: parent.height - self.height - (22px * Theme.ui-scale);
-        border-radius: (12px * Theme.ui-scale);
+        border-radius: (12px * Theme.ui-scale * Theme.corner);
         background: fs-ta.has-hover ? #000000e0 : #000000a8;
         Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (30px * Theme.ui-scale); height: self.width; kind: Share.fullscreen ? 26 : 25; tint: #ffffff; }
         fs-ta := TouchArea { mouse-cursor: pointer; clicked => { root.awake = true; Share.set-fullscreen(!Share.fullscreen); } }

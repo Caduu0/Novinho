@@ -186,6 +186,11 @@ async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppRes
     if r.rows_affected() == 0 {
         return Err(AppError::BadRequest("não há pedidos abertos para marcar como aplicados"));
     }
+    // os prints do lote vão para a Lixeira (o gatilho do banco guarda cada um lá antes de apagar)
+    sqlx::query("DELETE FROM improvement_files WHERE improvement_id IN (SELECT id FROM improvements WHERE batch = $1)")
+        .bind(batch)
+        .execute(&st.db)
+        .await?;
     audit::record(&st, Some(&u), "improvement_batch", &batch.to_string(), &format!("{} pedidos", r.rows_affected())).await;
     Ok(Json(CloseBatchResp { batch, count: r.rows_affected() as i64 }))
 }
@@ -193,14 +198,36 @@ async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppRes
 /// Devolve um pedido já enviado para o lote aberto.
 async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id): Path<Id>) -> AppResult<Json<Improvement>> {
     require_tab(&st, &u, &[6]).await?;
-    let r = sqlx::query("UPDATE improvements SET batch = NULL, sent_at = NULL, updated_at = $2 WHERE id = $1")
+    let mut tx = st.db.begin().await?;
+    let old: Option<(Option<i64>,)> =
+        sqlx::query_as("SELECT sent_at FROM improvements WHERE id = $1 FOR UPDATE").bind(id).fetch_optional(&mut *tx).await?;
+    let Some((sent_at,)) = old else { return Err(AppError::NotFound) };
+    sqlx::query("UPDATE improvements SET batch = NULL, sent_at = NULL, updated_at = $2 WHERE id = $1")
         .bind(id)
         .bind(now_ms())
-        .execute(&st.db)
+        .execute(&mut *tx)
         .await?;
-    if r.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+    // voltam só os prints que saíram quando o lote foi concluído (o que a pessoa removeu antes fica na Lixeira);
+    // a folga cobre a diferença entre o relógio da API e o do banco
+    if let Some(sent_at) = sent_at {
+        let prints: Vec<(i64,)> = sqlx::query_as("SELECT id FROM media WHERE print_of = $1 AND trashed_at >= $2 ORDER BY created_at, id")
+            .bind(id)
+            .bind(sent_at - 2000)
+            .fetch_all(&mut *tx)
+            .await?;
+        for (trashed,) in prints {
+            sqlx::query(
+                "INSERT INTO improvement_files (id, improvement_id, name, mime, data, created_at)                  SELECT $1, $2, name, mime, data, created_at FROM media WHERE id = $3",
+            )
+            .bind(st.ids.next())
+            .bind(id)
+            .bind(trashed)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM media WHERE id = $1").bind(trashed).execute(&mut *tx).await?;
+        }
     }
+    tx.commit().await?;
     Ok(Json(load_improvement(&st, id).await?))
 }
 

@@ -17,12 +17,12 @@ export component CategoryHeader inherits Rectangle {
         y: ta.zone == 1 ? 0px : parent.height - self.height;
         x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
         height: (3px * Theme.ui-scale);
-        border-radius: (2px * Theme.ui-scale);
+        border-radius: (2px * Theme.ui-scale * Theme.corner);
         background: Theme.accent;
     }
     if ta.zone != 0 && Drag.kind == 2 : Rectangle {
         x: (4px * Theme.ui-scale); width: parent.width - (8px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: Theme.accent;
         opacity: 0.3;
     }

@@ -1,6 +1,6 @@
 import { Theme } from "../theme.slint";
 import { MenuItem } from "../components/menu-item.slint";
-import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts, Improve } from "../state.slint";
+import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts, Improve, Style, Frames } from "../state.slint";
 import { SecurityPage, DisableWindow, EndDeviceWindow } from "security.slint";
 import { Avatar } from "../components/avatar.slint";
 import { Button } from "../components/button.slint";
@@ -26,7 +26,7 @@ component Segmented inherits Rectangle {
     callback picked(int);
     height: (40px * Theme.ui-scale);
     width: segl.preferred-width + (8px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
     segl := HorizontalLayout {
         padding: (4px * Theme.ui-scale);
@@ -34,7 +34,7 @@ component Segmented inherits Rectangle {
         alignment: start;
         for o[i] in root.options : Rectangle {
             width: lbl.preferred-width + (28px * Theme.ui-scale);
-            border-radius: (10px * Theme.ui-scale);
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: root.current == i ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
             lbl := Text { text: o; color: root.current == i ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: root.current == i ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
             ta := TouchArea { clicked => { root.picked(i); } }
@@ -45,7 +45,7 @@ component Segmented inherits Rectangle {
 component Card inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
-    border-radius: (20px * Theme.ui-scale);
+    border-radius: (20px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
     border-color: Theme.accent.with-alpha(0.22);
@@ -66,7 +66,7 @@ component HotkeyRow inherits Rectangle {
     in property <int> hk;
     in property <int> icon;
     in property <string> key-name;
-    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale); background: Theme.bg-secondary;
+    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
     IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
@@ -91,7 +91,7 @@ component ToggleRow inherits Rectangle {
     in property <int> icon: 5;
     in-out property <bool> checked: true;
     callback toggled();
-    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale); background: Theme.bg-secondary;
+    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
     IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
@@ -131,7 +131,7 @@ component PencilBtn inherits Rectangle {
     callback clicked();
     width: (26px * Theme.ui-scale);
     height: (26px * Theme.ui-scale);
-    border-radius: (13px * Theme.ui-scale);
+    border-radius: (13px * Theme.ui-scale * Theme.corner);
     background: pb-ta.has-hover ? Theme.bg-active : Theme.bg-darkest.with-alpha(0.85);
     Icon { x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 8; tint: Theme.text-normal; }
     pb-ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
@@ -254,7 +254,7 @@ export component SettingsPage inherits Rectangle {
                         }
                         Rectangle {
                             height: (250px * Theme.ui-scale);
-                            border-radius: (14px * Theme.ui-scale);
+                            border-radius: (14px * Theme.ui-scale * Theme.corner);
                             background: Theme.bg-secondary;
                             clip: true;
                             Rectangle {
@@ -263,7 +263,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
                             Rectangle {
-                                x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale);
+                                x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale * Theme.corner);
                                 Avatar { x: 0px; y: 0px; width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo; ring: Theme.bg-secondary; }
                             }
                             PencilBtn { x: (82px * Theme.ui-scale); y: (106px * Theme.ui-scale); clicked => { Settings.account-window = 2; } }
@@ -282,19 +282,19 @@ export component SettingsPage inherits Rectangle {
                             PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.account-window = 4; } }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Abrir quando o computador ligar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O Novinho abre sozinho ao entrar no Windows."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.autostart; toggled(v) => { Settings.autostart-changed(v); } }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Continuar aberto ao fechar"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "O X esconde o Novinho na bandeja, perto do relógio, em vez de fechar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.keep-in-tray; toggled(v) => { Settings.keep-in-tray-changed(v); } }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Atualizar automaticamente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Ao abrir o Novinho, baixa e instala a versão nova sozinho, sem perguntar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Update.auto; toggled(v) => { Update.auto-changed(v); } }
@@ -311,7 +311,7 @@ export component SettingsPage inherits Rectangle {
                         Text { text: "Voz e vídeo"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
                         // ----- Voz: dispositivos, volumes e teste de microfone (no topo, como no Discord) -----
                         Rectangle {
-                            height: (262px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (262px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
 
                             property <length> pad: (20px * Theme.ui-scale);
 
@@ -320,7 +320,7 @@ export component SettingsPage inherits Rectangle {
                             // coluna do microfone
                             Text { x: parent.pad; y: (50px * Theme.ui-scale); text: "Microfone"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Rectangle {
-                                x: parent.pad; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale); background: Theme.bg-darkest;
+                                x: parent.pad; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
                                 border-width: Settings.devices-open == 1 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.mic == "" ? "Padrão do Windows" : Settings.mic; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
@@ -337,7 +337,7 @@ export component SettingsPage inherits Rectangle {
                             // coluna do fone / caixas
                             Text { x: 2 * parent.pad + parent.cw; y: (50px * Theme.ui-scale); text: "Fone / caixas de som"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Rectangle {
-                                x: 2 * parent.pad + parent.cw; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale); background: Theme.bg-darkest;
+                                x: 2 * parent.pad + parent.cw; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
                                 border-width: Settings.devices-open == 2 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.speaker == "" ? "Padrão do Windows" : Settings.speaker; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
@@ -364,14 +364,14 @@ export component SettingsPage inherits Rectangle {
  width: parent.width - parent.pad * 2 - (166px * Theme.ui-scale); height: (24px * Theme.ui-scale);
                                 spacing: (3px * Theme.ui-scale);
                                 for i in 36 : Rectangle {
-                                    border-radius: (1px * Theme.ui-scale);
+                                    border-radius: (1px * Theme.ui-scale * Theme.corner);
                                     background: MicTest.active && MicTest.level * 36 / 100 > i ? Theme.green : Theme.bg-active;
                                 }
                             }
                             // listas (aparecem por cima, rolam sozinhas e não mudam o tamanho do cartão)
                             if Settings.devices-open == 1 : Rectangle {
                                 x: parent.pad; y: (118px * Theme.ui-scale); width: parent.cw; height: min(l1.preferred-height, (140px * Theme.ui-scale));
-                                border-radius: (10px * Theme.ui-scale); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
+                                border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
                                 TouchArea { }
                                 Flickable {
                                     content-height: l1.preferred-height;
@@ -384,7 +384,7 @@ export component SettingsPage inherits Rectangle {
                             }
                             if Settings.devices-open == 2 : Rectangle {
                                 x: 2 * parent.pad + parent.cw; y: (118px * Theme.ui-scale); width: parent.cw; height: min(l2.preferred-height, (140px * Theme.ui-scale));
-                                border-radius: (10px * Theme.ui-scale); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
+                                border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
                                 TouchArea { }
                                 Flickable {
                                     content-height: l2.preferred-height;
@@ -397,7 +397,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Rectangle {
-                            height: cam-card.preferred-height; border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: cam-card.preferred-height; border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             cam-card := VerticalLayout {
                                 padding: (16px * Theme.ui-scale); spacing: (6px * Theme.ui-scale);
                                 Text { text: "Câmera"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
@@ -413,20 +413,20 @@ export component SettingsPage inherits Rectangle {
                             toggled => { Settings.keep-volume-changed(Settings.keep-volume); }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Push-to-talk"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
 
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Só transmite enquanto você segura a tecla (defina em Atalhos)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.ptt; toggled(v) => { Settings.ptt-changed(v); } }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Overlay da call"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Mostra quem está na call (e quem fala) por cima dos jogos."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Switch { x: parent.width - (56px * Theme.ui-scale); y: (21px * Theme.ui-scale); checked <=> Settings.overlay-on; toggled(v) => { Settings.overlay-changed(); } }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Canto do overlay"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Onde a lista aparece na tela."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             HorizontalLayout {
@@ -439,7 +439,7 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale); background: Theme.bg-secondary;
+                            height: (64px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                             Text { x: (16px * Theme.ui-scale); y: (12px * Theme.ui-scale); text: "Opacidade do overlay"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: (16px * Theme.ui-scale); y: (34px * Theme.ui-scale); text: "Quanto mais baixo, mais transparente (0% a 100%)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                             Text { x: parent.width - (62px * Theme.ui-scale); y: 0px; width: (46px * Theme.ui-scale); height: parent.height; text: Settings.overlay-opacity + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; }
@@ -459,6 +459,45 @@ export component SettingsPage inherits Rectangle {
                         Card {
                             title: "Tema"; subtitle: "Escuro, claro ou o mesmo do Windows. Vale só para a sua conta.";
                             Segmented { options: ["Escuro", "Claro", "Automático"]; current: Theme.mode; picked(i) => { Theme.mode = i; Settings.appearance-changed(); } }
+                        }
+                        Card {
+                            title: "Temas prontos"; subtitle: "Muda os fundos e a cor principal.";
+                            Segmented {
+                                options: ["Padrão", "Meia-noite", "Floresta", "Rosa"]; current: Theme.preset;
+                                picked(i) => {
+                                    Theme.preset = i;
+                                    Settings.set-accent-hex(["#5865f2", "#6366f1", "#10b981", "#ec4899"][i]);
+                                    Settings.appearance-changed();
+                                }
+                            }
+                        }
+                        Card {
+                            title: "Cantos"; subtitle: "Formato de botões e caixas.";
+                            Segmented { options: ["Retos", "Normais", "Redondos"]; current: Theme.corners; picked(i) => { Theme.corners = i; Style.changed(); } }
+                        }
+                        Card {
+                            title: "Foto de perfil"; subtitle: "Formato das fotos na sua tela.";
+                            Segmented { options: ["Círculo", "Quadrado"]; current: Theme.square-avatar ? 1 : 0; picked(i) => { Theme.square-avatar = i == 1; Style.changed(); } }
+                        }
+                        Card {
+                            title: "Moldura da sua foto"; subtitle: "Todos veem.";
+                            Segmented { options: ["Nenhuma", "Ouro", "Neon", "Rosa", "Verde", "Arco-íris"]; current: Frames.mine; picked(i) => { Frames.pick(i); } }
+                        }
+                        Card {
+                            title: "Mensagens"; subtitle: "Em lista ou em balões.";
+                            Segmented { options: ["Lista", "Balões"]; current: Theme.bubbles ? 1 : 0; picked(i) => { Theme.bubbles = i == 1; Style.changed(); } }
+                        }
+                        Card {
+                            title: "Hora"; subtitle: "Como a hora aparece nas mensagens.";
+                            Segmented { options: ["24 horas", "12 horas"]; current: Theme.hour12 ? 1 : 0; picked(i) => { Theme.hour12 = i == 1; Style.changed(); } }
+                        }
+                        Card {
+                            title: "Fonte"; subtitle: "Fontes que já vêm no Windows.";
+                            Segmented { options: ["Padrão", "Segoe UI", "Verdana", "Georgia"]; current: Theme.font-choice; picked(i) => { Theme.font-choice-wanted = i; Style.changed(); } }
+                        }
+                        Card {
+                            title: "Barras laterais"; subtitle: "Arraste a borda delas para mudar a largura. A de canais também recolhe no topo do chat.";
+                            Button { width: (180px * Theme.ui-scale); text: "Largura padrão"; kind: 1; clicked => { Theme.chan-w = 240; Theme.mem-w = 240; Theme.chan-hidden = false; Settings.appearance-changed(); } }
                         }
                         Card {
                             title: "Densidade"; subtitle: "Espaço entre canais, membros, mensagens e tabelas.";
@@ -490,7 +529,7 @@ export component SettingsPage inherits Rectangle {
                                 spacing: (10px * Theme.ui-scale);
                                 alignment: start;
                                 if Settings.has-wallpaper : Rectangle {
-                                    width: (112px * Theme.ui-scale); height: (64px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale); clip: true;
+                                    width: (112px * Theme.ui-scale); height: (64px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); clip: true;
                                     Image { width: 100%; height: 100%; source: Settings.wallpaper; image-fit: cover; }
                                 }
                                 if Settings.can-wallpaper : VerticalLayout {
@@ -498,9 +537,15 @@ export component SettingsPage inherits Rectangle {
                                     HorizontalLayout {
                                         spacing: (8px * Theme.ui-scale);
                                         Button { width: (160px * Theme.ui-scale); text: Settings.has-wallpaper ? "Trocar foto" : "Escolher foto"; enabled: !Settings.busy; clicked => { Settings.pick-wallpaper(); } }
-                                        if Settings.has-wallpaper : Button { width: (120px * Theme.ui-scale); text: "Remover"; kind: 1; clicked => { Settings.remove-wallpaper(); } }
+                                        if Style.general-wallpaper : Button { width: (120px * Theme.ui-scale); text: "Remover"; kind: 1; clicked => { Settings.remove-wallpaper(); } }
                                     }
                                 }
+                            }
+                            if Settings.can-wallpaper : HorizontalLayout {
+                                spacing: (8px * Theme.ui-scale);
+                                alignment: start;
+                                Button { width: (220px * Theme.ui-scale); text: "Foto só do canal aberto"; kind: 1; clicked => { Style.pick-channel-wallpaper(); } }
+                                if Style.channel-wallpaper : Button { width: (160px * Theme.ui-scale); text: "Tirar do canal"; kind: 1; clicked => { Style.remove-channel-wallpaper(); } }
                             }
                             if Settings.has-wallpaper : HorizontalLayout {
                                 spacing: (10px * Theme.ui-scale);
@@ -516,6 +561,19 @@ export component SettingsPage inherits Rectangle {
                             }
                         }
                         Card {
+                            title: "Segunda cor do degradê"; subtitle: "A outra ponta dos botões principais.";
+                            Segmented {
+                                options: ["Automática", "Roxo", "Ciano", "Verde", "Vermelho", "Laranja"];
+                                current: Style.accent2 == "#8b5cf6" ? 1 : Style.accent2 == "#06b6d4" ? 2 : Style.accent2 == "#10b981" ? 3 : Style.accent2 == "#f43f5e" ? 4 : Style.accent2 == "#f59e0b" ? 5 : 0;
+                                picked(i) => {
+                                    Style.accent2 = ["", "#8b5cf6", "#06b6d4", "#10b981", "#f43f5e", "#f59e0b"][i];
+                                    Theme.has-accent-2 = i > 0;
+                                    Theme.accent-2-custom = [#000000, #8b5cf6, #06b6d4, #10b981, #f43f5e, #f59e0b][i];
+                                    Style.changed();
+                                }
+                            }
+                        }
+                        Card {
                             title: "Cor principal"; subtitle: "Botões, destaques e o menu.";
 
                             VerticalLayout {
@@ -524,7 +582,7 @@ export component SettingsPage inherits Rectangle {
                                     spacing: (8px * Theme.ui-scale);
                                     alignment: start;
                                     for c[i] in [#5865f2, #8b5cf6, #06b6d4, #10b981, #f43f5e, #f59e0b] : Rectangle {
-                                        width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale);
+                                        width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner);
                                         background: c;
                                         border-width: Theme.accent-base == c ? (3px * Theme.ui-scale) : 0px;
                                         border-color: Theme.text-header;
@@ -578,6 +636,16 @@ export component SettingsPage inherits Rectangle {
                         ToggleRow { icon: 0; title: "Mutar e desmutar o microfone"; sub: "Um som para mutar e outro para desmutar."; checked <=> Settings.snd-mic; toggled => { Settings.sounds-changed(); } }
                         ToggleRow { icon: 1; title: "Mutar e desmutar o fone"; sub: "Dois pumzinhos mais graves, diferentes dos do microfone."; checked <=> Settings.snd-deaf; toggled => { Settings.sounds-changed(); } }
                         ToggleRow { icon: 17; title: "Alguém assiste à sua transmissão"; sub: "Quando alguém começa ou para de assistir à sua tela."; checked <=> Settings.snd-watch; toggled => { Settings.sounds-changed(); } }
+                        for mention in [false, true] : Card {
+                            title: mention ? "Som quando me mencionam" : "Som de mensagem nova";
+                            subtitle: ((mention ? Style.own-mention : Style.own-message) ? "Usando o seu arquivo." : "Usando o som do Novinho.") + " Arquivo .wav de até 1 MB, só neste PC.";
+                            HorizontalLayout {
+                                spacing: (8px * Theme.ui-scale);
+                                Button { width: (130px * Theme.ui-scale); text: "Escolher"; kind: 1; clicked => { Style.pick-sound(mention); } }
+                                Button { width: (100px * Theme.ui-scale); text: "Ouvir"; kind: 1; clicked => { Style.play-sound(mention); } }
+                                Button { width: (130px * Theme.ui-scale); text: "Usar padrão"; kind: 1; clicked => { Style.default-sound(mention); } }
+                            }
+                        }
                     }
 
                     // ----- atalhos -----
@@ -605,8 +673,8 @@ export component SettingsPage inherits Rectangle {
                 }
             }
             // fechar (com uma foto aberta nas Melhorias, o X da foto toma este lugar)
-            if !(Settings.page == 4 && Improve.zoom-open) : Rectangle {
-                x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale);
+            if !(Settings.page == 4 && (Improve.zoom-open || Improve.prompt-open)) : Rectangle {
+                x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner);
                 background: close-ta.has-hover ? Theme.bg-hover : transparent;
                 Icon { x: (9px * Theme.ui-scale); y: (9px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
                 close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }

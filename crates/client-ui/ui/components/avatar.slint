@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
 import { CrownMark } from "crown-mark.slint";
+import { Frames } from "../state.slint";
 
 // Circulo com as iniciais (ou foto, quando existir) e bolinha de status opcional.
 // Com foto, o fundo colorido nao e desenhado: assim nao sobra borda colorida ao redor da imagem.
@@ -15,10 +16,20 @@ export component Avatar inherits Rectangle {
     in property <string> username;
     width: (32px * Theme.ui-scale);
     height: (32px * Theme.ui-scale);
+    property <int> frame: root.username == "" ? 0 : Frames.of(root.username, Frames.rev);
+    property <length> round: Theme.square-avatar ? root.width * 0.22 * Theme.corner : root.width / 2;
+    if root.frame > 0 : Rectangle {
+        x: -self.border-width; y: -self.border-width;
+        width: root.width + 2 * self.border-width; height: root.height + 2 * self.border-width;
+        border-width: max(2px, root.width * 0.07);
+        border-radius: root.round + self.border-width;
+        border-color: root.frame == 1 ? #f0b232 : root.frame == 2 ? #22d3ee : root.frame == 3 ? #ff5c9d : root.frame == 4 ? #23a559
+            : @linear-gradient(135deg, #ff5c9d 0%, #f0b232 35%, #22d3ee 70%, #8b5cf6 100%);
+    }
     Rectangle {
         width: 100%;
         height: 100%;
-        border-radius: self.width / 2;
+        border-radius: root.round;
         background: root.has-photo ? transparent : root.tint;
         clip: true;
         if root.has-photo : Image {

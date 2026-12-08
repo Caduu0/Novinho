@@ -185,6 +185,21 @@ pub fn play(s: Sound) {
     let _ = s;
 }
 
+/// Toca um .wav escolhido pela pessoa.
+pub fn play_file(path: &std::path::Path) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
+        let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
+        // o nome do arquivo é copiado pelo Windows antes de a função voltar
+        unsafe {
+            let _ = PlaySoundW(windows::core::PCWSTR(wide.as_ptr()), None, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

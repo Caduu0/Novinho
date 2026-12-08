@@ -151,6 +151,7 @@ async fn send_attachment(
 ) -> AppResult<Json<Message>> {
     let gid = channel_guild(&st, cid, u.id).await?;
     require_view(&st, &u, cid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
     let (meta, data) = unpack_upload(&body).ok_or(AppError::BadRequest("envio inválido"))?;
     if meta.len() > META_MAX {
         return Err(AppError::BadRequest("envio inválido"));
@@ -225,6 +226,7 @@ async fn send_attachments(
 ) -> AppResult<Json<AttachBatchResp>> {
     let gid = channel_guild(&st, cid, u.id).await?;
     require_view(&st, &u, cid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
     let bad = || AppError::BadRequest("envio inválido");
     let (meta, data) = unpack_upload(&body).ok_or_else(bad)?;
     if meta.len() > META_MAX {

@@ -9,6 +9,55 @@ pub use files::*;
 /// ID snowflake (63 bits úteis). Clientes são todos Rust, então i64 em JSON é seguro.
 pub type Id = i64;
 
+/// Aparência da conta, como o app guarda (JSON). Vazio = nunca salvou.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LookDto {
+    #[serde(default)]
+    pub data: String,
+}
+
+/// Arquivo da conta guardado no servidor. `hash` vazio = removido.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserFile {
+    pub name: String,
+    pub hash: String,
+}
+
+/// Maior arquivo de conta (plano de fundo ou som).
+pub const USER_FILE_MAX: usize = 3 * 1024 * 1024;
+
+/// Só os arquivos que o app conhece.
+pub fn valid_user_file(name: &str) -> bool {
+    matches!(name, "wallpaper.jpg" | "message.wav" | "mention.wav")
+        || name
+            .strip_prefix("wallpaper.c")
+            .and_then(|r| r.strip_suffix(".jpg"))
+            .is_some_and(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Impressão curta do conteúdo, para saber se mudou ("" = vazio).
+pub fn file_hash(data: &[u8]) -> String {
+    if data.is_empty() {
+        return String::new();
+    }
+    let fnv = data.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+    format!("{}-{fnv:016x}", data.len())
+}
+
+/// Quantas molduras de foto existem (0 = sem moldura).
+pub const FRAMES: i32 = 5;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrameReq {
+    pub frame: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AvatarFrame {
+    pub username: String,
+    pub frame: i32,
+}
+
 /// Ícone que aparece ao lado do nome do Dono supremo. Vazio = oculto.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrownDto {
@@ -120,10 +169,16 @@ pub enum Perm {
     IgnoreLimits,
     RequireTwoFactor,
     ReceiveAdminMail,
+    /// Usar o assistente de IA (com a própria chave).
+    AiAgents,
+    /// Conversar, fixar e bloquear em mensagens diretas (os dois lados precisam ter).
+    DirectMessages,
+    /// Aba DM no cartão do membro: bloqueio, fixado e reset. Nunca as mensagens.
+    ManageDms,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 28] = [
+    pub const ALL: [Perm; 31] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -153,6 +208,9 @@ impl Perm {
         Perm::IgnoreLimits,
         Perm::RequireTwoFactor,
         Perm::ReceiveAdminMail,
+        Perm::AiAgents,
+        Perm::DirectMessages,
+        Perm::ManageDms,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -185,6 +243,9 @@ impl Perm {
             Perm::IgnoreLimits => "ignore_limits",
             Perm::RequireTwoFactor => "require_two_factor",
             Perm::ReceiveAdminMail => "receive_admin_mail",
+            Perm::AiAgents => "ai_agents",
+            Perm::DirectMessages => "direct_messages",
+            Perm::ManageDms => "manage_dms",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -220,6 +281,9 @@ impl Perm {
             Perm::IgnoreLimits => "Ignorar limites",
             Perm::RequireTwoFactor => "2 Fatores obrigatório",
             Perm::ReceiveAdminMail => "Receber e-mails de administração",
+            Perm::AiAgents => "Agentes de IA",
+            Perm::DirectMessages => "Mensagens diretas",
+            Perm::ManageDms => "Gerenciar DMs",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -235,10 +299,10 @@ impl Perm {
     pub fn base(role: Role) -> Vec<Perm> {
         match role {
             Role::Owner => Perm::ALL.to_vec(),
-            // Galeria, Lixeira, "Ignorar limites" e "2 Fatores obrigatório" o dono liga à mão
+            // Galeria, Lixeira, "Ignorar limites", "2 Fatores obrigatório" e "Agentes de IA" o dono liga à mão
             Role::Admin => Perm::ALL
                 .into_iter()
-                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor))
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::AiAgents | Perm::DirectMessages | Perm::ManageDms))
                 .collect(),
             Role::Member => Vec::new(),
         }
@@ -392,6 +456,8 @@ pub struct VoiceStatus {
     pub no_speaker: bool,
     /// Nome de exibição de quem está com a transmissão aberta (vazio = ninguém).
     pub watching: String,
+    /// Está transmitindo a tela (o "AO VIVO" para quem está fora da chamada).
+    pub sharing: bool,
 }
 
 /// Cores escolhidas para a foto e o banner sem imagem ("#rrggbb"; vazio = automática).
@@ -951,6 +1017,8 @@ pub enum Event {
     VoiceMuteForce { mic: bool, deaf: bool },
     /// A sessão foi encerrada pelo servidor (conta desativada): o cliente deve deslogar.
     SessionEnded,
+    /// A lista de conversas diretas mudou (bloqueio, fixado, reset, conta): recarregar.
+    DmChanged,
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.
@@ -961,6 +1029,56 @@ pub enum Event {
         #[serde(default)]
         status: VoiceStatus,
     },
+}
+
+/// Uma pessoa na lista de conversas diretas.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmDto {
+    pub user: User,
+    /// Canal escondido da conversa; vazio = ainda não existe ou não pode abrir.
+    #[serde(default)]
+    pub channel_id: Option<Id>,
+    #[serde(default)]
+    pub last_message_id: Option<Id>,
+    #[serde(default)]
+    pub last_at: Option<i64>,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub blocked_by_me: bool,
+    #[serde(default)]
+    pub blocked_me: bool,
+    #[serde(default)]
+    pub disabled: bool,
+    /// Um administrador zerou esta conversa.
+    #[serde(default)]
+    pub reset: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DmHome {
+    pub items: Vec<DmDto>,
+    /// Quem pode receber mensagem direta minha (para mostrar o botão no perfil).
+    pub people: Vec<Id>,
+    /// Quem eu bloqueei (tenha conversa ou não).
+    #[serde(default)]
+    pub blocked: Vec<Id>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmOpenResp {
+    pub channel_id: Id,
+}
+
+/// Linha da aba DM de um membro, no painel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmAdminRow {
+    pub user: User,
+    pub pinned: bool,
+    /// O membro bloqueou esta pessoa.
+    pub blocked: bool,
+    pub blocked_by_other: bool,
+    pub disabled: bool,
 }
 
 /// Print anexado a um pedido de melhoria (os bytes vêm de `GET /admin/improvement-files/{id}`).

@@ -46,7 +46,7 @@ export component LoginCodeScreen inherits Rectangle {
         height: min(card.preferred-height, parent.height);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-primary;
         card := VerticalLayout {
             padding: (28px * Theme.ui-scale);
@@ -108,7 +108,7 @@ export component SetupWizard inherits Rectangle {
             Rectangle {
                 width: (200px * Theme.ui-scale); height: self.width;
                 background: #ffffff;
-                border-radius: (10px * Theme.ui-scale);
+                border-radius: (10px * Theme.ui-scale * Theme.corner);
                 if Security.key-text != "" : Image { width: 100%; height: 100%; source: Security.qr; image-fit: contain; image-rendering: pixelated; }
                 if Security.key-text == "" : Text { width: 100%; height: 100%; text: Security.error == "" ? "Gerando…" : "—"; color: #313338; horizontal-alignment: center; vertical-alignment: center; }
             }
@@ -136,7 +136,7 @@ export component SetupWizard inherits Rectangle {
         Text { text: "Verificação em duas etapas ativada. Se você perder o celular, cada código abaixo deixa entrar uma vez. Eles só aparecem agora."; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         Rectangle {
             height: codes.preferred-height + (24px * Theme.ui-scale);
-            border-radius: (14px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-secondary;
             codes := Text { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); text: Security.recovery-text; color: Theme.text-header; font-family: "Consolas"; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
         }
@@ -175,7 +175,7 @@ export component ForcePasswordWindow inherits Rectangle {
 
 // ---------- B: Configurações > Segurança ----------
 component Panel inherits Rectangle {
-    border-radius: (20px * Theme.ui-scale);
+    border-radius: (20px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
     border-color: Theme.accent.with-alpha(0.22);
@@ -230,7 +230,7 @@ component SoftDanger inherits Rectangle {
     callback clicked();
     width: soft.preferred-width;
     height: (40px * Theme.ui-scale) * Theme.font-scale;
-    border-radius: (12px * Theme.ui-scale);
+    border-radius: (12px * Theme.ui-scale * Theme.corner);
     background: Theme.red.with-alpha(sta.has-hover ? 0.26 : 0.14);
     soft := HorizontalLayout {
         padding-left: (14px * Theme.ui-scale);
@@ -248,7 +248,7 @@ component QuietButton inherits Rectangle {
     callback clicked();
     width: qt.preferred-width + (24px * Theme.ui-scale);
     height: (34px * Theme.ui-scale) * Theme.font-scale;
-    border-radius: (10px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: qta.has-hover ? Theme.bg-hover : transparent;
     qt := Text { text: root.text; color: qta.has-hover ? Theme.text-header : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
     qta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
@@ -284,7 +284,7 @@ component DevicesPanel inherits Panel {
                 VerticalLayout {
                     alignment: center;
                     Rectangle {
-                        width: (40px * Theme.ui-scale); height: self.width; border-radius: (12px * Theme.ui-scale);
+                        width: (40px * Theme.ui-scale); height: self.width; border-radius: (12px * Theme.ui-scale * Theme.corner);
                         background: Theme.bg-primary;
                         Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (21px * Theme.ui-scale); height: self.width; kind: 37; tint: Theme.text-muted; }
                     }

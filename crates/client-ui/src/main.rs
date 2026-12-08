@@ -29,8 +29,10 @@ use novinho_proto::{CrownDto,
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod admin_ui;
+mod ai;
 mod attach;
 mod desktop;
+mod dm;
 mod devices;
 mod extras;
 mod gallery;
@@ -44,6 +46,8 @@ mod shortcuts;
 mod richedit;
 mod richtext;
 mod security;
+mod style;
+mod sync;
 mod unread;
 mod win;
 #[cfg(test)]
@@ -105,6 +109,13 @@ struct State {
     voice_channel: Id,
     /// O que já informei ao servidor sobre mim na call (mudo, sem microfone, a quem assisto).
     my_status: VoiceStatus,
+    /// Conversas diretas, não lidas por pessoa, se estou na aba "DM's" e com quem.
+    dm: novinho_proto::DmHome,
+    dm_unread: std::collections::HashMap<Id, usize>,
+    dm_view: bool,
+    dm_with: Id,
+    /// Último canal do servidor aberto (para voltar da aba "DM's").
+    server_channel: Id,
     /// Entrei na call sem microfone / sem fone.
     no_mic: bool,
     no_speaker: bool,
@@ -153,7 +164,7 @@ fn hhmm(ms: i64) -> String {
     chrono::Local
         .timestamp_millis_opt(ms)
         .single()
-        .map(|t| t.format("%H:%M").to_string())
+        .map(|t| t.format(style::clock_format()).to_string())
         .unwrap_or_default()
 }
 
@@ -209,18 +220,22 @@ fn apply_look(w: &MainWindow, look: &Look) {
     s.set_ui_scale(look.scale);
     s.set_accent_hex(look.accent.clone().into());
     apply_scale(w, look.scale);
+    style::apply(w, look);
 }
 
 fn collect_look(w: &MainWindow) -> Look {
     let t = w.global::<Theme>();
     let s = w.global::<Settings>();
-    Look {
+    let mut look = Look {
         theme: t.get_mode(),
         density: t.get_density(),
         font: t.get_font_scale(),
         scale: s.get_ui_scale(),
         accent: color_hex(t.get_accent_base()),
-    }
+        ..Look::default()
+    };
+    style::collect(w, &mut look);
+    look
 }
 
 /// Nome e cor dos cargos base (dono, admin, membro); o dono pode editá-los.
@@ -807,13 +822,14 @@ impl Ctx {
 
     /// Copia o estado para a UI (modelos são montados na thread da UI).
     fn push_sidebar(&self) {
-        let (user, guilds, channels, cg, cc) = {
+        let (user, guilds, channels, cg, cc, direct) = {
             let s = self.st.lock().unwrap();
-            (s.user.clone(), s.guilds.clone(), s.channels.clone(), s.cur_guild, s.cur_channel)
+            let direct = s.dm.items.iter().find(|d| s.dm_view && d.user.id == s.dm_with).map(|d| style::nick(&d.user.username, &d.user.display_name));
+            (s.user.clone(), s.guilds.clone(), s.channels.clone(), s.cur_guild, s.cur_channel, direct)
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let gname = guilds.iter().find(|g| g.id == cg).map(|g| g.name.clone()).unwrap_or_default();
-            let cname = channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default();
+            let cname = direct.unwrap_or_else(|| channels.iter().find(|c| c.id == cc).map(|c| c.name.clone()).unwrap_or_default());
             if let Some(u) = &user {
                 let s = w.global::<Settings>();
                 s.set_username(u.username.clone().into());
@@ -921,12 +937,13 @@ impl Ctx {
                         username: v.user.username.clone().into(),
                         role: role_label(v.user.role).into(),
                         channel_id: v.channel_id.to_string().into(),
-                        name: v.user.display_name.clone().into(),
-                        initials: initials(&v.user.display_name).into(),
+                        name: style::nick(&v.user.username, &v.user.display_name).into(),
+                        initials: initials(&style::nick(&v.user.username, &v.user.display_name)).into(),
                         tint: tint_of(v.user.id),
                         name_color: role_color_for(v.user.id, v.user.role),
                         speaking: speaking.contains(&v.user.display_name),
-                        live: live.contains(&v.user.display_name),
+                        // na minha call vale o que a sala diz; nas outras, o que o app da pessoa avisou
+                        live: live.contains(&v.user.display_name) || (v.status.sharing && v.channel_id != vch),
                         muted: muted.contains(&v.user.display_name),
                         deaf: deaf.contains(&v.user.display_name),
                         forced: forced.contains(&v.user.display_name),
@@ -1006,7 +1023,10 @@ impl Ctx {
     }
 
     fn push_members(&self) {
+        // presença, fotos e apelidos valem também para a lista de DMs
+        self.push_dms();
         let members = self.st.lock().unwrap().members.clone();
+        style::remember_names(members.iter().map(|m| (m.user.username.as_str(), m.user.display_name.as_str())));
         *USER_ROLES.lock().unwrap() = members.iter().map(|m| (m.user.id, m.roles.clone())).collect();
         // canal privado: só aparece quem tem acesso a ele
         let members: Vec<MemberInfo> = match &self.st.lock().unwrap().viewers {
@@ -1040,8 +1060,8 @@ impl Ctx {
                         role: role_label(m.user.role).into(),
                         header: SharedString::new(),
                         username: m.user.username.clone().into(),
-                        name: m.user.display_name.clone().into(),
-                        initials: initials(&m.user.display_name).into(),
+                        name: style::nick(&m.user.username, &m.user.display_name).into(),
+                        initials: initials(&style::nick(&m.user.username, &m.user.display_name)).into(),
                         tint: tint_of(m.user.id),
                         name_color: role_color_for(m.user.id, m.user.role),
                         online: m.online,
@@ -1055,15 +1075,26 @@ impl Ctx {
     }
 
     fn push_messages(&self) {
+        self.follow_wallpaper();
         let (msgs, online, me_id, me_name, can_manage, me_user) = {
             let s = self.st.lock().unwrap();
             let online: HashSet<Id> = s.members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
             let (id, name) = s.user.as_ref().map(|u| (u.id, u.username.clone())).unwrap_or_default();
-            (s.messages.clone(), online, id, name, s.perms.contains("manage_messages"), s.user.clone())
+            (s.messages.clone(), online, id, name, s.perms.contains("manage_messages") && !s.dm_view, s.user.clone())
         };
-        let known: Vec<String> = self.st.lock().unwrap().members.iter().map(|m| m.user.username.clone()).collect();
+        let mut known: Vec<String> = self.st.lock().unwrap().members.iter().map(|m| m.user.username.clone()).collect();
+        // cargos liberados para menção também ganham a etiqueta, com a borda na cor do cargo
+        let roles: Vec<(String, slint::Color)> = ALL_ROLES
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.mentionable && !known.iter().any(|k| k.eq_ignore_ascii_case(&r.name)))
+            .filter_map(|r| parse_hex(&r.color).map(|c| (r.name.clone(), c)))
+            .collect();
+        known.extend(roles.iter().map(|r| r.0.clone()));
         self.want_attachments(&msgs);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let role_of = |label: &str| roles.iter().find(|r| label.strip_prefix('@').is_some_and(|n| n.to_lowercase() == r.0.to_lowercase())).map(|r| r.1);
             w.set_messages(model(
                 msgs.iter()
                     .map(|m| {
@@ -1088,7 +1119,7 @@ impl Ctx {
                         let mut item = MessageItem {
                         id: m.id.to_string().into(),
                         mention: extras::mentions_me(&m.content, &me_name) || me_user.as_ref().is_some_and(|u| mentions_my_role(&m.content, u)),
-                        segs: model(parts.iter().zip(flags.iter()).map(|((t, kind), (b, i, u))| MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link, bold: *b, italic: *i, underline: *u, person: *kind == extras::Seg::Mention && extras::is_person_mention(t) }).collect::<Vec<_>>()),
+                        segs: model(parts.iter().zip(flags.iter()).map(|((t, kind), (b, i, u))| { let role = role_of(t).filter(|_| *kind == extras::Seg::Mention); MsgSeg { text: t.as_str().into(), mention: *kind == extras::Seg::Mention, link: *kind == extras::Seg::Link, bold: *b, italic: *i, underline: *u, person: *kind == extras::Seg::Mention && role.is_none() && extras::is_person_mention(t), role: role.is_some(), tint: role.unwrap_or_default() } }).collect::<Vec<_>>()),
                         fmt,
                         styled: if fmt { richtext::styled(&runs) } else { Default::default() },
                         rich: parts.iter().any(|p| p.1 != extras::Seg::Text),
@@ -1101,7 +1132,7 @@ impl Ctx {
                                     seen.push(t.clone());
                                 }
                             }
-                            seen.into_iter().map(|t| MsgSeg { person: extras::is_person_mention(&t), text: t.into(), mention: true, ..Default::default() }).collect::<Vec<_>>()
+                            seen.into_iter().map(|t| { let role = role_of(&t); MsgSeg { person: role.is_none() && extras::is_person_mention(&t), text: t.into(), mention: true, role: role.is_some(), tint: role.unwrap_or_default(), ..Default::default() } }).collect::<Vec<_>>()
                         }),
                         can_delete: can_manage || m.author.id == me_id,
                         mine: m.author.id == me_id,
@@ -1111,10 +1142,10 @@ impl Ctx {
                         username: m.author.username.clone().into(),
                         role: role_label(m.author.role).into(),
                         online: online.contains(&m.author.id),
-                        author: m.author.display_name.clone().into(),
+                        author: style::nick(&m.author.username, &m.author.display_name).into(),
                         text: m.content.clone().into(),
                         time: hhmm(m.created_at).into(),
-                        initials: initials(&m.author.display_name).into(),
+                        initials: initials(&style::nick(&m.author.username, &m.author.display_name)).into(),
                         tint: tint_of(m.author.id),
                         name_color: role_color_for(m.author.id, m.author.role),
                             ..Default::default()
@@ -1142,6 +1173,7 @@ impl Ctx {
                 if self.mark_read(channel) {
                     self.push_channels();
                 }
+                self.dm_entered(channel);
                 // um anexo escolhido num canal nunca vai para outro
                 if switched {
                     attach::clear_pending(self);
@@ -1192,10 +1224,15 @@ impl Ctx {
                     s.categories = cats;
                     s.members = members;
                     s.voice_states = vs;
-                    s.cur_channel = 0;
-                    s.messages.clear();
+                    // na aba "DM's" a conversa continua aberta
+                    if !s.dm_view {
+                        s.cur_channel = 0;
+                        s.messages.clear();
+                    }
                 }
-                attach::clear_pending(self);
+                if !self.st.lock().unwrap().dm_view {
+                    attach::clear_pending(self);
+                }
                 self.push_sidebar();
                 self.baseline_reads();
                 self.push_channels();
@@ -1204,8 +1241,18 @@ impl Ctx {
                 self.want_avatars();
                 let my_id = self.st.lock().unwrap().user.as_ref().map(|u| u.id).unwrap_or(0);
                 self.profile_changed(my_id);
-                if let Some(c) = first_text {
-                    self.load_channel(c);
+                let direct = {
+                    let s = self.st.lock().unwrap();
+                    s.dm_view.then_some(s.cur_channel)
+                };
+                match direct {
+                    Some(0) => {}
+                    Some(c) => self.load_channel(c),
+                    None => {
+                        if let Some(c) = first_text {
+                            self.load_channel(c);
+                        }
+                    }
                 }
             }
             Err(e) => self.set_status(e),
@@ -1271,6 +1318,7 @@ impl Ctx {
         self.load_base_roles(&api);
         let list = api.my_perms().unwrap_or_default();
         self.st.lock().unwrap().perms = list.iter().cloned().collect();
+        self.reload_dms();
         self.push_messages();
         self.apply_wallpaper();
         let owner = self.st.lock().unwrap().user.as_ref().is_some_and(|u| u.role == Role::Owner);
@@ -1290,6 +1338,10 @@ impl Ctx {
             p.set_logs(has("view_logs"));
             p.set_move_members(has("move_members"));
             p.set_messages(has("manage_messages"));
+            p.set_ai(has("ai_agents"));
+            if !has("ai_agents") {
+                w.global::<Ai>().set_open(false);
+            }
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
         // abas do painel que o cargo libera
@@ -1338,6 +1390,7 @@ impl Ctx {
             c.set_icon(crown.icon.into());
             c.set_pos(if crown.pos.is_empty() { "after".into() } else { crown.pos.into() });
         });
+        style::load_frames(self, api);
         self.push_members();
         self.push_channels();
     }
@@ -1386,7 +1439,14 @@ impl Ctx {
             let mut s = self.st.lock().unwrap();
             *s = State::default();
             s.api = Some(api.clone());
+            let name = user.username.clone();
             s.user = Some(user);
+            drop(s);
+            let c = self.clone();
+            let _ = self.ui.upgrade_in_event_loop(move |w| {
+                style::set_account(&w, &name);
+                sync::start(&c, name.clone(), gen);
+            });
         }
         let _ = self.ui.upgrade_in_event_loop(|w| {
             w.set_logged_in(true);
@@ -1446,7 +1506,16 @@ impl Ctx {
                 security::refresh(self);
                 self.reload_all();
             }
+            Event::DmChanged => {
+                let c = self.clone();
+                thread::spawn(move || c.dm_changed());
+            }
             Event::MessageCreate(m) => {
+                // conversa que ainda não estava na minha lista (primeira mensagem de alguém)
+                let unknown = !self.st.lock().unwrap().channels.iter().any(|c| c.id == m.channel_id) && !self.is_dm(m.channel_id);
+                if unknown {
+                    self.reload_dms();
+                }
                 if !self.st.lock().unwrap().messages.iter().any(|x| x.id == m.id) {
                     self.notify_message(&m);
                 }
@@ -1465,7 +1534,11 @@ impl Ctx {
                 if show {
                     self.push_messages();
                 }
-                self.message_arrived(channel, id, mine);
+                if self.is_dm(channel) {
+                    self.dm_arrived(channel, id, mine);
+                } else {
+                    self.message_arrived(channel, id, mine);
+                }
             }
             Event::MessageDelete { channel_id, message_id, .. } => {
                 let changed = {
@@ -2115,6 +2188,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
+    dm::wire(&window, &ctx);
     wire_menus(&window, &ctx);
     window.global::<Toasts>().set_items(ModelRc::new(VecModel::<ToastItem>::default()));
     {
@@ -2161,6 +2235,8 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::wire_hotkeys(&window, &ctx);
     shortcuts::wire(&window, &ctx);
     improve::wire(&window, &ctx);
+    ai::wire(&window, &ctx);
+    style::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);
     attach::wire(&window, &ctx);
@@ -2313,6 +2389,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     no_mic: s.no_mic,
                     no_speaker: s.no_speaker,
                     watching,
+                    sharing: w.global::<Share>().get_sharing(),
                 };
                 if s.voice_channel == 0 || s.my_status == status {
                     return;
@@ -2628,6 +2705,8 @@ impl Ctx {
             w.global::<Files>().set_view_open(false);
             w.global::<Gallery>().set_items(model(Vec::new()));
             attach::clear_pending(self);
+            ai::reset(&w);
+            w.global::<Ai>().set_open(false);
             w.set_status("".into());
 
             w.set_modal(0);
@@ -2868,6 +2947,8 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             } else {
                 (false, false, false, false)
             };
+            let can_dm = c.can_dm(user.id);
+            let dm_blocked = c.st.lock().unwrap().dm.blocked.contains(&user.id);
             let me_in_voice = c.st.lock().unwrap().voice_states.iter().any(|v| v.user.id == me.id);
             // redefinir senha e 2FA de outra pessoa: só o dono, pela aba Membros
             let can_reset = found.is_some() && me.role == Role::Owner && !is_self && user.id != supreme_id() && manageable;
@@ -2906,7 +2987,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             let _ = c.ui.upgrade_in_event_loop(move |w| {
                 let m = w.global::<Menus>();
                 m.set_target(user.username.clone().into());
-                m.set_target_name(user.display_name.clone().into());
+                m.set_target_name(style::nick(&user.username, &user.display_name).into());
                 m.set_target_initials(initials(&user.display_name).into());
                 m.set_target_tint(tint_of(user.id));
                 m.set_target_color(role_color_for(user.id, user.role));
@@ -2917,6 +2998,8 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_target_online(online);
                 m.set_target_email(email.into());
                 m.set_target_disabled(disabled);
+                m.set_can_dm(can_dm);
+                w.global::<Dm>().set_menu_blocked(dm_blocked);
                 m.set_can_edit(can_edit);
                 m.set_can_disable(can_disable);
                 m.set_can_delete(can_delete);
@@ -3003,9 +3086,7 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
         s.on_appearance_changed(move || {
             let Some(w) = c.ui.upgrade() else { return };
             let look = collect_look(&w);
-            if let Some(u) = c.st.lock().unwrap().user.as_ref() {
-                save_look(&u.username, &look);
-            }
+            style::save(&c, &look);
             w.global::<Theme>().set_system_dark(system_is_dark());
             w.global::<Settings>().set_accent_hex(look.accent.clone().into());
             apply_scale(&w, look.scale);
@@ -3018,9 +3099,7 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
                     w.global::<Theme>().set_accent_base(col);
                     w.global::<Settings>().set_msg("".into());
                     let look = collect_look(&w);
-                    if let Some(u) = c.st.lock().unwrap().user.as_ref() {
-                        save_look(&u.username, &look);
-                    }
+                    style::save(&c, &look);
                     w.global::<Settings>().set_accent_hex(look.accent.into());
                 }
                 None => {

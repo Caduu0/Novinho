@@ -6,7 +6,7 @@ export struct AttItem { id: string, image: bool, removed: bool, gif: bool, name:
 
 component GifTag inherits Rectangle {
     x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (22px * Theme.ui-scale);
-    border-radius: (7px * Theme.ui-scale);
+    border-radius: (7px * Theme.ui-scale * Theme.corner);
     background: #000000b0;
     Text { width: 100%; height: 100%; text: "GIF"; color: #ffffff; font-size: (12px * Theme.ui-scale); font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
 }
@@ -28,7 +28,7 @@ export component AttachmentView inherits Rectangle {
         x: 0px;
         width: root.a.removed ? min(root.width, (230px * Theme.ui-scale)) : (root.picture ? root.pic-w : min(root.width, (360px * Theme.ui-scale)));
         height: parent.height;
-        border-radius: (12px * Theme.ui-scale);
+        border-radius: (12px * Theme.ui-scale * Theme.corner);
         background: root.picture && root.a.has-thumb ? transparent : Theme.bg-secondary;
         border-width: root.picture && root.a.has-thumb ? 0px : (1px * Theme.ui-scale);
         border-color: Theme.bg-active;
@@ -85,7 +85,7 @@ export component PhotoAlbum inherits Rectangle {
         width: !self.shown ? 0px : (root.count == 3 && i == 2 ? root.grid-w : root.cell-w);
         height: self.shown ? root.cell-h : 0px;
         visible: self.shown;
-        border-radius: (10px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-secondary;
         clip: true;
         if !p.removed && p.has-thumb : Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }

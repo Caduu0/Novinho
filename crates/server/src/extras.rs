@@ -87,6 +87,10 @@ impl Access {
 
 /// Falha (404, para não revelar que existe) se a pessoa não pode ver o canal.
 pub async fn require_view(st: &AppState, u: &User, channel: Id) -> AppResult<()> {
+    // conversa direta: só os dois, seja qual for o cargo de quem pede
+    if let Some(pair) = crate::dm::pair_of(st, channel).await? {
+        return crate::dm::require_participant(st, u.id, pair).await;
+    }
     let r: Option<(Option<i64>,)> = sqlx::query_as("SELECT category_id FROM channels WHERE id = $1")
         .bind(channel)
         .fetch_optional(&st.db)
@@ -101,6 +105,9 @@ pub async fn require_view(st: &AppState, u: &User, channel: Id) -> AppResult<()>
 
 /// Quem pode ver o canal, ou `None` se ele é aberto a todos.
 pub async fn channel_viewers(st: &AppState, channel: Id) -> AppResult<Option<HashSet<Id>>> {
+    if let Some((a, b)) = crate::dm::pair_of(st, channel).await? {
+        return Ok(Some(crate::dm::only(a, b)));
+    }
     let r: Option<(Option<i64>, i64)> = sqlx::query_as("SELECT category_id, guild_id FROM channels WHERE id = $1")
         .bind(channel)
         .fetch_optional(&st.db)
@@ -137,7 +144,9 @@ pub async fn channel_viewers(st: &AppState, channel: Id) -> AppResult<Option<Has
 pub async fn publish_channel(st: &AppState, gid: Id, channel: Id, ev: &Event) {
     match channel_viewers(st, channel).await {
         Ok(Some(set)) => st.publish_to(gid, set, ev),
-        _ => st.publish(gid, None, ev),
+        Ok(None) => st.publish(gid, None, ev),
+        // sem saber quem pode ver, não manda para ninguém
+        Err(_) => {}
     }
 }
 
@@ -155,6 +164,9 @@ async fn access_get(st: &AppState, u: &User, kind: &str, id: Id) -> AppResult<Js
 
 async fn access_put(st: &AppState, u: &User, kind: &str, id: Id, req: AccessList) -> AppResult<StatusCode> {
     require(st, u, Perm::ManageChannels).await?;
+    if kind == "channel" {
+        crate::dm::refuse(st, id).await?;
+    }
     if req.subjects.len() > 300 {
         return Err(AppError::BadRequest("muitas entradas"));
     }
@@ -287,6 +299,7 @@ async fn edit_message(
 ) -> AppResult<StatusCode> {
     let gid = channel_guild(&st, cid, u.id).await?;
     require_view(&st, &u, cid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
     let content = req.content.trim();
     if content.chars().count() > 4000 {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
@@ -315,10 +328,13 @@ async fn edit_message(
         .bind(crate::app::now_ms())
         .execute(&st.db)
         .await?;
-    let label = crate::api::channel_label(&st, cid).await;
+    // o texto de uma conversa direta nunca vai para os Logs
+    if crate::dm::pair_of(&st, cid).await?.is_none() {
+        let label = crate::api::channel_label(&st, cid).await;
     audit::record(&st, Some(&u), "message_edit", &label, &format!("Antes: {old_text}
 
 Depois: {content}")).await;
+    }
     let mut msg = novinho_proto::Message { id: mid, channel_id: cid, guild_id: gid, author: u, content: content.to_string(), created_at, edited: true, attachment: None, attachments: Vec::new(), reply_to: None, reactions: Vec::new(), pinned: false };
     msg.set_attachments(list);
     publish_channel(&st, gid, cid, &Event::MessageUpdate(msg)).await;
@@ -344,7 +360,12 @@ async fn delete_message(
     .await?;
     let Some((author, author_name, old_text)) = r else { return Err(AppError::NotFound) };
     let own = author == Some(u.id);
+    let direct = crate::dm::pair_of(&st, cid).await?.is_some();
     if !own {
+        // numa conversa direta cada um só apaga o que é seu
+        if direct {
+            return Err(AppError::Forbidden);
+        }
         require(&st, &u, Perm::ManageMessages).await?;
     }
     let attached: Vec<(String,)> =
@@ -364,7 +385,9 @@ async fn delete_message(
         Some(a) => format!("{old_text}\nCom {a}"),
         None => old_text,
     };
-    audit::record(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {what}")).await;
+    if !direct {
+        audit::record(&st, Some(&u), "message_delete", &label, &format!("Apagou{whose}: {what}")).await;
+    }
 
     publish_channel(&st, gid, cid, &Event::MessageDelete { guild_id: gid, channel_id: cid, message_id: mid }).await;
     Ok(StatusCode::NO_CONTENT)

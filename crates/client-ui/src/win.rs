@@ -79,6 +79,25 @@ pub fn restore_place(w: &slint::Window, p: (i32, i32, i32, i32, bool)) -> bool {
 const TRAY_MSG: u32 = 0x8000 + 1; // WM_APP + 1
 static IN_TRAY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ON_TRAY_QUIT: std::sync::OnceLock<Hook> = std::sync::OnceLock::new();
+/// Tira o ícone ao encerrar (senão ele fica "fantasma" até o mouse passar por cima).
+pub fn remove_tray_icon() {
+    tray_icon(false);
+}
+
+/// Clique no ícone: volta da bandeja ou, com a janela já aberta, traz para a frente.
+fn show_window() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+    if restore_from_tray() {
+        return;
+    }
+    let hwnd = MAIN_HWND.load(Ordering::SeqCst) as *mut core::ffi::c_void;
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        SetForegroundWindow(hwnd);
+    }
+}
 
 /// O que fazer com "Sair" do menu do ícone da bandeja.
 pub fn on_tray_quit(hook: impl Fn() + Send + Sync + 'static) {
@@ -122,7 +141,6 @@ pub fn hide_to_tray() {
     if hwnd == 0 || IN_TRAY.swap(true, Ordering::SeqCst) {
         return;
     }
-    tray_icon(true);
     unsafe { ShowWindow(hwnd as *mut core::ffi::c_void, SW_HIDE) };
 }
 
@@ -133,7 +151,6 @@ pub fn restore_from_tray() -> bool {
     if !IN_TRAY.swap(false, Ordering::SeqCst) {
         return false;
     }
-    tray_icon(false);
     unsafe {
         ShowWindow(hwnd, if IsZoomed(hwnd) != 0 { SW_SHOW } else { SW_RESTORE });
         SetForegroundWindow(hwnd);
@@ -159,9 +176,7 @@ fn tray_menu(hwnd: windows_sys::Win32::Foundation::HWND) {
         let pick = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, hwnd, std::ptr::null());
         DestroyMenu(menu);
         match pick {
-            1 => {
-                restore_from_tray();
-            }
+            1 => show_window(),
             2 => {
                 if let Some(hook) = ON_TRAY_QUIT.get() {
                     hook();
@@ -193,9 +208,7 @@ fn watch_session_end(hwnd: isize) {
         if msg == TRAY_MSG {
             // clique (soltar) ou duplo clique com o esquerdo abre; o direito mostra o menu
             match (l & 0xffff) as u32 {
-                0x202 | 0x203 => {
-                    restore_from_tray();
-                }
+                0x202 | 0x203 => show_window(),
                 0x205 => tray_menu(h),
                 _ => {}
             }
@@ -210,6 +223,8 @@ fn watch_session_end(hwnd: isize) {
         unsafe { DefSubclassProc(h, msg, w, l) }
     }
     unsafe { SetWindowSubclass(hwnd as HWND, Some(proc), 1, 0) };
+    // o ícone fica na bandeja enquanto o app estiver rodando
+    tray_icon(true);
 }
 
 /// Cantos arredondados (estilo Windows 11) na janela sem borda. Só vale depois da janela aparecer.

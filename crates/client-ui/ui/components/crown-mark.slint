@@ -31,7 +31,7 @@ export component CrownMark inherits Rectangle {
         y: root.slot == "photo" ? -self.height - (4px * Theme.ui-scale) : (parent.height - self.height) / 2;
         width: tip.preferred-width + (18px * Theme.ui-scale);
         height: (24px * Theme.ui-scale);
-        border-radius: (8px * Theme.ui-scale);
+        border-radius: (8px * Theme.ui-scale * Theme.corner);
         background: #111214;
         drop-shadow-blur: (6px * Theme.ui-scale);
         drop-shadow-color: #00000080;
