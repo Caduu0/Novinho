@@ -63,14 +63,18 @@ impl Ctx {
         let mention = extras::mentions_me(&m.content, &me.username) || mentions_my_role(&m.content, &me);
         let front = win::app_in_front();
         let looking = current == m.channel_id && front;
-        if !wants_notice(m.author.id == me.id, mention, on_mention, on_all, looking) {
+        // mensagem direta avisa sempre (não depende de menção)
+        let direct = self.is_dm(m.channel_id);
+        if !wants_notice(m.author.id == me.id, mention, on_mention, on_all || direct, looking) {
             return;
         }
         if popup {
-            let title = if mention {
-                format!("{} mencionou você em #{channel}", m.author.display_name)
+            let title = if direct {
+                format!("{} (mensagem direta)", style::nick(&m.author.username, &m.author.display_name))
+            } else if mention {
+                format!("{} mencionou você em #{channel}", style::nick(&m.author.username, &m.author.display_name))
             } else {
-                format!("{} em #{channel}", m.author.display_name)
+                format!("{} em #{channel}", style::nick(&m.author.username, &m.author.display_name))
             };
             let text = if preview { notice_text(m) } else { "Mensagem nova".into() };
             win::notify(&title, &text);
@@ -80,7 +84,7 @@ impl Ctx {
             return;
         }
         if sound && ring_now() {
-            novinho_client_voice::sound::play(if mention { Sound::Mention } else { Sound::Message });
+            style::play_notice(mention);
         }
         if badge {
             let _ = self.ui.upgrade_in_event_loop(|_| win::set_badge(true));
@@ -125,7 +129,7 @@ impl Ctx {
         self.toast(true, "Para o volume do PC não baixar na call, mudei no Windows: Som > Comunicações para \"Não fazer nada\". Dá para desfazer em Voz e vídeo.");
     }
 
-    fn restore_pc_volume(&self) {
+    pub(super) fn restore_pc_volume(&self) {
         let mut p = self.prefs.lock().unwrap();
         if let Some(before) = p.ducking_before.take() {
             win::set_ducking_preference(u32::try_from(before).ok());
@@ -196,15 +200,13 @@ pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
 // ---------------------------------------------------------------- plano de fundo
 
 /// Um arquivo por conta: mantém "." e "_" (nomes de usuário os aceitam, e "a.b" não é "a_b").
-fn wallpaper_file(username: &str) -> String {
-    let name: String =
-        username.to_lowercase().chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '_' { c } else { '-' }).collect();
-    format!("{name}.jpg")
+/// A opacidade escolhida é da foto: o que falta para 100% é o quanto os painéis a cobrem.
+pub(super) fn panel_cover(opacity: i32) -> f32 {
+    1.0 - opacity.clamp(10, 100) as f32 / 100.0
 }
 
 fn wallpaper_path(username: &str) -> Option<PathBuf> {
-    let root = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(root).join("Novinho").join("backgrounds").join(wallpaper_file(username)))
+    novinho_client_core::sync::file_path(username, "wallpaper.jpg")
 }
 
 /// Reduz para o tamanho de uma tela (o app desenha na CPU) e grava como JPEG.
@@ -217,21 +219,82 @@ fn save_wallpaper(src: &std::path::Path, dest: &std::path::Path) -> Result<(), S
     img.to_rgb8().save_with_format(dest, image::ImageFormat::Jpeg).map_err(|e| e.to_string())
 }
 
+/// Foto só de um canal (mesmo lugar da geral).
+fn channel_wallpaper_path(username: &str, channel: i64) -> Option<PathBuf> {
+    novinho_client_core::sync::file_path(username, &format!("wallpaper.c{channel}.jpg"))
+}
+
+/// Último plano de fundo desenhado: trocar de canal não relê a mesma foto.
+static SHOWN: std::sync::Mutex<Option<(PathBuf, Option<std::time::SystemTime>)>> = std::sync::Mutex::new(None);
+
+fn who_and_where(c: &Ctx) -> (Option<String>, bool, i64) {
+    let s = c.st.lock().unwrap();
+    (s.user.as_ref().map(|u| u.username.clone()), s.perms.contains("custom_background"), s.cur_channel)
+}
+
+pub fn pick_channel_wallpaper(c: &Ctx) {
+    let c = c.clone();
+    thread::spawn(move || {
+        let (username, allowed, channel) = who_and_where(&c);
+        if !allowed || channel == 0 {
+            return;
+        }
+        let Some(src) = extras::pick_file() else { return };
+        let Some(dest) = username.and_then(|u| channel_wallpaper_path(&u, channel)) else { return };
+        match save_wallpaper(&src, &dest) {
+            Ok(()) => {
+                c.apply_wallpaper();
+                c.toast(true, "Foto deste canal atualizada.");
+            }
+            Err(e) => c.toast(false, e),
+        }
+    });
+}
+
+pub fn remove_channel_wallpaper(c: &Ctx) {
+    let (username, _, channel) = who_and_where(c);
+    if let Some(p) = username.and_then(|u| channel_wallpaper_path(&u, channel)) {
+        let _ = std::fs::remove_file(p);
+    }
+    c.apply_wallpaper();
+}
+
 impl Ctx {
-    /// Mostra (ou tira) o meu plano de fundo conforme a permissão e o arquivo deste computador.
+    /// Mostra (ou tira) o meu plano de fundo conforme a permissão e o arquivo deste computador:
+    /// a foto do canal aberto, se houver; senão a geral.
     pub fn apply_wallpaper(&self) {
-        let (username, allowed) = {
-            let s = self.st.lock().unwrap();
-            (s.user.as_ref().map(|u| u.username.clone()), s.perms.contains("custom_background"))
+        self.show_wallpaper(true);
+    }
+
+    /// Depois de trocar de canal.
+    pub fn follow_wallpaper(&self) {
+        self.show_wallpaper(false);
+    }
+
+    fn show_wallpaper(&self, force: bool) {
+        let (username, allowed, channel) = who_and_where(self);
+        let username = username.filter(|_| allowed);
+        let general = username.as_deref().and_then(wallpaper_path).filter(|p| p.is_file());
+        let own = username.as_deref().and_then(|u| channel_wallpaper_path(u, channel)).filter(|p| p.is_file());
+        let (has_general, has_own) = (general.is_some(), own.is_some());
+        let path = own.or(general);
+        let key = path.as_ref().map(|p| (p.clone(), std::fs::metadata(p).and_then(|m| m.modified()).ok()));
+        let same = {
+            let mut shown = SHOWN.lock().unwrap();
+            let same = !force && *shown == key;
+            *shown = key;
+            same
         };
-        let pixels = username
-            .filter(|_| allowed)
-            .and_then(|u| wallpaper_path(&u))
-            .and_then(|p| image::open(p).ok())
-            .map(|i| i.to_rgba8());
+        if same {
+            return;
+        }
+        let pixels = path.and_then(|p| image::open(p).ok()).map(|i| i.to_rgba8());
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let s = w.global::<Settings>();
             s.set_can_wallpaper(allowed);
+            let style = w.global::<Style>();
+            style.set_general_wallpaper(has_general);
+            style.set_channel_wallpaper(has_own);
             let image = pixels.map(|p| {
                 slint::Image::from_rgba8(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(p.as_raw(), p.width(), p.height()))
             });
@@ -274,6 +337,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             }
         });
         s.set_wallpaper_opacity(p.wallpaper_opacity.clamp(10, 100) as i32);
+        window.global::<Theme>().set_panel_cover(panel_cover(p.wallpaper_opacity as i32));
         let c = ctx.clone();
         let w = window.as_weak();
         s.on_wallpaper_opacity_changed(move || {
@@ -282,6 +346,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             // abaixo de 10% a foto some: para isso existe o "Remover"
             let v = s.get_wallpaper_opacity().clamp(10, 100);
             s.set_wallpaper_opacity(v);
+            w.global::<Theme>().set_panel_cover(panel_cover(v));
             let mut p = c.prefs.lock().unwrap();
             p.wallpaper_opacity = v as u8;
             save_prefs(&p);
@@ -406,10 +471,9 @@ mod tests {
     }
 
     #[test]
-    fn every_account_has_its_own_wallpaper_file() {
-        assert_ne!(wallpaper_file("a.b"), wallpaper_file("a_b"));
-        assert_eq!(wallpaper_file("Lia"), "lia.jpg");
-        assert!(!wallpaper_file("../x").contains(['/', '\\']));
+    fn full_opacity_leaves_the_photo_uncovered() {
+        assert_eq!(super::panel_cover(100), 0.0);
+        assert!(super::panel_cover(10) > 0.89);
     }
 
     #[test]

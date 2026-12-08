@@ -34,6 +34,12 @@ impl Ctx {
         self.st.lock().unwrap().user.as_ref().map(|u| u.id).unwrap_or(0)
     }
 
+    /// Até onde esta conta já leu o canal (0 = nada).
+    pub(crate) fn seen_of(&self, channel: Id) -> Id {
+        let me = self.me_id();
+        self.prefs.lock().unwrap().last_read.get(&key(me, channel)).copied().unwrap_or(0)
+    }
+
     /// Depois de carregar a lista de canais.
     pub(crate) fn baseline_reads(&self) {
         let (me, channels) = (self.me_id(), self.st.lock().unwrap().channels.clone());

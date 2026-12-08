@@ -73,7 +73,7 @@ export component TextField inherits Rectangle {
     // para quando o app troca o texto: o cursor vai para o fim (o número alto é limitado ao tamanho do texto)
     public function cursor-end() { ti.set-selection-offsets(1000000, 1000000); }
     height: (40px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
     border-width: (2px * Theme.ui-scale);
     border-color: ti.has-focus ? Theme.accent : transparent;
@@ -139,7 +139,7 @@ export component TextField inherits Rectangle {
         x: parent.width - root.right-space - self.width - (6px * Theme.ui-scale);
         y: (parent.height - self.height) / 2;
         width: (30px * Theme.ui-scale); height: (28px * Theme.ui-scale);
-        border-radius: (10px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: eye-ta.has-hover ? Theme.bg-hover : transparent;
         Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 17; tint: root.reveal ? Theme.text-header : Theme.text-muted; }
         // olho riscado = a senha está aparecendo (clique para esconder)

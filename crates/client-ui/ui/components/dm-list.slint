@@ -1,0 +1,105 @@
+import { Theme } from "../theme.slint";
+import { Dm, DmItem, Menus } from "../state.slint";
+import { Avatar } from "avatar.slint";
+import { Icon } from "icon.slint";
+
+// Uma pessoa na aba "DM's".
+component DmRow inherits Rectangle {
+    in property <DmItem> d;
+    height: (46px * Theme.ui-scale);
+    // conta desativada: apagada, e o clique não abre o chat
+    opacity: root.d.disabled ? 0.4 : 1;
+    Rectangle {
+        x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
+        y: (2px * Theme.ui-scale); height: parent.height - (4px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
+        background: root.d.current ? Theme.bg-active : (ta.has-hover && !root.d.disabled ? Theme.bg-hover : transparent);
+        Avatar {
+            x: (8px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (32px * Theme.ui-scale); height: self.width;
+            username: root.d.username; initials: root.d.initials; tint: root.d.tint; photo: root.d.photo; has-photo: root.d.has-photo;
+            show-status: !root.d.disabled; online: root.d.online;
+        }
+        Text {
+            x: (50px * Theme.ui-scale); width: parent.width - (122px * Theme.ui-scale); height: parent.height;
+            text: root.d.name; overflow: elide; vertical-alignment: center;
+            color: root.d.unread > 0 || root.d.current ? Theme.text-header : Theme.text-muted;
+            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: root.d.unread > 0 ? 700 : 500;
+        }
+        if root.d.pinned : Icon { x: parent.width - (68px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (13px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.accent; }
+        if root.d.unread > 0 : Rectangle {
+            x: parent.width - self.width - (8px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+            width: max((18px * Theme.ui-scale), n.preferred-width + (10px * Theme.ui-scale)); height: (18px * Theme.ui-scale);
+            border-radius: self.height / 2; background: Theme.red;
+            n := Text { width: 100%; height: 100%; text: root.d.unread; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if root.d.unread == 0 : Text { x: parent.width - self.width - (8px * Theme.ui-scale); width: (48px * Theme.ui-scale); height: parent.height; text: root.d.time; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; vertical-alignment: center; }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.d.disabled ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { if !root.d.disabled { Dm.open(root.d.username); } }
+        pointer-event(e) => {
+            if !root.d.disabled && e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                Menus.target = root.d.username;
+                Menus.target-name = root.d.name;
+                Dm.menu-pinned = root.d.pinned;
+                Dm.menu-blocked = root.d.blocked;
+                Menus.x = self.absolute-position.x + self.mouse-x;
+                Menus.y = self.absolute-position.y + self.mouse-y;
+                Menus.kind = 6;
+            }
+        }
+    }
+}
+
+export component DmList inherits Flickable {
+    content-height: lay.preferred-height;
+    lay := VerticalLayout {
+        width: parent.width;
+        alignment: start;
+        padding-top: (8px * Theme.ui-scale);
+        Rectangle {
+            height: (24px * Theme.ui-scale);
+            Text { x: (16px * Theme.ui-scale); height: 100%; text: "CONVERSAS DIRETAS"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+        }
+        for d in Dm.items : DmRow { d: d; }
+        if Dm.items.length == 0 : Text {
+            text: "Nenhuma conversa ainda. Abra o perfil de alguém e clique no balão.";
+            color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; horizontal-alignment: center;
+        }
+    }
+}
+
+// Abas no topo da barra: servidor e "DM's".
+export component DmTabs inherits Rectangle {
+    in property <string> server-name;
+    HorizontalLayout {
+        padding: (8px * Theme.ui-scale);
+        spacing: (6px * Theme.ui-scale);
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            background: !Dm.tab-open ? Theme.bg-active : (s-ta.has-hover ? Theme.bg-hover : transparent);
+            Text { x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: parent.height; text: root.server-name; color: !Dm.tab-open ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+            s-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.show(false); } }
+        }
+        Rectangle {
+            width: (80px * Theme.ui-scale);
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            background: Dm.tab-open ? Theme.bg-active : (d-ta.has-hover ? Theme.bg-hover : transparent);
+            HorizontalLayout {
+                alignment: center;
+                spacing: (6px * Theme.ui-scale);
+                Text { text: "DM's"; color: Dm.tab-open ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                if Dm.unread > 0 : VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: max((18px * Theme.ui-scale), u.preferred-width + (10px * Theme.ui-scale)); height: (18px * Theme.ui-scale);
+                        border-radius: self.height / 2; background: Theme.red;
+                        u := Text { width: 100%; height: 100%; text: Dm.unread; color: #ffffff; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+            d-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.show(true); } }
+        }
+    }
+}

@@ -71,13 +71,20 @@ async fn report(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Sys
     .fetch_all(&st.db)
     .await?;
     let (notify_me,): (bool,) = sqlx::query_as("SELECT system_notify FROM users WHERE id = $1").bind(u.id).fetch_one(&st.db).await?;
+    // cópia manual: o Dono supremo baixa o .zip e guarda fora da hospedagem
+    let (last,): (Option<i64>,) = sqlx::query_as("SELECT max(ts) FROM audit_log WHERE action = 'backup_export'").fetch_one(&st.db).await?;
+    let days = last.map(|t| (now_ms() - t) / 86_400_000);
+    let backup = match days {
+        Some(0) => "Último backup baixado hoje. Guarde o arquivo fora da hospedagem.".to_string(),
+        Some(d) => format!("Último backup baixado há {d} dia(s). Não há cópia automática: baixe um novo de vez em quando."),
+        None => "Nenhum backup baixado ainda e não há cópia automática. Se a hospedagem perder o disco, as mensagens se perdem.".to_string(),
+    };
     Ok(Json(SystemHealth {
         version: env!("CARGO_PKG_VERSION").into(),
         uptime_s: uptime_ms() / 1000,
         routines: routines_at(now_ms()),
-        // o servidor ainda não copia o banco para fora da hospedagem
-        backup: "O servidor ainda não faz cópia do banco de dados para fora da hospedagem. Se a hospedagem perder o disco, as mensagens se perdem.".into(),
-        backup_ok: false,
+        backup,
+        backup_ok: days.is_some_and(|d| d < 7),
         db_bytes,
         db_tables,
         tables: tables.into_iter().map(|(name, rows, bytes)| TableStat { name, rows, bytes }).collect(),

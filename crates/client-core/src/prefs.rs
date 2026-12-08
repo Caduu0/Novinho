@@ -11,6 +11,16 @@ fn full() -> u8 {
     100
 }
 
+/// As quatro partes do prompt da aba Melhorias. Campo vazio usa o texto padrão.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PromptTpl {
+    pub prefix: String,
+    pub place: String,
+    pub item: String,
+    pub suffix: String,
+}
+
 /// Pasta padrão do projeto para gravar os lotes de melhorias.
 pub fn default_improve_path() -> String {
     r"C:\.Projetos\Novinho".to_string()
@@ -36,6 +46,16 @@ pub struct Prefs {
     /// Pasta do projeto onde a aba Melhorias grava os lotes (melhorias/lote-N).
     #[serde(default = "default_improve_path")]
     pub improve_path: String,
+    /// Prompt do Claude editado pela pessoa (vazio = padrão).
+    #[serde(default)]
+    pub prompt: PromptTpl,
+    /// Chave da Anthropic desta pessoa, cifrada pelo Windows (hex). Vazio = não conectada.
+    #[serde(default)]
+    pub ai_key: String,
+    #[serde(default)]
+    pub ai_model: usize,
+    #[serde(default = "default_effort")]
+    pub ai_effort: usize,
     /// Push-to-talk ligado?
     #[serde(default)]
     pub ptt: bool,
@@ -119,12 +139,19 @@ pub struct Prefs {
     /// Pessoas silenciadas só para mim (ids dos usuários); o volume guardado em `volumes` volta ao desfazer.
     #[serde(default)]
     pub muted_peers: std::collections::HashSet<String>,
+    /// De qual conta são as preferências deste PC (a última que sincronizou).
+    #[serde(default)]
+    pub sync_owner: String,
+}
+
+fn default_effort() -> usize {
+    1
 }
 
 impl Default for Prefs {
     fn default() -> Self {
         Self { camera: String::new(), keep_in_tray: false, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default() }
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ai_key: String::new(), ai_model: 0, ai_effort: default_effort(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
     }
 }
 
@@ -178,7 +205,39 @@ pub struct Look {
     /// Cor principal "#rrggbb".
     #[serde(default = "accent")]
     pub accent: String,
+    /// 0 padrão, 1 meia-noite, 2 floresta, 3 rosa.
+    #[serde(default)]
+    pub preset: i32,
+    /// 0 retos, 1 normais, 2 redondos.
+    #[serde(default = "one")]
+    pub corners: i32,
+    /// Segunda cor do degradê "#rrggbb" (vazio = automática).
+    #[serde(default)]
+    pub accent2: String,
+    #[serde(default)]
+    pub square_avatar: bool,
+    #[serde(default)]
+    pub bubbles: bool,
+    #[serde(default)]
+    pub hour12: bool,
+    #[serde(default)]
+    pub font_family: i32,
+    /// Largura das barras laterais (antes da escala).
+    #[serde(default = "side")]
+    pub chan_w: i32,
+    #[serde(default = "side")]
+    pub mem_w: i32,
+    #[serde(default)]
+    pub chan_hidden: bool,
+    /// usuário → apelido que só eu vejo
+    #[serde(default)]
+    pub nicks: std::collections::BTreeMap<String, String>,
 }
+
+fn side() -> i32 {
+    240
+}
+
 
 fn one() -> i32 {
     1
@@ -195,7 +254,24 @@ fn accent() -> String {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { theme: 0, density: 1, font: 1.0, scale: 100, accent: accent() }
+        Self {
+            theme: 0,
+            density: 1,
+            font: 1.0,
+            scale: 100,
+            accent: accent(),
+            preset: 0,
+            corners: 1,
+            accent2: String::new(),
+            square_avatar: false,
+            bubbles: false,
+            hour12: false,
+            font_family: 0,
+            chan_w: side(),
+            mem_w: side(),
+            chan_hidden: false,
+            nicks: Default::default(),
+        }
     }
 }
 

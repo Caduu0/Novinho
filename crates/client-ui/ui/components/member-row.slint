@@ -46,7 +46,7 @@ export component MemberRow inherits Rectangle {
     Rectangle {
         x: root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale);
         width: parent.width - (root.compact ? (40px * Theme.ui-scale) : (16px * Theme.ui-scale));
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: ta.has-hover ? Theme.bg-hover : transparent;
         Rectangle {
             x: (8px * Theme.ui-scale);
@@ -101,7 +101,7 @@ export component MemberRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: (50px * Theme.ui-scale);
             height: (16px * Theme.ui-scale);
-            border-radius: (3px * Theme.ui-scale);
+            border-radius: (3px * Theme.ui-scale * Theme.corner);
             background: bta.has-hover ? #d83c3e : Theme.red;
             Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((10px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
             bta := TouchArea { clicked => { root.watch(); } }

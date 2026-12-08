@@ -13,7 +13,7 @@ export component TabBar inherits Rectangle {
             width: lbl.preferred-width + (28px * Theme.ui-scale);
             height: parent.height;
             background: ta.has-hover && root.current != i ? Theme.bg-hover : transparent;
-            border-radius: (14px * Theme.ui-scale);
+            border-radius: (14px * Theme.ui-scale * Theme.corner);
             lbl := Text {
                 x: (14px * Theme.ui-scale);
                 height: parent.height;

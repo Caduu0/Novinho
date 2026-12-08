@@ -19,7 +19,7 @@ export component ChannelRow inherits Rectangle {
     Rectangle {
         x: (8px * Theme.ui-scale);
         width: parent.width - (16px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
         if root.voice : Icon {
             kind: 5;
@@ -43,7 +43,7 @@ export component ChannelRow inherits Rectangle {
             y: (4px * Theme.ui-scale);
             width: (12px * Theme.ui-scale);
             height: (12px * Theme.ui-scale);
-            border-radius: (6px * Theme.ui-scale);
+            border-radius: (6px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-secondary;
             Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: self.width; kind: 15; tint: Theme.text-muted; }
         }
@@ -52,7 +52,7 @@ export component ChannelRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             width: (7px * Theme.ui-scale);
             height: (7px * Theme.ui-scale);
-            border-radius: (4px * Theme.ui-scale);
+            border-radius: (4px * Theme.ui-scale * Theme.corner);
             background: Theme.text-header;
         }
         Text {
@@ -72,12 +72,12 @@ export component ChannelRow inherits Rectangle {
         y: ta.zone == 1 ? 0px : parent.height - self.height;
         x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
         height: (3px * Theme.ui-scale);
-        border-radius: (2px * Theme.ui-scale);
+        border-radius: (2px * Theme.ui-scale * Theme.corner);
         background: Theme.accent;
     }
     if ta.zone != 0 && Drag.kind == 1 && root.voice : Rectangle {
         x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: Theme.accent;
         opacity: 0.35;
     }

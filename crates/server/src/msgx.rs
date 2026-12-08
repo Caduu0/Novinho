@@ -140,6 +140,7 @@ async fn toggle_reaction(
     let gid = channel_guild(&st, cid, u.id).await?;
     require_view(&st, &u, cid).await?;
     message_in_channel(&st, cid, mid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
     let emoji = req.emoji.trim().to_string();
     if !valid_emoji(&emoji) {
         return Err(AppError::BadRequest("emoji inválido"));
@@ -173,7 +174,13 @@ async fn toggle_reaction(
 async fn set_pin(st: &AppState, u: &User, cid: Id, mid: Id, pin: bool) -> AppResult<StatusCode> {
     let gid = channel_guild(st, cid, u.id).await?;
     require_view(st, u, cid).await?;
-    require(st, u, Perm::ManageMessages).await?;
+    // na conversa direta os dois fixam, e o texto não vai para os Logs
+    let direct = crate::dm::pair_of(st, cid).await?.is_some();
+    if direct {
+        crate::dm::require_unblocked(st, cid).await?;
+    } else {
+        require(st, u, Perm::ManageMessages).await?;
+    }
     message_in_channel(st, cid, mid).await?;
     if pin {
         let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM messages WHERE channel_id = $1 AND pinned_at IS NOT NULL").bind(cid).fetch_one(&st.db).await?;
@@ -191,7 +198,9 @@ async fn set_pin(st: &AppState, u: &User, cid: Id, mid: Id, pin: bool) -> AppRes
     }
     let label = channel_label(st, cid).await;
     let (text,): (String,) = sqlx::query_as("SELECT content FROM messages WHERE id = $1").bind(mid).fetch_one(&st.db).await?;
-    audit::record(st, Some(u), if pin { "message_pin" } else { "message_unpin" }, &label, &snippet(&text)).await;
+    if !direct {
+        audit::record(st, Some(u), if pin { "message_pin" } else { "message_unpin" }, &label, &snippet(&text)).await;
+    }
     publish_meta(st, gid, cid, mid).await?;
     Ok(StatusCode::NO_CONTENT)
 }

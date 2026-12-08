@@ -322,6 +322,15 @@ pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
     open_dialog("Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
 }
 
+pub(crate) fn pick_sound() -> Option<std::path::PathBuf> {
+    open_dialog("Som (.wav)\0*.wav\0\0", "Escolha um som curto\0")
+}
+
+/// O .zip de um backup do Novinho.
+pub(crate) fn pick_backup() -> Option<std::path::PathBuf> {
+    open_dialog("Backup do Novinho (.zip)\0*.zip\0\0", "Escolha o backup\0")
+}
+
 /// Para anexar: qualquer tipo, e dá para marcar vários de uma vez. Vazio = cancelou.
 pub(crate) fn pick_files() -> Vec<std::path::PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -580,6 +589,7 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
             *PROFILE_ID.lock().unwrap() = id;
             if let Some(w) = c.ui.upgrade() {
                 let p = w.global::<Profile>();
+                p.set_can_dm(c.can_dm(id));
                 // todos os cargos da pessoa (e a cor do nome pelo cargo mais alto)
                 p.set_role_rows(model(role_chip_rows(id, base)));
                 p.set_name_color(role_color_for(id, base));
@@ -825,6 +835,20 @@ pub fn split_mentions(text: &str, known: &[String]) -> Vec<(String, Seg)> {
             }
         }
         if c == '@' && text[..i].chars().next_back().is_none_or(|p| !is_name_char(p)) {
+            // nome com espaço ou símbolo (cargo "Time de Vendas"): não é uma palavra só
+            let long = known
+                .iter()
+                .filter(|k| !k.chars().all(is_name_char))
+                .filter(|k| rest.get(1..1 + k.len()).is_some_and(|s| s.to_lowercase() == k.to_lowercase()) && name_ends(&rest[1 + k.len()..]))
+                .max_by_key(|k| k.len());
+            if let Some(k) = long {
+                if !plain.is_empty() {
+                    out.push((std::mem::take(&mut plain), Seg::Text));
+                }
+                out.push((rest[..1 + k.len()].to_string(), Seg::Mention));
+                i += 1 + k.len();
+                continue;
+            }
             let word: String = rest[1..].chars().take_while(|c| is_name_char(*c)).collect();
             // um ponto/traço no fim da frase não faz parte do nome
             let trimmed = word.trim_end_matches(['.', '-']);
@@ -1289,6 +1313,14 @@ pub fn wire_access(window: &MainWindow, ctx: &Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn role_names_are_highlighted_even_with_spaces() {
+        let known = vec!["GAYS".to_string(), "Time de Vendas".to_string()];
+        let v = split_mentions("oi @gays e @Time de Vendas! @Time de Vendasx", &known);
+        let marked: Vec<&str> = v.iter().filter(|p| p.1 == Seg::Mention).map(|p| p.0.as_str()).collect();
+        assert_eq!(marked, vec!["@gays", "@Time de Vendas"]);
+    }
 
     #[test]
     fn mention_detection() {

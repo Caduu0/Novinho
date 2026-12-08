@@ -24,6 +24,9 @@ pub fn router() -> Router<AppState> {
         .merge(crate::site::router())
         .merge(crate::improvements::router())
         .merge(crate::health::router())
+        .merge(crate::backup::router())
+        .merge(crate::look::router())
+        .merge(crate::dm::router())
         .merge(crate::media::router())
         .merge(crate::mfa::router())
         .merge(crate::msgx::router())
@@ -203,7 +206,7 @@ async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::AiAgents
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -304,7 +307,7 @@ fn valid_name(s: &str) -> bool {
 /// Já existe canal com este nome (sem ligar para maiúscula) na mesma categoria?
 async fn channel_name_taken(st: &AppState, gid: Id, category: Option<Id>, name: &str, except: Option<Id>) -> AppResult<bool> {
     let (taken,): (bool,) = sqlx::query_as(
-        "SELECT EXISTS(SELECT 1 FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 \
+        "SELECT EXISTS(SELECT 1 FROM channels c WHERE NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = c.id) AND guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 \
          AND lower(name) = lower($3) AND ($4::bigint IS NULL OR id <> $4))",
     )
     .bind(gid)
@@ -786,6 +789,7 @@ pub(crate) async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<
     .execute(&st.db)
     .await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&st.db).await?;
+    dms_changed(st).await;
     Ok(())
 }
 
@@ -809,7 +813,7 @@ type AdminRow = (i64, String, String, String, Option<String>, bool, Vec<i64>, bo
 const ADMIN_EXTRA: &str = "u.bio, u.created_at, \
     (SELECT max(s.created_at) FROM sessions s WHERE s.user_id = u.id), \
     (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND (s.expires_at IS NULL OR s.expires_at > (extract(epoch from now()) * 1000)::bigint)), \
-    (SELECT count(*) FROM messages m WHERE m.author_id = u.id)";
+    (SELECT count(*) FROM messages m WHERE m.author_id = u.id AND NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = m.channel_id))";
 
 /// Lista contas (com cargos e estado) para quem pode ver o painel.
 async fn list_users(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminUser>>> {
@@ -1059,7 +1063,8 @@ async fn list_logs(
 async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Overview>> {
     require_tab(&st, &u, &[0]).await?;
     let (users, channels, messages): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM channels), (SELECT count(*) FROM messages)",
+        "SELECT (SELECT count(*) FROM users), (SELECT count(*) FROM channels) - (SELECT count(*) FROM dm_threads), \
+         (SELECT count(*) FROM messages m WHERE NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = m.channel_id))",
     )
     .fetch_one(&st.db)
     .await?;
@@ -1517,7 +1522,8 @@ async fn list_channels(
     let rows: Vec<(i64, String, String, Option<i64>, i32, Option<i64>)> = sqlx::query_as(
         "SELECT c.id, c.name, c.kind, c.category_id, c.position, \
          (SELECT max(m.id) FROM messages m WHERE m.channel_id = c.id) \
-         FROM channels c WHERE c.guild_id = $1 ORDER BY c.position, c.id",
+         FROM channels c WHERE c.guild_id = $1 AND NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = c.id) \
+         ORDER BY c.position, c.id",
     )
     .bind(gid)
     .fetch_all(&st.db)
@@ -1729,7 +1735,15 @@ async fn guild_of_channel(st: &AppState, cid: Id) -> AppResult<Option<(Id, Strin
 /// Informa em qual canal de voz o usuário está (ou `null` ao sair). A mídia em si vai pelo LiveKit.
 /// Nome do canal para os logs ("#geral"); se já não existe, o id.
 pub(crate) async fn channel_label(st: &AppState, id: Id) -> String {
-    let r: Option<(String,)> = sqlx::query_as("SELECT name FROM channels WHERE id = $1").bind(id).fetch_optional(&st.db).await.ok().flatten();
+    let r: Option<(String,)> = sqlx::query_as(
+        "SELECT CASE WHEN EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = c.id) THEN 'Mensagem direta' ELSE name END \
+         FROM channels c WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&st.db)
+    .await
+    .ok()
+    .flatten();
     r.map(|(n,)| n).unwrap_or_else(|| id.to_string())
 }
 
@@ -1948,6 +1962,7 @@ async fn send_message(
 ) -> AppResult<Json<Message>> {
     let gid = channel_guild(&st, cid, u.id).await?;
     crate::extras::require_view(&st, &u, cid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
     let content = req.content.trim();
     if content.is_empty() || content.chars().count() > 4000 {
         return Err(AppError::BadRequest("mensagem vazia ou maior que 4000 caracteres"));
@@ -2588,7 +2603,7 @@ async fn reorder_roles(
 }
 
 /// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).
-async fn roles_changed(st: &AppState) {
+pub(crate) async fn roles_changed(st: &AppState) {
     let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1")
         .fetch_optional(&st.db)
         .await
@@ -2596,6 +2611,14 @@ async fn roles_changed(st: &AppState) {
         .flatten();
     if let Some((gid,)) = gid {
         st.publish(gid, None, &Event::RolesChanged { guild_id: gid });
+    }
+}
+
+/// Avisa os apps de que a lista de conversas diretas pode ter mudado (o aviso não diz nada além disso).
+async fn dms_changed(st: &AppState) {
+    let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1").fetch_optional(&st.db).await.ok().flatten();
+    if let Some((gid,)) = gid {
+        st.publish(gid, None, &Event::DmChanged);
     }
 }
 
@@ -2634,6 +2657,7 @@ async fn set_disabled(
         sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(target.id).execute(&st.db).await?;
         st.kick_user(target.id);
     }
+    dms_changed(&st).await;
     let label = |d: bool| if d { "desativada" } else { "ativa" };
     let detail = format!("Conta: {} → {}", label(was), label(req.disabled));
     if was != req.disabled {
@@ -2659,6 +2683,7 @@ async fn update_channel(
     Json(req): Json<UpdateChannelReq>,
 ) -> AppResult<Json<Channel>> {
     require(&st, &u, Perm::ManageChannels).await?;
+    crate::dm::refuse(&st, cid).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
     }
@@ -2696,6 +2721,7 @@ async fn delete_channel(
     Path(cid): Path<Id>,
 ) -> AppResult<Json<Health>> {
     require(&st, &u, Perm::ManageChannels).await?;
+    crate::dm::refuse(&st, cid).await?;
     let r: Option<(i64, String, String, Option<i64>)> =
         sqlx::query_as("DELETE FROM channels WHERE id = $1 RETURNING guild_id, name, kind, category_id")
             .bind(cid)
@@ -2806,6 +2832,7 @@ async fn move_channel(
     Json(req): Json<MoveChannelReq>,
 ) -> AppResult<StatusCode> {
     require(&st, &u, Perm::ManageChannels).await?;
+    crate::dm::refuse(&st, cid).await?;
     let Some((gid, _)) = guild_of_channel(&st, cid).await? else { return Err(AppError::NotFound) };
     if let Some(cat) = req.category_id {
         let ok: Option<(i64,)> = sqlx::query_as("SELECT id FROM categories WHERE id = $1 AND guild_id = $2")
@@ -2823,7 +2850,7 @@ async fn move_channel(
         return Err(AppError::Conflict("a categoria de destino já tem um canal com esse nome"));
     }
     let mut sibs: Vec<(i64,)> = sqlx::query_as(
-        "SELECT id FROM channels WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 AND id <> $3 ORDER BY position, id",
+        "SELECT id FROM channels c WHERE guild_id = $1 AND category_id IS NOT DISTINCT FROM $2 AND id <> $3 AND NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel_id = c.id) ORDER BY position, id",
     )
     .bind(gid)
     .bind(req.category_id)

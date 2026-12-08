@@ -1,11 +1,14 @@
 mod api;
 mod app;
 mod audit;
+mod backup;
 mod extras;
 mod auth;
 mod gateway;
 mod health;
 mod improvements;
+mod look;
+mod dm;
 mod limits;
 mod mail;
 mod media;

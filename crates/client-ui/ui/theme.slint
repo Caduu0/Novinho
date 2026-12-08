@@ -12,21 +12,43 @@ export global Theme {
     in-out property <int> density: 1;
 
     out property <bool> dark: root.mode == 0 || (root.mode == 2 && root.system-dark);
-    out property <color> bg-darkest: root.dark ? #1e1f22 : #e3e5e8;
-    out property <color> bg-secondary: root.dark ? #2b2d31 : #f2f3f5;
-    out property <color> bg-primary: root.dark ? #313338 : #ffffff;
-    out property <color> bg-hover: root.dark ? #35373c : #e8eaed;
-    out property <color> bg-active: root.dark ? #404249 : #d4d7dc;
-    out property <color> bg-footer: root.dark ? #232428 : #ebedef;
+    // tema pronto: 0 padrão, 1 meia-noite, 2 floresta, 3 rosa (tinge os fundos)
+    in-out property <int> preset: 0;
+    property <color> tinge: root.preset == 1 ? #1e2a78 : root.preset == 2 ? #14663a : #b02668;
+    property <float> keep: root.preset == 0 ? 1.0 : root.dark ? 0.84 : 0.93;
+    // cantos: 0 retos, 1 normais, 2 redondos
+    in-out property <int> corners: 1;
+    out property <float> corner: [0.25, 1.0, 1.6][root.corners];
+    in-out property <bool> square-avatar: false;
+    in-out property <bool> bubbles: false;
+    in-out property <bool> hour12: false;
+    // fonte: a escolhida na tela e a que já está valendo
+    in-out property <int> font-choice-wanted: 0;
+    in-out property <int> font-choice: 0;
+    in-out property <string> font-family;
+    in-out property <int> chan-w: 240;
+    in-out property <int> mem-w: 240;
+    in-out property <bool> chan-hidden: false;
+    changed font-choice => { self.font-choice-wanted = self.font-choice; }
+    out property <color> bg-darkest: (root.dark ? #1e1f22 : #e3e5e8).mix(root.tinge, root.keep);
+    out property <color> bg-secondary: (root.dark ? #2b2d31 : #f2f3f5).mix(root.tinge, root.keep);
+    out property <color> bg-primary: (root.dark ? #313338 : #ffffff).mix(root.tinge, root.keep);
+    out property <color> bg-hover: (root.dark ? #35373c : #e8eaed).mix(root.tinge, root.keep);
+    out property <color> bg-active: (root.dark ? #404249 : #d4d7dc).mix(root.tinge, root.keep);
+    out property <color> bg-footer: (root.dark ? #232428 : #ebedef).mix(root.tinge, root.keep);
     // segunda cor do degradê "cartoon": a cor principal puxada para o rosa
-    out property <color> accent-2: root.accent-base.mix(#ff5c9d, 0.5);
+    in-out property <bool> has-accent-2: false;
+    in-out property <color> accent-2-custom;
+    out property <color> accent-2: root.has-accent-2 ? root.accent-2-custom : root.accent-base.mix(#ff5c9d, 0.5);
     // plano de fundo personalizado: os painéis da tela principal ficam translúcidos sobre a foto
     in-out property <bool> wallpaper-on: false;
-    out property <color> panel-primary: root.wallpaper-on ? root.bg-primary.with-alpha(0.74) : root.bg-primary;
-    out property <color> panel-secondary: root.wallpaper-on ? root.bg-secondary.with-alpha(0.82) : root.bg-secondary;
-    out property <color> panel-footer: root.wallpaper-on ? root.bg-footer.with-alpha(0.88) : root.bg-footer;
+    // quanto os painéis cobrem o plano de fundo (0 = nada, a foto aparece 100%)
+    in-out property <float> panel-cover: 1;
+    out property <color> panel-primary: root.wallpaper-on ? root.bg-primary.with-alpha(root.panel-cover) : root.bg-primary;
+    out property <color> panel-secondary: root.wallpaper-on ? root.bg-secondary.with-alpha(root.panel-cover) : root.bg-secondary;
+    out property <color> panel-footer: root.wallpaper-on ? root.bg-footer.with-alpha(root.panel-cover) : root.bg-footer;
 
-    out property <color> bg-popup: root.dark ? #25272d : #ffffff;
+    out property <color> bg-popup: (root.dark ? #25272d : #ffffff).mix(root.tinge, root.keep);
     out property <color> scrim: root.dark ? #000000b3 : #00000066;
     out property <color> text-normal: root.dark ? #dbdee1 : #313338;
     out property <color> text-muted: root.dark ? #949ba4 : #5c6068;
@@ -37,8 +59,8 @@ export global Theme {
     out property <color> red: #f23f43;
     out property <color> yellow: #f0b232;
     out property <color> offline: #80848e;
-    out property <length> channel-col-width: 240px * root.ui-scale;
-    out property <length> member-col-width: 240px * root.ui-scale;
+    out property <length> channel-col-width: root.chan-w * 1px * root.ui-scale;
+    out property <length> member-col-width: root.mem-w * 1px * root.ui-scale;
 
     // medidas que mudam com a densidade
     out property <length> chan-row-h: [26px, 32px, 38px][root.density] * root.ui-scale;

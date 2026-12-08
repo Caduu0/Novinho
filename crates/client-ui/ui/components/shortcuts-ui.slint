@@ -18,7 +18,7 @@ export component QuickSwitcher inherits Rectangle {
         width: min((520px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
         height: lay.preferred-height + (28px * Theme.ui-scale);
         x: (root.width - self.width) / 2; y: (70px * Theme.ui-scale);
-        border-radius: (20px * Theme.ui-scale);
+        border-radius: (20px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-primary;
         border-width: (2px * Theme.ui-scale);
         border-color: Theme.bg-active;
@@ -45,7 +45,7 @@ export component QuickSwitcher inherits Rectangle {
             }
             for r[i] in Shortcuts.results : Rectangle {
                 height: (38px * Theme.ui-scale);
-                border-radius: (12px * Theme.ui-scale);
+                border-radius: (12px * Theme.ui-scale * Theme.corner);
                 background: i == Shortcuts.sel ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
                 HorizontalLayout {
                     padding-left: (10px * Theme.ui-scale); padding-right: (10px * Theme.ui-scale);

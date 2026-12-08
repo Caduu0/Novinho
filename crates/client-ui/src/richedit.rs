@@ -307,6 +307,11 @@ fn with<R>(id: i32, f: impl FnOnce(&mut Editor) -> R) -> R {
     STATE.with(|s| f(s.borrow_mut().editors.entry(id).or_default()))
 }
 
+/// Trocou a fonte: mede as letras de novo.
+pub fn forget_widths() {
+    STATE.with(|s| s.borrow_mut().widths.clear());
+}
+
 pub fn wire(window: &crate::MainWindow) {
     let fmt = window.global::<crate::Fmt>();
     fmt.on_new_editor(|| {

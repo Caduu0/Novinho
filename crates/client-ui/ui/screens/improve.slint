@@ -13,7 +13,7 @@ component Btn inherits Rectangle {
     callback clicked();
     height: (30px * Theme.ui-scale);
     width: lbl.preferred-width + (root.icon >= 0 ? (44px * Theme.ui-scale) : (24px * Theme.ui-scale));
-    border-radius: (10px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: !root.enabled ? Theme.bg-active
         : root.kind == 1 ? (ta.has-hover ? Theme.accent-hover : Theme.accent)
         : root.kind == 2 ? (ta.has-hover ? Theme.red : transparent)
@@ -50,7 +50,7 @@ component KindChip inherits Rectangle {
     callback clicked();
     height: (26px * Theme.ui-scale);
     width: t.preferred-width + (24px * Theme.ui-scale);
-    border-radius: (13px * Theme.ui-scale);
+    border-radius: (13px * Theme.ui-scale * Theme.corner);
     background: root.selected || !root.pickable ? KindStyle.color(root.k).with-alpha(0.18) : (ta.has-hover ? Theme.bg-hover : transparent);
     border-width: root.pickable ? (1px * Theme.ui-scale) : 0px;
     border-color: root.selected ? KindStyle.color(root.k) : Theme.bg-active;
@@ -75,7 +75,7 @@ component Thumb inherits Rectangle {
     callback remove();
     width: root.w;
     height: root.w * 0.75;
-    border-radius: (14px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
     clip: true;
     if root.f.has-thumb : Image { width: 100%; height: 100%; source: root.f.thumb; image-fit: cover; }
@@ -84,10 +84,24 @@ component Thumb inherits Rectangle {
     if root.removable : Rectangle {
         x: parent.width - self.width - (4px * Theme.ui-scale); y: (4px * Theme.ui-scale);
         width: (22px * Theme.ui-scale); height: (22px * Theme.ui-scale);
-        border-radius: (11px * Theme.ui-scale);
+        border-radius: (11px * Theme.ui-scale * Theme.corner);
         background: rta.has-hover ? Theme.red : #000000b0;
         Icon { x: (3px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 3; tint: #ffffff; }
         rta := TouchArea { clicked => { root.remove(); } }
+    }
+}
+
+// Fileira de prints: quando não cabem, arrasto com o mouse para ver os outros.
+component Strip inherits Flickable {
+    min-width: 0px;
+    horizontal-stretch: 1;
+    height: lay.preferred-height;
+    content-width: max(self.width, lay.preferred-width);
+    content-height: self.height;
+    lay := HorizontalLayout {
+        spacing: (8px * Theme.ui-scale);
+        alignment: start;
+        @children
     }
 }
 
@@ -155,7 +169,7 @@ component Area inherits Rectangle {
     // altura aproximada de uma linha, para o cursor não ficar cortado na borda
     property <length> line-h: (22px * Theme.ui-scale) * Theme.font-scale;
     height: min(root.max-h, max(root.min-h, root.text-h));
-    border-radius: (10px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
     clip: true;
     border-width: (1px * Theme.ui-scale);
@@ -259,7 +273,7 @@ component Bubble inherits Rectangle {
             Rectangle {
                 width: min(root.width, (560px * Theme.ui-scale));
                 height: inner.preferred-height + (22px * Theme.ui-scale);
-                border-radius: (14px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
                 background: Theme.accent.with-alpha(0.12);
                 border-width: (1px * Theme.ui-scale);
                 border-color: Theme.accent.with-alpha(0.35);
@@ -272,9 +286,7 @@ component Bubble inherits Rectangle {
                     spacing: (8px * Theme.ui-scale);
                     if !root.editing : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
-                        if root.it.files.length > 0 : HorizontalLayout {
-                            spacing: (8px * Theme.ui-scale);
-                            alignment: start;
+                        if root.it.files.length > 0 : Strip {
                             for f in root.it.files : Thumb { f: f; w: root.it.files.length == 1 ? (256px * Theme.ui-scale) : (128px * Theme.ui-scale); open => { Improve.open-zoom(f.id, f.name); } }
                         }
                         if root.it.body != "" && root.it.fmt : StyledText { text: root.it.styled; default-color: Theme.text-normal; default-font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
@@ -285,7 +297,7 @@ component Bubble inherits Rectangle {
                             KindChip { k: root.it.kind; pickable: false; }
                             if root.it.area != "" : Rectangle {
                                 height: (26px * Theme.ui-scale); width: ar.preferred-width + (20px * Theme.ui-scale);
-                                border-radius: (13px * Theme.ui-scale); background: Theme.bg-hover;
+                                border-radius: (13px * Theme.ui-scale * Theme.corner); background: Theme.bg-hover;
                                 ar := Text { x: (10px * Theme.ui-scale); height: parent.height; text: root.it.area; color: Theme.text-normal; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                             }
                             Text { text: root.it.time; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
@@ -302,9 +314,7 @@ component Bubble inherits Rectangle {
                             FmtBar { y: (parent.height - self.height) / 2; bold: ea.on-bold; italic: ea.on-italic; underline: ea.on-underline; pick(k) => { ea.format(k); } }
                         }
                         TextField { text <=> Improve.edit-area; placeholder: "Área (opcional)"; height: (34px * Theme.ui-scale); }
-                        if root.it.files.length > 0 : HorizontalLayout {
-                            spacing: (8px * Theme.ui-scale);
-                            alignment: start;
+                        if root.it.files.length > 0 : Strip {
                             for f in root.it.files : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { Improve.open-zoom(f.id, f.name); } remove => { Improve.remove-file(root.it.id, f.id); } }
                         }
                         HorizontalLayout {
@@ -340,19 +350,24 @@ export component ImprovePanel inherits Rectangle {
         VerticalLayout {
             vertical-stretch: 0;
             spacing: (6px * Theme.ui-scale);
-            Text { text: "Melhorias Internas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+            HorizontalLayout {
+                spacing: (8px * Theme.ui-scale);
+                alignment: start;
+                Icon { kind: 45; width: (24px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; tint: Theme.accent; }
+                Text { text: "Melhorias Internas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+            }
             Text { text: "Anote o que melhorar no Novinho, com prints. Quando juntar o suficiente, peça tudo de uma vez ao Claude."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             HorizontalLayout {
                 spacing: (8px * Theme.ui-scale);
                 alignment: start;
-                Btn { kind: 1; icon: 12; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } }
-                Btn { text: "Chat do Claude"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(1); } }
-                Btn { text: "Só gravar e copiar"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(2); } }
-                Btn { text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } }
+                Btn { kind: 1; icon: 42; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } }
+                Btn { icon: 43; text: "Prompt"; clicked => { Improve.open-prompt(); } }
+                Btn { icon: 32; text: "Só gravar e copiar"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(2); } }
+                Btn { icon: 44; text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } }
             }
             if Improve.dest-open : Rectangle {
                 height: dest.preferred-height + (24px * Theme.ui-scale);
-                border-radius: (14px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
                 background: Theme.bg-secondary;
                 dest := VerticalLayout {
                     y: (12px * Theme.ui-scale);
@@ -394,7 +409,7 @@ export component ImprovePanel inherits Rectangle {
                 alignment: center;
                 Rectangle {
                     height: (22px * Theme.ui-scale); width: dl.preferred-width + (24px * Theme.ui-scale);
-                    border-radius: (11px * Theme.ui-scale); background: Theme.bg-secondary;
+                    border-radius: (11px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
                     dl := Text { x: (12px * Theme.ui-scale); height: parent.height; text: r.label; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                 }
             }
@@ -414,9 +429,9 @@ export component ImprovePanel inherits Rectangle {
             // lote aplicado (recolhível)
             if r.rk == 2 : Rectangle {
                 height: (40px * Theme.ui-scale);
-                border-radius: (14px * Theme.ui-scale);
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
                 background: bh.has-hover ? Theme.bg-hover : Theme.bg-secondary;
-                Rectangle { x: (12px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); border-radius: (9px * Theme.ui-scale); background: Theme.green.with-alpha(0.25); Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 9; tint: Theme.green; } }
+                Rectangle { x: (12px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); border-radius: (9px * Theme.ui-scale * Theme.corner); background: Theme.green.with-alpha(0.25); Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 9; tint: Theme.green; } }
                 Text { x: (40px * Theme.ui-scale); width: parent.width - (70px * Theme.ui-scale); height: parent.height; text: r.label; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
                 Text { x: parent.width - (28px * Theme.ui-scale); height: parent.height; text: r.expanded ? "▴" : "▾"; color: Theme.text-muted; vertical-alignment: center; }
                 bh := TouchArea { clicked => { Improve.toggle-batch(r.batch); } }
@@ -434,7 +449,7 @@ export component ImprovePanel inherits Rectangle {
 
         if Improve.open-count == 0 && !Improve.loading : Rectangle {
             height: (110px * Theme.ui-scale);
-            border-radius: (12px * Theme.ui-scale);
+            border-radius: (12px * Theme.ui-scale * Theme.corner);
             border-width: (1px * Theme.ui-scale);
             border-color: Theme.bg-active;
             VerticalLayout {
@@ -451,7 +466,7 @@ export component ImprovePanel inherits Rectangle {
         if !(root.tight && Improve.edit-id != "") : Rectangle {
             vertical-stretch: 0;
             height: comp.preferred-height + (24px * Theme.ui-scale);
-            border-radius: (12px * Theme.ui-scale);
+            border-radius: (12px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-secondary;
             border-width: (1px * Theme.ui-scale);
             border-color: Theme.bg-active;
@@ -460,9 +475,7 @@ export component ImprovePanel inherits Rectangle {
                 padding-left: (12px * Theme.ui-scale);
                 padding-right: (12px * Theme.ui-scale);
                 spacing: (8px * Theme.ui-scale);
-                if Improve.pending.length > 0 : HorizontalLayout {
-                    spacing: (8px * Theme.ui-scale);
-                    alignment: start;
+                if Improve.pending.length > 0 : Strip {
                     for f in Improve.pending : Thumb { f: f; w: (96px * Theme.ui-scale); removable: true; open => { Improve.open-pending-zoom(f.id); } remove => { Improve.drop-pending(f.id); } }
                 }
                 ia := Area {
@@ -489,6 +502,93 @@ export component ImprovePanel inherits Rectangle {
                 }
                 // em janela muito baixa a dica sai, para os botões não serem cortados
                 if root.height >= (360px * Theme.ui-scale) : Text { text: "Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print · Ctrl+B negrito, Ctrl+I itálico, Ctrl+U sublinhado"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            }
+        }
+    }
+}
+
+// Caixa de texto simples (sem formatação) para as partes do prompt.
+component PlainBox inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> title;
+    height: col.preferred-height;
+    col := VerticalLayout {
+        spacing: (6px * Theme.ui-scale);
+        Text { text: root.title; color: Theme.text-header; font-weight: 700; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+        Rectangle {
+            height: min((170px * Theme.ui-scale), max((42px * Theme.ui-scale), ti.preferred-height + (20px * Theme.ui-scale)));
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            background: Theme.bg-darkest;
+            border-width: (1px * Theme.ui-scale);
+            border-color: ti.has-focus ? Theme.accent : transparent;
+            clip: true;
+            fl := Flickable {
+                mouse-drag-pan-enabled: false;
+                content-width: self.width;
+                content-height: max(self.height, ti.preferred-height + (20px * Theme.ui-scale));
+                ti := TextInput {
+                    x: (12px * Theme.ui-scale); y: (10px * Theme.ui-scale);
+                    width: parent.width - (24px * Theme.ui-scale);
+                    height: max(self.preferred-height, fl.height - (20px * Theme.ui-scale));
+                    single-line: false;
+                    wrap: word-wrap;
+                    color: Theme.text-normal;
+                    selection-background-color: Theme.accent;
+                    font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+                    page-height: fl.height;
+                    cursor-position-changed(pos) => {
+                        if pos.y + fl.content-y < 0px { fl.content-y = -pos.y; }
+                        else if pos.y + (30px * Theme.ui-scale) + fl.content-y > fl.height { fl.content-y = fl.height - pos.y - (30px * Theme.ui-scale); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Janela para editar o prompt que vai para o Claude.
+export component PromptModal inherits Rectangle {
+    property <bool> preview: false;
+    background: #000000c0;
+    TouchArea { clicked => { Improve.prompt-open = false; } scroll-event(e) => { return accept; } }
+    Rectangle {
+        width: min(parent.width - (32px * Theme.ui-scale), (640px * Theme.ui-scale));
+        height: parent.height - (48px * Theme.ui-scale);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-secondary;
+        TouchArea { }
+        VerticalLayout {
+            padding: (16px * Theme.ui-scale);
+            spacing: (10px * Theme.ui-scale);
+            HorizontalLayout {
+                Text { text: "Prompt enviado ao Claude"; color: Theme.text-header; font-weight: 700; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
+                Btn { icon: 3; text: "Fechar"; clicked => { Improve.prompt-open = false; } }
+            }
+            Text { text: "Em qualquer campo: {lote}  {quantidade}  {onde}\nSó em \"Cada pedido\": {numero}  {tipo}  {area}  {texto}  {prints}"; color: Theme.text-muted; wrap: word-wrap; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+            sc := Flickable {
+                vertical-stretch: 1;
+                mouse-drag-pan-enabled: false;
+                content-width: self.width;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    width: sc.width;
+                    alignment: start;
+                    spacing: (12px * Theme.ui-scale);
+                    PlainBox { title: "Antes da lista (prefixo)"; text <=> Improve.prompt-prefix; }
+                    PlainBox { title: "Texto da chave {onde}"; text <=> Improve.prompt-place; }
+                    PlainBox { title: "Cada pedido da lista"; text <=> Improve.prompt-item; }
+                    PlainBox { title: "Depois da lista (sufixo)"; text <=> Improve.prompt-suffix; }
+                    HorizontalLayout { alignment: start; Btn { text: root.preview ? "▾ Ver como vai ficar" : "▸ Ver como vai ficar"; clicked => { root.preview = !root.preview; } } }
+                    if root.preview : Text { text: Improve.preview-prompt(Improve.prompt-prefix, Improve.prompt-place, Improve.prompt-item, Improve.prompt-suffix); color: Theme.text-normal; wrap: word-wrap; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
+                }
+            }
+            HorizontalLayout {
+                spacing: (8px * Theme.ui-scale);
+                Btn { text: "Restaurar padrão"; clicked => { Improve.default-prompt(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Btn { kind: 1; text: "Salvar"; clicked => { Improve.save-prompt(); } }
             }
         }
     }

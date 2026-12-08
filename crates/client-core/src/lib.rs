@@ -12,9 +12,11 @@ use novinho_proto::*;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 pub use novinho_proto as proto;
+pub mod agent;
 pub mod invite;
 pub mod prefs;
 pub mod secret;
+pub mod sync;
 pub mod update;
 pub mod view;
 
@@ -53,6 +55,8 @@ fn err_text(e: ureq::Error) -> String {
         ureq::Error::Transport(t) => format!("sem conexão: {t}"),
     }
 }
+
+const BACKUP_TIMEOUT: Duration = Duration::from_secs(3600);
 
 impl Api {
     pub fn new(base: &str, token: Option<String>) -> Self {
@@ -261,6 +265,34 @@ impl Api {
         r.into_reader().take(ATTACH_MAX_UNLIMITED as u64 + 1).read_to_end(&mut buf).map_err(|e| e.to_string())?;
         Ok(buf)
     }
+    /// Baixa o backup completo direto para o arquivo (só o Dono supremo).
+    pub fn download_backup(&self, path: &std::path::Path) -> Result<(), String> {
+        let r = self.req("GET", "/admin/backup").timeout(BACKUP_TIMEOUT).call().map_err(err_text)?;
+        let size: Option<u64> = r.header("Content-Length").and_then(|v| v.parse().ok());
+        // grava ao lado e só troca no fim: um download pela metade não estraga um backup antigo
+        let part = path.with_extension("zip.parcial");
+        let done = std::fs::File::create(&part)
+            .and_then(|mut f| std::io::copy(&mut r.into_reader(), &mut f))
+            .map_err(|e| format!("Não consegui salvar: {e}"))
+            .and_then(|n| if size.is_some_and(|s| s != n) { Err("O download veio incompleto.".to_string()) } else { Ok(()) })
+            .and_then(|()| std::fs::rename(&part, path).map_err(|e| format!("Não consegui salvar: {e}")));
+        if done.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        done
+    }
+    /// Envia um backup e troca os dados do servidor pelos dele.
+    pub fn import_backup(&self, path: &std::path::Path) -> Result<(), String> {
+        let file = std::fs::File::open(path).map_err(|e| format!("Não consegui abrir o arquivo: {e}"))?;
+        let size = file.metadata().map_err(|e| e.to_string())?.len();
+        self.req("POST", "/admin/backup/import")
+            .timeout(BACKUP_TIMEOUT)
+            .set("Content-Type", "application/zip")
+            .set("Content-Length", &size.to_string())
+            .send(file)
+            .map_err(err_text)?;
+        Ok(())
+    }
     /// Bytes de um anexo do chat.
     pub fn attachment(&self, id: Id) -> Result<Vec<u8>, String> {
         self.file(&format!("/attachments/{id}"))
@@ -311,6 +343,57 @@ impl Api {
     pub fn set_bio(&self, bio: &str) -> Result<(), String> {
         self.req("PUT", "/me/bio").send_json(serde_json::json!({ "bio": bio })).map_err(err_text)?;
         Ok(())
+    }
+    pub fn my_look(&self) -> Result<String, String> {
+        Ok(self.get::<proto::LookDto>("/me/look")?.data)
+    }
+    pub fn save_my_look(&self, data: &str) -> Result<(), String> {
+        self.req("PUT", "/me/look").send_json(serde_json::json!({ "data": data })).map_err(err_text)?;
+        Ok(())
+    }
+    pub fn my_files(&self) -> Result<Vec<proto::UserFile>, String> {
+        self.get("/me/files")
+    }
+    pub fn my_file(&self, name: &str) -> Result<Vec<u8>, String> {
+        use std::io::Read;
+        let r = self.req("GET", &format!("/me/files/{name}")).timeout(FILE_TIMEOUT).call().map_err(err_text)?;
+        let mut data = Vec::new();
+        r.into_reader().take(proto::USER_FILE_MAX as u64).read_to_end(&mut data).map_err(|e| e.to_string())?;
+        Ok(data)
+    }
+    pub fn save_my_file(&self, name: &str, data: &[u8]) -> Result<(), String> {
+        self.req("PUT", &format!("/me/files/{name}")).timeout(FILE_TIMEOUT).send_bytes(data).map_err(err_text)?;
+        Ok(())
+    }
+    pub fn dm_home(&self) -> Result<proto::DmHome, String> {
+        self.get("/dms")
+    }
+    pub fn dm_open(&self, username: &str) -> Result<Id, String> {
+        let r = self.req("POST", &format!("/dms/{username}")).call().map_err(err_text)?;
+        Ok(r.into_json::<proto::DmOpenResp>().map_err(|e| e.to_string())?.channel_id)
+    }
+    /// `what`: "block" ou "pin".
+    pub fn dm_set(&self, username: &str, what: &str, on: bool) -> Result<(), String> {
+        self.req(if on { "PUT" } else { "DELETE" }, &format!("/dms/{username}/{what}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn member_dms(&self, member: &str) -> Result<Vec<proto::DmAdminRow>, String> {
+        self.get(&format!("/admin/users/{member}/dms"))
+    }
+    pub fn member_dm_set(&self, member: &str, other: &str, what: &str, on: bool) -> Result<(), String> {
+        self.req(if on { "PUT" } else { "DELETE" }, &format!("/admin/users/{member}/dms/{other}/{what}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn member_dm_reset(&self, member: &str, other: &str) -> Result<(), String> {
+        self.req("DELETE", &format!("/admin/users/{member}/dms/{other}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn set_my_frame(&self, frame: i32) -> Result<(), String> {
+        self.req("PUT", "/me/frame").send_json(serde_json::json!({ "frame": frame })).map_err(err_text)?;
+        Ok(())
+    }
+    pub fn avatar_frames(&self) -> Result<Vec<proto::AvatarFrame>, String> {
+        self.get("/avatar-frames")
     }
     pub fn profile_colors(&self) -> Result<Vec<ProfileColors>, String> {
         self.get("/profile-colors")

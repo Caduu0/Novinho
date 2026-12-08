@@ -105,7 +105,7 @@ component FmtBtn inherits Rectangle {
     callback clicked();
     width: (26px * Theme.ui-scale);
     height: (26px * Theme.ui-scale);
-    border-radius: (8px * Theme.ui-scale);
+    border-radius: (8px * Theme.ui-scale * Theme.corner);
     background: root.on ? Theme.accent : (ta.has-hover ? Theme.bg-hover : transparent);
     property <color> ink: root.on ? #ffffff : (ta.has-hover ? Theme.text-header : Theme.text-muted);
     Text {
