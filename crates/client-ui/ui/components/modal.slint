@@ -1,11 +1,14 @@
 import { Theme } from "../theme.slint";
 import { Button } from "button.slint";
+import { WindowCard } from "window-card.slint";
 
 // Fundo escurecido + cartão central que se adapta à janela: largura cresce com a janela (até
 // `card-max`), altura nunca passa da janela, o conteúdo rola por dentro e os botões ficam
 // sempre visíveis embaixo. Clique fora = dismiss().
 export component Modal inherits Rectangle {
     in property <string> title;
+    // nome com que o tamanho fica salvo (troque quando o título muda conforme o caso)
+    in property <string> size-key: root.title;
     in property <length> card-min: (380px * Theme.ui-scale);
     in property <length> card-max: (640px * Theme.ui-scale);
     // botões do rodapé: ok-text vazio = sem rodapé
@@ -22,9 +25,12 @@ export component Modal inherits Rectangle {
     in property <bool> dismiss-outside: true;
     background: Theme.scrim;
     TouchArea { clicked => { if root.dismiss-outside { root.dismiss(); } } scroll-event(e) => { return accept; } }
-    Rectangle {
-        width: min(max(root.card-min, root.width * 0.46), min(root.card-max, root.width - (32px * Theme.ui-scale)));
-        height: min(lay.preferred-height, root.height - (32px * Theme.ui-scale));
+    WindowCard {
+        size-key: root.size-key;
+        area-w: root.width;
+        area-h: root.height;
+        base-w: min(max(root.card-min, root.width * 0.46), min(root.card-max, root.width - (32px * Theme.ui-scale)));
+        base-h: min(lay.preferred-height, root.height - (32px * Theme.ui-scale));
         border-radius: (22px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-primary;
         border-width: (2px * Theme.ui-scale);

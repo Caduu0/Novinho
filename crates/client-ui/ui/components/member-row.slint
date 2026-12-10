@@ -54,8 +54,8 @@ export component MemberRow inherits Rectangle {
             width: root.compact ? (22px * Theme.ui-scale) : (34px * Theme.ui-scale);
             height: self.width;
             border-radius: self.width / 2;
-            background: root.speaking ? Theme.green : transparent;
             Avatar {
+                speaking: root.speaking;
                 x: (2px * Theme.ui-scale);
                 y: (2px * Theme.ui-scale);
                 width: parent.width - (4px * Theme.ui-scale);

@@ -68,7 +68,7 @@ fn show_prefs(w: &MainWindow, ctx: &Ctx) {
     s.set_wallpaper_opacity(p.wallpaper_opacity.clamp(10, 100) as i32);
     w.global::<Theme>().set_panel_cover(desktop::panel_cover(p.wallpaper_opacity as i32));
     w.global::<Update>().set_auto(p.auto_update);
-    extras::init_sounds(w, ctx);
+    style::show_sounds(w);
     let perms = ctx.st.lock().unwrap().perms.clone();
     admin_ui::set_tabs(&w.global::<Admin>(), admin_ui::build_tabs(&p.admin_tab_order, &p.admin_tab_hidden, &perms));
 }

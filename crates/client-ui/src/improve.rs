@@ -43,9 +43,9 @@ mod tests {
     }
 }
 
-const KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
+const KINDS: [&str; 3] = ["bug", "melhoria", "urgente"];
 
-const KIND_LABEL: [&str; 4] = ["Bug", "Novo", "Visual", "Melhoria"];
+const KIND_LABEL: [&str; 3] = ["Bug", "Melhoria", "Urgente"];
 const MAX_PRINT: usize = 6 * 1024 * 1024;
 
 struct PendingPrint {
@@ -111,7 +111,8 @@ thread_local! {
 }
 
 fn kind_index(k: &str) -> i32 {
-    KINDS.iter().position(|x| *x == k).unwrap_or(3) as i32
+    // "novo" e "visual" (até a 0.8.6) aparecem como Melhoria
+    KINDS.iter().position(|x| *x == k).unwrap_or(1) as i32
 }
 fn kind_name(i: i32) -> &'static str {
     KINDS.get(i as usize).copied().unwrap_or("melhoria")

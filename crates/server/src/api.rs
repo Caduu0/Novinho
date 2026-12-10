@@ -145,7 +145,7 @@ pub(crate) async fn supreme_id(st: &AppState) -> AppResult<Id> {
 }
 
 /// `u` é o Dono supremo? Vale pela conta (a primeira cadastrada), com ou sem o cargo Dono.
-async fn is_supreme(st: &AppState, u: &User) -> AppResult<bool> {
+pub(crate) async fn is_supreme(st: &AppState, u: &User) -> AppResult<bool> {
     Ok(u.id == supreme_id(st).await?)
 }
 
@@ -185,7 +185,22 @@ pub(crate) async fn perms_of(st: &AppState, u: &User) -> AppResult<HashSet<Perm>
     for (ps,) in rows {
         set.extend(ps.iter().filter_map(|p| Perm::parse(p)));
     }
+    // a escolha feita para a pessoa (aba DM) vale mais que o cargo
+    let access: Option<(i16,)> = sqlx::query_as("SELECT dm_access FROM users WHERE id = $1").bind(u.id).fetch_optional(&st.db).await?;
+    apply_dm_access(&mut set, access.map(|a| a.0).unwrap_or(0));
     Ok(set)
+}
+
+fn apply_dm_access(set: &mut HashSet<Perm>, mode: i16) {
+    match mode {
+        1 => {
+            set.insert(Perm::DirectMessages);
+        }
+        2 => {
+            set.remove(&Perm::DirectMessages);
+        }
+        _ => {}
+    }
 }
 
 pub(crate) async fn require(st: &AppState, u: &User, p: Perm) -> AppResult<()> {
@@ -206,7 +221,7 @@ async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::AiAgents
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -2017,7 +2032,8 @@ async fn my_perms(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<M
 }
 
 fn parse_perms(list: &[String]) -> AppResult<HashSet<Perm>> {
-    list.iter().map(|p| Perm::parse(p).ok_or(AppError::BadRequest("permissão desconhecida"))).collect()
+    // "ai_agents" saiu na 0.8.7, mas pode estar gravada em cargos antigos: é ignorada
+    list.iter().filter(|p| *p != "ai_agents").map(|p| Perm::parse(p).ok_or(AppError::BadRequest("permissão desconhecida"))).collect()
 }
 
 pub(crate) fn valid_color(c: &str) -> bool {

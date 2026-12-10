@@ -198,6 +198,7 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "category_move" => (format!("Moveu a categoria {t}"), d),
 
         "message_edit" => (format!("Editou uma mensagem em {t}"), d),
+        "dm_access" => (format!("Mudou o acesso à DM de {t}"), d),
         "dm_block" => (format!("Bloqueou uma DM de {t}"), d),
         "dm_unblock" => (format!("Desbloqueou uma DM de {t}"), d),
         "dm_pin" => (format!("Fixou uma DM de {t}"), d),

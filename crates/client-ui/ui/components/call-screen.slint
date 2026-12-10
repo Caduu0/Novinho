@@ -37,6 +37,7 @@ component Tile inherits Rectangle {
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 - (root.small ? 0px : (6px * Theme.ui-scale));
         username: u.username;
+        speaking: u.speaking;
         initials: u.initials;
         tint: u.tint;
         photo: u.photo;

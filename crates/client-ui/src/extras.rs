@@ -1119,53 +1119,9 @@ fn toggle_overlay(c: &Ctx) {
 
 // ---------------------------------------------------------------- sons
 
-/// Sons desligados pelo usuário (mesmos bits de `Prefs::sounds_off`).
-static SOUNDS_OFF: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-
-fn sound_bit(s: Sound) -> u8 {
-    match s {
-        Sound::Join | Sound::Leave => 1,
-        Sound::PeerJoin | Sound::PeerLeave => 2,
-        Sound::MicMute | Sound::MicUnmute => 4,
-        Sound::DeafMute | Sound::DeafUnmute => 8,
-        Sound::WatchStart | Sound::WatchStop => 16,
-        // avisos de mensagem têm a própria opção (Configurações > Notificações)
-        Sound::Message | Sound::Mention => 32,
-    }
-}
-
-/// Avisos sonoros: respeita o que o usuário desligou em Configurações > Sons.
+/// Toca um aviso da call: respeita o que a pessoa desligou ou trocou em Configurações > Sons.
 pub fn play(s: Sound) {
-    if SOUNDS_OFF.load(Ordering::Relaxed) & sound_bit(s) == 0 {
-        novinho_client_voice::sound::play(s);
-    }
-}
-
-pub fn init_sounds(window: &MainWindow, ctx: &Ctx) {
-    let off = ctx.prefs.lock().unwrap().sounds_off;
-    SOUNDS_OFF.store(off, Ordering::Relaxed);
-    let st = window.global::<Settings>();
-    st.set_snd_self(off & 1 == 0);
-    st.set_snd_peer(off & 2 == 0);
-    st.set_snd_mic(off & 4 == 0);
-    st.set_snd_deaf(off & 8 == 0);
-    st.set_snd_watch(off & 16 == 0);
-    let c = ctx.clone();
-    let w = window.as_weak();
-    st.on_sounds_changed(move || {
-        let Some(w) = w.upgrade() else { return };
-        let s = w.global::<Settings>();
-        let mut off = 0u8;
-        for (on, bit) in [(s.get_snd_self(), 1u8), (s.get_snd_peer(), 2), (s.get_snd_mic(), 4), (s.get_snd_deaf(), 8), (s.get_snd_watch(), 16)] {
-            if !on {
-                off |= bit;
-            }
-        }
-        SOUNDS_OFF.store(off, Ordering::Relaxed);
-        let mut p = c.prefs.lock().unwrap();
-        p.sounds_off = off;
-        save_prefs(&p);
-    });
+    style::play_sound(s);
 }
 
 // ---------------------------------------------------------------- acesso a canais e categorias

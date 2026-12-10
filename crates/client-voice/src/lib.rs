@@ -156,6 +156,16 @@ pub enum VoiceEvent {
     CamFrames,
 }
 
+/// A biblioteca de voz manda o aviso de mudo/desmudo ao servidor em tarefas soltas: dois cliques
+/// seguidos podiam chegar trocados, e o servidor ficava achando o microfone fechado (ninguém ouvia).
+/// Por isso um aviso só sai este tempo depois do anterior.
+const MUTE_GAP: Duration = Duration::from_millis(350);
+
+/// Quanto falta esperar para mandar o próximo aviso. `None` = pode mandar já.
+fn mute_wait(last: Option<std::time::Instant>, now: std::time::Instant) -> Option<Duration> {
+    MUTE_GAP.checked_sub(now.saturating_duration_since(last?)).filter(|d| !d.is_zero())
+}
+
 /// Como mostrar outra pessoa: (microfone mudo, fone mudo, imposto por moderador).
 ///
 /// `meta` é o que o app dela publicou no perfil e pode ficar desatualizado (era o "mudo fantasma":
@@ -313,6 +323,9 @@ struct Engine {
     speaker: String,
     /// Último estado aplicado à track (evita chamadas repetidas).
     applied_mute: Option<bool>,
+    /// Quando saiu o último aviso de mudo, e quando aplicar o que ficou esperando.
+    mute_sent: Option<std::time::Instant>,
+    mute_due: Option<std::time::Instant>,
     /// Estado "mudo/surdo" que deve estar no perfil da sala (sempre o mais recente) e a trava que
     /// serializa os envios: sem isso, duas mudanças seguidas podiam chegar fora de ordem e deixar
     /// o ícone de mutado preso para os outros.
@@ -349,6 +362,8 @@ impl Engine {
             mic: String::new(),
             speaker: String::new(),
             applied_mute: None,
+            mute_sent: None,
+            mute_due: None,
             meta_latest: Default::default(),
             meta_gate: Default::default(),
         }
@@ -366,7 +381,12 @@ impl Engine {
         loop {
             // Só acorda para olhar a tecla quando precisa (em call + PTT).
             let need_tick = self.session.is_some() && self.ptt;
+            let mute_due = self.mute_due;
             tokio::select! {
+                _ = async { match mute_due { Some(t) => tokio::time::sleep_until(t.into()).await, None => std::future::pending().await } } => {
+                    self.mute_due = None;
+                    self.apply_mute();
+                }
                 cmd = cmds.recv() => match cmd {
                     Some(c) => self.on_cmd(c).await,
                     None => { self.leave().await; return; }
@@ -804,6 +824,8 @@ impl Engine {
         self.session = Some(Session { room, track, audio, rx, speaking: HashSet::new(), recording, no_mic });
         self.emit(VoiceEvent::Devices { mic: !no_mic, speaker: n_play > 0 });
         self.applied_mute = None;
+        self.mute_sent = None;
+        self.mute_due = None;
         self.apply_mute();
         self.apply_deafen();
         self.watchers.clear();
@@ -908,17 +930,29 @@ impl Engine {
 
     fn apply_mute(&mut self) {
         let want = self.should_mute();
+        let Some(session) = &self.session else { return };
         if self.applied_mute == Some(want) {
+            // voltou atrás antes de o aviso sair: o som volta ao que já estava combinado
+            if self.mute_due.take().is_some() {
+                session.track.rtc_track().set_enabled(!want);
+            }
             return;
         }
-        if let Some(s) = &self.session {
-            if want {
-                s.track.mute();
-            } else {
-                s.track.unmute();
-            }
-            self.applied_mute = Some(want);
+        let now = std::time::Instant::now();
+        if let Some(wait) = mute_wait(self.mute_sent, now) {
+            // o som muda na hora; só o aviso ao servidor espera
+            session.track.rtc_track().set_enabled(!want);
+            self.mute_due = Some(now + wait);
+            return;
         }
+        if want {
+            session.track.mute();
+        } else {
+            session.track.unmute();
+        }
+        self.applied_mute = Some(want);
+        self.mute_sent = Some(now);
+        self.mute_due = None;
     }
 
     fn apply_deafen(&self) {
@@ -1151,5 +1185,21 @@ mod mute_state_tests {
     fn moderator_mute_comes_from_the_server_list() {
         assert_eq!(remote_state("", false, true, (true, false)), (true, false, true));
         assert_eq!(remote_state("", false, false, (false, true)), (true, true, true));
+    }
+}
+
+#[cfg(test)]
+mod mute_tests {
+    use super::*;
+
+    #[test]
+    fn mutar_e_desmutar_rapido_espera_o_aviso_anterior_sair() {
+        let now = std::time::Instant::now();
+        // primeira vez: vai na hora
+        assert_eq!(mute_wait(None, now), None);
+        // logo depois de um aviso: espera o resto do intervalo
+        assert_eq!(mute_wait(Some(now), now + Duration::from_millis(100)), Some(MUTE_GAP - Duration::from_millis(100)));
+        // passado o intervalo: vai na hora
+        assert_eq!(mute_wait(Some(now), now + MUTE_GAP), None);
     }
 }

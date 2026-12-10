@@ -1,0 +1,82 @@
+import { Theme } from "../theme.slint";
+import { WindowSizes } from "../state.slint";
+
+// Uma borda ou canto que dá para puxar. sx/sy: -1 esquerda/cima, 1 direita/baixo.
+component Grip inherits TouchArea {
+    in property <int> sx;
+    in property <int> sy;
+    callback drag(int, int, length, length);
+    callback done();
+    mouse-cursor: self.sy == 0 ? MouseCursor.ew-resize
+        : self.sx == 0 ? MouseCursor.ns-resize
+        : self.sx == self.sy ? MouseCursor.nwse-resize : MouseCursor.nesw-resize;
+    // a borda anda junto com o mouse, então a diferença é sempre a do último passo
+    moved => { if self.pressed { self.drag(self.sx, self.sy, self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); } }
+    pointer-event(e) => { if e.kind == PointerEventKind.up { self.done(); } }
+}
+
+// Cartão de janela que a pessoa redimensiona como no Windows. O tamanho fica salvo neste PC.
+export component WindowCard inherits Rectangle {
+    in property <string> size-key;
+    // tamanho de quem nunca mexeu
+    in property <length> base-w;
+    in property <length> base-h;
+    // o espaço onde a janela vive
+    in property <length> area-w;
+    in property <length> area-h;
+    // preso no alto (busca rápida) em vez de centralizado
+    in property <length> top: -1px;
+
+    property <length> want-w: WindowSizes.width-of(root.size-key);
+    property <length> want-h: WindowSizes.height-of(root.size-key);
+    property <length> shift-x;
+    property <length> shift-y;
+    property <length> max-w: root.area-w - (16px * Theme.ui-scale);
+    property <length> max-h: root.area-h - (16px * Theme.ui-scale);
+    property <length> min-w: min((320px * Theme.ui-scale), root.max-w);
+    property <length> min-h: min((180px * Theme.ui-scale), root.max-h);
+    property <length> grip: (6px * Theme.ui-scale);
+    property <length> corner: (16px * Theme.ui-scale);
+
+    width: min(max(root.want-w > 0px ? root.want-w : root.base-w, root.min-w), root.max-w);
+    height: min(max(root.want-h > 0px ? root.want-h : root.base-h, root.min-h), root.max-h);
+    x: max(0px, min(root.area-w - self.width, (root.area-w - self.width) / 2 + root.shift-x));
+    y: max(0px, min(root.area-h - self.height, (root.top >= 0px ? root.top : (root.area-h - self.height) / 2) + root.shift-y));
+
+    function resize(sx: int, sy: int, dx: length, dy: length) {
+        if sx != 0 {
+            let old = root.width;
+            let new = min(max(old + dx * sx, root.min-w), root.max-w);
+            root.want-w = new;
+            // só a borda puxada anda
+            root.shift-x += (new - old) * sx / 2;
+        }
+        if sy != 0 {
+            let old = root.height;
+            let new = min(max(old + dy * sy, root.min-h), root.max-h);
+            root.want-h = new;
+            if root.top >= 0px {
+                if sy < 0 { root.shift-y -= new - old; }
+            } else {
+                root.shift-y += (new - old) * sy / 2;
+            }
+        }
+    }
+    function save() { WindowSizes.save(root.size-key, root.width, root.height); }
+
+    @children
+
+    for g in [
+        { sx: -1, sy: 0 }, { sx: 1, sy: 0 }, { sx: 0, sy: -1 }, { sx: 0, sy: 1 },
+        { sx: -1, sy: -1 }, { sx: 1, sy: -1 }, { sx: -1, sy: 1 }, { sx: 1, sy: 1 },
+    ] : Grip {
+        sx: g.sx;
+        sy: g.sy;
+        width: g.sx != 0 && g.sy != 0 ? root.corner : g.sx == 0 ? root.width - 2 * root.corner : root.grip;
+        height: g.sx != 0 && g.sy != 0 ? root.corner : g.sy == 0 ? root.height - 2 * root.corner : root.grip;
+        x: g.sx < 0 ? 0px : g.sx > 0 ? root.width - self.width : root.corner;
+        y: g.sy < 0 ? 0px : g.sy > 0 ? root.height - self.height : root.corner;
+        drag(a, b, dx, dy) => { root.resize(a, b, dx, dy); }
+        done => { root.save(); }
+    }
+}

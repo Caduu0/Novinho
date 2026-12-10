@@ -191,7 +191,6 @@ impl Ctx {
         };
         attach::clear_pending(self);
         let _ = self.ui.upgrade_in_event_loop(|w| {
-            w.global::<Ai>().set_open(false);
             w.global::<MsgUi>().set_pins(model(Vec::<PinItem>::new()));
             w.global::<MsgUi>().set_replying_id("".into());
         });
@@ -238,6 +237,10 @@ impl Ctx {
     /// Aba DM do cartão do membro: só quem está fixado ou bloqueado, nunca mensagens.
     pub(crate) fn member_dms_load(&self, member: &str) {
         let Some(api) = self.api() else { return };
+        let access = match api.member_dm_access(member) {
+            Ok(a) => a,
+            Err(e) => return self.toast(false, e),
+        };
         let rows = match api.member_dms(member) {
             Ok(r) => r,
             Err(e) => return self.toast(false, e),
@@ -276,7 +279,11 @@ impl Ctx {
                     }
                 })
                 .collect();
-            w.global::<Dm>().set_admin_rows(model(items));
+            let g = w.global::<Dm>();
+            g.set_admin_rows(model(items));
+            g.set_admin_mode(access.mode.into());
+            g.set_admin_allowed(access.allowed);
+            g.set_admin_locked(access.locked);
         });
     }
 }
@@ -313,6 +320,17 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     g.on_admin_load(move |member| {
         let (c, member) = (c.clone(), member.to_string());
         thread::spawn(move || c.member_dms_load(&member));
+    });
+    let c = ctx.clone();
+    g.on_admin_access(move |member, mode| {
+        let (c, member) = (c.clone(), member.to_string());
+        thread::spawn(move || {
+            let Some(api) = c.api() else { return };
+            match api.set_member_dm_access(&member, mode as i16) {
+                Ok(()) => c.member_dms_load(&member),
+                Err(e) => c.toast(false, e),
+            }
+        });
     });
     let c = ctx.clone();
     g.on_admin_set(move |member, other, what, on| {

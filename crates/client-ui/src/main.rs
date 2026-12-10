@@ -29,7 +29,6 @@ use novinho_proto::{CrownDto,
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 
 mod admin_ui;
-mod ai;
 mod attach;
 mod desktop;
 mod dm;
@@ -41,6 +40,7 @@ mod improve;
 mod ipc;
 mod msgx;
 mod overlay;
+mod overview;
 mod quit;
 mod shortcuts;
 mod richedit;
@@ -52,6 +52,8 @@ mod unread;
 mod win;
 #[cfg(test)]
 mod wiring_test;
+#[cfg(test)]
+mod compose_test;
 
 slint::include_modules!();
 
@@ -379,8 +381,11 @@ pub(crate) fn role_chip_rows(id: Id, base: Role) -> Vec<RoleChipRow> {
     rows.into_iter().map(|r| RoleChipRow { items: model(r) }).collect()
 }
 
-/// Aba "Coroa" da janela de perfil de uma conta (a ordem é a de `user-card.slint`).
-pub(crate) const CARD_TAB_CROWN: i32 = 4;
+/// Quantas abas a janela de perfil de uma conta mostra (a ordem é a de `user-card.slint`):
+/// as 4 de sempre, mais "Coroa" e "DM" quando valem.
+pub(crate) fn card_tabs(crown: bool, dms: bool) -> i32 {
+    4 + crown as i32 + dms as i32
+}
 
 /// O texto cita (@Nome) algum cargo que eu tenho e que está liberado para ser mencionado?
 pub(crate) fn mentions_my_role(text: &str, me: &User) -> bool {
@@ -1338,10 +1343,6 @@ impl Ctx {
             p.set_logs(has("view_logs"));
             p.set_move_members(has("move_members"));
             p.set_messages(has("manage_messages"));
-            p.set_ai(has("ai_agents"));
-            if !has("ai_agents") {
-                w.global::<Ai>().set_open(false);
-            }
             w.global::<Settings>().set_is_staff(has("admin_panel"));
         });
         // abas do painel que o cargo libera
@@ -2205,7 +2206,6 @@ fn main() -> Result<(), slint::PlatformError> {
     wire_admin(&window, &ctx);
     extras::wire_profile(&window, &ctx);
     msgx::wire(&window, &ctx);
-    extras::init_sounds(&window, &ctx);
     {
         // 1 = volume do microfone (0 a 200), 2 = volume geral de saída (0 a 300)
         let c = ctx.clone();
@@ -2235,8 +2235,8 @@ fn main() -> Result<(), slint::PlatformError> {
     extras::wire_hotkeys(&window, &ctx);
     shortcuts::wire(&window, &ctx);
     improve::wire(&window, &ctx);
-    ai::wire(&window, &ctx);
     style::wire(&window, &ctx);
+    overview::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);
     attach::wire(&window, &ctx);
@@ -2465,16 +2465,30 @@ fn wait_for_old_instance() {
     }
 }
 
-/// Atualização automática: confere no começo e a cada 6 h; baixa sob demanda e reinicia com a troca.
+/// Põe na tela a versão nova e o que ela traz.
+fn show_release(u: &Update, r: &novinho_client_core::update::Release) {
+    u.set_version(r.version.clone().into());
+    let notes = r.notes.clone().unwrap_or_default();
+    let mut rows = Vec::new();
+    for (section, list) in [("Novidades", &notes.news), ("O que a gente consertou", &notes.fixes)] {
+        for (i, n) in list.iter().enumerate() {
+            let section = if i == 0 { section } else { "" };
+            rows.push(PatchNote { section: section.into(), icon: n.icon as i32, title: n.title.as_str().into(), text: n.text.as_str().into() });
+        }
+    }
+    u.set_intro(notes.intro.into());
+    u.set_notes(model(rows));
+}
+
 /// Baixa a versão nova. Com `auto`, troca o exe e reabre o app sozinho assim que terminar.
 fn do_update(w: Weak<MainWindow>, r: novinho_client_core::update::Release, auto: bool) {
     use novinho_client_core::update;
     let Ok(exe) = std::env::current_exe() else { return };
     let w0 = w.clone();
-    let v = r.version.clone();
+    let shown = r.clone();
     let _ = w0.upgrade_in_event_loop(move |w| {
         let u = w.global::<Update>();
-        u.set_version(v.into());
+        show_release(&u, &shown);
         u.set_state(2);
         u.set_progress(0);
     });
@@ -2529,7 +2543,7 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
             (p.update_cache.clone(), p.auto_update)
         };
         if let Some(r) = update::pick_release(&cached, update::CURRENT_VERSION) {
-            u.set_version(r.version.clone().into());
+            show_release(&u, &r);
             *rel.lock().unwrap() = Some(r);
             if !auto || cfg!(debug_assertions) {
                 u.set_state(1);
@@ -2646,11 +2660,11 @@ fn wire_update(window: &MainWindow, ctx: &Ctx) {
                         if show_popup {
                             popped = Some(r.version.clone());
                         }
-                        let (w2, v) = (w.clone(), r.version.clone());
+                        let (w2, shown) = (w.clone(), r.clone());
                         let _ = w2.upgrade_in_event_loop(move |w| {
                             let u = w.global::<Update>();
                             if u.get_state() == 0 || u.get_state() == 1 {
-                                u.set_version(v.into());
+                                show_release(&u, &shown);
                                 u.set_state(1);
                                 if show_popup {
                                     u.set_popup(true);
@@ -2705,8 +2719,6 @@ impl Ctx {
             w.global::<Files>().set_view_open(false);
             w.global::<Gallery>().set_items(model(Vec::new()));
             attach::clear_pending(self);
-            ai::reset(&w);
-            w.global::<Ai>().set_open(false);
             w.set_status("".into());
 
             w.set_modal(0);

@@ -8,9 +8,9 @@ use axum::{
     routing::{delete, get, post, put},
     Json, Router,
 };
-use novinho_proto::{DmAdminRow, DmDto, DmHome, DmOpenResp, Event, Id, Perm, Role, User};
+use novinho_proto::{DmAccess, DmAccessReq, DmAdminRow, DmDto, DmHome, DmOpenResp, Event, Id, Perm, Role, User};
 
-use crate::api::{can_act_on, find_user, perms_of};
+use crate::api::{can_act_on, find_user, is_supreme, perms_of, roles_changed};
 use crate::app::{now_ms, AppError, AppResult, AppState};
 use crate::audit;
 use crate::auth::Auth;
@@ -25,6 +25,7 @@ pub fn router() -> Router<AppState> {
         .route("/dms/{username}/block", put(block).delete(unblock))
         .route("/dms/{username}/pin", put(pin).delete(unpin))
         .route("/admin/users/{username}/dms", get(admin_list))
+        .route("/admin/users/{username}/dm-access", get(access_get).put(access_set))
         .route("/admin/users/{username}/dms/{other}", delete(admin_reset))
         .route("/admin/users/{username}/dms/{other}/block", put(admin_block).delete(admin_unblock))
         .route("/admin/users/{username}/dms/{other}/pin", put(admin_pin).delete(admin_unpin))
@@ -263,6 +264,43 @@ async fn managed(st: &AppState, actor: &User, username: &str) -> AppResult<User>
         return Err(AppError::Forbidden);
     }
     Ok(member)
+}
+
+async fn access_of(st: &AppState, actor: &User, member: &User) -> AppResult<DmAccess> {
+    let (mode,): (i16,) = sqlx::query_as("SELECT dm_access FROM users WHERE id = $1").bind(member.id).fetch_one(&st.db).await?;
+    let allowed = perms_of(st, member).await?.contains(&Perm::DirectMessages);
+    let locked = member.id == actor.id || is_supreme(st, member).await?;
+    Ok(DmAccess { mode, allowed, locked })
+}
+
+async fn access_get(State(st): State<AppState>, Auth(u): Auth, Path(name): Path<String>) -> AppResult<Json<DmAccess>> {
+    let member = managed(&st, &u, &name).await?;
+    Ok(Json(access_of(&st, &u, &member).await?))
+}
+
+/// Libera ou bloqueia a DM de uma pessoa, sem precisar de cargo.
+async fn access_set(State(st): State<AppState>, Auth(u): Auth, Path(name): Path<String>, Json(req): Json<DmAccessReq>) -> AppResult<Json<DmAccess>> {
+    let member = managed(&st, &u, &name).await?;
+    if !(0..=2).contains(&req.mode) {
+        return Err(AppError::BadRequest("opção desconhecida"));
+    }
+    if access_of(&st, &u, &member).await?.locked {
+        return Err(AppError::Forbidden);
+    }
+    // ninguém dá o que não tem
+    if req.mode == 1 && u.role != Role::Owner && !perms_of(&st, &u).await?.contains(&Perm::DirectMessages) {
+        return Err(AppError::Forbidden);
+    }
+    sqlx::query("UPDATE users SET dm_access = $2 WHERE id = $1").bind(member.id).bind(req.mode).execute(&st.db).await?;
+    let what = ["segue o cargo", "liberada", "bloqueada"][req.mode as usize];
+    audit::record(&st, Some(&u), "dm_access", &member.username, what).await;
+    // as permissões e as listas de conversa de todo mundo mudam na hora
+    roles_changed(&st).await;
+    let ids: Vec<(Id,)> = sqlx::query_as("SELECT id FROM users").fetch_all(&st.db).await?;
+    for (id,) in ids {
+        st.send_to(id, &Event::DmChanged);
+    }
+    Ok(Json(access_of(&st, &u, &member).await?))
 }
 
 /// Mostra todo mundo que pode usar DM, tenha conversado ou não: quem fala com quem não aparece.

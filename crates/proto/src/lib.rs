@@ -26,9 +26,17 @@ pub struct UserFile {
 /// Maior arquivo de conta (plano de fundo ou som).
 pub const USER_FILE_MAX: usize = 3 * 1024 * 1024;
 
+/// Arquivo de cada som trocável, na ordem da tela de Sons.
+pub const SOUND_FILES: [&str; 12] = [
+    "join.wav", "leave.wav", "peer-join.wav", "peer-leave.wav", "mic-mute.wav", "mic-unmute.wav",
+    "deaf-mute.wav", "deaf-unmute.wav", "watch-start.wav", "watch-stop.wav", "message.wav", "mention.wav",
+];
+
 /// Só os arquivos que o app conhece.
 pub fn valid_user_file(name: &str) -> bool {
     matches!(name, "wallpaper.jpg" | "message.wav" | "mention.wav")
+        // os outros sons ficam só no PC da pessoa; o nome precisa ser conhecido para ter onde gravar
+        || SOUND_FILES.contains(&name)
         || name
             .strip_prefix("wallpaper.c")
             .and_then(|r| r.strip_suffix(".jpg"))
@@ -44,18 +52,28 @@ pub fn file_hash(data: &[u8]) -> String {
     format!("{}-{fnv:016x}", data.len())
 }
 
-/// Quantas molduras de foto existem (0 = sem moldura).
-pub const FRAMES: i32 = 5;
+/// Molduras de foto: 0 sem, 1 a 4 cores antigas, 5 RGB animado, 6 cor escolhida.
+pub const FRAMES: i32 = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrameReq {
     pub frame: i32,
+    /// Cor "#rrggbb" da moldura 6. Ausente = não mexe (apps antigos).
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Foto quadrada. Ausente = não mexe.
+    #[serde(default)]
+    pub square: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AvatarFrame {
     pub username: String,
     pub frame: i32,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub square: bool,
 }
 
 /// Ícone que aparece ao lado do nome do Dono supremo. Vazio = oculto.
@@ -169,8 +187,6 @@ pub enum Perm {
     IgnoreLimits,
     RequireTwoFactor,
     ReceiveAdminMail,
-    /// Usar o assistente de IA (com a própria chave).
-    AiAgents,
     /// Conversar, fixar e bloquear em mensagens diretas (os dois lados precisam ter).
     DirectMessages,
     /// Aba DM no cartão do membro: bloqueio, fixado e reset. Nunca as mensagens.
@@ -178,7 +194,7 @@ pub enum Perm {
 }
 
 impl Perm {
-    pub const ALL: [Perm; 31] = [
+    pub const ALL: [Perm; 30] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -208,7 +224,6 @@ impl Perm {
         Perm::IgnoreLimits,
         Perm::RequireTwoFactor,
         Perm::ReceiveAdminMail,
-        Perm::AiAgents,
         Perm::DirectMessages,
         Perm::ManageDms,
     ];
@@ -243,7 +258,6 @@ impl Perm {
             Perm::IgnoreLimits => "ignore_limits",
             Perm::RequireTwoFactor => "require_two_factor",
             Perm::ReceiveAdminMail => "receive_admin_mail",
-            Perm::AiAgents => "ai_agents",
             Perm::DirectMessages => "direct_messages",
             Perm::ManageDms => "manage_dms",
         }
@@ -281,7 +295,6 @@ impl Perm {
             Perm::IgnoreLimits => "Ignorar limites",
             Perm::RequireTwoFactor => "2 Fatores obrigatório",
             Perm::ReceiveAdminMail => "Receber e-mails de administração",
-            Perm::AiAgents => "Agentes de IA",
             Perm::DirectMessages => "Mensagens diretas",
             Perm::ManageDms => "Gerenciar DMs",
         }
@@ -299,10 +312,10 @@ impl Perm {
     pub fn base(role: Role) -> Vec<Perm> {
         match role {
             Role::Owner => Perm::ALL.to_vec(),
-            // Galeria, Lixeira, "Ignorar limites", "2 Fatores obrigatório" e "Agentes de IA" o dono liga à mão
+            // Galeria, Lixeira, "Ignorar limites", "2 Fatores obrigatório" o dono liga à mão
             Role::Admin => Perm::ALL
                 .into_iter()
-                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::AiAgents | Perm::DirectMessages | Perm::ManageDms))
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::DirectMessages | Perm::ManageDms))
                 .collect(),
             Role::Member => Vec::new(),
         }
@@ -1068,6 +1081,22 @@ pub struct DmHome {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DmOpenResp {
     pub channel_id: Id,
+}
+
+/// Mensagem direta de uma pessoa, na aba DM do painel.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DmAccess {
+    /// 0 segue o cargo, 1 liberada, 2 bloqueada.
+    pub mode: i16,
+    /// Pode usar agora.
+    pub allowed: bool,
+    /// Quem está olhando não pode mudar (é a própria conta, ou o Dono supremo).
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmAccessReq {
+    pub mode: i16,
 }
 
 /// Linha da aba DM de um membro, no painel.

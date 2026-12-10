@@ -49,13 +49,6 @@ pub struct Prefs {
     /// Prompt do Claude editado pela pessoa (vazio = padrão).
     #[serde(default)]
     pub prompt: PromptTpl,
-    /// Chave da Anthropic desta pessoa, cifrada pelo Windows (hex). Vazio = não conectada.
-    #[serde(default)]
-    pub ai_key: String,
-    #[serde(default)]
-    pub ai_model: usize,
-    #[serde(default = "default_effort")]
-    pub ai_effort: usize,
     /// Push-to-talk ligado?
     #[serde(default)]
     pub ptt: bool,
@@ -124,6 +117,15 @@ pub struct Prefs {
 
     #[serde(default)]
     pub sounds_off: u8,
+    /// Sons desligados um a um (bit = posição na tela). `None` = ainda vale `sounds_off`.
+    #[serde(default)]
+    pub sounds_muted: Option<u16>,
+    /// Tamanho (largura, altura) que a pessoa deu a cada janela.
+    #[serde(default)]
+    pub window_sizes: std::collections::BTreeMap<String, (u32, u32)>,
+    /// Blocos da visão geral do admin, na ordem: (qual, largura, altura). Vazio = padrão.
+    #[serde(default)]
+    pub overview_blocks: Vec<(u8, u8, u8)>,
     /// Overlay da call por cima dos jogos.
     #[serde(default = "yes")]
     pub overlay: bool,
@@ -144,14 +146,11 @@ pub struct Prefs {
     pub sync_owner: String,
 }
 
-fn default_effort() -> usize {
-    1
-}
 
 impl Default for Prefs {
     fn default() -> Self {
         Self { camera: String::new(), keep_in_tray: false, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ai_key: String::new(), ai_model: 0, ai_effort: default_effort(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, window_sizes: Default::default(), overview_blocks: Vec::new(), mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
     }
 }
 

@@ -7,7 +7,8 @@ export struct AdminMember { photo: image, has-photo: bool, name-color: color, us
 export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
 export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool, is-default: bool }
-export struct PermRow { key: string, label: string, on: bool, sub: bool }
+// group: em que aba do editor de cargo aparece (1 gerais, 2 administrativas, 3 VIP)
+export struct PermRow { key: string, label: string, on: bool, sub: bool, group: int }
 // cargo personalizado no menu de um usuário
 export struct RoleOpt { id: string, name: string, color: color, has: bool }
 export struct TabPref { id: int, name: string, shown: bool }
@@ -81,8 +82,6 @@ export global Perms {
     in property <bool> move-members: false;
     // apagar mensagens de qualquer pessoa
     in property <bool> messages: false;
-    // pode usar o assistente de IA
-    in property <bool> ai: false;
     // algum item do menu de usuário está disponível
     out property <bool> any-user-action: edit-users || disable-users || delete-users || roles;
 }
@@ -184,6 +183,11 @@ export global Dm {
     callback pin(string, bool);
     callback unblock(string);
     in property <[DmAdminItem]> admin-rows;
+    // acesso da pessoa: -1 carregando, 0 segue o cargo, 1 liberada, 2 bloqueada
+    in property <int> admin-mode: -1;
+    in property <bool> admin-allowed;
+    in property <bool> admin-locked;
+    callback admin-access(string, int);
     callback admin-load(string);
     // (membro, outra pessoa, "block" ou "pin", ligar)
     callback admin-set(string, string, string, bool);
@@ -308,6 +312,9 @@ export global Security {
     out property <bool> blocking: root.must-change || (root.forced && root.wizard != 0 && !root.at-login);
 }
 
+// Um bloco da visão geral: qual número, tamanho e posição (frações da área).
+export struct OverviewTile { kind: int, span: int, rows: int, x: float, y: float, w: float, h: float }
+
 export global Admin {
     // 0 visao geral, 1 membros, 2 convites, 3 cargos, 4 logs
     in-out property <int> tab: 0;
@@ -352,6 +359,15 @@ export global Admin {
     in-out property <string> msg;
     in-out property <bool> msg-ok: false;
 
+    // visão geral: blocos que a pessoa arruma do jeito dela
+    in property <[OverviewTile]> tiles;
+    in property <int> tiles-height: 4;
+    in-out property <bool> tiles-editing: false;
+    pure callback tile-at(float, float) -> int;
+    callback tile-swap(int, int);
+    callback tile-resize(int, int, int);
+    callback tiles-save();
+    callback tiles-reset();
     in property <string> n-users;
     in property <string> n-channels;
     in property <string> n-messages;
@@ -386,6 +402,8 @@ export global Admin {
     in-out property <int> drag-slot: 0;
     // "" fechado, "new" criando, senão o id do cargo em edição
     in-out property <string> role-edit;
+    // aba do editor: 0 personalização, 1 gerais, 2 administrativas, 3 VIP
+    in-out property <int> role-tab: 0;
     in-out property <string> role-name;
     in-out property <string> role-color: "#5865f2";
     // mostrar quem tem o cargo num grupo próprio na lista de membros / deixar qualquer um marcar @cargo
@@ -478,12 +496,6 @@ export global Settings {
     callback refresh-devices();
     callback pick-device(int, string);
     // sons da call: cada grupo vem ligado (só vale para este usuário, neste PC)
-    in-out property <bool> snd-self: true;
-    in-out property <bool> snd-peer: true;
-    in-out property <bool> snd-mic: true;
-    in-out property <bool> snd-deaf: true;
-    in-out property <bool> snd-watch: true;
-    callback sounds-changed();
     // volume do microfone (0 a 200) e volume geral de saída (0 a 300)
     in-out property <int> mic-volume: 100;
     in-out property <int> speaker-volume: 70;
@@ -626,7 +638,12 @@ export global Share {
 }
 
 // Atualização automática do app.
+// Um item dos patch notes; `section` preenchida = abre um grupo ("Novidades", consertos).
+export struct PatchNote { section: string, icon: int, title: string, text: string }
+
 export global Update {
+    in property <string> intro;
+    in property <[PatchNote]> notes;
     // versão em uso (ex.: "v0.4.0")
     in property <string> current;
     // pop-up grande de "versão nova" (abre uma vez ao abrir o app)
@@ -782,13 +799,13 @@ export global Improve {
     in property <bool> busy: false;
     // compositor
     in-out property <string> body;
-    in-out property <int> kind: 3;
+    in-out property <int> kind: 1;
     in-out property <string> area;
     in property <[ImpFile]> pending;
     // edição de um pedido ("" = nenhum)
     in-out property <string> edit-id;
     in-out property <string> edit-body;
-    in-out property <int> edit-kind: 3;
+    in-out property <int> edit-kind: 1;
     in-out property <string> edit-area;
     // acabei de enviar um pedido: a conversa deve ir para o fim
     in-out property <bool> follow: false;
@@ -887,45 +904,38 @@ export global Shortcuts {
     callback toggle-fullscreen();
 }
 
-export struct AiLine { mine: bool, text: string }
-
-// Assistente de IA (cada pessoa usa a própria chave)
-export global Ai {
-    in-out property <bool> open: false;
-    in property <bool> has-key: false;
-    in property <bool> busy: false;
-    in property <[AiLine]> lines;
-    // pergunta de confirmação antes de enviar uma mensagem ("" = nenhuma)
-    in property <string> confirm;
-    in property <int> model: 0;
-    in property <int> effort: 1;
-    in-out property <string> input;
-    in-out property <string> key-input;
-    callback opened();
-    callback save-key();
-    callback remove-key();
-    callback pick-model(int);
-    callback pick-effort(int);
-    callback send(string);
-    callback answer(bool);
-    callback clear();
-}
-
-// Moldura da foto (todos veem)
+// Moldura e formato da foto (todos veem)
 export global Frames {
     in property <int> rev: 0;
     in property <int> mine: 0;
+    in-out property <string> mine-color: "#f59e0b";
+    in property <bool> mine-square: false;
+    // alguém usa o RGB: só aí o relógio das cores roda
+    in property <bool> any-rgb: false;
+    in-out property <float> hue: 0;
     pure callback of(string, int) -> int;
-    callback pick(int);
+    pure callback color-of(string, int) -> color;
+    pure callback square-of(string, int) -> bool;
+    // moldura, cor "#rrggbb", foto quadrada
+    callback pick(int, string, bool);
 }
+
+// Tamanho que a pessoa deu a cada janela (0px = o padrão). Fica só neste PC.
+export global WindowSizes {
+    pure callback width-of(string) -> length;
+    pure callback height-of(string) -> length;
+    callback save(string, length, length);
+}
+
+export struct SoundRow { custom: bool, on: bool }
 
 // Personalização
 export global Style {
     in-out property <string> accent2;
     in property <bool> general-wallpaper: false;
     in property <bool> channel-wallpaper: false;
-    in property <bool> own-message: false;
-    in property <bool> own-mention: false;
+    // um por som, na ordem de `style::SOUNDS`
+    in property <[SoundRow]> sounds;
     // apelido: "" = janela fechada
     in-out property <string> nick-user;
     in-out property <string> nick-name;
@@ -933,9 +943,12 @@ export global Style {
     callback changed();
     callback open-nick(string, string);
     callback save-nick();
-    callback pick-sound(bool);
-    callback default-sound(bool);
-    callback play-sound(bool);
+    callback pick-sound(int);
+    callback default-sound(int);
+    callback play-sound(int);
+    callback toggle-sound(int, bool);
+    // "" = automática
+    callback set-accent2(string);
     callback pick-channel-wallpaper();
     callback remove-channel-wallpaper();
 }

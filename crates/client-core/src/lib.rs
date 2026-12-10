@@ -12,7 +12,6 @@ use novinho_proto::*;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 pub use novinho_proto as proto;
-pub mod agent;
 pub mod invite;
 pub mod prefs;
 pub mod secret;
@@ -380,6 +379,13 @@ impl Api {
     pub fn member_dms(&self, member: &str) -> Result<Vec<proto::DmAdminRow>, String> {
         self.get(&format!("/admin/users/{member}/dms"))
     }
+    pub fn member_dm_access(&self, member: &str) -> Result<proto::DmAccess, String> {
+        self.get(&format!("/admin/users/{member}/dm-access"))
+    }
+    pub fn set_member_dm_access(&self, member: &str, mode: i16) -> Result<(), String> {
+        self.req("PUT", &format!("/admin/users/{member}/dm-access")).send_json(serde_json::json!({ "mode": mode })).map_err(err_text)?;
+        Ok(())
+    }
     pub fn member_dm_set(&self, member: &str, other: &str, what: &str, on: bool) -> Result<(), String> {
         self.req(if on { "PUT" } else { "DELETE" }, &format!("/admin/users/{member}/dms/{other}/{what}")).call().map_err(err_text)?;
         Ok(())
@@ -388,8 +394,8 @@ impl Api {
         self.req("DELETE", &format!("/admin/users/{member}/dms/{other}")).call().map_err(err_text)?;
         Ok(())
     }
-    pub fn set_my_frame(&self, frame: i32) -> Result<(), String> {
-        self.req("PUT", "/me/frame").send_json(serde_json::json!({ "frame": frame })).map_err(err_text)?;
+    pub fn set_my_frame(&self, frame: i32, color: &str, square: bool) -> Result<(), String> {
+        self.req("PUT", "/me/frame").send_json(serde_json::json!({ "frame": frame, "color": color, "square": square })).map_err(err_text)?;
         Ok(())
     }
     pub fn avatar_frames(&self) -> Result<Vec<proto::AvatarFrame>, String> {

@@ -14,18 +14,13 @@ export component Avatar inherits Rectangle {
     in property <color> ring: Theme.bg-secondary;
     // conta de quem é a foto: o Dono supremo pode pôr a coroa no canto da foto
     in property <string> username;
+    // falando na call: o verde cobre qualquer moldura
+    in property <bool> speaking: false;
     width: (32px * Theme.ui-scale);
     height: (32px * Theme.ui-scale);
     property <int> frame: root.username == "" ? 0 : Frames.of(root.username, Frames.rev);
-    property <length> round: Theme.square-avatar ? root.width * 0.22 * Theme.corner : root.width / 2;
-    if root.frame > 0 : Rectangle {
-        x: -self.border-width; y: -self.border-width;
-        width: root.width + 2 * self.border-width; height: root.height + 2 * self.border-width;
-        border-width: max(2px, root.width * 0.07);
-        border-radius: root.round + self.border-width;
-        border-color: root.frame == 1 ? #f0b232 : root.frame == 2 ? #22d3ee : root.frame == 3 ? #ff5c9d : root.frame == 4 ? #23a559
-            : @linear-gradient(135deg, #ff5c9d 0%, #f0b232 35%, #22d3ee 70%, #8b5cf6 100%);
-    }
+    property <bool> square: root.username != "" && Frames.square-of(root.username, Frames.rev);
+    property <length> round: root.square ? root.width * 0.22 : root.width / 2;
     Rectangle {
         width: 100%;
         height: 100%;
@@ -48,6 +43,14 @@ export component Avatar inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+    // moldura por cima da foto, exatamente do tamanho dela
+    if root.speaking || root.frame > 0 : Rectangle {
+        width: 100%;
+        height: 100%;
+        border-radius: root.round;
+        border-width: max(2px, root.width * 0.07);
+        border-color: root.speaking ? Theme.green : root.frame == 5 ? hsv(Frames.hue, 0.85, 1.0) : Frames.color-of(root.username, Frames.rev);
     }
     if root.show-status : Rectangle {
         x: root.width - self.width + (2px * Theme.ui-scale);

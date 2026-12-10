@@ -27,14 +27,18 @@ pub fn router() -> Router<AppState> {
 
 // ---------- melhorias (caderno de pedidos do painel admin, em lotes) ----------
 
-const IMP_KINDS: [&str; 4] = ["bug", "novo", "visual", "melhoria"];
+const IMP_KINDS: [&str; 3] = ["bug", "melhoria", "urgente"];
 const IMP_FILE_MAX: usize = 6 * 1024 * 1024;
 const IMP_FILES_PER_ITEM: i64 = 12;
 
 type ImpRow = (i64, String, String, Option<String>, Option<i32>, Option<i64>, String, i64, i64);
 
 fn clean_kind(k: &str) -> AppResult<String> {
-    let k = if k.trim().is_empty() { "melhoria" } else { k.trim() };
+    // "novo" e "visual" saíram na 0.8.7: viram melhoria (itens antigos e apps desatualizados)
+    let k = match k.trim() {
+        "" | "novo" | "visual" => "melhoria",
+        k => k,
+    };
     if IMP_KINDS.contains(&k) { Ok(k.to_string()) } else { Err(AppError::BadRequest("tipo inválido")) }
 }
 

@@ -1,0 +1,187 @@
+import { Theme } from "../theme.slint";
+import { Fmt, FmtBar, FmtView, RichLayer } from "../format.slint";
+
+// Campo de texto de várias linhas, com negrito/itálico/sublinhado: o chat e a aba Melhorias usam.
+export component RichArea inherits Rectangle {
+    in property <bool> enabled: true;
+    // espaço à direita para botões dentro da caixa
+    in property <length> right-space: 0px;
+    // botões B I U dentro da caixa (no canto de baixo)
+    in property <bool> fmt-bar: false;
+    property <length> fmt-w: root.fmt-bar ? (88px * Theme.ui-scale) : 0px;
+    // o texto limpo, como aparece na caixa
+    out property <string> text: ti.text;
+    callback edited();
+    // atalhos de quem usa o campo (setas, Esc...): devolver true = tratou, o campo não vê a tecla
+    callback pre-key(KeyEvent) -> bool;
+    public function focus-input() { ti.focus(); }
+    // troca o texto limpo mantendo a formatação do que não mudou (ex.: completar uma @menção)
+    public function replace-text(value: string) {
+        ti.text = value;
+        ti.set-selection-offsets(1000000, 1000000);
+        root.typed();
+    }
+    // o texto como é guardado (com os símbolos); a caixa mostra só o resultado
+    in-out property <string> md;
+    property <string> last-md;
+    property <int> editor;
+    property <int> rev;
+    property <length> text-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+    property <FmtView> rich-view: root.editor != 0
+        ? Fmt.view(root.editor, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, ti.width, 0px, true, root.text-size, Fmt.tick + root.rev)
+        : { };
+    property <bool> rich: root.rich-view.active;
+    out property <bool> on-bold: root.rich-view.on-bold;
+    out property <bool> on-italic: root.rich-view.on-italic;
+    out property <bool> on-underline: root.rich-view.on-underline;
+    function sync() {
+        if root.editor != 0 && root.md != root.last-md {
+            root.last-md = root.md;
+            ti.text = Fmt.load(root.editor, root.md);
+            root.rev += 1;
+            ti.set-selection-offsets(1000000, 1000000);
+        }
+    }
+    function typed() {
+        root.last-md = Fmt.edited(root.editor, ti.text, ti.cursor-position-byte-offset);
+        root.md = root.last-md;
+        root.rev += 1;
+        root.edited();
+    }
+    changed md => { root.sync(); }
+    // põe o cursor na caixa assim que ela aparece (editar um pedido já deixa digitar)
+    in property <bool> autofocus: false;
+    init => {
+        root.editor = Fmt.new-editor();
+        root.sync();
+        if root.autofocus { ti.focus(); }
+    }
+    in property <string> placeholder;
+    in property <length> min-h: (64px * Theme.ui-scale);
+    callback send();
+    callback paste() -> bool;
+    callback submit-on-enter() -> bool;
+    public function format(kind: int) {
+        ti.focus();
+        root.last-md = Fmt.press(root.editor, kind, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset);
+        root.md = root.last-md;
+        root.rev += 1;
+        root.edited();
+    }
+    // Texto longo: a caixa para de crescer em `max-h` e o texto rola por dentro (senão passava da janela).
+    in property <length> max-h: (220px * Theme.ui-scale);
+    in property <length> pad: (10px * Theme.ui-scale);
+    property <length> text-h: (root.rich ? root.rich-view.height : ti.preferred-height) + 2 * self.pad;
+    // formatado: a caixa acompanha o cursor desenhado
+    property <length> caret-y: root.rich ? root.rich-view.caret-y : -1px;
+    changed caret-y => {
+        if root.caret-y < 0px { return; }
+        if root.caret-y + fl.content-y < 0px {
+            fl.content-y = -root.caret-y;
+        } else if root.caret-y + root.line-h + 2 * root.pad + fl.content-y > fl.height {
+            fl.content-y = fl.height - root.caret-y - root.line-h - 2 * root.pad;
+        }
+    }
+    // altura aproximada de uma linha, para o cursor não ficar cortado na borda
+    property <length> line-h: (22px * Theme.ui-scale) * Theme.font-scale;
+    height: min(root.max-h, max(root.min-h, root.text-h));
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
+    background: Theme.bg-darkest;
+    clip: true;
+    border-width: (1px * Theme.ui-scale);
+    border-color: ti.has-focus ? Theme.accent : transparent;
+    TouchArea { mouse-cursor: MouseCursor.text; clicked => { ti.focus(); } }
+    if ti.text == "" : Text {
+        x: (12px * Theme.ui-scale); y: root.pad;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.fmt-w;
+        text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+        // com botões dentro da caixa ela é baixa: o texto de exemplo fica numa linha só
+        wrap: root.right-space > 0px ? TextWrap.no-wrap : TextWrap.word-wrap;
+        overflow: elide;
+    }
+    fl := Flickable {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        // arrastar o mouse seleciona texto (não arrasta a caixa); a roda continua rolando
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, root.text-h);
+        // apagou texto ou a caixa mudou de tamanho: a rolagem não pode parar no vazio
+        property <length> lowest: min(0px, self.height - self.content-height);
+        changed lowest => { self.content-y = max(self.content-y, self.lowest); }
+        ti := TextInput {
+            x: (12px * Theme.ui-scale); y: root.pad;
+            width: parent.width - (28px * Theme.ui-scale) - root.right-space - root.fmt-w;
+            enabled: root.enabled;
+            // ocupa a caixa toda, para clicar no vazio também pôr o cursor
+            height: max(self.preferred-height, fl.height - 2 * root.pad);
+            vertical-alignment: top;
+            page-height: fl.height;
+            // mantém o cursor à vista enquanto a pessoa digita, cola ou anda com as setas
+            cursor-position-changed(pos) => {
+                if root.rich { return; }
+                if pos.y + fl.content-y < 0px {
+                    fl.content-y = -pos.y;
+                } else if pos.y + root.line-h + 2 * root.pad + fl.content-y > fl.height {
+                    fl.content-y = fl.height - pos.y - root.line-h - 2 * root.pad;
+                }
+            }
+            color: root.rich ? transparent : Theme.text-normal;
+            selection-background-color: root.rich ? transparent : Theme.accent;
+            selection-foreground-color: root.rich ? transparent : #ffffff;
+            text-cursor-width: root.rich ? 0px : (1.5px * Theme.ui-scale);
+            font-size: root.text-size;
+            single-line: false;
+            wrap: word-wrap;
+            edited => { root.typed(); }
+            key-pressed(e) => {
+                if root.pre-key(e) { return accept; }
+                // subir e descer seguem as linhas desenhadas
+                if root.rich && (e.text == Key.UpArrow || e.text == Key.DownArrow) && !e.modifiers.control && !e.modifiers.alt {
+                    let to = Fmt.vertical(root.editor, self.cursor-position-byte-offset, e.text == Key.UpArrow ? -1 : 1);
+                    self.set-selection-offsets(e.modifiers.shift ? self.anchor-position-byte-offset : to, to);
+                    return accept;
+                }
+                if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
+                    root.send();
+                    return accept;
+                }
+                if e.modifiers.control && !e.modifiers.alt {
+                    if e.text == "b" || e.text == "B" { root.format(0); return accept; }
+                    if e.text == "i" || e.text == "I" { root.format(1); return accept; }
+                    if e.text == "u" || e.text == "U" { root.format(2); return accept; }
+                }
+                if e.modifiers.control && (e.text == "v" || e.text == "V") && root.paste() {
+                    return accept;
+                }
+                return reject;
+            }
+        }
+        RichLayer {
+            x: ti.x; y: ti.y; width: ti.width; height: max(ti.height, root.rich-view.height);
+            view: root.rich-view;
+            editor: root.editor;
+            font-size: root.text-size;
+            focused: ti.has-focus;
+            anchor: ti.anchor-position-byte-offset;
+            cursor: ti.cursor-position-byte-offset;
+            select(a, c) => { ti.focus(); ti.set-selection-offsets(a, c); }
+        }
+    }
+    if root.fmt-bar && root.enabled : FmtBar {
+        x: parent.width - root.right-space - self.width - (4px * Theme.ui-scale);
+        y: parent.height - self.height - (9px * Theme.ui-scale);
+        bold: root.on-bold;
+        italic: root.on-italic;
+        underline: root.on-underline;
+        pick(k) => { root.format(k); }
+    }
+    // barrinha que mostra que há mais texto e onde estou
+    if root.text-h > self.height : Rectangle {
+        x: parent.width - (8px * Theme.ui-scale);
+        width: (4px * Theme.ui-scale);
+        height: max((24px * Theme.ui-scale), (parent.height - (12px * Theme.ui-scale)) * (parent.height / fl.content-height));
+        y: (6px * Theme.ui-scale) + (parent.height - (12px * Theme.ui-scale) - self.height) * min(1, max(0, -fl.content-y / max(1px, fl.content-height - parent.height)));
+        border-radius: self.width / 2;
+        background: Theme.text-muted.with-alpha(0.6);
+    }
+}
