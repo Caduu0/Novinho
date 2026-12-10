@@ -249,8 +249,8 @@ component QuietButton inherits Rectangle {
     width: qt.preferred-width + (24px * Theme.ui-scale);
     height: (34px * Theme.ui-scale) * Theme.font-scale;
     border-radius: (10px * Theme.ui-scale * Theme.corner);
-    background: qta.has-hover ? Theme.bg-hover : transparent;
-    qt := Text { text: root.text; color: qta.has-hover ? Theme.text-header : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+    background: Theme.red.with-alpha(qta.has-hover ? 0.26 : 0.14);
+    qt := Text { text: root.text; color: Theme.red.brighter(0.25); font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
     qta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
 
@@ -317,10 +317,13 @@ component DevicesPanel inherits Panel {
 }
 
 export component SecurityPage inherits VerticalLayout {
+    in property <bool> two;
     init => { Security.refresh(); }
     spacing: (14px * Theme.ui-scale);
     Text { text: "Segurança"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    Panel {
+    GridLayout {
+        spacing: (12px * Theme.ui-scale);
+    Panel { row: 0; col: 0; horizontal-stretch: 1; preferred-width: 0px;
         PanelTitle { text: "Verificação em duas etapas"; }
         Text {
             text: !Security.loaded ? "Consultando…" : (Security.enabled ? "● Ativada" : "● Desativada");
@@ -339,10 +342,11 @@ export component SecurityPage inherits VerticalLayout {
             Button { width: (170px * Theme.ui-scale); text: "Desativar"; kind: 2; clicked => { Security.code = ""; Security.error = ""; Security.disable-open = true; } }
         }
     }
-    Panel {
+    Panel { row: root.two ? 0 : 1; col: root.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
         PanelTitle { text: "Trocar senha"; }
         Note { text: "Ao trocar, os outros aparelhos conectados na sua conta precisam entrar de novo."; }
         PasswordForm { }
+    }
     }
     DevicesPanel { }
 }

@@ -16,6 +16,7 @@ import { SubTabs } from "../components/sub-tabs.slint";
 import { MediaPanel } from "gallery.slint";
 import { IconBadge } from "../components/badge.slint";
 import { ZoomImage, ViewerClose } from "../components/zoom-image.slint";
+import { OverviewBoard } from "overview.slint";
 
 component StatCard inherits Rectangle {
     in property <string> label;
@@ -82,6 +83,20 @@ export component AdminPanel inherits Rectangle {
         triggered => { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
     }
     Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+    if Admin.tab == 0 : HorizontalLayout {
+        x: (40px * Theme.ui-scale) + root.body-w - self.width - (48px * Theme.ui-scale);
+        y: (24px * Theme.ui-scale);
+        width: self.preferred-width;
+        height: (34px * Theme.ui-scale);
+        spacing: (8px * Theme.ui-scale);
+        if Admin.tiles-editing : Button { height: (34px * Theme.ui-scale); width: (150px * Theme.ui-scale); text: "Restaurar padrão"; kind: 1; clicked => { Admin.tiles-reset(); } }
+        Button {
+            height: (34px * Theme.ui-scale); width: (150px * Theme.ui-scale);
+            text: Admin.tiles-editing ? "Concluir" : "Organizar blocos";
+            kind: Admin.tiles-editing ? 0 : 1;
+            clicked => { Admin.tiles-editing = !Admin.tiles-editing; }
+        }
+    }
     // abas na ordem que a pessoa escolheu (as ocultas não aparecem)
     Rectangle {
         x: (40px * Theme.ui-scale); y: (72px * Theme.ui-scale); width: root.body-w; height: (40px * Theme.ui-scale);
@@ -137,25 +152,21 @@ export component AdminPanel inherits Rectangle {
         x: (40px * Theme.ui-scale); y: (144px * Theme.ui-scale); width: root.body-w; height: root.height - (144px * Theme.ui-scale);
         content-width: self.width;
         content-height: body.preferred-height + (40px * Theme.ui-scale);
+        // arrumando os blocos, arrastar não pode rolar a página
+        mouse-drag-pan-enabled: !Admin.tiles-editing;
         body := VerticalLayout {
             width: root.body-w;
             alignment: start;
             spacing: 0px;
 
             // ----- visao geral -----
-            if Admin.tab == 0 : VerticalLayout {
-                spacing: (12px * Theme.ui-scale);
-                HorizontalLayout {
-                    spacing: (12px * Theme.ui-scale);
-                    StatCard { label: "Usuários"; value: Admin.n-users; icon: 6; }
-                    StatCard { label: "Canais"; value: Admin.n-channels; icon: 21; }
-                }
-                HorizontalLayout {
-                    spacing: (12px * Theme.ui-scale);
-                    StatCard { label: "Mensagens"; value: Admin.n-messages; icon: 24; }
-                    StatCard { label: "Online agora"; value: Admin.n-online; icon: 13; }
-                    StatCard { label: "Convites ativos"; value: Admin.n-invites; icon: 4; }
-                }
+            // os blocos enchem a tela; muitas linhas, a página rola
+            if Admin.tab == 0 : OverviewBoard {
+                height: max(root.height - (144px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), Admin.tiles-height * (96px * Theme.ui-scale));
+            }
+            if Admin.tab == 0 && Admin.tiles-editing : Text {
+                text: "Arraste um bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo neste PC";
+                color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; height: (22px * Theme.ui-scale); vertical-alignment: bottom;
             }
 
             // ----- membros -----

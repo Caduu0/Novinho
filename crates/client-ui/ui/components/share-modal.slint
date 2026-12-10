@@ -54,6 +54,7 @@ component SourceRow inherits Rectangle {
 
 export component ShareModal inherits Modal {
     title: Share.sharing ? "Você está transmitindo" : "Compartilhar tela";
+    size-key: "compartilhar-tela";
     ok-text: Share.sharing ? "Trocar de tela" : "Transmitir";
     cancel-text: Share.sharing ? "Fechar" : "Cancelar";
     ok-enabled: Share.selected != "";

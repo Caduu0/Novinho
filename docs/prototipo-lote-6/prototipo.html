@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Protótipo lote 6</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#313338;color:#dbdee1;font:14px "Segoe UI",sans-serif;width:100vw;height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}
+.menu{width:240px;background:#2b2d31;padding:36px 14px 0 28px;flex:none}
+.menu h6{font-size:12px;color:#949ba4;margin-bottom:10px}
+.menu div{padding:7px 10px;border-radius:8px;color:#949ba4;margin-bottom:2px}
+.menu div.on{background:#404249;color:#f2f3f5;font-weight:600}
+.menu .out{color:#f23f43;border-top:1px solid #404249;border-radius:0;margin-top:12px;padding-top:14px}
+.main{flex:1;padding:28px 36px;overflow:hidden;position:relative}
+h1{font-size:22px;color:#f2f3f5;margin-bottom:14px;display:flex;align-items:center;gap:14px}
+h3{font-size:16px;color:#f2f3f5}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(460px,1fr));gap:12px;align-items:stretch}
+.full{grid-column:1/-1}
+.card{background:#2b2d31;border:1px solid #f59e0b38;border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;position:relative}
+.t{font-size:15px;font-weight:600;color:#f2f3f5}.s{font-size:13px;color:#949ba4}
+.seg{display:inline-flex;flex-wrap:wrap;background:#1e1f22;border-radius:13px;padding:4px;gap:2px;align-self:flex-start}
+.seg span{padding:6px 13px;border-radius:10px;color:#949ba4}
+.seg span.on{background:#404249;color:#fff;font-weight:700}
+.btn{display:inline-block;padding:9px 20px;border-radius:20px;background:#35373c;color:#f2f3f5;font-weight:600;font-size:13px;white-space:nowrap}
+.btn.p{background:linear-gradient(90deg,#f59e0b,#fa7c4e)}
+.btn.d{background:#f23f43}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dot{width:32px;height:32px;border-radius:50%}.dot.on{border:3px solid #fff}
+.hex{background:#1e1f22;border-radius:12px;padding:8px 14px;width:120px}
+.tog{flex-direction:row;align-items:center;gap:14px;min-height:68px}
+.tog .tx{flex:1}
+.ic{width:40px;height:40px;border-radius:13px;background:#f59e0b2a;flex:none}
+.sw{width:42px;height:24px;border-radius:12px;background:linear-gradient(90deg,#f59e0b,#fa7c4e);position:relative;flex:none}
+.sw:after{content:"";position:absolute;right:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff}
+.sw.off{background:#4e5058}.sw.off:after{right:auto;left:3px}
+.new{outline:2px dashed #22d3ee;outline-offset:2px}
+.tag{position:absolute;right:12px;top:-9px;background:#22d3ee;color:#08232a;font-size:11px;font-weight:700;border-radius:8px;padding:1px 8px;white-space:nowrap;z-index:3}
+.note{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);background:#22d3ee;color:#08232a;font-weight:700;padding:7px 16px;border-radius:10px;white-space:nowrap;z-index:9}
+.av{width:40px;height:40px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;position:relative}
+.sq{border-radius:10px}
+.rgb:before{content:"";position:absolute;inset:0;border-radius:inherit;padding:3px;background:conic-gradient(#ff3b3b,#ffb000,#3ddc5a,#22d3ee,#6366f1,#d946ef,#ff3b3b);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor}
+.fr:before{content:"";position:absolute;inset:0;border-radius:inherit;border:3px solid var(--f)}
+.av.talk:before{content:"";position:absolute;inset:0;border-radius:inherit;border:3px solid #23a559;background:none;-webkit-mask:none;padding:0}
+.bar{flex:1;height:5px;background:#4e5058;border-radius:3px;position:relative}
+.bar i{position:absolute;left:0;top:0;bottom:0;width:60%;background:#f59e0b;border-radius:3px}
+.field{background:#1e1f22;border-radius:10px;padding:10px 12px}
+.pf{height:170px;overflow:hidden;padding:0}
+.pf .bn{height:74px;background:linear-gradient(90deg,#7c3aed,#db2777)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.msg{display:flex;gap:12px;margin-bottom:16px;align-items:flex-start}
+.bub{background:#3b3d44;border-radius:16px;padding:8px 14px;display:inline-flex;flex-direction:column;gap:6px;max-width:440px}
+.mine{background:#f59e0b30}
+.nm{font-weight:700;color:#f59e0b}.hr{font-size:12px;color:#949ba4;font-weight:400;margin-left:8px}
+.men{border:1px solid #f59e0b;background:#f59e0b2a;border-radius:7px;padding:0 6px;font-weight:700;color:#fcd34d}
+.ph{border-radius:10px;background:linear-gradient(135deg,#1e1f22,#4b5563)}
+.chip{padding:4px 14px;border-radius:14px;border:1px solid #404249;color:#949ba4;font-weight:700;font-size:12px}
+.chip.on{border-color:var(--c);color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
+.tile{height:230px;border-radius:16px;background:#232428;display:flex;align-items:center;justify-content:center;position:relative}
+.tile .lb{position:absolute;left:10px;bottom:10px;background:#000a;border-radius:9px;padding:4px 10px}
+.modal{position:absolute;background:#313338;border:2px solid #404249;border-radius:18px;padding:20px;box-shadow:0 10px 40px #000a;display:flex;flex-direction:column;gap:10px}
+.h{position:absolute;background:#22d3ee;border-radius:5px}
+</style></head><body><div id="r"></div>
+<script>
+const seg=(a,on=0)=>`<div class="seg">${a.map((x,i)=>`<span class="${i==on?'on':''}">${x}</span>`).join('')}</div>`;
+const card=(t,s,b='',cls='',tag='')=>`<div class="card ${cls} ${tag?'new':''}">${tag?`<b class="tag">${tag}</b>`:''}<div class="t">${t}</div>${s?`<div class="s">${s}</div>`:''}${b}</div>`;
+const tog=(t,s,off,tag='')=>`<div class="card tog ${tag?'new':''}">${tag?`<b class="tag">${tag}</b>`:''}<div class="ic"></div><div class="tx"><div class="t">${t}</div><div class="s">${s}</div></div><div class="sw ${off?'off':''}"></div></div>`;
+const btn=(t,c='')=>`<span class="btn ${c}">${t}</span>`;
+const dots=on=>`<div class="row">${['#5865f2','#8b5cf6','#06b6d4','#10b981','#f43f5e','#f59e0b'].map((c,i)=>`<div class="dot ${i==on?'on':''}" style="background:${c}"></div>`).join('')}</div><div class="row"><span class="hex">${['#5865f2','#8b5cf6','#06b6d4','#10b981','#f43f5e','#f59e0b'][on]}</span>${btn('Aplicar')}</div>`;
+const av=(l,c,cls='',st='')=>`<div class="av ${cls}" style="background:${c};${st}">${l}</div>`;
+const shell=(on,body,note='')=>{const m=['Minha conta','Segurança','Voz e vídeo','Aparência','Notificações','Sons','Atalhos','Administração'];
+return `<div class="app"><div class="menu"><h6>CONFIGURAÇÕES DO USUÁRIO</h6>${m.map(x=>`<div class="${x==on?'on':''}">${x}</div>`).join('')}<div class="out">Sair</div></div><div class="main">${body}</div></div>${note?`<div class="note">${note}</div>`:''}`};
+
+const S={
+conta:()=>shell('Minha conta',`<h1>Minha conta</h1><div class="grid">
+<div class="card pf full"><div class="bn"></div><div style="display:flex;gap:16px;padding:0 20px;margin-top:-26px">${av('C','#db2777','sq rgb','width:84px;height:84px;font-size:30px')}<div style="padding-top:34px"><h3>Cadu ✎</h3><div class="s">@cadu · Dono · cadu@exemplo.com</div></div></div></div>
+${card('Formato da sua foto','Todos veem a sua foto assim.',seg(['Círculo','Quadrado'],1),'','6 + 8: veio da Aparência')}
+${card('Moldura da sua foto','Todos veem.',seg(['Nenhuma','Cor fixa','RGB animado'],1)+dots(5),'','3 + 6: cor livre ou RGB')}
+${tog('Abrir quando o computador ligar','O Novinho abre sozinho ao entrar no Windows.')}
+${tog('Continuar aberto ao fechar','O X esconde o Novinho na bandeja.')}
+${tog('Atualizar automaticamente','Baixa e instala a versão nova sozinho.')}
+</div>`,'Escolhendo "RGB animado", as bolinhas somem e a borda fica trocando de cor'),
+
+aparencia:()=>shell('Aparência',`<h1>Aparência</h1><div class="grid">
+${card('Tema','',seg(['Escuro','Claro','Automático','Meia-noite','Floresta','Rosa']),'full','7: um bloco só')}
+${card('Cor principal','Botões, destaques e o menu.',dots(5),'','4: primeiro a principal')}
+${card('Cor secundária','A outra ponta do degradê dos botões.',dots(4)+`<div>${btn('Automática')}</div>`,'','4: mesmo seletor')}
+${card('Plano de fundo','Uma foto sua no fundo do Novinho. Só você vê.',`<div class="row">${btn('Escolher foto','p')}${btn('Foto só do canal aberto')}</div>`,'','5: sem foto')}
+${card('Plano de fundo','(como fica quando já tem foto)',`<div class="row" style="flex-wrap:nowrap"><div class="ph" style="width:70px;height:36px;flex:none"></div><span class="btn p" style="flex:1;text-align:center">Trocar foto</span><span class="btn" style="flex:1;text-align:center">Foto só do canal</span><span class="btn d" style="flex:1;text-align:center">Remover</span></div><div class="row s">Opacidade da foto<div class="bar"><i></i></div>60%</div>`,'','5: botões iguais, Remover vermelho')}
+${card('Cantos','Formato de botões e caixas.',seg(['Retos','Normais','Redondos'],1))}
+${card('Mensagens','Em lista ou em balões.',seg(['Lista','Balões'],1))}
+${card('Hora','Como a hora aparece.',seg(['24 horas','12 horas']))}
+${card('Fonte','Fontes do Windows.',seg(['Padrão','Segoe UI','Verdana','Georgia']))}
+${card('Densidade','Espaço entre itens.',seg(['Compacta','Normal','Confortável'],1))}
+${card('Tamanho da fonte','Só o texto.',seg(['Pequena','Normal','Grande','Muito grande'],1))}
+</div>`,'10: duas colunas ocupando a tela toda'),
+
+voz:()=>shell('Voz e vídeo',`<h1>Voz e vídeo</h1><div class="grid">
+<div class="card full"><h3>Voz</h3><div class="two"><div><div class="t">Microfone</div><div class="field">Padrão do Windows ⌄</div><p class="s" style="margin:10px 0">Volume do microfone — 100%</p><div class="row"><div class="bar"><i></i></div></div></div><div><div class="t">Fone / caixas de som</div><div class="field">Padrão do Windows ⌄</div><p class="s" style="margin:10px 0">Volume geral — 100%</p><div class="row"><div class="bar"><i></i></div></div></div></div><div class="row" style="margin-top:8px">${btn('Testar microfone','p')}<div class="bar"><i style="background:#23a559;width:35%"></i></div></div></div>
+${card('Câmera','A câmera usada na call.','<div class="field">✓ Padrão (a primeira que o Windows achar)</div>')}
+${tog('Não deixar o Windows abaixar o volume','Opção Som > Comunicações do Windows.')}
+${tog('Push-to-talk','Só transmite enquanto você segura a tecla.',1)}
+${tog('Overlay da call','Mostra quem fala por cima dos jogos.')}
+${card('Canto do overlay','Onde a lista aparece.',seg(['Sup. esq.','Sup. dir.','Inf. esq.','Inf. dir.']))}
+${card('Opacidade do overlay','De 0% a 100%.','<div class="row"><div class="bar"><i></i></div>60%</div>')}
+</div>`),
+
+notif:()=>shell('Notificações',`<h1>Notificações ${btn('Testar aviso do Windows')}</h1><div class="grid">
+<h3 class="full">Do que avisar</h3>
+${tog('Quando me mencionarem','@seu-usuario, @Todos ou um cargo seu.')}${tog('Todas as mensagens','Cada mensagem nova dos canais.',1)}
+<h3 class="full" style="margin-top:8px">Como avisar</h3>
+${tog('Tocar um som','Um para mensagem, outro para menção.')}${tog('Bolinha na barra de tarefas','Marca vermelha no ícone.')}
+${tog('Aviso do Windows','O cartão no canto da tela.')}${tog('Mostrar o texto no aviso','Desligado, mostra só quem e onde.')}
+</div>`),
+
+sons:()=>{const x=(t,d)=>`<div class="card" style="flex-direction:row;align-items:center;gap:8px;padding:10px 14px"><div style="flex:1;min-width:0"><div class="t">${t}</div><div class="s">${d}</div></div>${btn('Escolher')}${btn('Ouvir')}${btn('Padrão')}<div class="sw"></div></div>`;
+const g=t=>`<h3 class="full" style="margin-top:4px">${t}</h3>`;
+return shell('Sons',`<h1>Sons</h1><div class="grid" style="grid-template-columns:1fr 1fr;gap:9px"><div class="full s">Troque qualquer som por um .wav seu (até 1 MB). Fica salvo só neste PC.</div>
+${g('Call')}${x('Você entrou','Som do Novinho')}${x('Você saiu','Som do Novinho')}${x('Alguém entrou','Som do Novinho')}${x('Alguém saiu','Som do Novinho')}
+${g('Microfone e fone')}${x('Mutar microfone','meu-mute.wav')}${x('Desmutar microfone','Som do Novinho')}${x('Mutar fone','Som do Novinho')}${x('Desmutar fone','Som do Novinho')}
+${g('Transmissão')}${x('Começaram a assistir','Som do Novinho')}${x('Pararam de assistir','Som do Novinho')}
+${g('Mensagens')}${x('Mensagem nova','Som do Novinho')}${x('Me mencionaram','Som do Novinho')}</div>`,'Cada um dos 12 sons: escolher, ouvir, voltar ao padrão, ligar/desligar')},
+
+atalhos:()=>{const k=(t,v)=>`<div class="card tog"><div class="ic"></div><div class="tx"><div class="t">${t}</div><div class="s">Atual: ${v}</div></div>${btn('Definir')}${btn('Limpar')}</div>`;
+return shell('Atalhos',`<h1>Atalhos</h1><div class="grid"><div class="full s">Funcionam em qualquer lugar, até com o jogo aberto.</div>
+${k('Mutar / desmutar o microfone','F8')}${k('Mutar / desmutar o fone','F9')}${k('Ligar / desligar o overlay','nenhuma')}${k('Sair da call','nenhuma')}${k('Push-to-talk','nenhuma')}
+<div class="card full new" style="padding:20px 24px;gap:12px;border-color:#f59e0b"><b class="tag">largura toda</b><div class="row" style="justify-content:space-between"><div><h3 style="font-size:19px">Atalhos dentro do app</h3><div class="s">Valem com o Novinho na frente.</div></div>${btn('Ver lista completa','p')}</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">${[['Ctrl + K','Busca rápida'],['Alt + ↑ ↓','Trocar de canal'],['Ctrl + ,','Configurações'],['Ctrl + P','Mensagens fixadas'],['Ctrl + /','Lista de atalhos'],['F11','Tela cheia'],['R','Responder'],['E','Editar'],['Delete','Apagar']].map(([a,b])=>`<div class="field row" style="justify-content:space-between"><span>${b}</span><b style="background:#404249;border-radius:7px;padding:2px 9px">${a}</b></div>`).join('')}</div></div></div>`)},
+
+seguranca:()=>{const d=(n,x)=>`<div class="card tog"><div class="ic"></div><div class="tx"><div class="t">${n}</div><div class="s">${x}</div></div>${btn('Encerrar')}</div>`;
+return shell('Segurança',`<h1>Segurança</h1><div class="grid">
+${card('Verificação em duas etapas','Além da senha, o login pede um código do celular.',`<div>${btn('Ativar','p')}</div>`)}
+${card('Trocar senha','Os outros aparelhos precisam entrar de novo.',`<div>${btn('Trocar senha')}</div>`)}
+<div class="full row" style="justify-content:space-between;margin-top:8px"><div><h3>Dispositivos conectados</h3><div class="s">Sessões ativas na sua conta.</div></div>${btn('Encerrar as outras','d')}</div>
+${d('Este dispositivo','Windows · agora')}${d('Notebook','Windows · ontem')}</div>`)},
+
+admin:()=>{const st=(a,b,w)=>`<div class="card" style="grid-column:span ${w};flex-direction:row;align-items:center;justify-content:space-between;padding:0 40px;border-radius:24px"><div><div style="font-size:72px;font-weight:700;color:#f2f3f5;line-height:1.1">${b}</div><div style="font-size:19px;color:#949ba4">${a}</div></div><div class="ic" style="width:104px;height:104px;border-radius:30px"></div></div>`;
+return shell('Administração',`<div style="display:flex;flex-direction:column;height:100%"><h1>Administração</h1><div class="row s" style="gap:22px;border-bottom:1px solid #404249;padding-bottom:8px;margin-bottom:16px"><b style="color:#fff">Visão geral</b>Usuários Cargos Canais Logs Convites Melhorias Mídia Lixeira Saúde</div>
+<div style="flex:1;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:1fr 1fr;gap:14px">${st('Usuários',12,3)}${st('Canais',9,3)}${st('Mensagens','3.481',2)}${st('Online agora',4,2)}${st('Convites ativos',2,2)}</div></div>`)},
+
+blocos:()=>{const h='<i style="position:absolute;right:8px;bottom:8px;width:22px;height:22px;border-right:5px solid #22d3ee;border-bottom:5px solid #22d3ee;border-radius:0 0 8px 0"></i>';
+const st=(a,b,css,fs)=>`<div class="card" style="${css};flex-direction:row;align-items:center;justify-content:space-between;padding:0 28px;border:2px dashed #22d3ee;border-radius:24px"><span style="position:absolute;top:10px;left:50%;transform:translateX(-50%);color:#22d3ee;letter-spacing:3px">⠿⠿</span><div><div style="font-size:${fs}px;font-weight:700;color:#f2f3f5;line-height:1.1">${b}</div><div style="font-size:17px;color:#949ba4">${a}</div></div><div class="ic" style="width:${fs}px;height:${fs}px;border-radius:22px"></div>${h}</div>`;
+return shell('Administração',`<div style="display:flex;flex-direction:column;height:100%"><h1>Administração<span style="margin-left:auto" class="row">${btn('Restaurar padrão')}${btn('Concluir','p')}</span></h1><div class="row s" style="gap:22px;border-bottom:1px solid #404249;padding-bottom:8px;margin-bottom:16px"><b style="color:#fff">Visão geral</b>Usuários Cargos Canais Logs Convites Melhorias Mídia Lixeira Saúde</div>
+<div style="flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1.5fr 1fr;gap:14px;margin-bottom:34px">${st('Mensagens','3.481','grid-column:span 4',96)}${st('Canais',9,'',48)}${st('Online agora',4,'',48)}${st('Convites ativos',2,'',48)}${st('Usuários',12,'transform:rotate(-3deg) translate(-14px,-22px);background:#383a40;box-shadow:0 18px 40px #000c',48)}</div></div>`,'Arraste o bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo no seu PC')},
+
+estreita:()=>shell('Notificações',`<h1>Notificações</h1><div class="grid" style="grid-template-columns:1fr">
+${tog('Quando me mencionarem','@seu-usuario ou @Todos.')}${tog('Todas as mensagens','Cada mensagem nova.',1)}${tog('Tocar um som','Mensagem e menção.')}${tog('Bolinha na barra de tarefas','Marca vermelha no ícone.')}${tog('Aviso do Windows','Cartão no canto da tela.')}</div>`,'Janela estreita: vira 1 coluna'),
+
+tags:()=>shell('Administração',`<h1>Melhorias</h1><div class="card new" style="max-width:900px"><b class="tag">13</b><div class="field" style="height:90px;border:1px solid #f59e0b;color:#949ba4">O que melhorar no Novinho? Cole um print com Ctrl+V.</div><div class="row"><span class="chip" style="--c:#f23f43">Bug</span><span class="chip on" style="--c:#f0b232">Melhoria</span><span class="chip" style="--c:#d946ef">Urgente</span></div><div class="field s">Área (opcional)</div></div>
+<h3 style="margin:24px 0 10px">Como cada tag fica marcada</h3><div class="row"><span class="chip on" style="--c:#f23f43">Bug</span><span class="chip on" style="--c:#f0b232">Melhoria</span><span class="chip on" style="--c:#d946ef">Urgente</span></div><p class="s" style="margin-top:14px">Urgente em magenta: não confunde com o vermelho do Bug nem com o amarelo da Melhoria.<br>Pedidos antigos "Novo" e "Visual" passam a aparecer como "Melhoria".</p>`),
+
+chat:()=>{const m=(a,n,t,body,mine)=>`<div class="msg">${a}<div class="bub ${mine?'mine':''}"><div><span class="nm">${n}</span><span class="hr">${t}</span></div>${body}</div></div>`;
+const c=av('C','#db2777','sq rgb'),g=av('M','#6366f1','fr','--f:#22d3ee'),j=av('J','#10b981','sq');
+return `<div style="padding:24px 40px"><h1># geral <span class="s" style="margin-left:auto">📌 &nbsp; 🔍 &nbsp; 👥</span></h1><hr style="border-color:#232428;margin-bottom:22px">
+${m(c,'Cadu 👑','12:48',`<div>Novas funções aí… <span class="men">@Todos</span></div><div class="ph" style="width:380px;height:150px"></div><div class="ph" style="width:380px;height:110px"></div>`,1)}
+${m(g,'MAG1NA','15:20',`<div>olha só <span class="men">@Cadu</span></div>`)}
+${m(j,'João','15:22',`<div>Mensagem longa também fica toda dentro do balão, quebrando a linha, sem vazar para fora nem cortar a menção no final.</div>`)}
+${m(j,'João','15:23',`<div>ok</div>`)}</div>
+<div class="note">1: balão envolve texto, menção e fotos · 8: cada pessoa com o formato que ela escolheu · 12: botão do agente sumiu do topo</div>`},
+
+call:()=>{const t=(a,n,s)=>`<div class="tile">${a}<span class="lb">${n}${s?' · falando':''}</span></div>`,big='width:90px;height:90px;font-size:32px';
+const tl=(a,n,s,sp)=>`<div class="tile" style="${sp?'border:3px solid #23a559':''}">${a}<span class="lb">${n}${s}</span></div>`;
+return `<div class="app"><div class="menu" style="padding:30px 18px"><h6>🔊 SALA DE VOZ</h6>
+<div class="row" style="margin:16px 0">${av('C','#db2777','rgb')}<span>Cadu 👑 <span class="s">(calado, RGB)</span></span></div>
+<div class="row" style="margin:16px 0">${av('M','#6366f1','talk')}<span><b>MAG1NA</b> <span class="s">(falando)</span></span></div>
+<div class="row" style="margin:16px 0">${av('J','#10b981','sq talk')}<span><b>João</b> <span class="s">(falando)</span></span></div></div>
+<div class="main"><h1>Sala de voz</h1><div class="two">${tl(av('C','#db2777','rgb',big),'Cadu','',0)}${tl(av('M','#6366f1','talk',big),'MAG1NA',' · falando',1)}${tl(av('J','#10b981','sq talk',big),'João',' · falando',1)}</div></div></div>
+<div class="note">9: falando, o verde cobre qualquer moldura. Parou de falar, a moldura volta.</div>`},
+
+modal:()=>{const hs=`<i class="h" style="left:-5px;top:40%;width:8px;height:60px"></i><i class="h" style="right:-5px;top:40%;width:8px;height:60px"></i><i class="h" style="top:-5px;left:44%;height:8px;width:60px"></i><i class="h" style="bottom:-5px;left:44%;height:8px;width:60px"></i><i class="h" style="right:-7px;bottom:-7px;width:18px;height:18px"></i><i class="h" style="left:-7px;bottom:-7px;width:18px;height:18px"></i><i class="h" style="right:-7px;top:-7px;width:18px;height:18px"></i><i class="h" style="left:-7px;top:-7px;width:18px;height:18px"></i>`;
+const md=(l,t,w,h,title)=>`<div class="modal" style="left:${l}px;top:${t}px;width:${w}px;height:${h}px">${hs}<div class="row" style="justify-content:space-between"><h3>Prompt enviado ao Claude</h3>${btn('✕ Fechar')}</div><div class="s">${title}</div><b>Antes da lista (prefixo)</b><div class="field" style="flex:1">Aplique no Novinho o lote {lote}…</div><b>Depois da lista (sufixo)</b><div class="field" style="flex:1.5">Como trabalhar: …</div><div class="row" style="justify-content:space-between">${btn('Restaurar padrão')}${btn('Salvar','p')}</div></div>`;
+return `<div style="background:#111;width:100vw;height:100vh;position:relative">${md(60,70,440,720,'Tamanho normal')}${md(590,70,940,820,'Depois de arrastar o canto ↘')}<div style="position:absolute;left:1522px;top:878px;font-size:40px;color:#fff">⤡</div></div><div class="note">11: arrasta qualquer borda ou canto, o cursor muda, o tamanho fica salvo. As alças azuis ficam invisíveis no app.</div>`},
+};
+document.getElementById('r').innerHTML=S[location.hash.slice(1)||'conta']();
+</script></body></html>

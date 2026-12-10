@@ -1,0 +1,17 @@
+{
+  "version": "0.8.7",
+  "intro": "Essa aqui é pra deixar o app com a sua cara. E, de quebra, arrumamos dois perrengues que estavam enchendo o saco.",
+  "news": [
+    { "icon": 16, "title": "Sua foto, do seu jeito", "text": "Redonda ou quadrada, você escolhe, e a galera toda vê igualzinho. Fica em Minha conta." },
+    { "icon": 41, "title": "Moldura com RGB de verdade", "text": "Aquela que fica mudando de cor sem parar. Se preferir uma cor só, pode ser qualquer uma." },
+    { "icon": 12, "title": "Dá pra ver quem tá falando", "text": "Falou, a borda fica verde, não importa a moldura que a pessoa esteja usando." },
+    { "icon": 5, "title": "Troque todos os sons", "text": "Entrar na call, mutar, desmutar, mensagem... Põe o som que quiser, ou desliga. Só você ouve." },
+    { "icon": 25, "title": "Janelas que esticam", "text": "Puxa pela borda e deixa do tamanho que quiser. O app lembra depois." },
+    { "icon": 23, "title": "Configurações arrumadas", "text": "Tudo usa a tela inteira agora, os temas ficaram juntos num lugar só e os atalhos ganharam um cantinho de destaque." },
+    { "icon": 8, "title": "Agora dá pra pular linha", "text": "Shift+Enter quebra a linha, Enter envia. Pode mandar aquele textão." }
+  ],
+  "fixes": [
+    { "icon": 46, "title": "Balões tortos no chat", "text": "Foto, arquivo e menção estavam espremendo o balão. Agora ele abraça a mensagem direito." },
+    { "icon": 0, "title": "Microfone que ficava mudo sozinho", "text": "Mutar e desmutar rapidinho às vezes deixava você falando sozinho. Não deixa mais." }
+  ]
+}

@@ -16,9 +16,8 @@ import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
 import { CheckBox } from "components/checkbox.slint";
 import { Fmt, FmtView, FmtGlyph, FmtNeed } from "format.slint";
-import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, DeviceRow, Shortcuts, QuickItem, Ai, AiLine, Style, Frames, Dm, DmItem, DmAdminItem } from "state.slint";
+import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, DeviceRow, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote } from "state.slint";
 import { DmList, DmTabs } from "components/dm-list.slint";
-import { AiModal } from "screens/ai.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
@@ -26,6 +25,10 @@ import { QuickSwitcher, ShortcutHelp } from "components/shortcuts-ui.slint";
 import { ZoomImage, ViewerClose } from "components/zoom-image.slint";
 
 import { ShareModal } from "components/share-modal.slint";
+import { WindowCard } from "components/window-card.slint";
+import { PatchNotes } from "components/patch-notes.slint";
+import { RichArea } from "components/rich-area.slint";
+import { TabBar } from "components/tab-bar.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
 import { SettingsPage } from "screens/settings.slint";
 import { LoginCodeScreen, SetupWizard, ForcePasswordWindow } from "screens/security.slint";
@@ -36,7 +39,7 @@ import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem, Ai, AiLine, Style, Frames, Dm, DmItem, DmAdminItem }
+export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string, restricted: bool, unread: bool }
@@ -98,6 +101,8 @@ component MentionText inherits Rectangle {
     callback open-link(string);
     callback open-person(string, length, length);
     property <bool> fits: !root.multiline && meas.preferred-width <= self.width;
+    preferred-width: root.multiline ? ruler.preferred-width : meas.preferred-width;
+    ruler := Text { visible: false; width: 0px; height: 0px; text: root.text; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; }
     height: root.fits ? (meas.preferred-height + (4px * Theme.ui-scale)) : (wrapped.preferred-height + (4px * Theme.ui-scale));
     // régua: mede a mensagem inteira numa linha só; aparece quando cabe
     Rectangle {
@@ -164,6 +169,7 @@ export component MainWindow inherits Window {
     icon: @image-url("../../../assets/logo-256.png");
     no-frame: true;
     changed in-voice => { if !root.in-voice { Call.open = false; Call.focus = ""; } }
+    Timer { interval: 80ms; running: Frames.any-rgb; triggered => { Frames.hue = Math.mod(Frames.hue + 5, 360); } }
     preferred-width: 1100px;
     preferred-height: 680px;
     min-width: 760px;
@@ -304,7 +310,6 @@ export component MainWindow inherits Window {
             return true;
         }
         if Style.nick-user != "" { Style.nick-user = ""; return true; }
-        if Ai.open { Ai.open = false; return true; }
         if Share.open { Share.open = false; return true; }
         if Shortcuts.quick-open { Shortcuts.quick-open = false; return true; }
         if Share.fullscreen { Share.set-fullscreen(false); return true; }
@@ -818,7 +823,7 @@ export component MainWindow inherits Window {
 
                         Avatar {
                             x: (8px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-                            initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
+                            username: root.username; initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
                             show-status: true; online: true; ring: Theme.bg-footer;
                         }
                         TouchArea {
@@ -856,7 +861,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: (48px * Theme.ui-scale);
                         Text {
-                            x: (46px * Theme.ui-scale); width: parent.width - ((Perms.ai ? 194px : 110px) * Theme.ui-scale); height: parent.height;
+                            x: (46px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: parent.height;
                             text: Dm.tab-open ? (Dm.current-name == "" ? "" : Dm.current-name + (Dm.current-online ? "  ·  online" : "  ·  offline"))
                                 : (root.channel-name != "" ? "#  " + root.channel-name : "");
                             color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
@@ -868,13 +873,6 @@ export component MainWindow inherits Window {
                             background: col-ta.has-hover ? Theme.bg-hover : transparent;
                             Text { width: 100%; height: 100%; text: Theme.chan-hidden ? "»" : "«"; color: Theme.text-muted; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
                             col-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Theme.chan-hidden = !Theme.chan-hidden; Settings.appearance-changed(); } }
-                        }
-                        if root.current-guild != "" && Perms.ai && !Dm.tab-open : Rectangle {
-                            x: parent.width - (140px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
-                            border-radius: (14px * Theme.ui-scale * Theme.corner);
-                            background: ai-ta.has-hover ? Theme.bg-hover : transparent;
-                            Icon { kind: 42; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; width: (18px * Theme.ui-scale); height: self.width; tint: Theme.text-normal; }
-                            ai-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Ai.opened(); Ai.open = true; } }
                         }
                         if root.current-guild != "" && root.current-channel != "" : Rectangle {
                             x: parent.width - (96px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
@@ -1053,6 +1051,7 @@ export component MainWindow inherits Window {
                                     // citação da mensagem respondida
                                     if m.reply : Rectangle {
                                         height: (38px * Theme.ui-scale);
+                                        preferred-width: (420px * Theme.ui-scale);
                                         Rectangle {
                                             width: min(parent.width, (420px * Theme.ui-scale)); height: parent.height;
                                             border-radius: (10px * Theme.ui-scale * Theme.corner);
@@ -1066,6 +1065,7 @@ export component MainWindow inherits Window {
                                     if m.text != "" && !m.rich && m.fmt : StyledText { text: m.styled; default-color: Theme.text-normal; default-font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
                                     if m.text != "" && !m.rich && !m.fmt : Rectangle {
                                         height: mt.preferred-height;
+                                        preferred-width: mt.preferred-width;
                                         mt := Text { width: parent.width; text: m.text; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                     }
                                     // mensagem com @nome ou link: o nome ganha borda na cor dos botões e só o endereço é link.
@@ -1188,7 +1188,7 @@ export component MainWindow inherits Window {
                                         height: (38px * Theme.ui-scale);
                                         border-radius: (10px * Theme.ui-scale * Theme.corner);
                                         background: sg-ta.has-hover ? Theme.bg-hover : transparent;
-                                        Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); initials: s.initials; tint: s.tint; photo: s.photo; has-photo: s.has-photo; ring: Theme.bg-popup; }
+                                        Avatar { x: (6px * Theme.ui-scale); y: (5px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); username: s.username; initials: s.initials; tint: s.tint; photo: s.photo; has-photo: s.has-photo; ring: Theme.bg-popup; }
                                         Text { x: (44px * Theme.ui-scale); width: parent.width - (54px * Theme.ui-scale); height: parent.height; vertical-alignment: center; overflow: elide; text: s.name + "  @" + s.username; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                         sg-ta := TouchArea { clicked => { msg.replace-text(Compose.pick(msg.text, s.username)); Compose.text-changed(msg.text); msg.focus-input(); } }
                                     }
@@ -1287,20 +1287,29 @@ export component MainWindow inherits Window {
                             }
                         }
                         Rectangle {
-                            height: (64px * Theme.ui-scale);
+                            // a caixa cresce junto com o texto
+                            height: msg.height + (20px * Theme.ui-scale);
                             property <int> focus-tick: Files.focus-tick;
                             changed focus-tick => { msg.focus-input(); }
-                            msg := TextField {
-                                x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (44px * Theme.ui-scale);
+                            msg := RichArea {
+                                x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale);
+                                min-h: (44px * Theme.ui-scale);
+                                // texto gigante: para de crescer em um terço da janela e rola por dentro
+                                max-h: max((44px * Theme.ui-scale), min((320px * Theme.ui-scale), root.height * 0.35));
+                                pad: (12px * Theme.ui-scale);
+                                border-radius: (14px * Theme.ui-scale * Theme.corner);
+                                border-width: (2px * Theme.ui-scale);
                                 md <=> root.compose-text;
                                 placeholder: Dm.tab-open ? "Mensagem para " + Dm.current-name : (root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "");
                                 enabled: root.current-channel != "";
-                                right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (44px * Theme.ui-scale);
-                                formattable: true;
-                                intercept-paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
+                                right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (8px * Theme.ui-scale);
+                                fmt-bar: true;
+                                paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
                                 pre-key(e) => { return root.handle-key(e, true); }
                                 edited => { Compose.text-changed(self.text); }
-                                accepted => {
+                                // Enter envia; Shift+Enter quebra a linha
+                                submit-on-enter => { return true; }
+                                send => {
                                     if Compose.suggestions.length > 0 {
                                         self.replace-text(Compose.pick(self.text, Compose.suggestions[0].username));
                                         Compose.text-changed(self.text);
@@ -1315,7 +1324,7 @@ export component MainWindow inherits Window {
                             }
                             // emoji: botão à esquerda do anexo; abre o seletor em cima dele
                             if root.editing-id == "" && root.current-channel != "" : Rectangle {
-                                x: parent.width - (98px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                x: parent.width - (98px * Theme.ui-scale); y: parent.height - self.height - (16px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
                                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                                 background: emo-ta.has-hover || (MsgUi.picker-open && MsgUi.picker-target == "") ? Theme.bg-hover : transparent;
                                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 30; tint: emo-ta.has-hover ? Theme.text-header : Theme.text-muted; }
@@ -1323,7 +1332,7 @@ export component MainWindow inherits Window {
                             }
                             // anexar: botão no canto direito da caixa
                             if root.editing-id == "" && root.current-channel != "" : Rectangle {
-                                x: parent.width - (58px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                x: parent.width - (58px * Theme.ui-scale); y: parent.height - self.height - (16px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
                                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                                 background: att-ta.has-hover ? Theme.bg-hover : transparent;
                                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 27; tint: att-ta.has-hover ? Theme.text-header : Theme.text-muted; }
@@ -1427,10 +1436,12 @@ export component MainWindow inherits Window {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         background: Theme.scrim;
         TouchArea { clicked => { MsgUi.pins-open = false; } scroll-event(e) => { return accept; } }
-        Rectangle {
+        WindowCard {
+            size-key: "fixadas";
+            area-w: parent.width; area-h: parent.height;
             // proporcional à tela (cerca de 1190x795 em 1920x1080), com mínimo, máximo e folga nas bordas
-            width: min(max((640px * Theme.ui-scale), parent.width * 0.62), min((1600px * Theme.ui-scale), parent.width - (32px * Theme.ui-scale)));
-            height: min(max((480px * Theme.ui-scale), parent.height * 0.795), min((1150px * Theme.ui-scale), parent.height - (24px * Theme.ui-scale)));
+            base-w: min(max((640px * Theme.ui-scale), parent.width * 0.62), min((1600px * Theme.ui-scale), parent.width - (32px * Theme.ui-scale)));
+            base-h: min(max((480px * Theme.ui-scale), parent.height * 0.795), min((1150px * Theme.ui-scale), parent.height - (24px * Theme.ui-scale)));
             border-radius: (22px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-primary;
             border-width: (2px * Theme.ui-scale);
@@ -1547,9 +1558,8 @@ export component MainWindow inherits Window {
             Button { text: "Fechar"; kind: 1; height: (36px * Theme.ui-scale); clicked => { Files.view-open = false; } }
         }
     }
-
-    if Ai.open && root.logged-in && !Settings.open : AiModal { x: 0; y: 0; width: root.width; height: root.height; }
     if Style.nick-user != "" : Modal {
+        size-key: "apelido";
         x: 0; y: 0; width: root.width; height: root.height;
         title: "Apelido de " + Style.nick-name;
         ok-text: "Salvar";
@@ -1662,54 +1672,68 @@ export component MainWindow inherits Window {
         ok-text: "Salvar"; ok-enabled: !Admin.busy;
         ok => { Admin.save-role(Admin.role-edit, Admin.role-name, Admin.role-color); }
         dismiss => { Admin.role-edit = ""; }
-        Text { text: "NOME DO CARGO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-        TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; }
-        Text { text: "COR"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-        HorizontalLayout {
-            spacing: (6px * Theme.ui-scale);
-            for c[i] in root.swatches : Rectangle {
-                width: (24px * Theme.ui-scale); height: (24px * Theme.ui-scale); border-radius: (12px * Theme.ui-scale * Theme.corner);
-                background: c;
-                border-width: Admin.role-color == root.swatch-hex[i] ? (3px * Theme.ui-scale) : 0px;
-                border-color: Theme.text-header;
-                TouchArea { clicked => { Admin.role-color = root.swatch-hex[i]; } }
-            }
-            TextField { text <=> Admin.role-color; placeholder: "#rrggbb"; min-width: (80px * Theme.ui-scale); horizontal-stretch: 1; height: (28px * Theme.ui-scale); }
-        }
-        HorizontalLayout {
-            spacing: (12px * Theme.ui-scale);
-            VerticalLayout {
-                horizontal-stretch: 1;
-                padding-left: (4px * Theme.ui-scale);
-                alignment: center;
-                Text { text: "Mostrar separado na lista de membros"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            }
-            Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } } }
-        }
-        HorizontalLayout {
-            spacing: (12px * Theme.ui-scale);
-            VerticalLayout {
-                horizontal-stretch: 1;
-                padding-left: (4px * Theme.ui-scale);
-                padding-top: (4px * Theme.ui-scale);
-                padding-bottom: (4px * Theme.ui-scale);
-                spacing: (4px * Theme.ui-scale);
-                Text { text: "Permitir mencionar este cargo"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                Text { text: "Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            }
-            Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } } }
-        }
-        if Admin.role-locked : Text { text: "Só o Dono supremo muda as permissões do cargo Dono."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-        Text { text: "PERMISSÕES"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-        // linha "Ver o painel de administração" e, logo abaixo, as abas (só com o painel ligado)
-        PermLine { pr: Admin.perm-rows[0]; idx: 0; sub-row: false; row-h: (40px * Theme.ui-scale); }
-        if Admin.perm-rows[0].on : VerticalLayout {
-            spacing: 0px;
-            for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: true; row-h: pr.sub ? (36px * Theme.ui-scale) : 0px; }
-        }
+        TabBar { tabs: ["Personalização", "Gerais", "Administrativas", "VIP"]; current <=> Admin.role-tab; }
+        // altura mínima: a janela não fica pulando de tamanho ao trocar de aba
         VerticalLayout {
-            spacing: 0px;
-            for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: false; row-h: (!pr.sub && i > 0) ? (52px * Theme.ui-scale) : 0px; }
+            alignment: start;
+            spacing: (12px * Theme.ui-scale);
+            min-height: (420px * Theme.ui-scale);
+            if Admin.role-tab == 0 : VerticalLayout {
+                spacing: (12px * Theme.ui-scale);
+                Text { text: "NOME DO CARGO"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; }
+                Text { text: "COR"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                HorizontalLayout {
+                    spacing: (6px * Theme.ui-scale);
+                    for c[i] in root.swatches : Rectangle {
+                        width: (24px * Theme.ui-scale); height: (24px * Theme.ui-scale); border-radius: (12px * Theme.ui-scale * Theme.corner);
+                        background: c;
+                        border-width: Admin.role-color == root.swatch-hex[i] ? (3px * Theme.ui-scale) : 0px;
+                        border-color: Theme.text-header;
+                        TouchArea { clicked => { Admin.role-color = root.swatch-hex[i]; } }
+                    }
+                    TextField { text <=> Admin.role-color; placeholder: "#rrggbb"; min-width: (80px * Theme.ui-scale); horizontal-stretch: 1; height: (28px * Theme.ui-scale); }
+                }
+                HorizontalLayout {
+                    spacing: (12px * Theme.ui-scale);
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding-left: (4px * Theme.ui-scale);
+                        alignment: center;
+                        Text { text: "Mostrar separado na lista de membros"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+                    Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } } }
+                }
+                HorizontalLayout {
+                    spacing: (12px * Theme.ui-scale);
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding-left: (4px * Theme.ui-scale);
+                        padding-top: (4px * Theme.ui-scale);
+                        padding-bottom: (4px * Theme.ui-scale);
+                        spacing: (4px * Theme.ui-scale);
+                        Text { text: "Permitir mencionar este cargo"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        Text { text: "Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                    }
+                    Rectangle { width: (28px * Theme.ui-scale); CheckBox { y: (parent.height - self.height) / 2; checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } } }
+                }
+            }
+            if Admin.role-tab > 0 && Admin.role-locked : Text { text: "Só o Dono supremo muda as permissões do cargo Dono."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if Admin.role-tab == 1 : Text { text: "O dia a dia de quem tem o cargo."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if Admin.role-tab == 2 : Text { text: "Poder sobre o servidor e sobre outras pessoas. Libere com cuidado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            if Admin.role-tab == 3 : Text { text: "Mimos e vantagens extras."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+            // linha "Ver o painel de administração" e, logo abaixo, as abas (só com o painel ligado)
+            if Admin.role-tab == 2 : VerticalLayout {
+                PermLine { pr: Admin.perm-rows[0]; idx: 0; sub-row: false; row-h: (40px * Theme.ui-scale); }
+                if Admin.perm-rows[0].on : VerticalLayout {
+                    spacing: 0px;
+                    for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: true; row-h: pr.sub ? (36px * Theme.ui-scale) : 0px; }
+                }
+            }
+            if Admin.role-tab > 0 : VerticalLayout {
+                spacing: 0px;
+                for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: false; row-h: (!pr.sub && i > 0 && pr.group == Admin.role-tab) ? (52px * Theme.ui-scale) : 0px; }
+            }
         }
     }
 
@@ -1806,6 +1830,7 @@ export component MainWindow inherits Window {
     if Access.open : Modal {
         x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
         card-max: (560px * Theme.ui-scale);
+        size-key: "acesso";
         title: "Acesso: " + Access.title;
         msg: Access.msg;
         ok-text: "Salvar"; ok-enabled: !Access.busy;
@@ -1931,7 +1956,7 @@ export component MainWindow inherits Window {
                     spacing: (2px * Theme.ui-scale);
                     Rectangle {
                         height: (54px * Theme.ui-scale);
-                        Avatar { x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); initials: Menus.target-initials; tint: Menus.target-tint; photo: Menus.target-photo; has-photo: Menus.target-has-photo; show-status: false; }
+                        Avatar { x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: Menus.target; initials: Menus.target-initials; tint: Menus.target-tint; photo: Menus.target-photo; has-photo: Menus.target-has-photo; show-status: false; }
                         Text { x: (54px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (19px * Theme.ui-scale); text: Menus.target-name; color: Menus.target-color; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                         Text { x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + Menus.target; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                     }
@@ -2284,11 +2309,12 @@ export component MainWindow inherits Window {
         x: 0; y: 0; width: root.width; height: root.height;
         background: #000000b8;
         TouchArea { clicked => { Update.popup = false; } }
-        Rectangle {
-            width: min(root.width - (32px * Theme.ui-scale), min((900px * Theme.ui-scale), max((440px * Theme.ui-scale), root.width * 0.5)));
-            height: min(root.height - (64px * Theme.ui-scale), min((680px * Theme.ui-scale), max((470px * Theme.ui-scale), root.height * 0.7)));
-            x: (root.width - self.width) / 2;
-            y: (root.height - self.height) / 2;
+        WindowCard {
+            size-key: "versao-nova";
+            area-w: root.width; area-h: root.height;
+            property <bool> has-notes: Update.notes.length > 0;
+            base-w: min(root.width - (32px * Theme.ui-scale), self.has-notes ? (760px * Theme.ui-scale) : min((900px * Theme.ui-scale), max((440px * Theme.ui-scale), root.width * 0.5)));
+            base-h: min(root.height - (64px * Theme.ui-scale), self.has-notes ? (920px * Theme.ui-scale) : min((680px * Theme.ui-scale), max((470px * Theme.ui-scale), root.height * 0.7)));
             border-radius: (16px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-primary;
             border-width: (1px * Theme.ui-scale);
@@ -2303,7 +2329,7 @@ export component MainWindow inherits Window {
                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
                 pxa := TouchArea { clicked => { Update.popup = false; } }
             }
-            VerticalLayout {
+            if Update.notes.length == 0 : VerticalLayout {
                 padding: (32px * Theme.ui-scale);
                 spacing: (18px * Theme.ui-scale);
                 // logo
@@ -2344,6 +2370,32 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            // com patch notes: título, versões, o que mudou e o botão
+            if Update.notes.length > 0 : VerticalLayout {
+                padding: (28px * Theme.ui-scale);
+                spacing: (12px * Theme.ui-scale);
+                Text { text: "Chegou coisa nova no Novinho"; color: Theme.text-header; font-size: ((27px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: (12px * Theme.ui-scale);
+                    Text { text: Update.current; color: Theme.red; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                    Text { text: "→"; color: Theme.text-muted; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                    Text { text: "v" + Update.version; color: Theme.green; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                }
+                if Update.intro != "" : Text { text: Update.intro; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
+                Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+                PatchNotes { vertical-stretch: 1; min-height: 0px; }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        width: min(parent.width, (360px * Theme.ui-scale));
+                        height: (54px * Theme.ui-scale);
+                        text: "Atualizar agora";
+                        clicked => { Update.popup = false; Update.apply(); }
+                    }
+                }
+                Text { text: "Leva uns segundinhos e o Novinho abre de novo sozinho."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
+            }
         }
     }
 
@@ -2353,7 +2405,9 @@ export component MainWindow inherits Window {
         background: Theme.bg-darkest;
         TouchArea { }
         VerticalLayout {
-            alignment: center;
+            alignment: Update.notes.length > 0 ? LayoutAlignment.stretch : LayoutAlignment.center;
+            padding-top: Update.notes.length > 0 ? (48px * Theme.ui-scale) : 0px;
+            padding-bottom: Update.notes.length > 0 ? (24px * Theme.ui-scale) : 0px;
             spacing: (14px * Theme.ui-scale);
             HorizontalLayout {
                 alignment: center;
@@ -2371,6 +2425,11 @@ export component MainWindow inherits Window {
                 }
             }
             Text { text: Update.state == 3 ? "" : Update.progress + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
+            if Update.notes.length > 0 : HorizontalLayout {
+                alignment: center;
+                vertical-stretch: 1;
+                PatchNotes { width: min((680px * Theme.ui-scale), root.width - (48px * Theme.ui-scale)); }
+            }
         }
     }
 

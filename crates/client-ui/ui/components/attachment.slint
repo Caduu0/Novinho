@@ -21,7 +21,11 @@ export component AttachmentView inherits Rectangle {
 
     property <bool> picture: root.a.image && !root.a.removed;
     // imagem minúscula ganha um tamanho mínimo, para dar para ver e clicar
-    property <length> pic-w: min(max(root.a.w * (1px * Theme.ui-scale), (72px * Theme.ui-scale)), max(root.width, 80px));
+    // largura natural: foto alta fica mais estreita (a altura para em 300)
+    property <length> natural-w: max(min(root.a.w * (1px * Theme.ui-scale), root.a.w / max(root.a.h, 1) * (300px * Theme.ui-scale)), (72px * Theme.ui-scale));
+    property <length> pic-w: min(root.natural-w, max(root.width, 80px));
+    // o balão da mensagem usa isto para envolver o anexo inteiro
+    preferred-width: root.a.removed ? (230px * Theme.ui-scale) : (root.picture ? root.natural-w : (360px * Theme.ui-scale));
     height: root.a.removed ? (36px * Theme.ui-scale) : (root.picture ? min(max(root.a.h * (self.pic-w / max(root.a.w, 1)), (48px * Theme.ui-scale)), (300px * Theme.ui-scale)) : (56px * Theme.ui-scale));
 
     box := Rectangle {
@@ -70,6 +74,7 @@ export component PhotoAlbum inherits Rectangle {
     out property <bool> hovered: root.hov-n > 0;
     property <int> hov-n: 0;
 
+    preferred-width: (360px * Theme.ui-scale);
     property <int> count: root.photos.length;
     property <length> gap: (4px * Theme.ui-scale);
     property <length> grid-w: min(root.width, (360px * Theme.ui-scale));

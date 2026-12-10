@@ -1,0 +1,40 @@
+import { Theme } from "../theme.slint";
+import { Update, PatchNote } from "../state.slint";
+import { IconBadge } from "badge.slint";
+
+component NoteCard inherits Rectangle {
+    in property <PatchNote> n;
+    border-radius: (16px * Theme.ui-scale * Theme.corner);
+    background: Theme.bg-secondary;
+    HorizontalLayout {
+        padding: (12px * Theme.ui-scale);
+        spacing: (14px * Theme.ui-scale);
+        VerticalLayout {
+            alignment: start;
+            IconBadge { kind: root.n.icon; size: (40px * Theme.ui-scale); }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: (2px * Theme.ui-scale);
+            Text { text: root.n.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
+            Text { text: root.n.text; color: Theme.text-normal; font-size: ((13.5px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        }
+    }
+}
+
+// Lista rolável do que mudou na versão nova (vem junto com o aviso de atualização).
+export component PatchNotes inherits Flickable {
+    content-width: self.width;
+    content-height: list.preferred-height;
+    list := VerticalLayout {
+        width: root.width;
+        alignment: start;
+        spacing: (8px * Theme.ui-scale);
+        for n in Update.notes : VerticalLayout {
+            spacing: (8px * Theme.ui-scale);
+            if n.section != "" : Text { text: n.section; color: Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+            NoteCard { n: n; }
+        }
+    }
+}

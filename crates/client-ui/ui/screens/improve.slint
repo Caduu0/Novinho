@@ -1,3 +1,5 @@
+import { RichArea as Area } from "../components/rich-area.slint";
+import { WindowCard } from "../components/window-card.slint";
 import { Theme } from "../theme.slint";
 import { Improve, ImpItem, ImpFile } from "../state.slint";
 import { Icon } from "../components/icon.slint";
@@ -33,13 +35,13 @@ component Btn inherits Rectangle {
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
-// Etiqueta de tipo: 0 Bug, 1 Novo, 2 Visual, 3 Melhoria
+// Etiqueta de tipo: 0 Bug, 1 Melhoria, 2 Urgente
 global KindStyle {
     pure public function color(k: int) -> color {
-        return k == 0 ? Theme.red : (k == 1 ? Theme.green : (k == 2 ? #8b5cf6 : Theme.yellow));
+        return k == 0 ? Theme.red : (k == 2 ? #d946ef : Theme.yellow);
     }
     pure public function label(k: int) -> string {
-        return ["Bug", "Novo", "Visual", "Melhoria"][k];
+        return ["Bug", "Melhoria", "Urgente"][k];
     }
 }
 
@@ -105,153 +107,6 @@ component Strip inherits Flickable {
     }
 }
 
-// Campo de texto de várias linhas.
-component Area inherits Rectangle {
-    // o texto como é guardado (com os símbolos); a caixa mostra só o resultado
-    in-out property <string> md;
-    property <string> last-md;
-    property <int> editor;
-    property <int> rev;
-    property <length> text-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-    property <FmtView> rich-view: root.editor != 0
-        ? Fmt.view(root.editor, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset, ti.width, 0px, true, root.text-size, Fmt.tick + root.rev)
-        : { };
-    property <bool> rich: root.rich-view.active;
-    out property <bool> on-bold: root.rich-view.on-bold;
-    out property <bool> on-italic: root.rich-view.on-italic;
-    out property <bool> on-underline: root.rich-view.on-underline;
-    function sync() {
-        if root.editor != 0 && root.md != root.last-md {
-            root.last-md = root.md;
-            ti.text = Fmt.load(root.editor, root.md);
-            root.rev += 1;
-            ti.set-selection-offsets(1000000, 1000000);
-        }
-    }
-    function typed() {
-        root.last-md = Fmt.edited(root.editor, ti.text, ti.cursor-position-byte-offset);
-        root.md = root.last-md;
-        root.rev += 1;
-    }
-    changed md => { root.sync(); }
-    // põe o cursor na caixa assim que ela aparece (editar um pedido já deixa digitar)
-    in property <bool> autofocus: false;
-    init => {
-        root.editor = Fmt.new-editor();
-        root.sync();
-        if root.autofocus { ti.focus(); }
-    }
-    in property <string> placeholder;
-    in property <length> min-h: (64px * Theme.ui-scale);
-    callback send();
-    callback paste() -> bool;
-    callback submit-on-enter() -> bool;
-    public function format(kind: int) {
-        ti.focus();
-        root.last-md = Fmt.press(root.editor, kind, ti.anchor-position-byte-offset, ti.cursor-position-byte-offset);
-        root.md = root.last-md;
-        root.rev += 1;
-    }
-    // Texto longo: a caixa para de crescer em `max-h` e o texto rola por dentro (senão passava da janela).
-    in property <length> max-h: (220px * Theme.ui-scale);
-    property <length> pad: (10px * Theme.ui-scale);
-    property <length> text-h: (root.rich ? root.rich-view.height : ti.preferred-height) + 2 * self.pad;
-    // formatado: a caixa acompanha o cursor desenhado
-    property <length> caret-y: root.rich ? root.rich-view.caret-y : -1px;
-    changed caret-y => {
-        if root.caret-y < 0px { return; }
-        if root.caret-y + fl.content-y < 0px {
-            fl.content-y = -root.caret-y;
-        } else if root.caret-y + root.line-h + 2 * root.pad + fl.content-y > fl.height {
-            fl.content-y = fl.height - root.caret-y - root.line-h - 2 * root.pad;
-        }
-    }
-    // altura aproximada de uma linha, para o cursor não ficar cortado na borda
-    property <length> line-h: (22px * Theme.ui-scale) * Theme.font-scale;
-    height: min(root.max-h, max(root.min-h, root.text-h));
-    border-radius: (10px * Theme.ui-scale * Theme.corner);
-    background: Theme.bg-darkest;
-    clip: true;
-    border-width: (1px * Theme.ui-scale);
-    border-color: ti.has-focus ? Theme.accent : transparent;
-    if ti.text == "" : Text { x: (12px * Theme.ui-scale); y: root.pad; width: parent.width - (24px * Theme.ui-scale); text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-    fl := Flickable {
-        x: 0px; y: 0px; width: parent.width; height: parent.height;
-        // arrastar o mouse seleciona texto (não arrasta a caixa); a roda continua rolando
-        mouse-drag-pan-enabled: false;
-        content-width: self.width;
-        content-height: max(self.height, root.text-h);
-        // apagou texto ou a caixa mudou de tamanho: a rolagem não pode parar no vazio
-        property <length> lowest: min(0px, self.height - self.content-height);
-        changed lowest => { self.content-y = max(self.content-y, self.lowest); }
-        ti := TextInput {
-            x: (12px * Theme.ui-scale); y: root.pad;
-            width: parent.width - (28px * Theme.ui-scale);
-            // ocupa a caixa toda, para clicar no vazio também pôr o cursor
-            height: max(self.preferred-height, fl.height - 2 * root.pad);
-            vertical-alignment: top;
-            page-height: fl.height;
-            // mantém o cursor à vista enquanto a pessoa digita, cola ou anda com as setas
-            cursor-position-changed(pos) => {
-                if root.rich { return; }
-                if pos.y + fl.content-y < 0px {
-                    fl.content-y = -pos.y;
-                } else if pos.y + root.line-h + 2 * root.pad + fl.content-y > fl.height {
-                    fl.content-y = fl.height - pos.y - root.line-h - 2 * root.pad;
-                }
-            }
-            color: root.rich ? transparent : Theme.text-normal;
-            selection-background-color: root.rich ? transparent : Theme.accent;
-            selection-foreground-color: root.rich ? transparent : #ffffff;
-            text-cursor-width: root.rich ? 0px : (1.5px * Theme.ui-scale);
-            font-size: root.text-size;
-            single-line: false;
-            wrap: word-wrap;
-            edited => { root.typed(); }
-            key-pressed(e) => {
-                // subir e descer seguem as linhas desenhadas
-                if root.rich && (e.text == Key.UpArrow || e.text == Key.DownArrow) && !e.modifiers.control && !e.modifiers.alt {
-                    let to = Fmt.vertical(root.editor, self.cursor-position-byte-offset, e.text == Key.UpArrow ? -1 : 1);
-                    self.set-selection-offsets(e.modifiers.shift ? self.anchor-position-byte-offset : to, to);
-                    return accept;
-                }
-                if e.text == Key.Return && !e.modifiers.shift && root.submit-on-enter() {
-                    root.send();
-                    return accept;
-                }
-                if e.modifiers.control && !e.modifiers.alt {
-                    if e.text == "b" || e.text == "B" { root.format(0); return accept; }
-                    if e.text == "i" || e.text == "I" { root.format(1); return accept; }
-                    if e.text == "u" || e.text == "U" { root.format(2); return accept; }
-                }
-                if e.modifiers.control && e.text == "v" && root.paste() {
-                    return accept;
-                }
-                return reject;
-            }
-        }
-        RichLayer {
-            x: ti.x; y: ti.y; width: ti.width; height: max(ti.height, root.rich-view.height);
-            view: root.rich-view;
-            editor: root.editor;
-            font-size: root.text-size;
-            focused: ti.has-focus;
-            anchor: ti.anchor-position-byte-offset;
-            cursor: ti.cursor-position-byte-offset;
-            select(a, c) => { ti.focus(); ti.set-selection-offsets(a, c); }
-        }
-    }
-    // barrinha que mostra que há mais texto e onde estou
-    if root.text-h > self.height : Rectangle {
-        x: parent.width - (8px * Theme.ui-scale);
-        width: (4px * Theme.ui-scale);
-        height: max((24px * Theme.ui-scale), (parent.height - (12px * Theme.ui-scale)) * (parent.height / fl.content-height));
-        y: (6px * Theme.ui-scale) + (parent.height - (12px * Theme.ui-scale) - self.height) * min(1, max(0, -fl.content-y / max(1px, fl.content-height - parent.height)));
-        border-radius: self.width / 2;
-        background: Theme.text-muted.with-alpha(0.6);
-    }
-}
-
 // Um pedido: balão à direita, com os botões embaixo.
 component Bubble inherits Rectangle {
     in property <ImpItem> it;
@@ -309,7 +164,7 @@ component Bubble inherits Rectangle {
                         HorizontalLayout {
                             spacing: (6px * Theme.ui-scale);
                             alignment: start;
-                            for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.edit-kind == k; clicked => { Improve.edit-kind = k; } }
+                            for k in [0, 1, 2] : KindChip { k: k; selected: Improve.edit-kind == k; clicked => { Improve.edit-kind = k; } }
                             Rectangle { horizontal-stretch: 1; }
                             FmtBar { y: (parent.height - self.height) / 2; bold: ea.on-bold; italic: ea.on-italic; underline: ea.on-underline; pick(k) => { ea.format(k); } }
                         }
@@ -490,7 +345,7 @@ export component ImprovePanel inherits Rectangle {
                 }
                 HorizontalLayout {
                     spacing: (6px * Theme.ui-scale);
-                    for k in [0, 1, 2, 3] : KindChip { k: k; selected: Improve.kind == k; clicked => { Improve.kind = k; } }
+                    for k in [0, 1, 2] : KindChip { k: k; selected: Improve.kind == k; clicked => { Improve.kind = k; } }
                     Rectangle { horizontal-stretch: 1; }
                     FmtBar { y: (parent.height - self.height) / 2; bold: ia.on-bold; italic: ia.on-italic; underline: ia.on-underline; pick(k) => { ia.format(k); } }
                 }
@@ -551,11 +406,12 @@ export component PromptModal inherits Rectangle {
     property <bool> preview: false;
     background: #000000c0;
     TouchArea { clicked => { Improve.prompt-open = false; } scroll-event(e) => { return accept; } }
-    Rectangle {
-        width: min(parent.width - (32px * Theme.ui-scale), (640px * Theme.ui-scale));
-        height: parent.height - (48px * Theme.ui-scale);
-        x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2;
+    WindowCard {
+        size-key: "prompt";
+        area-w: parent.width; area-h: parent.height;
+        base-w: min(parent.width - (32px * Theme.ui-scale), (640px * Theme.ui-scale));
+        base-h: parent.height - (48px * Theme.ui-scale);
+        clip: true;
         border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-secondary;
         TouchArea { }

@@ -2,6 +2,7 @@ import { Theme } from "../theme.slint";
 import { Shortcuts, QuickItem } from "../state.slint";
 import { TextField } from "text-field.slint";
 import { Modal } from "modal.slint";
+import { WindowCard } from "window-card.slint";
 import { Icon } from "icon.slint";
 
 // Busca rápida (Ctrl+K): digite parte do nome de um canal, call ou pessoa e aperte Enter.
@@ -14,10 +15,13 @@ export component QuickSwitcher inherits Rectangle {
     }
     init => { Shortcuts.sel = 0; Shortcuts.search(""); q.text = ""; q.focus-input(); }
     TouchArea { clicked => { root.close(); } scroll-event(e) => { return accept; } }
-    Rectangle {
-        width: min((520px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
-        height: lay.preferred-height + (28px * Theme.ui-scale);
-        x: (root.width - self.width) / 2; y: (70px * Theme.ui-scale);
+    WindowCard {
+        size-key: "busca-rapida";
+        area-w: root.width; area-h: root.height;
+        top: (70px * Theme.ui-scale);
+        base-w: min((520px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
+        base-h: lay.preferred-height + (28px * Theme.ui-scale);
+        clip: true;
         border-radius: (20px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-primary;
         border-width: (2px * Theme.ui-scale);

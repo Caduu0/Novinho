@@ -1,3 +1,4 @@
+import { WindowCard } from "window-card.slint";
 import { Theme } from "../theme.slint";
 import { UserCard, Admin, Crown, Dm } from "../state.slint";
 import { Avatar } from "avatar.slint";
@@ -91,9 +92,11 @@ export component UserCardWindow inherits Rectangle {
     property <length> av: root.short ? (72px * Theme.ui-scale) : (92px * Theme.ui-scale);
     background: Theme.scrim;
     TouchArea { clicked => { UserCard.username = ""; } scroll-event(e) => { return accept; } }
-    card := Rectangle {
-        width: min((720px * Theme.ui-scale), root.width - (24px * Theme.ui-scale));
-        height: min((780px * Theme.ui-scale), root.height - (24px * Theme.ui-scale));
+    card := WindowCard {
+        size-key: "cartao-usuario";
+        area-w: root.width; area-h: root.height;
+        base-w: min((720px * Theme.ui-scale), root.width - (24px * Theme.ui-scale));
+        base-h: min((780px * Theme.ui-scale), root.height - (24px * Theme.ui-scale));
         border-radius: (22px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-primary;
         border-width: (2px * Theme.ui-scale);
@@ -327,34 +330,52 @@ export component UserCardWindow inherits Rectangle {
                     if UserCard.can-dms && UserCard.tab == (UserCard.can-crown ? 5 : 4) : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
                         init => { Dm.admin-load(UserCard.username); }
-                        Text { text: "Bloqueios e fixado de " + UserCard.name + ". As mensagens não aparecem aqui."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        if Dm.admin-rows.length == 0 : Text { text: "Ninguém mais tem a permissão \"Mensagens diretas\"."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        for r in Dm.admin-rows : Rectangle {
-                            height: (root.narrow ? 94px : 54px) * Theme.ui-scale;
-                            border-radius: (12px * Theme.ui-scale * Theme.corner);
-                            background: Theme.bg-secondary;
-                            Avatar {
-                                x: (10px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: self.width;
-                                opacity: r.disabled ? 0.4 : 1;
-                                username: r.username; initials: r.initials; tint: r.tint; photo: r.photo; has-photo: r.has-photo;
+                        if Dm.admin-mode >= 0 : VerticalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            Title { text: "MENSAGENS DIRETAS DE " + UserCard.name; }
+                            Text {
+                                text: (Dm.admin-allowed ? "Hoje pode usar" : "Hoje não pode usar") + (Dm.admin-mode == 0 ? ", por causa do cargo." : ", por escolha feita aqui.");
+                                color: Dm.admin-allowed ? Theme.green : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
                             }
-                            Text { x: (52px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (root.narrow ? 62px * Theme.ui-scale : 400px * Theme.ui-scale); text: r.name; color: r.disabled ? Theme.text-muted : Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-                            Text { x: (52px * Theme.ui-scale); y: (31px * Theme.ui-scale); width: parent.width - (root.narrow ? 62px * Theme.ui-scale : 400px * Theme.ui-scale); text: r.status; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
-                            HorizontalLayout {
-                                x: parent.width - self.width - (10px * Theme.ui-scale);
-                                y: (root.narrow ? 54px : 11px) * Theme.ui-scale;
-                                width: self.preferred-width; height: (32px * Theme.ui-scale);
+                            if !Dm.admin-locked : HorizontalLayout {
                                 spacing: (6px * Theme.ui-scale);
-                                if !r.disabled : Button { text: r.pinned ? "Desafixar" : "Fixar"; kind: 1; width: (104px * Theme.ui-scale); clicked => { Dm.admin-set(UserCard.username, r.username, "pin", !r.pinned); } }
-                                if !r.disabled : Button { text: r.blocked ? "Desbloquear" : "Bloquear"; kind: 1; width: (116px * Theme.ui-scale); clicked => { Dm.admin-set(UserCard.username, r.username, "block", !r.blocked); } }
-                                Button {
-                                    text: "Resetar"; kind: 2; width: (92px * Theme.ui-scale);
-                                    clicked => {
-                                        Admin.confirm-title = "Zerar a DM entre " + UserCard.name + " e " + r.name + "?";
-                                        Admin.confirm-button = "Apagar tudo";
-                                        Admin.confirm-text = "Apaga de vez mensagens, fotos e anexos dos dois, inclusive da Galeria e da Lixeira. Tira o fixado. As outras conversas ficam iguais. Não dá para desfazer.";
-                                        Admin.confirm-arg = UserCard.username + " " + r.username;
-                                        Admin.confirm = 13;
+                                height: (34px * Theme.ui-scale);
+                                Button { text: "Seguir o cargo"; kind: Dm.admin-mode == 0 ? 0 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 0); } }
+                                Button { text: "Liberar"; kind: Dm.admin-mode == 1 ? 0 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 1); } }
+                                Button { text: "Bloquear"; kind: Dm.admin-mode == 2 ? 2 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 2); } }
+                            }
+                        }
+                        if Dm.admin-mode >= 0 && Dm.admin-allowed : VerticalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            Text { text: "Conversas: bloqueios e fixado. As mensagens não aparecem aqui."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            if Dm.admin-rows.length == 0 : Text { text: "Ninguém mais pode usar mensagens diretas."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            for r in Dm.admin-rows : Rectangle {
+                                height: (root.narrow ? 94px : 54px) * Theme.ui-scale;
+                                border-radius: (12px * Theme.ui-scale * Theme.corner);
+                                background: Theme.bg-secondary;
+                                Avatar {
+                                    x: (10px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: self.width;
+                                    opacity: r.disabled ? 0.4 : 1;
+                                    username: r.username; initials: r.initials; tint: r.tint; photo: r.photo; has-photo: r.has-photo;
+                                }
+                                Text { x: (52px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (root.narrow ? 62px * Theme.ui-scale : 400px * Theme.ui-scale); text: r.name; color: r.disabled ? Theme.text-muted : Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+                                Text { x: (52px * Theme.ui-scale); y: (31px * Theme.ui-scale); width: parent.width - (root.narrow ? 62px * Theme.ui-scale : 400px * Theme.ui-scale); text: r.status; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                                HorizontalLayout {
+                                    x: parent.width - self.width - (10px * Theme.ui-scale);
+                                    y: (root.narrow ? 54px : 11px) * Theme.ui-scale;
+                                    width: self.preferred-width; height: (32px * Theme.ui-scale);
+                                    spacing: (6px * Theme.ui-scale);
+                                    if !r.disabled : Button { text: r.pinned ? "Desafixar" : "Fixar"; kind: 1; width: (104px * Theme.ui-scale); clicked => { Dm.admin-set(UserCard.username, r.username, "pin", !r.pinned); } }
+                                    if !r.disabled : Button { text: r.blocked ? "Desbloquear" : "Bloquear"; kind: 1; width: (116px * Theme.ui-scale); clicked => { Dm.admin-set(UserCard.username, r.username, "block", !r.blocked); } }
+                                    Button {
+                                        text: "Resetar"; kind: 2; width: (92px * Theme.ui-scale);
+                                        clicked => {
+                                            Admin.confirm-title = "Zerar a DM entre " + UserCard.name + " e " + r.name + "?";
+                                            Admin.confirm-button = "Apagar tudo";
+                                            Admin.confirm-text = "Apaga de vez mensagens, fotos e anexos dos dois, inclusive da Galeria e da Lixeira. Tira o fixado. As outras conversas ficam iguais. Não dá para desfazer.";
+                                            Admin.confirm-arg = UserCard.username + " " + r.username;
+                                            Admin.confirm = 13;
+                                        }
                                     }
                                 }
                             }

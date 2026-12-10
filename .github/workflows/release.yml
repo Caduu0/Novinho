@@ -1,7 +1,8 @@
 name: release
 # Publica uma versão do app: compila, gera o instalador e envia tudo ao repositório PÚBLICO de releases
 # (Caduu0/Novinho-Releases), de onde o app e a página /download baixam.
-# Como lançar: aumente `version` em Cargo.toml, faça commit e rode:  git tag v0.2.0 && git push origin v0.2.0
+# Como lançar: aumente `version` em Cargo.toml, escreva o que mudou em patch-notes.json (com a mesma
+# versão, só o que importa para os membros), faça commit e rode:  git tag v0.2.0 && git push origin v0.2.0
 on:
   push:
     tags: ["v*"]
@@ -42,7 +43,12 @@ jobs:
           $v = "${{ steps.ver.outputs.version }}"
           $sha = (Get-FileHash out\Novinho.exe -Algorithm SHA256).Hash.ToLower()
           $url = "https://github.com/Caduu0/Novinho-Releases/releases/download/v$v/Novinho.exe"
-          @{ version = $v; url = $url; sha256 = $sha } | ConvertTo-Json -Compress | Set-Content out\latest.json -Encoding ascii
+          $manifest = [ordered]@{ version = $v; url = $url; sha256 = $sha }
+          # patch notes: aparecem na janela de atualização, só se forem desta versão
+          $notes = Get-Content patch-notes.json -Raw -Encoding utf8 | ConvertFrom-Json
+          if ($notes.version -eq $v) { $manifest.notes = $notes }
+          else { Write-Warning "patch-notes.json é da versão $($notes.version): a $v sai sem patch notes" }
+          $manifest | ConvertTo-Json -Compress -Depth 5 | Set-Content out\latest.json -Encoding utf8NoBOM
           Get-Content out\latest.json
 
       - name: Publicar em Novinho-Releases

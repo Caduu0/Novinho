@@ -8,7 +8,7 @@ use axum::{
 };
 use novinho_proto::{file_hash, valid_user_file, AvatarFrame, FrameReq, LookDto, UserFile, FRAMES, USER_FILE_MAX};
 
-use crate::api::roles_changed;
+use crate::api::{roles_changed, valid_color};
 use crate::app::{AppError, AppResult, AppState};
 use crate::auth::Auth;
 
@@ -82,9 +82,17 @@ async fn set_frame(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<Fr
     if !(0..=FRAMES).contains(&req.frame) {
         return Err(AppError::BadRequest("moldura inválida"));
     }
-    sqlx::query("INSERT INTO user_looks (user_id, frame) VALUES ($1, $2) ON CONFLICT (user_id) DO UPDATE SET frame = $2")
+    if req.color.as_deref().is_some_and(|c| !c.is_empty() && !valid_color(c)) {
+        return Err(AppError::BadRequest("cor inválida"));
+    }
+    sqlx::query(
+        "INSERT INTO user_looks (user_id, frame, frame_color, square) VALUES ($1, $2, COALESCE($3, ''), COALESCE($4, FALSE)) \
+         ON CONFLICT (user_id) DO UPDATE SET frame = $2, frame_color = COALESCE($3, user_looks.frame_color), square = COALESCE($4, user_looks.square)",
+    )
         .bind(u.id)
         .bind(req.frame as i16)
+        .bind(req.color.as_deref())
+        .bind(req.square)
         .execute(&st.db)
         .await?;
     roles_changed(&st).await;
@@ -92,9 +100,10 @@ async fn set_frame(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<Fr
 }
 
 async fn frames(State(st): State<AppState>, Auth(_u): Auth) -> AppResult<Json<Vec<AvatarFrame>>> {
-    let rows: Vec<(String, i16)> =
-        sqlx::query_as("SELECT u.username, l.frame FROM user_looks l JOIN users u ON u.id = l.user_id WHERE l.frame > 0")
-            .fetch_all(&st.db)
-            .await?;
-    Ok(Json(rows.into_iter().map(|(username, frame)| AvatarFrame { username, frame: frame as i32 }).collect()))
+    let rows: Vec<(String, i16, String, bool)> = sqlx::query_as(
+        "SELECT u.username, l.frame, l.frame_color, l.square FROM user_looks l JOIN users u ON u.id = l.user_id WHERE l.frame > 0 OR l.square",
+    )
+    .fetch_all(&st.db)
+    .await?;
+    Ok(Json(rows.into_iter().map(|(username, frame, color, square)| AvatarFrame { username, frame: frame as i32, color, square }).collect()))
 }

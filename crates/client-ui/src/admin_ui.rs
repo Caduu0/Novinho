@@ -99,6 +99,37 @@ pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
 static CARD_USER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 static CARD_ORIG: std::sync::Mutex<(String, String, String, String)> = std::sync::Mutex::new((String::new(), String::new(), String::new(), String::new()));
 
+/// Em que aba do editor de cargo a permissão aparece: 1 gerais, 2 administrativas, 3 VIP.
+fn perm_group(p: Perm) -> i32 {
+    match p {
+        Perm::DirectMessages | Perm::CreateInvites | Perm::RequireTwoFactor => 1,
+        Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
+        _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod role_tab_tests {
+    use super::*;
+
+    #[test]
+    fn cada_permissao_fica_na_aba_certa() {
+        let of = |g| Perm::ALL.into_iter().filter(|p| perm_group(*p) == g).collect::<Vec<_>>();
+        assert_eq!(of(1), vec![Perm::CreateInvites, Perm::RequireTwoFactor, Perm::DirectMessages]);
+        assert_eq!(of(3), vec![Perm::AnimatedBanner, Perm::CustomBackground, Perm::IgnoreLimits]);
+        // painel e abas são sempre administrativos
+        assert!(Perm::ALL.into_iter().filter(|p| p.is_tab() || *p == Perm::AdminPanel).all(|p| perm_group(p) == 2));
+    }
+
+    #[test]
+    fn a_aba_dm_nao_e_confundida_com_a_coroa() {
+        // DM é a quinta aba (índice 4) de quem não tem a Coroa: tem que continuar aberta
+        assert!(4 < card_tabs(false, true));
+        assert!(5 < card_tabs(true, true));
+        assert!(4 >= card_tabs(false, false));
+    }
+}
+
 impl Ctx {
     /// Preenche a janela de perfil com os dados de `au` (chamar numa thread, com a API pronta).
     /// `fresh`: também refaz os campos de texto (ao abrir e depois de salvar).
@@ -183,7 +214,8 @@ impl Ctx {
             k.set_can_base_role(can_base);
             k.set_can_crown(can_crown);
             k.set_can_dms(can_dms);
-            if !can_crown && k.get_tab() == CARD_TAB_CROWN {
+            // só volta ao Perfil se a aba aberta deixou de existir
+            if k.get_tab() >= card_tabs(can_crown, can_dms) {
                 k.set_tab(0);
             }
             k.set_roles(model(opts));
@@ -814,6 +846,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     // cargo novo: só a Visão geral já vem marcada
                     on: role.as_ref().map(|r| r.perms.iter().any(|x| x == p.as_str())).unwrap_or(*p == Perm::AdminTabOverview),
                     sub: p.is_tab(),
+                    group: perm_group(*p),
                 })
                 .collect();
             let a = w.global::<Admin>();
@@ -824,6 +857,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             a.set_role_mentionable(role.as_ref().map(|r| r.mentionable).unwrap_or(false));
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
+            a.set_role_tab(0);
             a.set_role_edit(id);
         });
     }
@@ -1225,6 +1259,7 @@ fn wire_user_card(window: &MainWindow, ctx: &Ctx) {
                 let k = w.global::<UserCard>();
                 k.set_tab(0);
                 w.global::<Dm>().set_admin_rows(Default::default());
+                w.global::<Dm>().set_admin_mode(-1);
                 k.set_msg("".into());
                 k.set_busy(false);
                 k.set_has_banner(false);

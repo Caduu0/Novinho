@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Novinho 0.8.7 · Patch notes</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#000; display:flex; justify-content:center; font-family:"Segoe UI",system-ui,sans-serif; color:#f5f5f5; }
+  main { width:1080px; background:#141414; overflow:hidden; }
+  header { background:#FFC21A; color:#141414; padding:52px 64px 60px; position:relative; overflow:hidden; }
+  header::after { content:""; position:absolute; left:0; right:0; bottom:0; height:14px; background:repeating-linear-gradient(-45deg,#141414 0 18px,#FFC21A 18px 36px); }
+  .spark { position:absolute; fill:#141414; }
+  .brand { display:flex; align-items:center; gap:18px; font-size:40px; font-weight:800; letter-spacing:-.5px; }
+  .brand .logo { width:84px; height:84px; }
+  h1 { font-size:132px; line-height:.92; font-weight:900; letter-spacing:-5px; margin:34px 0 26px; text-transform:uppercase; }
+  .ver { display:inline-flex; align-items:center; gap:16px; background:#141414; border-radius:99px; padding:12px 28px; font-size:30px; font-weight:800; }
+  .ver .old { color:#ff5a5f; } .ver .new { color:#3ddc84; } .ver .arrow { color:#8a8a8a; }
+  .intro { padding:42px 64px 8px; font-size:30px; line-height:1.45; color:#e8e8e8; }
+  section { padding:34px 64px 0; }
+  h2 { display:flex; align-items:center; gap:18px; font-size:26px; text-transform:uppercase; letter-spacing:3px; color:#FFC21A; margin-bottom:22px; }
+  h2::after { content:""; flex:1; height:2px; background:#33301f; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .card { background:#1f1f1f; border:1px solid #2e2e2e; border-radius:24px; padding:26px; display:flex; gap:20px; position:relative; }
+  .wide { grid-column:1 / -1; align-items:center; background:linear-gradient(100deg,#2b2510,#1f1f1f 70%); border-color:#5a4a12; }
+  .ico { flex:none; width:62px; height:62px; border-radius:18px; background:#FFC21A; color:#141414; display:grid; place-items:center; }
+  .ico svg { width:34px; height:34px; }
+  h3 { font-size:25px; line-height:1.2; margin-bottom:8px; }
+  p { font-size:20px; line-height:1.45; color:#b9b9b9; }
+  kbd { font:700 17px "Segoe UI",sans-serif; color:#FFC21A; border:1px solid #6b5813; border-bottom-width:3px; border-radius:7px; padding:0 8px; }
+  .fixes { display:grid; gap:18px; }
+  .fix { align-items:center; padding-right:170px; }
+  .fix .ico { background:#141414; color:#FFC21A; border:2px solid #FFC21A; }
+  .ok { position:absolute; right:26px; top:50%; translate:0 -50%; background:#12301f; color:#3ddc84; font-weight:800; font-size:17px; padding:7px 16px; border-radius:99px; }
+  footer { margin-top:48px; background:#FFC21A; color:#141414; padding:30px 64px; display:flex; justify-content:space-between; align-items:center; font-size:24px; font-weight:800; }
+  footer .logo { width:52px; height:52px; }
+</style>
+</head>
+<body>
+<main id="poster">
+<header>
+  <svg class="spark" style="right:70px;top:60px;width:150px" viewBox="0 0 40 40"><path d="M20 0Q20 20 40 20Q20 20 20 40Q20 20 0 20Q20 20 20 0Z"/></svg>
+  <svg class="spark" style="right:230px;top:190px;width:56px" viewBox="0 0 40 40"><path d="M20 0Q20 20 40 20Q20 20 20 40Q20 20 0 20Q20 20 20 0Z"/></svg>
+  <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" class="logo" role="img" aria-label="Novinho">
+  <title>Novinho</title>
+  <!-- ícone do app: quadrado arredondado amarelo -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="#141414"/>
+  <!-- balão de conversa com carinha (o "novinho") -->
+  <g fill="#FFC21A">
+    <rect x="48" y="70" width="160" height="104" rx="40"/>
+    <path d="M86 164 L86 202 Q86 208 91.5 204.5 L134 172 Z"/>
+  </g>
+  <!-- olhos e sorriso -->
+  <g fill="#141414">
+    <ellipse cx="102" cy="120" rx="12" ry="17" transform="rotate(-6 102 120)"/>
+    <ellipse cx="154" cy="120" rx="12" ry="17" transform="rotate(6 154 120)"/>
+  </g>
+  <path d="M110 147 Q128 160 146 147" fill="none" stroke="#141414" stroke-width="8" stroke-linecap="round"/>
+  <!-- brilho: "novo" -->
+  <path d="M205 40 Q205 58 223 58 Q205 58 205 76 Q205 58 187 58 Q205 58 205 40 Z" fill="#FFC21A"/>
+</svg>
+ Novinho</div>
+  <h1>Patch<br>notes</h1>
+  <div class="ver"><span class="old">v0.8.6</span><span class="arrow">→</span><span class="new">v0.8.7</span></div>
+</header>
+<div class="intro">Essa aqui é pra deixar o app com a sua cara. E, de quebra, arrumamos dois perrengues que estavam enchendo o saco.</div>
+<section><h2>Novidades</h2><div class="grid">
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19c1-3 3-4 5.500-4s4.500 1 5.500 4"/></svg></div><div><h3>Sua foto, do seu jeito</h3><p>Redonda ou quadrada, você escolhe, e a galera toda vê igualzinho. Fica em Minha conta.</p></div></article>
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.700 5.600 6.100.800-4.500 4.300 1.100 6.100L12 16.900 6.600 19.800l1.100-6.100L3.200 9.400l6.100-.800z"/></svg></div><div><h3>Moldura com RGB de verdade</h3><p>Aquela que fica mudando de cor sem parar. Se preferir uma cor só, pode ser qualquer uma.</p></div></article>
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></div><div><h3>Dá pra ver quem tá falando</h3><p>Falou, a borda fica verde, não importa a moldura que a pessoa esteja usando.</p></div></article>
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.500 8.500a5 5 0 0 1 0 7M18.500 6a9 9 0 0 1 0 12"/></svg></div><div><h3>Troque todos os sons</h3><p>Entrar na call, mutar, desmutar, mensagem... Põe o som que quiser, ou desliga. Só você ouve.</p></div></article>
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></div><div><h3>Janelas que esticam</h3><p>Puxa pela borda e deixa do tamanho que quiser. O app lembra depois.</p></div></article>
+<article class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></div><div><h3>Configurações arrumadas</h3><p>Tudo usa a tela inteira agora, os temas ficaram juntos num lugar só e os atalhos ganharam um cantinho de destaque.</p></div></article>
+<article class="card wide"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6a4 4 0 0 1-4 4H5"/><path d="m9 11-4 4 4 4"/></svg></div><div><h3>Agora dá pra pular linha</h3><p><kbd>Shift</kbd> + <kbd>Enter</kbd> quebra a linha, <kbd>Enter</kbd> envia. Pode mandar aquele textão.</p></div></article>
+</div></section>
+<section><h2>O que a gente consertou</h2><div class="fixes">
+<article class="card fix"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 21l1.800-5.500A8 8 0 1 1 21 12z"/></svg></div><div><h3>Balões tortos no chat</h3><p>Foto, arquivo e menção estavam espremendo o balão. Agora ele abraça a mensagem direito.</p></div><span class="ok">resolvido</span></article>
+<article class="card fix"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></div><div><h3>Microfone que ficava mudo sozinho</h3><p>Mutar e desmutar rapidinho às vezes deixava você falando sozinho. Não deixa mais.</p></div><span class="ok">resolvido</span></article>
+</div></section>
+<footer><span>Atualiza aí e aproveita.</span><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" class="logo" role="img" aria-label="Novinho">
+  <title>Novinho</title>
+  <!-- ícone do app: quadrado arredondado amarelo -->
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="#141414"/>
+  <!-- balão de conversa com carinha (o "novinho") -->
+  <g fill="#FFC21A">
+    <rect x="48" y="70" width="160" height="104" rx="40"/>
+    <path d="M86 164 L86 202 Q86 208 91.5 204.5 L134 172 Z"/>
+  </g>
+  <!-- olhos e sorriso -->
+  <g fill="#141414">
+    <ellipse cx="102" cy="120" rx="12" ry="17" transform="rotate(-6 102 120)"/>
+    <ellipse cx="154" cy="120" rx="12" ry="17" transform="rotate(6 154 120)"/>
+  </g>
+  <path d="M110 147 Q128 160 146 147" fill="none" stroke="#141414" stroke-width="8" stroke-linecap="round"/>
+  <!-- brilho: "novo" -->
+  <path d="M205 40 Q205 58 223 58 Q205 58 205 76 Q205 58 187 58 Q205 58 205 40 Z" fill="#FFC21A"/>
+</svg>
+</footer>
+</main>
+</body>
+</html>

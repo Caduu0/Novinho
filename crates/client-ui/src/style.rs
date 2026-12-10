@@ -4,13 +4,13 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU16, Ordering},
         Mutex,
     },
     thread,
 };
 
-use novinho_client_core::sync as account_files;
+use novinho_client_core::{proto::SOUND_FILES, sync as account_files};
 use slint::ComponentHandle;
 
 use super::*;
@@ -22,7 +22,7 @@ static HOUR12: AtomicBool = AtomicBool::new(false);
 static NICKS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 /// nome de exibição → usuário, para as citações (que só trazem o nome)
 static NAMES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-static FRAMES_OF: Mutex<Option<HashMap<String, i32>>> = Mutex::new(None);
+static FRAMES_OF: Mutex<Option<HashMap<String, (i32, String, bool)>>> = Mutex::new(None);
 
 pub fn clock_format() -> &'static str {
     if HOUR12.load(Ordering::Relaxed) {
@@ -51,7 +51,6 @@ pub fn apply(w: &MainWindow, look: &Look) {
     let t = w.global::<Theme>();
     t.set_preset(look.preset);
     t.set_corners(look.corners);
-    t.set_square_avatar(look.square_avatar);
     t.set_bubbles(look.bubbles);
     t.set_hour12(look.hour12);
     t.set_chan_w(look.chan_w.clamp(180, 360));
@@ -81,7 +80,6 @@ pub fn collect(w: &MainWindow, look: &mut Look) {
     let t = w.global::<Theme>();
     look.preset = t.get_preset();
     look.corners = t.get_corners();
-    look.square_avatar = t.get_square_avatar();
     look.bubbles = t.get_bubbles();
     look.hour12 = t.get_hour12();
     look.chan_w = t.get_chan_w();
@@ -108,15 +106,36 @@ pub fn refresh_names(ctx: &Ctx) {
     });
 }
 
+fn frame_entry(username: &str) -> (i32, String, bool) {
+    FRAMES_OF.lock().unwrap().as_ref().and_then(|m| m.get(&username.to_lowercase()).cloned()).unwrap_or_default()
+}
+
+/// Cor da moldura: as quatro antigas são fixas, a 6 é a que a pessoa escolheu.
+fn frame_hex(frame: i32, color: &str) -> String {
+    match frame {
+        1 => "#f0b232".into(),
+        2 => "#22d3ee".into(),
+        3 => "#ff5c9d".into(),
+        4 => "#23a559".into(),
+        _ => color.to_string(),
+    }
+}
+
 pub fn load_frames(ctx: &Ctx, api: &Api) {
     let Ok(list) = api.avatar_frames() else { return };
     let mine = ctx.st.lock().unwrap().user.as_ref().map(|u| u.username.to_lowercase()).unwrap_or_default();
-    let map: HashMap<String, i32> = list.into_iter().map(|f| (f.username.to_lowercase(), f.frame)).collect();
-    let my_frame = map.get(&mine).copied().unwrap_or(0);
+    let any_rgb = list.iter().any(|f| f.frame == 5);
+    let map: HashMap<String, (i32, String, bool)> = list.into_iter().map(|f| (f.username.to_lowercase(), (f.frame, f.color, f.square))).collect();
+    let (my_frame, my_color, my_square) = map.get(&mine).cloned().unwrap_or_default();
     *FRAMES_OF.lock().unwrap() = Some(map);
     let _ = ctx.ui.upgrade_in_event_loop(move |w| {
         let f = w.global::<Frames>();
         f.set_mine(my_frame);
+        f.set_mine_square(my_square);
+        f.set_any_rgb(any_rgb);
+        if my_frame > 0 && my_frame != 5 {
+            f.set_mine_color(frame_hex(my_frame, &my_color).into());
+        }
         f.set_rev(f.get_rev() + 1);
     });
 }
@@ -129,9 +148,8 @@ static ACCOUNT: Mutex<String> = Mutex::new(String::new());
 /// Ao entrar numa conta. O som escolhido na versão anterior (um só por PC) passa a ser dela.
 pub fn set_account(w: &MainWindow, username: &str) {
     *ACCOUNT.lock().unwrap() = username.to_string();
-    for mention in [false, true] {
-        let name = if mention { "mention.wav" } else { "message.wav" };
-        if let (Some(new), Some(root)) = (sound_file(mention), std::env::var_os("APPDATA")) {
+    for (i, name) in [(10, "message.wav"), (11, "mention.wav")] {
+        if let (Some(new), Some(root)) = (sound_file(i), std::env::var_os("APPDATA")) {
             let old = PathBuf::from(root).join("Novinho").join("sounds").join(name);
             if old.is_file() && !new.exists() {
                 let _ = std::fs::rename(old, new);
@@ -141,17 +159,49 @@ pub fn set_account(w: &MainWindow, username: &str) {
     show_sounds(w);
 }
 
-fn sound_file(mention: bool) -> Option<PathBuf> {
+/// Os 12 sons, na ordem da tela (e de `SOUND_FILES`).
+const SOUNDS: [Sound; 12] = [
+    Sound::Join, Sound::Leave, Sound::PeerJoin, Sound::PeerLeave, Sound::MicMute, Sound::MicUnmute,
+    Sound::DeafMute, Sound::DeafUnmute, Sound::WatchStart, Sound::WatchStop, Sound::Message, Sound::Mention,
+];
+
+/// Sons desligados (bit = posição em `SOUNDS`).
+static MUTED: AtomicU16 = AtomicU16::new(0);
+
+fn index(s: Sound) -> usize {
+    SOUNDS.iter().position(|x| *x == s).unwrap_or(0)
+}
+
+/// Quem vinha da versão antiga desligava os sons em grupos: cada grupo vira os sons dele.
+fn muted_from_groups(off: u8) -> u16 {
+    [(1u8, 0b11u16), (2, 0b11 << 2), (4, 0b11 << 4), (8, 0b11 << 6), (16, 0b11 << 8)]
+        .iter()
+        .filter(|(group, _)| off & group != 0)
+        .fold(0, |all, (_, bits)| all | bits)
+}
+
+fn sound_file(i: usize) -> Option<PathBuf> {
     let account = ACCOUNT.lock().unwrap().clone();
-    let name = if mention { "mention.wav" } else { "message.wav" };
-    account_files::file_path(&account, name).filter(|_| !account.is_empty())
+    account_files::file_path(&account, SOUND_FILES.get(i)?).filter(|_| !account.is_empty())
+}
+
+/// Toca o som (o da pessoa, se ela escolheu um), mesmo que esteja desligado. É o botão "Ouvir".
+fn preview(i: usize) {
+    match sound_file(i).filter(|p| p.is_file()) {
+        Some(p) => novinho_client_voice::sound::play_file(&p),
+        None => novinho_client_voice::sound::play(SOUNDS[i.min(SOUNDS.len() - 1)]),
+    }
+}
+
+pub fn play_sound(s: Sound) {
+    let i = index(s);
+    if MUTED.load(Ordering::Relaxed) & (1 << i) == 0 {
+        preview(i);
+    }
 }
 
 pub fn play_notice(mention: bool) {
-    match sound_file(mention).filter(|p| p.is_file()) {
-        Some(p) => novinho_client_voice::sound::play_file(&p),
-        None => novinho_client_voice::sound::play(if mention { Sound::Mention } else { Sound::Message }),
-    }
+    play_sound(if mention { Sound::Mention } else { Sound::Message });
 }
 
 fn valid_wav(data: &[u8]) -> bool {
@@ -159,23 +209,47 @@ fn valid_wav(data: &[u8]) -> bool {
 }
 
 pub fn show_sounds(w: &MainWindow) {
-    let has = |m| sound_file(m).is_some_and(|p| p.is_file());
-    let s = w.global::<Style>();
-    s.set_own_message(has(false));
-    s.set_own_mention(has(true));
+    let muted = MUTED.load(Ordering::Relaxed);
+    let rows: Vec<SoundRow> =
+        (0..SOUNDS.len()).map(|i| SoundRow { custom: sound_file(i).is_some_and(|p| p.is_file()), on: muted & (1 << i) == 0 }).collect();
+    w.global::<Style>().set_sounds(model(rows));
 }
 
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
     let f = window.global::<Frames>();
-    f.on_of(|username, _| FRAMES_OF.lock().unwrap().as_ref().and_then(|m| m.get(&username.to_lowercase()).copied()).unwrap_or(0));
+    f.on_of(|username, _| frame_entry(&username).0);
+    f.on_square_of(|username, _| frame_entry(&username).2);
+    f.on_color_of(|username, _| {
+        let (frame, color, _) = frame_entry(&username);
+        parse_hex(&frame_hex(frame, &color)).unwrap_or_default()
+    });
     let c = ctx.clone();
-    f.on_pick(move |frame| {
+    f.on_pick(move |frame, color, square| {
         let Some(api) = c.api() else { return };
+        let color = color.trim().to_lowercase();
+        if frame == 6 && parse_hex(&color).is_none() {
+            c.toast(false, "Use uma cor no formato #rrggbb.");
+            return;
+        }
         let c = c.clone();
-        thread::spawn(move || match api.set_my_frame(frame) {
+        thread::spawn(move || match api.set_my_frame(frame, if frame == 6 { &color } else { "" }, square) {
             Ok(()) => load_frames(&c, &api),
             Err(e) => c.toast(false, e),
         });
+    });
+
+    let sizes = window.global::<WindowSizes>();
+    let c = ctx.clone();
+    sizes.on_width_of(move |key| c.prefs.lock().unwrap().window_sizes.get(key.as_str()).map_or(0.0, |s| s.0 as f32));
+    let c = ctx.clone();
+    sizes.on_height_of(move |key| c.prefs.lock().unwrap().window_sizes.get(key.as_str()).map_or(0.0, |s| s.1 as f32));
+    let c = ctx.clone();
+    sizes.on_save(move |key, w, h| {
+        let mut p = c.prefs.lock().unwrap();
+        let size = (w.round() as u32, h.round() as u32);
+        if p.window_sizes.insert(key.to_string(), size) != Some(size) {
+            save_prefs(&p);
+        }
     });
 
     let s = window.global::<Style>();
@@ -213,12 +287,17 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         w.global::<Settings>().invoke_appearance_changed();
         refresh_names(&c);
     });
+    {
+        let p = ctx.prefs.lock().unwrap();
+        MUTED.store(p.sounds_muted.unwrap_or_else(|| muted_from_groups(p.sounds_off)), Ordering::Relaxed);
+    }
+    show_sounds(window);
     let c = ctx.clone();
-    s.on_pick_sound(move |mention| {
+    s.on_pick_sound(move |i| {
         let c = c.clone();
         thread::spawn(move || {
             let Some(src) = extras::pick_sound() else { return };
-            let Some(dest) = sound_file(mention) else { return };
+            let Some(dest) = sound_file(i as usize) else { return };
             let ok = std::fs::read(&src).ok().filter(|d| valid_wav(d)).is_some_and(|d| {
                 dest.parent().is_some_and(|p| std::fs::create_dir_all(p).is_ok()) && std::fs::write(&dest, d).is_ok()
             });
@@ -229,15 +308,43 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         });
     });
     let weak = window.as_weak();
-    s.on_default_sound(move |mention| {
-        if let Some(p) = sound_file(mention) {
+    s.on_default_sound(move |i| {
+        if let Some(p) = sound_file(i as usize) {
             let _ = std::fs::remove_file(p);
         }
         if let Some(w) = weak.upgrade() {
             show_sounds(&w);
         }
     });
-    s.on_play_sound(play_notice);
+    s.on_play_sound(|i| preview(i as usize));
+    let c = ctx.clone();
+    let weak = window.as_weak();
+    s.on_toggle_sound(move |i, on| {
+        let bit = 1u16 << i;
+        let muted = if on { MUTED.fetch_and(!bit, Ordering::Relaxed) & !bit } else { MUTED.fetch_or(bit, Ordering::Relaxed) | bit };
+        {
+            let mut p = c.prefs.lock().unwrap();
+            p.sounds_muted = Some(muted);
+            save_prefs(&p);
+        }
+        if let Some(w) = weak.upgrade() {
+            show_sounds(&w);
+        }
+    });
+    let weak = window.as_weak();
+    s.on_set_accent2(move |hex| {
+        let Some(w) = weak.upgrade() else { return };
+        let hex = hex.trim().to_lowercase();
+        let color = parse_hex(&hex);
+        if !hex.is_empty() && color.is_none() {
+            return;
+        }
+        let t = w.global::<Theme>();
+        t.set_has_accent_2(color.is_some());
+        t.set_accent_2_custom(color.unwrap_or_default());
+        w.global::<Style>().set_accent2(hex.into());
+        w.global::<Style>().invoke_changed();
+    });
     let c = ctx.clone();
     s.on_pick_channel_wallpaper(move || desktop::pick_channel_wallpaper(&c));
     let c = ctx.clone();
@@ -247,6 +354,14 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grupos_antigos_viram_sons_um_a_um() {
+        assert_eq!(muted_from_groups(0), 0);
+        // microfone desligado = mutar e desmutar
+        assert_eq!(muted_from_groups(4), (1 << index(Sound::MicMute)) | (1 << index(Sound::MicUnmute)));
+        assert_eq!(muted_from_groups(1 | 16), (1 << 0) | (1 << 1) | (1 << 8) | (1 << 9));
+    }
 
     #[test]
     fn only_small_wav_files() {

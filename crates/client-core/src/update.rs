@@ -21,6 +21,32 @@ pub struct Release {
     pub version: String,
     pub url: String,
     pub sha256: String,
+    /// O que mudou, escrito para os membros (vem do `patch-notes.json`). Releases antigas não têm.
+    #[serde(default, deserialize_with = "lenient_notes", skip_serializing_if = "Option::is_none")]
+    pub notes: Option<Notes>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Notes {
+    pub intro: String,
+    pub news: Vec<Note>,
+    pub fixes: Vec<Note>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Note {
+    /// Número do ícone (ver `icon.slint`).
+    pub icon: u8,
+    pub title: String,
+    pub text: String,
+}
+
+/// Notas escritas errado nunca podem impedir a atualização: nesse caso ela vai sem elas.
+fn lenient_notes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Notes>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 /// "1.2.3" (ou "v1.2.3") -> (1,2,3). Partes ausentes valem 0; lixo = None.
@@ -166,6 +192,25 @@ mod tests {
         assert!(is_newer("1.2", "1.1.9"));
         assert!(!is_newer("lixo", "0.1.0"));
         assert!(!is_newer("1.2.3.4", "0.1.0"));
+    }
+
+    #[test]
+    fn patch_notes_come_along_and_never_block_the_update() {
+        let ok = "https://github.com/Caduu0/Novinho-Releases/releases/download/v0.2.0/Novinho.exe";
+        let with = |notes: &str| format!(r#"{{"version":"0.2.0","url":"{ok}","sha256":"{SHA}","notes":{notes}}}"#);
+        let r = pick_release(&with(r#"{"intro":"oi","news":[{"icon":5,"title":"Sons","text":"novos"}]}"#), "0.1.0").unwrap();
+        assert_eq!(r.notes.as_ref().unwrap().news[0].title, "Sons");
+        // volta igual das preferências
+        assert_eq!(pick_release(&to_manifest(&r), "0.1.0"), Some(r));
+        assert!(pick_release(&with("\"texto solto\""), "0.1.0").unwrap().notes.is_none());
+        assert!(pick_release(&manifest("0.2.0", ok, SHA), "0.1.0").unwrap().notes.is_none());
+    }
+
+    #[test]
+    fn the_notes_file_of_the_repo_is_readable() {
+        let n: Notes = serde_json::from_str(include_str!("../../../patch-notes.json")).unwrap();
+        assert!(!n.intro.is_empty() && !n.news.is_empty());
+        assert!(n.news.iter().chain(&n.fixes).all(|x| !x.title.is_empty() && !x.text.is_empty()));
     }
 
     #[test]

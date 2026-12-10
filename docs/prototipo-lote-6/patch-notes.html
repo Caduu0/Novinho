@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Protótipo: patch notes</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1600px; height: 1000px; overflow: hidden; background: #0f1012; font-family: "Segoe UI", sans-serif; color: #dbdee1; display: flex; align-items: center; justify-content: center; }
+  .card { width: 760px; height: 920px; background: #313338; border: 1px solid #5865f280; border-radius: 22px; display: flex; flex-direction: column; position: relative; }
+  .x { position: absolute; right: 22px; top: 16px; color: #949ba4; font-size: 24px; }
+  header { padding: 28px 36px 18px; text-align: center; border-bottom: 1px solid #404249; }
+  header h1 { color: #f2f3f5; font-size: 28px; font-weight: 800; }
+  .ver { margin-top: 6px; font-size: 16px; font-weight: 700; }
+  .ver .old { color: #949ba4; } .ver .new { color: #23a559; }
+  header p { margin-top: 10px; font-size: 15px; line-height: 1.5; }
+  .notes { flex: 1; overflow: hidden; padding: 18px 36px 0; position: relative; }
+  .notes::after { content: ""; position: absolute; left: 0; right: 12px; bottom: 0; height: 44px; background: linear-gradient(transparent, #313338); }
+  .bar { position: absolute; right: 6px; top: 12px; width: 6px; height: 360px; border-radius: 3px; background: #1e1f22; }
+  h2 { font-size: 18px; color: #f2f3f5; margin: 4px 0 10px; }
+  .item { display: flex; gap: 14px; background: #2b2d31; border-radius: 16px; padding: 12px 16px; margin-bottom: 8px; }
+  .ico { width: 40px; height: 40px; flex: none; border-radius: 13px; background: linear-gradient(135deg, #5865f2, #a560c8); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .item b { display: block; color: #f2f3f5; font-size: 15px; }
+  .item span { display: block; color: #b5bac1; font-size: 13.5px; line-height: 1.45; }
+  footer { padding: 18px 36px 24px; text-align: center; }
+  button { width: 360px; height: 54px; border: 0; border-radius: 27px; background: linear-gradient(100deg, #5865f2, #a560c8); color: #fff; font: 700 16px "Segoe UI"; }
+  footer small { display: block; margin-top: 10px; color: #949ba4; font-size: 13px; }
+</style>
+<div class="card">
+  <div class="x">✕</div>
+  <header>
+    <h1>Chegou coisa nova no Novinho 🎉</h1>
+    <div class="ver"><span class="old">v0.8.6</span> → <span class="new">v0.8.7</span></div>
+    <p>Essa aqui é pra deixar o app com a sua cara. E, de quebra, arrumamos dois perrengues que estavam enchendo o saco.</p>
+  </header>
+  <div class="notes">
+    <div class="bar"></div>
+    <h2>✨ Novidades</h2>
+    <div class="item"><div class="ico">🖼️</div><div><b>Sua foto, do seu jeito</b><span>Redonda ou quadrada, você escolhe, e a galera toda vê igualzinho. Fica em Minha conta.</span></div></div>
+    <div class="item"><div class="ico">🌈</div><div><b>Moldura com RGB de verdade</b><span>Aquela que fica mudando de cor sem parar. Se preferir uma cor só, pode ser qualquer uma.</span></div></div>
+    <div class="item"><div class="ico">🟢</div><div><b>Dá pra ver quem tá falando</b><span>Falou, a borda fica verde, não importa a moldura que a pessoa esteja usando.</span></div></div>
+    <div class="item"><div class="ico">🔊</div><div><b>Troque todos os sons</b><span>Entrar na call, mutar, desmutar, mensagem... Põe o som que quiser, ou desliga. Só você ouve.</span></div></div>
+    <div class="item"><div class="ico">↔️</div><div><b>Janelas que esticam</b><span>Puxa pela borda e deixa do tamanho que quiser. O app lembra depois.</span></div></div>
+    <div class="item"><div class="ico">🧹</div><div><b>Configurações arrumadas</b><span>Tudo usa a tela inteira agora, os temas ficaram juntos num lugar só e os atalhos ganharam um cantinho de destaque.</span></div></div>
+    <h2 style="margin-top:14px">🔧 O que a gente consertou</h2>
+    <div class="item"><div class="ico">💬</div><div><b>Balões tortos no chat</b><span>Foto, arquivo e menção estavam espremendo o balão. Agora ele abraça a mensagem direito.</span></div></div>
+    <div class="item"><div class="ico">🎙️</div><div><b>Microfone que ficava mudo sozinho</b><span>Mutar e desmutar rapidinho às vezes deixava você falando sozinho. Não deixa mais.</span></div></div>
+  </div>
+  <footer>
+    <button>Atualizar agora</button>
+    <small>Leva uns segundinhos e o Novinho abre de novo sozinho.</small>
+  </footer>
+</div>
+</html>
