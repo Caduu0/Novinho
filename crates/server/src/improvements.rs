@@ -31,7 +31,7 @@ const IMP_KINDS: [&str; 3] = ["bug", "melhoria", "urgente"];
 const IMP_FILE_MAX: usize = 6 * 1024 * 1024;
 const IMP_FILES_PER_ITEM: i64 = 12;
 
-type ImpRow = (i64, String, String, Option<String>, Option<i32>, Option<i64>, String, i64, i64);
+type ImpRow = (i64, String, String, Option<String>, Option<i32>, Option<i64>, String, i64, i64, i32);
 
 fn clean_kind(k: &str) -> AppResult<String> {
     // "novo" e "visual" saíram na 0.8.7: viram melhoria (itens antigos e apps desatualizados)
@@ -64,7 +64,8 @@ async fn load_improvements(st: &AppState, rows: Vec<ImpRow>) -> AppResult<Vec<Im
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, body, kind, area, batch, sent_at, author, created_at, updated_at)| Improvement {
+        .map(|(id, body, kind, area, batch, sent_at, author, created_at, updated_at, removed_prints)| Improvement {
+            removed_prints,
             id,
             body,
             kind,
@@ -83,7 +84,7 @@ async fn load_improvements(st: &AppState, rows: Vec<ImpRow>) -> AppResult<Vec<Im
         .collect())
 }
 
-const IMP_COLS: &str = "id, body, kind, area, batch, sent_at, author, created_at, updated_at";
+const IMP_COLS: &str = "id, body, kind, area, batch, sent_at, author, created_at, updated_at, removed_prints";
 
 async fn load_improvement(st: &AppState, id: Id) -> AppResult<Improvement> {
     let r: Option<ImpRow> = sqlx::query_as(&format!("SELECT {IMP_COLS} FROM improvements WHERE id = $1"))
@@ -190,6 +191,11 @@ async fn close_improvements(State(st): State<AppState>, Auth(u): Auth) -> AppRes
     if r.rows_affected() == 0 {
         return Err(AppError::BadRequest("não há pedidos abertos para marcar como aplicados"));
     }
+    // anota quantos prints cada pedido tinha, para a aba mostrar "Print removido"
+    sqlx::query("UPDATE improvements i SET removed_prints = i.removed_prints + (SELECT count(*) FROM improvement_files f WHERE f.improvement_id = i.id)::int WHERE i.batch = $1")
+        .bind(batch)
+        .execute(&st.db)
+        .await?;
     // os prints do lote vão para a Lixeira (o gatilho do banco guarda cada um lá antes de apagar)
     sqlx::query("DELETE FROM improvement_files WHERE improvement_id IN (SELECT id FROM improvements WHERE batch = $1)")
         .bind(batch)
@@ -229,6 +235,7 @@ async fn reopen_improvement(State(st): State<AppState>, Auth(u): Auth, Path(id):
             .execute(&mut *tx)
             .await?;
             sqlx::query("DELETE FROM media WHERE id = $1").bind(trashed).execute(&mut *tx).await?;
+            sqlx::query("UPDATE improvements SET removed_prints = greatest(removed_prints - 1, 0) WHERE id = $1").bind(id).execute(&mut *tx).await?;
         }
     }
     tx.commit().await?;

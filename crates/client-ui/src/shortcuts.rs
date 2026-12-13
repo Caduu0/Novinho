@@ -7,7 +7,14 @@ use std::{
     thread,
 };
 
-use slint::{ComponentHandle, Model};
+use slint::{
+    winit_030::winit::{
+        event::{ElementState, WindowEvent},
+        platform::scancode::PhysicalKeyExtScancode,
+    },
+    ComponentHandle, Model,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 
 use super::*;
 
@@ -15,6 +22,21 @@ static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 const MAX_CHANNELS: usize = 6;
 const MAX_PEOPLE: usize = 4;
+
+/// Tecla R (posição física).
+const SCAN_R: u32 = 0x13;
+
+/// Ctrl+R pressionado agora. AltGr (que o Windows conta como Ctrl+Alt) e tecla segurada não valem.
+pub(crate) fn is_restart(event: &WindowEvent) -> bool {
+    let WindowEvent::KeyboardInput { event, is_synthetic: false, .. } = event else { return false };
+    let down = |vk: i32| unsafe { GetKeyState(vk) } < 0;
+    event.state == ElementState::Pressed
+        && !event.repeat
+        && event.physical_key.to_scancode() == Some(SCAN_R)
+        && down(0x11)
+        && !down(0x12)
+        && !down(0x10)
+}
 
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
     let sc = window.global::<Shortcuts>();
@@ -102,6 +124,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
                 return;
             }
             c.set_status("");
+            c.leave_call_view();
             let c = c.clone();
             thread::spawn(move || c.load_channel(next));
         });

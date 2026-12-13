@@ -49,20 +49,22 @@ pub async fn fill(st: &AppState, msgs: &mut [Message]) -> AppResult<()> {
     let targets: Vec<i64> = meta.values().filter_map(|(r, _)| *r).collect();
     let mut refs: HashMap<i64, ReplyRef> = HashMap::new();
     if !targets.is_empty() {
-        let orig: Vec<(i64, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        let orig: Vec<(i64, String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(
             "SELECT m.id, m.content, u.username, u.display_name, \
-                    (SELECT name FROM media WHERE message_id = m.id AND trashed_at IS NULL ORDER BY created_at, id LIMIT 1) \
+                    (SELECT name FROM media WHERE message_id = m.id AND trashed_at IS NULL ORDER BY created_at, id LIMIT 1), \
+                    (m.edited_at IS NOT NULL) \
              FROM messages m LEFT JOIN users u ON u.id = m.author_id WHERE m.id = ANY($1)",
         )
         .bind(&targets)
         .fetch_all(&st.db)
         .await?;
-        for (id, content, username, display, file) in orig {
-            let text = if content.trim().is_empty() { file.map(|f| format!("📎 {f}")).unwrap_or_default() } else { snippet(&content) };
+        for (id, content, username, display, file, edited) in orig {
+            let text = novinho_proto::reply_snippet(&content, file.as_deref());
             refs.insert(
                 id,
                 ReplyRef {
                     id,
+                    edited,
                     username: username.unwrap_or_else(|| "removido".into()),
                     author_name: display.unwrap_or_else(|| "removido".into()),
                     snippet: text,

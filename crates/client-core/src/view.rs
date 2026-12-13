@@ -213,6 +213,11 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "media_purge" => (format!("Apagou de vez {t}"), d),
         "media_purge_all" => ("Esvaziou a Lixeira".into(), d),
         "media_purge_all_fail" => ("Errou a senha ao esvaziar a Lixeira".into(), d),
+        "remote_access" => (format!("Mudou o acesso remoto de {t}"), d),
+        "remote_start" => ("Começou um acesso remoto".into(), d),
+        "remote_end" => ("Encerrou um acesso remoto".into(), d),
+        "message_pin" => (format!("Fixou uma mensagem em {t}"), d),
+        "message_unpin" => (format!("Desafixou uma mensagem em {t}"), d),
         other => (if t.is_empty() { other.to_string() } else { format!("{other} {t}") }, d),
     }
 }
@@ -250,6 +255,7 @@ mod tests {
         MemberInfo {
             user: User { id, username: name.to_lowercase(), display_name: name.into(), role, avatar: None },
             online,
+            disabled: false,
             roles: vec![base_role_id(role)],
         }
     }

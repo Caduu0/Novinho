@@ -1,6 +1,7 @@
 import { WindowCard } from "window-card.slint";
+import { Switch } from "switch.slint";
 import { Theme } from "../theme.slint";
-import { UserCard, Admin, Crown, Dm } from "../state.slint";
+import { UserCard, Admin, Crown, Dm , Remote } from "../state.slint";
 import { Avatar } from "avatar.slint";
 import { Icon } from "icon.slint";
 import { CrownName, CrownGlyph } from "crown-mark.slint";
@@ -139,8 +140,20 @@ export component UserCardWindow inherits Rectangle {
             height: root.av / 2 + (4px * Theme.ui-scale);
             VerticalLayout {
                 alignment: center;
-                CrownName { height: ((24px * Theme.ui-scale)) * Theme.font-scale; username: UserCard.username; text: UserCard.name + (UserCard.disabled ? "  (desativado)" : ""); name-color: UserCard.disabled ? Theme.text-muted : UserCard.name-color; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                HorizontalLayout {
+                spacing: (8px * Theme.ui-scale);
+                alignment: start;
+                CrownName { width: nm.preferred-width + ((UserCard.username == Crown.username && Crown.icon != "" ? 30px : 2px) * Theme.ui-scale); height: ((24px * Theme.ui-scale)) * Theme.font-scale; username: UserCard.username; text: UserCard.name; name-color: UserCard.disabled ? Theme.text-muted : UserCard.name-color; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: badge.preferred-width + (18px * Theme.ui-scale); height: (20px * Theme.ui-scale);
+                    border-radius: self.height / 2;
+                    background: (UserCard.disabled ? Theme.red : Theme.green).with-alpha(0.18);
+                    badge := Text { x: (9px * Theme.ui-scale); height: parent.height; text: UserCard.disabled ? "Desativada" : "Ativa"; color: UserCard.disabled ? Theme.red : Theme.green; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                }
+                }
+                nm := Text { visible: false; height: 0px; text: UserCard.name; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : UserCard.seen-ago != "" ? "  ·  visto " + UserCard.seen-ago : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
             }
         }
 
@@ -153,8 +166,8 @@ export component UserCardWindow inherits Rectangle {
             padding-bottom: (16px * Theme.ui-scale);
             spacing: (12px * Theme.ui-scale);
             TabBar {
-                tabs: UserCard.can-crown ? (UserCard.can-dms ? ["Perfil", "Cargos", "Ações", "Atividade", "Coroa", "DM"] : ["Perfil", "Cargos", "Ações", "Atividade", "Coroa"])
-                    : (UserCard.can-dms ? ["Perfil", "Cargos", "Ações", "Atividade", "DM"] : ["Perfil", "Cargos", "Ações", "Atividade"]);
+                tabs: UserCard.can-crown ? (UserCard.can-dms ? ["Perfil", "Cargos", "Ações", "Atividade", "Coroa", "Liberações"] : ["Perfil", "Cargos", "Ações", "Atividade", "Coroa"])
+                    : (UserCard.can-dms ? ["Perfil", "Cargos", "Ações", "Atividade", "Liberações"] : ["Perfil", "Cargos", "Ações", "Atividade"]);
                 current <=> UserCard.tab;
             }
             Flickable {
@@ -330,20 +343,25 @@ export component UserCardWindow inherits Rectangle {
                     if UserCard.can-dms && UserCard.tab == (UserCard.can-crown ? 5 : 4) : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
                         init => { Dm.admin-load(UserCard.username); }
+                        if UserCard.can-remote : VerticalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            if UserCard.remote-locked : Text { text: "Donos sempre podem pedir."; color: Theme.green; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            if !UserCard.remote-locked : HorizontalLayout {
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Acesso remoto"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                Switch { checked: UserCard.remote-allowed; toggled(on) => { Remote.set-access(UserCard.username, on); } }
+                            }
+                            if !UserCard.remote-locked : Text { text: "Desligado, a pessoa não vê \"Acesso remoto\", mas pode aceitar pedidos dos outros."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        }
                         if Dm.admin-mode >= 0 : VerticalLayout {
                             spacing: (8px * Theme.ui-scale);
-                            Title { text: "MENSAGENS DIRETAS DE " + UserCard.name; }
-                            Text {
-                                text: (Dm.admin-allowed ? "Hoje pode usar" : "Hoje não pode usar") + (Dm.admin-mode == 0 ? ", por causa do cargo." : ", por escolha feita aqui.");
-                                color: Dm.admin-allowed ? Theme.green : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap;
+                            HorizontalLayout {
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Mensagens diretas"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                                // ligar libera, desligar bloqueia, mesmo que o cargo dê a permissão
+                                if !Dm.admin-locked : Switch { checked: Dm.admin-allowed; toggled(on) => { Dm.admin-access(UserCard.username, on ? 1 : 2); } }
                             }
-                            if !Dm.admin-locked : HorizontalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                height: (34px * Theme.ui-scale);
-                                Button { text: "Seguir o cargo"; kind: Dm.admin-mode == 0 ? 0 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 0); } }
-                                Button { text: "Liberar"; kind: Dm.admin-mode == 1 ? 0 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 1); } }
-                                Button { text: "Bloquear"; kind: Dm.admin-mode == 2 ? 2 : 1; horizontal-stretch: 1; clicked => { Dm.admin-access(UserCard.username, 2); } }
-                            }
+                            if Dm.admin-locked : Text { text: Dm.admin-allowed ? "Sempre liberado para esta pessoa." : "Sem permissão pelo cargo."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         }
                         if Dm.admin-mode >= 0 && Dm.admin-allowed : VerticalLayout {
                             spacing: (8px * Theme.ui-scale);
@@ -385,12 +403,54 @@ export component UserCardWindow inherits Rectangle {
                     // ---------- Atividade ----------
                     if UserCard.tab == 3 : VerticalLayout {
                         spacing: (8px * Theme.ui-scale);
-                        InfoRow { label: "Entrou em"; value: UserCard.joined; }
-                        InfoRow { label: "Último login"; value: UserCard.last-seen; }
-                        InfoRow { label: "Aparelhos conectados agora"; value: UserCard.sessions; }
+                        Title { text: "TEMPO"; }
+                        InfoRow { label: "Conta criada no Novinho"; value: UserCard.joined; }
+                        InfoRow { label: "Última vez online"; value: UserCard.last-seen; }
+                        Title { text: "USO"; }
                         InfoRow { label: "Mensagens enviadas"; value: UserCard.messages; }
+                        InfoRow { label: "Fotos e arquivos enviados"; value: UserCard.files; }
+                        InfoRow { label: "Tempo em chamada"; value: UserCard.call-time; }
+                        if UserCard.can-invite : Title { text: "CONVITES"; }
+                        if UserCard.can-invite : Rectangle {
+                            height: inv.preferred-height;
+                            border-radius: (12px * Theme.ui-scale * Theme.corner);
+                            background: Theme.bg-secondary;
+                            inv := VerticalLayout {
+                                Rectangle {
+                                    height: (42px * Theme.ui-scale);
+                                    HorizontalLayout {
+                                        padding-left: (14px * Theme.ui-scale);
+                                        padding-right: (14px * Theme.ui-scale);
+                                        spacing: (8px * Theme.ui-scale);
+                                        Text { text: "Pessoas que convidou"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
+                                        Text { text: UserCard.invited.length; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                                        if UserCard.invited.length > 0 : Path {
+                                            y: (parent.height - self.height) / 2;
+                                            width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
+                                            viewbox-width: 10; viewbox-height: 6;
+                                            commands: UserCard.invited-open ? "M 1 5 L 5 1 L 9 5" : "M 1 1 L 5 5 L 9 1";
+                                            stroke: Theme.text-muted; stroke-width: (1.5px * Theme.ui-scale); fill: transparent;
+                                        }
+                                    }
+                                    TouchArea { enabled: UserCard.invited.length > 0; mouse-cursor: MouseCursor.pointer; clicked => { UserCard.invited-open = !UserCard.invited-open; } }
+                                }
+                                if UserCard.invited-open && UserCard.invited.length > 0 : VerticalLayout {
+                                    padding: (12px * Theme.ui-scale);
+                                    padding-top: (4px * Theme.ui-scale);
+                                    spacing: (10px * Theme.ui-scale);
+                                    for p in UserCard.invited : HorizontalLayout {
+                                        spacing: (12px * Theme.ui-scale);
+                                        Avatar { width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: p.username; initials: p.initials; tint: p.tint; photo: p.photo; has-photo: p.has-photo; }
+                                        Text { text: p.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                        Text { text: p.when; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+                        if UserCard.can-invite : InfoRow { label: "Convidado por"; value: UserCard.invited-by; }
+                        Title { text: "SEGURANÇA"; }
+                        InfoRow { label: "Aparelhos conectados agora"; value: UserCard.sessions; }
                         InfoRow { label: "Verificação em duas etapas"; value: UserCard.two-factor ? "Ativa" : "Desligada"; value-color: UserCard.two-factor ? Theme.green : Theme.text-muted; }
-                        InfoRow { label: "Situação da conta"; value: UserCard.disabled ? "Desativada" : "Ativa"; value-color: UserCard.disabled ? Theme.red : Theme.green; }
                         Text { text: "O histórico de quem fez o quê com esta conta está na aba Logs."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                     }
                 }

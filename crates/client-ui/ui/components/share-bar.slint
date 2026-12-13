@@ -1,0 +1,122 @@
+import { Theme } from "../theme.slint";
+import { Share } from "../state.slint";
+import { Button } from "button.slint";
+
+// Uma tela ou janela da lista.
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <bool> live;
+    callback clicked();
+    height: (34px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
+    background: root.live ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
+    Text {
+        x: (10px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height;
+        text: root.title; overflow: elide; vertical-alignment: center;
+        color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+    }
+    // o caractere "✓" não aparece no desenho por CPU
+    if root.live : Path {
+        x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+        width: (12px * Theme.ui-scale); height: (9px * Theme.ui-scale);
+        viewbox-width: 12; viewbox-height: 9; commands: "M 1 5 L 4 8 L 11 1";
+        stroke: Theme.accent; stroke-width: (2px * Theme.ui-scale); fill: transparent;
+    }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+component Head inherits Text {
+    height: (24px * Theme.ui-scale);
+    color: Theme.accent; font-weight: 700; vertical-alignment: center;
+    font-size: ((12px * Theme.ui-scale)) * Theme.font-scale;
+}
+
+// "Transmitindo [Tela 1 ⌃] [Encerrar]": troca a tela ou a janela sem parar. Só quem transmite vê.
+// Ocupa a área toda, mas só a barra (e a lista aberta) recebem cliques.
+export component ShareBar inherits Rectangle {
+    // distância do pé da área até a barra
+    in property <length> lift: (84px * Theme.ui-scale);
+
+    function pick(screen: bool, id: string) {
+        Share.bar-open = false;
+        if id == Share.current { return; }
+        Share.tab = screen ? 1 : 0;
+        Share.selected = id;
+        Share.start();
+    }
+
+    // clicar fora fecha a lista
+    if Share.bar-open : TouchArea { clicked => { Share.bar-open = false; } scroll-event(e) => { return accept; } }
+
+    bar := Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - root.lift;
+        width: row.preferred-width;
+        height: (48px * Theme.ui-scale);
+        border-radius: self.height / 2;
+        background: Theme.bg-darkest.with-alpha(0.92);
+        TouchArea { }
+        row := HorizontalLayout {
+            padding-left: (18px * Theme.ui-scale);
+            padding-right: (8px * Theme.ui-scale);
+            spacing: (10px * Theme.ui-scale);
+            Text { text: "Transmitindo"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: cur.preferred-width + (44px * Theme.ui-scale);
+                height: (34px * Theme.ui-scale);
+                border-radius: self.height / 2;
+                background: pick-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
+                border-width: Share.bar-open ? (1px * Theme.ui-scale) : 0px;
+                border-color: Theme.accent;
+                cur := Text {
+                    x: (14px * Theme.ui-scale); height: parent.height;
+                    width: min(self.preferred-width, (220px * Theme.ui-scale)); overflow: elide;
+                    text: Share.current-title; color: Theme.text-header; font-weight: 700; vertical-alignment: center;
+                    font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+                }
+                Path {
+                    x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+                    width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
+                    viewbox-width: 10; viewbox-height: 6; commands: Share.bar-open ? "M 1 1 L 5 5 L 9 1" : "M 1 5 L 5 1 L 9 5";
+                    stroke: Theme.text-muted; stroke-width: (1.5px * Theme.ui-scale); fill: transparent;
+                }
+                pick-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        if !Share.bar-open { Share.refresh(); }
+                        Share.bar-open = !Share.bar-open;
+                    }
+                }
+            }
+            Button { y: (parent.height - self.height) / 2; height: (34px * Theme.ui-scale); width: (100px * Theme.ui-scale); text: "Encerrar"; kind: 2; clicked => { Share.bar-open = false; Share.stop(); } }
+        }
+    }
+
+    if Share.bar-open : Rectangle {
+        x: (parent.width - self.width) / 2;
+        width: min((360px * Theme.ui-scale), parent.width - (16px * Theme.ui-scale));
+        height: min(list.preferred-height, bar.y - (16px * Theme.ui-scale));
+        y: bar.y - self.height - (8px * Theme.ui-scale);
+        border-radius: (14px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-secondary;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        drop-shadow-blur: (18px * Theme.ui-scale); drop-shadow-color: #00000080;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                width: parent.width;
+                padding: (10px * Theme.ui-scale);
+                spacing: (2px * Theme.ui-scale);
+                alignment: start;
+                Head { text: "TELAS"; }
+                for s in Share.screens : Row { title: s.title; live: Share.current == s.id; clicked => { root.pick(true, s.id); } }
+                Head { text: "JANELAS"; }
+                for w in Share.windows : Row { title: w.title; live: Share.current == w.id; clicked => { root.pick(false, w.id); } }
+            }
+        }
+    }
+}

@@ -191,10 +191,17 @@ pub enum Perm {
     DirectMessages,
     /// Aba DM no cartão do membro: bloqueio, fixado e reset. Nunca as mensagens.
     ManageDms,
+    /// VIP, uma permissão para cada coisa: temas prontos, cores, cantos, fonte, moldura e sons.
+    VipThemes,
+    VipColors,
+    VipCorners,
+    VipFont,
+    VipFrame,
+    VipSounds,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 30] = [
+    pub const ALL: [Perm; 36] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -226,6 +233,12 @@ impl Perm {
         Perm::ReceiveAdminMail,
         Perm::DirectMessages,
         Perm::ManageDms,
+        Perm::VipThemes,
+        Perm::VipColors,
+        Perm::VipCorners,
+        Perm::VipFont,
+        Perm::VipFrame,
+        Perm::VipSounds,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -260,6 +273,12 @@ impl Perm {
             Perm::ReceiveAdminMail => "receive_admin_mail",
             Perm::DirectMessages => "direct_messages",
             Perm::ManageDms => "manage_dms",
+            Perm::VipThemes => "vip_themes",
+            Perm::VipColors => "vip_colors",
+            Perm::VipCorners => "vip_corners",
+            Perm::VipFont => "vip_font",
+            Perm::VipFrame => "vip_frame",
+            Perm::VipSounds => "vip_sounds",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -297,6 +316,12 @@ impl Perm {
             Perm::ReceiveAdminMail => "Receber e-mails de administração",
             Perm::DirectMessages => "Mensagens diretas",
             Perm::ManageDms => "Gerenciar DMs",
+            Perm::VipThemes => "Temas prontos",
+            Perm::VipColors => "Cores do app",
+            Perm::VipCorners => "Cantos",
+            Perm::VipFont => "Fonte",
+            Perm::VipFrame => "Moldura e foto quadrada",
+            Perm::VipSounds => "Sons personalizados",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -455,6 +480,9 @@ pub struct MemberInfo {
     /// Ids de todos os cargos da conta (o base entra com o id 1, 2 ou 3).
     #[serde(default)]
     pub roles: Vec<Id>,
+    /// Conta desativada: não aparece na lista de membros.
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// O que o app da própria pessoa informa sobre ela na call. O servidor repassa a todos, para os
@@ -565,10 +593,26 @@ pub struct Message {
     pub pinned: bool,
 }
 
+/// Texto curto da citação: uma linha só; sem texto, o nome do anexo.
+pub fn reply_snippet(content: &str, file: Option<&str>) -> String {
+    if content.trim().is_empty() {
+        return file.map(|f| format!("📎 {f}")).unwrap_or_default();
+    }
+    let one_line = content.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one_line.chars().count() > 120 {
+        format!("{}…", one_line.chars().take(120).collect::<String>())
+    } else {
+        one_line
+    }
+}
+
 /// Resumo da mensagem respondida. `missing` = a original foi apagada.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReplyRef {
     pub id: Id,
+    /// A original foi editada depois de enviada.
+    #[serde(default)]
+    pub edited: bool,
     #[serde(default)]
     pub username: String,
     #[serde(default)]
@@ -906,6 +950,83 @@ pub struct AdminInvite {
     /// Unix ms; `None` = não expira.
     #[serde(default)]
     pub expires_at: Option<i64>,
+    /// Convite temporário: horas de vida da conta criada.
+    #[serde(default)]
+    pub account_hours: Option<i32>,
+    /// Quem criou conta com ele.
+    #[serde(default)]
+    pub used_by: Vec<InviteUse>,
+    #[serde(default)]
+    pub revoked_by: Option<String>,
+    #[serde(default)]
+    pub revoked_at: Option<i64>,
+}
+
+/// Uma conta criada por um convite.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct InviteUse {
+    pub username: String,
+    /// Apelido atual (o nome de usuário, se a conta já não existe).
+    pub name: String,
+    pub at: i64,
+}
+
+/// Posso usar o acesso remoto?
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RemoteAccess {
+    pub allowed: bool,
+}
+
+/// Pedir para controlar o PC de alguém da mesma call.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteRequestReq {
+    pub username: String,
+}
+
+/// Senha de 4 números: nasce no "Permitir" e é digitada por quem pediu.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemotePin {
+    pub pin: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteConnectResp {
+    pub session: Id,
+    pub host_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RemoteAnswerReq {
+    pub allow: bool,
+}
+
+/// Sala de quem controla.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RemoteAnswerResp {
+    pub url: String,
+    pub token: String,
+}
+
+/// Aba Atividade de uma conta, no painel admin.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserActivity {
+    pub created_at: i64,
+    pub last_online: Option<i64>,
+    pub online: bool,
+    pub messages: i64,
+    pub files: i64,
+    pub file_bytes: i64,
+    pub call_seconds: i64,
+    /// Só quem pode convidar tem a parte de convites.
+    pub can_invite: bool,
+    pub invited: Vec<InviteUse>,
+    pub invited_by: Option<String>,
+    pub sessions: i64,
+    pub two_factor: bool,
+    /// Acesso remoto: liberado, e se não dá para mudar (a conta é de um dono).
+    pub remote_allowed: bool,
+    pub remote_locked: bool,
 }
 
 /// Conta como o painel admin vê (inclui e-mail).
@@ -1008,6 +1129,8 @@ pub enum Event {
     /// `online`: ids online entre os membros dos servidores do usuário.
     Ready { user: User, guilds: Vec<Guild>, online: Vec<Id> },
     MessageCreate(Message),
+    /// Alguém está escrevendo neste canal (ou conversa direta).
+    Typing { channel_id: Id, user: User },
     MessageDelete { guild_id: Id, channel_id: Id, message_id: Id },
     /// Mensagem editada (já vem com `edited = true`).
     MessageUpdate(Message),
@@ -1032,6 +1155,15 @@ pub enum Event {
     SessionEnded,
     /// A lista de conversas diretas mudou (bloqueio, fixado, reset, conta): recarregar.
     DmChanged,
+    /// Alguém digitou o meu ID e senha e quer controlar este PC (só vale no PC que gerou `code`).
+    RemoteRequest { session: Id, from_name: String },
+    /// Resposta ao meu pedido de controle; aceito, vem a sala onde os dois se encontram.
+    RemoteAnswer { session: Id, accepted: bool, url: String, token: String },
+    RemoteEnded { session: Id },
+    /// Permitiu: quem pediu digita a senha.
+    RemotePinWanted { session: Id },
+    /// O dono liberou ou bloqueou o meu acesso remoto.
+    RemoteAccessChanged,
     CategoryCreate(Category),
     PresenceUpdate { user_id: Id, online: bool },
     /// `channel_id: None` = saiu da voz.
@@ -1135,6 +1267,9 @@ pub struct Improvement {
     pub author: String,
     #[serde(default)]
     pub files: Vec<ImprovementFile>,
+    /// Prints que saíram quando o lote foi concluído.
+    #[serde(default)]
+    pub removed_prints: i32,
     pub created_at: i64,
     pub updated_at: i64,
 }

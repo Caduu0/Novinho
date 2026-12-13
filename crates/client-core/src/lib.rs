@@ -207,12 +207,21 @@ impl Api {
     pub fn messages(&self, channel: Id) -> Result<Vec<Message>, String> {
         self.get(&format!("/channels/{channel}/messages?limit=50"))
     }
+    /// Página anterior do histórico (até 100 mensagens antes de `before`).
+    pub fn messages_before(&self, channel: Id, before: Id) -> Result<Vec<Message>, String> {
+        self.get(&format!("/channels/{channel}/messages?limit=100&before={before}"))
+    }
     pub fn send_message(&self, channel: Id, content: &str) -> Result<Message, String> {
         self.send_reply(channel, content, None)
     }
     /// Envia uma mensagem, opcionalmente respondendo a outra do mesmo canal.
     pub fn send_reply(&self, channel: Id, content: &str, reply_to: Option<Id>) -> Result<Message, String> {
         self.post(&format!("/channels/{channel}/messages"), &SendMessageReq { content: content.into(), reply_to })
+    }
+    /// Avisa que estou escrevendo no canal.
+    pub fn typing(&self, channel: Id) -> Result<(), String> {
+        self.req("POST", &format!("/channels/{channel}/typing")).call().map_err(err_text)?;
+        Ok(())
     }
     /// Reage com um emoji (repetir tira a reação).
     pub fn react(&self, channel: Id, message: Id, emoji: &str) -> Result<(), String> {
@@ -519,8 +528,34 @@ impl Api {
     pub fn overview(&self) -> Result<Overview, String> {
         self.get("/admin/overview")
     }
-    pub fn admin_invites(&self) -> Result<Vec<AdminInvite>, String> {
-        self.get("/admin/invites")
+    /// `closed` = os que já não valem (usados, apagados ou vencidos).
+    pub fn admin_invites(&self, closed: bool) -> Result<Vec<AdminInvite>, String> {
+        self.get(if closed { "/admin/invites?closed=true" } else { "/admin/invites" })
+    }
+    pub fn remote_access(&self) -> Result<RemoteAccess, String> {
+        self.get("/remote/access")
+    }
+    pub fn remote_request(&self, username: &str) -> Result<RemoteConnectResp, String> {
+        self.post("/remote/requests", &RemoteRequestReq { username: username.into() })
+    }
+    pub fn remote_answer(&self, session: Id, allow: bool) -> Result<RemotePin, String> {
+        self.post(&format!("/remote/sessions/{session}/answer"), &RemoteAnswerReq { allow })
+    }
+    pub fn remote_pin(&self, session: Id, pin: &str) -> Result<RemoteAnswerResp, String> {
+        self.post(&format!("/remote/sessions/{session}/pin"), &RemotePin { pin: pin.into() })
+    }
+    pub fn remote_end(&self, session: Id) -> Result<(), String> {
+        self.req("POST", &format!("/remote/sessions/{session}/end")).call().map_err(err_text)?;
+        Ok(())
+    }
+    pub fn set_remote_access(&self, username: &str, allowed: bool) -> Result<(), String> {
+        self.req("PUT", &format!("/admin/users/{username}/remote"))
+            .send_json(serde_json::to_value(RemoteAccess { allowed }).map_err(|e| e.to_string())?)
+            .map_err(err_text)?;
+        Ok(())
+    }
+    pub fn user_activity(&self, username: &str) -> Result<UserActivity, String> {
+        self.get(&format!("/admin/users/{username}/activity"))
     }
     pub fn revoke_invite(&self, code: &str) -> Result<(), String> {
         self.req("DELETE", &format!("/admin/invites/{code}")).call().map_err(err_text)?;

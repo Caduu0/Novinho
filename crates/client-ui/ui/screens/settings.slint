@@ -24,6 +24,8 @@ component Segmented inherits Rectangle {
     in property <[string]> options;
     in property <int> current;
     callback picked(int);
+    // daqui em diante as opções ficam apagadas e sem clique (-1 = todas liberadas)
+    in property <int> locked-from: -1;
     height: (40px * Theme.ui-scale);
     width: segl.preferred-width + (8px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale * Theme.corner);
@@ -33,11 +35,13 @@ component Segmented inherits Rectangle {
         spacing: (2px * Theme.ui-scale);
         alignment: start;
         for o[i] in root.options : Rectangle {
+            property <bool> locked: root.locked-from >= 0 && i >= root.locked-from;
+            opacity: self.locked ? 0.35 : 1;
             width: lbl.preferred-width + (28px * Theme.ui-scale);
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: root.current == i ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
             lbl := Text { text: o; color: root.current == i ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: root.current == i ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
-            ta := TouchArea { clicked => { root.picked(i); } }
+            ta := TouchArea { enabled: !parent.locked; clicked => { root.picked(i); } }
         }
     }
 }
@@ -52,13 +56,26 @@ component Card inherits Rectangle {
     // numa linha da grade, os dois cartões ficam da mesma altura
     min-height: cl.preferred-height;
     in property <bool> fill: false;
+    // selo VIP no canto; `locked` apaga o conteúdo e não deixa mexer
+    in property <bool> vip: false;
+    in property <bool> locked: false;
     cl := VerticalLayout {
         alignment: start;
         padding: (16px * Theme.ui-scale);
         spacing: (10px * Theme.ui-scale);
         Text { text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
         Text { text: root.subtitle; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-        HorizontalLayout { alignment: root.fill ? LayoutAlignment.stretch : LayoutAlignment.start; @children }
+        body := HorizontalLayout { opacity: root.locked ? 0.35 : 1; alignment: root.fill ? LayoutAlignment.stretch : LayoutAlignment.start; @children }
+    }
+    if root.locked : TouchArea { x: 0px; y: body.y; width: parent.width; height: parent.height - body.y; }
+    if root.vip : Rectangle {
+        x: parent.width - self.width - (14px * Theme.ui-scale);
+        y: (12px * Theme.ui-scale);
+        width: (42px * Theme.ui-scale);
+        height: (20px * Theme.ui-scale);
+        border-radius: (7px * Theme.ui-scale * Theme.corner);
+        background: Theme.yellow;
+        Text { text: "VIP"; color: #1e1f22; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
 
@@ -94,7 +111,7 @@ component SoundCard inherits Rectangle {
     in property <string> title;
     in property <int> idx;
     property <SoundRow> row-data: Style.sounds[root.idx];
-    height: (64px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
+    height: (84px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
     HorizontalLayout {
         padding-left: (14px * Theme.ui-scale);
@@ -104,9 +121,24 @@ component SoundCard inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             Text { text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-            Text { text: root.row-data.custom ? "Seu arquivo" : "Som do Novinho"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+            if root.row-data.custom : Text { text: "Seu arquivo"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+            // os três timbres: clicar escolhe e já toca
+            if !root.row-data.custom : HorizontalLayout {
+                padding-top: (6px * Theme.ui-scale);
+                spacing: (4px * Theme.ui-scale);
+                alignment: start;
+                for name[v] in ["Suave", "Marimba", "Gota"] : Rectangle {
+                    width: vl.preferred-width + (16px * Theme.ui-scale);
+                    height: (24px * Theme.ui-scale);
+                    border-radius: (8px * Theme.ui-scale * Theme.corner);
+                    opacity: Settings.vip-sounds || root.row-data.variant == v ? 1 : 0.35;
+                    background: root.row-data.variant == v ? Theme.accent : (vta.has-hover && Settings.vip-sounds ? Theme.bg-hover : Theme.bg-darkest);
+                    vl := Text { text: name; color: root.row-data.variant == v ? #ffffff : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                    vta := TouchArea { enabled: Settings.vip-sounds; mouse-cursor: MouseCursor.pointer; clicked => { Style.set-variant(root.idx, v); } }
+                }
+            }
         }
-        VerticalLayout { alignment: center; Button { width: (82px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Escolher"; kind: 1; clicked => { Style.pick-sound(root.idx); } } }
+        VerticalLayout { alignment: center; Button { width: (82px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Escolher"; kind: 1; enabled: Settings.vip-sounds; clicked => { Style.pick-sound(root.idx); } } }
         VerticalLayout { alignment: center; Button { width: (66px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Ouvir"; kind: 1; clicked => { Style.play-sound(root.idx); } } }
         VerticalLayout { alignment: center; Button { width: (70px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Padrão"; kind: 1; enabled: root.row-data.custom; clicked => { Style.default-sound(root.idx); } } }
         VerticalLayout { alignment: center; Switch { checked: root.row-data.on; toggled(v) => { Style.toggle-sound(root.idx, v); } } }
@@ -266,6 +298,17 @@ export component SettingsPage inherits Rectangle {
     property <bool> crop-now: Settings.crop-open;
     changed crop-now => { Settings.msg = ""; }
 
+    // lista de aparelhos aberta (1 microfone, 2 fone, 3 câmera): fica numa camada por cima de tudo
+    property <length> dd-x;
+    property <length> dd-y;
+    property <length> dd-w;
+    function open-devices(kind: int, x: length, y: length, w: length) {
+        root.dd-x = x - root.absolute-position.x;
+        root.dd-y = y - root.absolute-position.y + (4px * Theme.ui-scale);
+        root.dd-w = w;
+        Settings.devices-open = Settings.devices-open == kind ? 0 : kind;
+    }
+
     // engole os cliques para o chat que fica por baixo não reagir
     TouchArea { }
     Rectangle {
@@ -355,10 +398,12 @@ GridLayout {
                         }
     Card { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px;
     title: "Formato da sua foto"; subtitle: "Todos veem a sua foto assim.";
+    vip: true; locked: !Settings.vip-frame;
     Segmented { options: ["Círculo", "Quadrado"]; current: Frames.mine-square ? 1 : 0; picked(i) => { Frames.pick(Frames.mine, Frames.mine-color, i == 1); } }
 }
     Card { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
     title: "Moldura da sua foto"; subtitle: "Todos veem.";
+    vip: true; locked: !Settings.vip-frame;
     VerticalLayout {
         spacing: (10px * Theme.ui-scale);
         HorizontalLayout {
@@ -401,7 +446,7 @@ GridLayout {
                                 border-width: Settings.devices-open == 1 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.mic == "" ? "Padrão do Windows" : Settings.mic; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 1 ? 0 : 1; } }
+                                TouchArea { clicked => { root.open-devices(1, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
                             Text { x: parent.pad; y: (128px * Theme.ui-scale); text: "Volume do microfone"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: parent.pad + parent.cw - (60px * Theme.ui-scale); y: (128px * Theme.ui-scale); width: (60px * Theme.ui-scale); text: Settings.mic-volume + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
@@ -418,7 +463,7 @@ GridLayout {
                                 border-width: Settings.devices-open == 2 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.speaker == "" ? "Padrão do Windows" : Settings.speaker; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                TouchArea { clicked => { Settings.devices-open = Settings.devices-open == 2 ? 0 : 2; } }
+                                TouchArea { clicked => { root.open-devices(2, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
                             Text { x: 2 * parent.pad + parent.cw; y: (128px * Theme.ui-scale); text: "Volume geral (tudo que você ouve)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; width: parent.cw - (60px * Theme.ui-scale); overflow: elide; }
                             Text { x: 2 * parent.pad + 2 * parent.cw - (60px * Theme.ui-scale); y: (128px * Theme.ui-scale); width: (60px * Theme.ui-scale); text: Settings.speaker-volume + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
@@ -445,40 +490,15 @@ GridLayout {
                                     background: MicTest.active && MicTest.level * 36 / 100 > i ? Theme.green : Theme.bg-active;
                                 }
                             }
-                            // listas (aparecem por cima, rolam sozinhas e não mudam o tamanho do cartão)
-                            if Settings.devices-open == 1 : Rectangle {
-                                x: parent.pad; y: (118px * Theme.ui-scale); width: parent.cw; height: min(l1.preferred-height, (140px * Theme.ui-scale));
-                                border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
-                                TouchArea { }
-                                Flickable {
-                                    content-height: l1.preferred-height;
-                                    l1 := VerticalLayout {
-                                        padding: (6px * Theme.ui-scale); spacing: (2px * Theme.ui-scale);
-                                        MenuItem { label: "Padrão do Windows"; check: Settings.mic == ""; clicked => { Settings.pick-device(1, ""); Settings.devices-open = 0; } }
-                                        for n in Settings.mics : MenuItem { label: n; check: Settings.mic == n; clicked => { Settings.pick-device(1, n); Settings.devices-open = 0; } }
-                                    }
-                                }
-                            }
-                            if Settings.devices-open == 2 : Rectangle {
-                                x: 2 * parent.pad + parent.cw; y: (118px * Theme.ui-scale); width: parent.cw; height: min(l2.preferred-height, (140px * Theme.ui-scale));
-                                border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
-                                TouchArea { }
-                                Flickable {
-                                    content-height: l2.preferred-height;
-                                    l2 := VerticalLayout {
-                                        padding: (6px * Theme.ui-scale); spacing: (2px * Theme.ui-scale);
-                                        MenuItem { label: "Padrão do Windows"; check: Settings.speaker == ""; clicked => { Settings.pick-device(2, ""); Settings.devices-open = 0; } }
-                                        for n in Settings.speakers : MenuItem { label: n; check: Settings.speaker == n; clicked => { Settings.pick-device(2, n); Settings.devices-open = 0; } }
-                                    }
-                                }
-                            }
                         }
     Card { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px;
     title: "Câmera"; subtitle: "A câmera usada quando você liga o vídeo na call."; fill: true;
-    VerticalLayout {
-        spacing: (4px * Theme.ui-scale);
-        MenuItem { label: "Padrão (a primeira que o Windows achar)"; check: Settings.camera == ""; clicked => { Settings.pick-device(3, ""); } }
-        for n in Settings.cameras : MenuItem { label: n; check: Settings.camera == n; clicked => { Settings.pick-device(3, n); } }
+    Rectangle {
+        height: (40px * Theme.ui-scale); horizontal-stretch: 1; border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
+        border-width: Settings.devices-open == 3 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
+        Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.camera == "" ? "Padrão (a primeira que o Windows achar)" : Settings.camera; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+        TouchArea { clicked => { root.open-devices(3, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
     }
 }
     ToggleRow { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; icon: 5; title: "Não deixar o Windows abaixar o volume"; sub: "Opção Som > Comunicações do Windows em \"Não fazer nada\"."; checked <=> Settings.keep-volume; toggled => { Settings.keep-volume-changed(Settings.keep-volume); } }
@@ -506,8 +526,10 @@ GridLayout {
 GridLayout {
     spacing: (12px * Theme.ui-scale);
     Card { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
-    title: "Tema"; subtitle: "Escuro, claro, o mesmo do Windows ou um tema pronto.";
+    title: "Tema"; subtitle: "Escuro, claro ou o mesmo do Windows. Meia-noite, Floresta e Rosa são VIP.";
+    vip: true;
     Segmented {
+        locked-from: Settings.vip-themes ? -1 : 3;
         options: ["Escuro", "Claro", "Automático", "Meia-noite", "Floresta", "Rosa"]; current: Theme.preset > 0 ? Theme.preset + 2 : Theme.mode;
         picked(i) => {
             if i < 3 { Theme.mode = i; Theme.preset = 0; }
@@ -516,26 +538,31 @@ GridLayout {
                 Theme.preset = i - 2;
                 Settings.set-accent-hex(i == 3 ? "#6366f1" : i == 4 ? "#10b981" : "#ec4899");
             }
+            // saiu de um tema VIP sem poder escolher cor: volta a cor padrão
+            if i < 3 && !Settings.vip-colors { Settings.set-accent-hex("#5865f2"); }
             Settings.appearance-changed();
         }
     }
 }
     Card { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px;
     title: "Cor principal"; subtitle: "Botões, destaques e o menu.";
+    vip: true; locked: !Settings.vip-colors;
     Swatches { current: Settings.accent-hex; picked(h) => { Settings.set-accent-hex(h); } }
 }
     Card { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
     title: "Cor secundária"; subtitle: "A outra ponta do degradê dos botões.";
+    vip: true; locked: !Settings.vip-colors;
     Swatches { current: Style.accent2; auto-button: true; picked(h) => { Style.set-accent2(h); } }
 }
     Card { row: area.two ? 2 : 3; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
     title: "Plano de fundo";
     subtitle: Settings.can-wallpaper ? "Uma foto sua no fundo do Novinho. Só você vê." : "Peça a um admin a permissão \"Plano de fundo personalizado\".";
     fill: true;
+    vip: true; locked: !Settings.can-wallpaper;
     VerticalLayout {
         spacing: (10px * Theme.ui-scale);
         // com foto, os botões dividem a linha toda por igual
-        if Settings.can-wallpaper : HorizontalLayout {
+        HorizontalLayout {
             spacing: (8px * Theme.ui-scale);
             alignment: Settings.has-wallpaper ? LayoutAlignment.stretch : LayoutAlignment.start;
             if Settings.has-wallpaper : Rectangle {
@@ -557,6 +584,7 @@ GridLayout {
 }
     Card { row: area.two ? 3 : 4; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Cantos"; subtitle: "Formato de botões e caixas.";
+                            vip: true; locked: !Settings.vip-corners;
                             Segmented { options: ["Retos", "Normais", "Redondos"]; current: Theme.corners; picked(i) => { Theme.corners = i; Style.changed(); } }
                         }
     Card { row: area.two ? 3 : 5; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
@@ -569,6 +597,7 @@ GridLayout {
                         }
     Card { row: area.two ? 4 : 7; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Fonte"; subtitle: "Fontes que já vêm no Windows.";
+                            vip: true; locked: !Settings.vip-font;
                             Segmented { options: ["Padrão", "Segoe UI", "Verdana", "Georgia"]; current: Theme.font-choice; picked(i) => { Theme.font-choice-wanted = i; Style.changed(); } }
                         }
     Card { row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px;
@@ -599,13 +628,7 @@ GridLayout {
                     }
                     if Settings.page == 3 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
-                        // o botão de testar fica no topo, à direita do título (só donos)
-                        HorizontalLayout {
-                            height: (36px * Theme.ui-scale);
-                            alignment: space-between;
-                            Text { text: "Notificações"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                            if Perms.owner : Button { width: (220px * Theme.ui-scale); height: (36px * Theme.ui-scale); text: "Testar aviso do Windows"; kind: 1; clicked => { Settings.test-notification(); } }
-                        }
+                        Text { text: "Notificações"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
 
 GridLayout {
     spacing: (12px * Theme.ui-scale);
@@ -613,7 +636,7 @@ GridLayout {
     ToggleRow { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px; icon: 20; title: "Quando me mencionarem"; sub: "Alguém escreve @seu-usuario, @Todos ou um cargo seu."; checked <=> Settings.notify-mentions; toggled => { Settings.notify-changed(); } }
     ToggleRow { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; icon: 24; title: "Todas as mensagens"; sub: "Cada mensagem nova dos canais que você pode ver."; checked <=> Settings.notify-messages; toggled => { Settings.notify-changed(); } }
     Text { row: area.two ? 2 : 3; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Como avisar"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    Text { row: area.two ? 3 : 4; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "O som e a bolinha só acontecem com o Novinho fora de foco."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    Text { row: area.two ? 3 : 4; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Só fica em silêncio a conversa aberta na sua frente. A bolinha aparece com o Novinho fora de foco."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     ToggleRow { row: area.two ? 4 : 5; col: 0; horizontal-stretch: 1; preferred-width: 0px; icon: 5; title: "Tocar um som"; sub: "Um som para mensagem e outro, mais forte, para menção."; checked <=> Settings.notify-sound; toggled => { Settings.notify-changed(); } }
     ToggleRow { row: area.two ? 4 : 6; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; icon: 20; title: "Bolinha na barra de tarefas"; sub: "Marca vermelha no ícone do Novinho até você voltar a ele."; checked <=> Settings.notify-badge; toggled => { Settings.notify-changed(); } }
     ToggleRow { row: area.two ? 5 : 7; col: 0; horizontal-stretch: 1; preferred-width: 0px; icon: 10; title: "Aviso do Windows"; sub: "O cartão no canto da tela (também em outro canal)."; checked <=> Settings.notify-popup; toggled => { Settings.notify-changed(); } }
@@ -624,8 +647,21 @@ GridLayout {
                     // ----- sons -----
                     if Settings.page == 5 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
-                        Text { text: "Sons"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                        Text { text: "Troque qualquer som por um .wav seu (até 1 MB) ou desligue o que não quiser. Fica só para você."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: (10px * Theme.ui-scale);
+                            Text { text: "Sons"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: (42px * Theme.ui-scale); height: (20px * Theme.ui-scale);
+                                    border-radius: (7px * Theme.ui-scale * Theme.corner);
+                                    background: Theme.yellow;
+                                    Text { text: "VIP"; color: #1e1f22; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                        }
+                        Text { text: "Mudar o timbre ou usar um .wav seu (até 1 MB) é VIP. Ligar e desligar vale para todos."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
 GridLayout {
     spacing: (12px * Theme.ui-scale);
     Text { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Call"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
@@ -684,6 +720,7 @@ GridLayout {
             KeyHint { keys: "Ctrl + P"; what: "Mensagens fixadas"; }
             KeyHint { keys: "Ctrl + /"; what: "Lista de atalhos"; }
             KeyHint { keys: "F11"; what: "Tela cheia"; }
+            KeyHint { keys: "Ctrl + R"; what: "Reiniciar o app"; }
         }
         HorizontalLayout {
             spacing: (10px * Theme.ui-scale);
@@ -710,6 +747,34 @@ GridLayout {
                 background: close-ta.has-hover ? Theme.bg-hover : transparent;
                 Icon { x: (9px * Theme.ui-scale); y: (9px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
                 close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }
+            }
+            // clique fora (ou rolar a página) fecha a lista
+            if Settings.page == 1 && Settings.devices-open != 0 : TouchArea {
+                clicked => { Settings.devices-open = 0; }
+                scroll-event(e) => { Settings.devices-open = 0; return accept; }
+            }
+            if Settings.page == 1 && Settings.devices-open != 0 : Rectangle {
+                property <length> wanted: min(dl.preferred-height, (220px * Theme.ui-scale));
+                x: root.dd-x; width: root.dd-w; height: self.wanted;
+                y: min(root.dd-y, root.height - self.wanted - (8px * Theme.ui-scale));
+                border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
+                TouchArea { }
+                Flickable {
+                    content-height: dl.preferred-height;
+                    dl := VerticalLayout {
+                        padding: (6px * Theme.ui-scale); spacing: (2px * Theme.ui-scale);
+                        MenuItem {
+                            label: Settings.devices-open == 3 ? "Padrão (a primeira que o Windows achar)" : "Padrão do Windows";
+                            check: (Settings.devices-open == 1 ? Settings.mic : Settings.devices-open == 2 ? Settings.speaker : Settings.camera) == "";
+                            clicked => { Settings.pick-device(Settings.devices-open, ""); Settings.devices-open = 0; }
+                        }
+                        for n in Settings.devices-open == 1 ? Settings.mics : Settings.devices-open == 2 ? Settings.speakers : Settings.cameras : MenuItem {
+                            label: n;
+                            check: (Settings.devices-open == 1 ? Settings.mic : Settings.devices-open == 2 ? Settings.speaker : Settings.camera) == n;
+                            clicked => { Settings.pick-device(Settings.devices-open, n); Settings.devices-open = 0; }
+                        }
+                    }
+                }
             }
             // ----- modais da minha conta -----
             if Settings.page == 0 && Settings.account-window == 1 : Modal {

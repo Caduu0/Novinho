@@ -54,6 +54,12 @@ pub(super) fn full_date(ms: i64) -> String {
 
 /// "em 3 dias", "em 5 h", "agora" a partir de ms restantes.
 
+/// Data e hora deste PC no formato pedido.
+pub(super) fn format_date(ms: i64, fmt: &str) -> String {
+    use chrono::TimeZone;
+    chrono::Local.timestamp_millis_opt(ms).single().map(|t| t.format(fmt).to_string()).unwrap_or_default()
+}
+
 pub(super) fn expires_in(ms: i64) -> String {
     let h = ms / 3_600_000;
     if h >= 48 {
@@ -104,6 +110,7 @@ fn perm_group(p: Perm) -> i32 {
     match p {
         Perm::DirectMessages | Perm::CreateInvites | Perm::RequireTwoFactor => 1,
         Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
+        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds => 3,
         _ => 2,
     }
 }
@@ -116,7 +123,7 @@ mod role_tab_tests {
     fn cada_permissao_fica_na_aba_certa() {
         let of = |g| Perm::ALL.into_iter().filter(|p| perm_group(*p) == g).collect::<Vec<_>>();
         assert_eq!(of(1), vec![Perm::CreateInvites, Perm::RequireTwoFactor, Perm::DirectMessages]);
-        assert_eq!(of(3), vec![Perm::AnimatedBanner, Perm::CustomBackground, Perm::IgnoreLimits]);
+        assert_eq!(of(3), vec![Perm::AnimatedBanner, Perm::CustomBackground, Perm::IgnoreLimits, Perm::VipThemes, Perm::VipColors, Perm::VipCorners, Perm::VipFont, Perm::VipFrame, Perm::VipSounds]);
         // painel e abas são sempre administrativos
         assert!(Perm::ALL.into_iter().filter(|p| p.is_tab() || *p == Perm::AdminPanel).all(|p| perm_group(p) == 2));
     }
@@ -180,8 +187,29 @@ impl Ctx {
         }
         let email = au.email.clone().unwrap_or_default();
         *CARD_ORIG.lock().unwrap() = (u.username.clone(), u.display_name.clone(), email.clone(), au.bio.clone());
-        let joined = if au.created_at > 0 { full_date(au.created_at) } else { "—".into() };
-        let last = au.last_seen.map(full_date).unwrap_or_else(|| "Nunca entrou".into());
+        let act = api.user_activity(&u.username).ok();
+        let now = chrono::Local::now().timestamp_millis();
+        let when = |t: i64| format!("{} · {}", format_date(t, "%d/%m/%Y às %H:%M"), invites::ago(now - t));
+        let joined = if au.created_at > 0 { when(au.created_at) } else { "—".into() };
+        let seen = act.as_ref().and_then(|a| a.last_online);
+        let last = match (&act, seen) {
+            (Some(a), _) if a.online => "Online agora".to_string(),
+            (_, Some(t)) => when(t),
+            (Some(_), None) => "Nunca".to_string(),
+            (None, None) => "—".to_string(),
+        };
+        let seen_ago = seen.map(|t| invites::ago(now - t)).unwrap_or_default();
+        // fotos de quem essa pessoa convidou
+        let invited: Vec<(Option<Id>, String, String, String)> = {
+            let s = self.st.lock().unwrap();
+            act.iter()
+                .flat_map(|a| &a.invited)
+                .map(|i| {
+                    let id = s.members.iter().find(|m| m.user.username.eq_ignore_ascii_case(&i.username)).map(|m| m.user.id);
+                    (id, i.username.clone(), i.name.clone(), format!("entrou em {}", format_date(i.at, "%d/%m/%Y")))
+                })
+                .collect()
+        };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let k = w.global::<UserCard>();
             if k.get_username().as_str() != u.username.as_str() {
@@ -202,8 +230,23 @@ impl Ctx {
             k.set_role_key(u.role.as_str().into());
             k.set_joined(joined.into());
             k.set_last_seen(last.into());
+            k.set_seen_ago(seen_ago.into());
             k.set_sessions(au.sessions.to_string().into());
-            k.set_messages(au.messages.to_string().into());
+            k.set_messages(invites::thousands(au.messages).into());
+            let act = act.unwrap_or_default();
+            k.set_files(if act.files > 0 { format!("{} ({})", invites::thousands(act.files), attach::size_text(act.file_bytes)) } else { "0".into() }.into());
+            k.set_call_time(invites::call_time(act.call_seconds).into());
+            k.set_can_invite(act.can_invite);
+            k.set_invited_by(act.invited_by.unwrap_or_else(|| "—".into()).into());
+            k.set_invited(model(
+                invited
+                    .into_iter()
+                    .map(|(id, username, name, when)| {
+                        let (photo, has_photo) = id.map(extras::photo_of).unwrap_or_default();
+                        InvitedRow { initials: initials(&name).into(), tint: tint_of(id.unwrap_or(0)), name: name.into(), username: username.into(), when: when.into(), photo, has_photo }
+                    })
+                    .collect::<Vec<_>>(),
+            ));
             k.set_two_factor(au.two_factor);
             k.set_disabled(au.disabled);
             k.set_can_edit(can_edit);
@@ -214,6 +257,10 @@ impl Ctx {
             k.set_can_base_role(can_base);
             k.set_can_crown(can_crown);
             k.set_can_dms(can_dms);
+            // só o dono libera o acesso remoto
+            k.set_can_remote(me.role == Role::Owner);
+            k.set_remote_allowed(act.remote_allowed);
+            k.set_remote_locked(act.remote_locked);
             // só volta ao Perfil se a aba aberta deixou de existir
             if k.get_tab() >= card_tabs(can_crown, can_dms) {
                 k.set_tab(0);
@@ -388,24 +435,10 @@ impl Ctx {
                 }
                 2 => {
                     let smtp = api.auth_config().map(|c| c.smtp).unwrap_or(false);
-                    let now = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as i64)
-                        .unwrap_or(0);
-                    let rows: Vec<AdminInviteRow> = api
-                        .admin_invites()?
-                        .into_iter()
-                        .map(|i| AdminInviteRow {
-                            code: i.code.into(),
-                            email: i.email.unwrap_or_default().into(),
-                            uses: format!("{}/{}", (i.max_uses.max(i.uses_left) - i.uses_left), i.max_uses.max(i.uses_left)).into(),
-                            expires: i.expires_at.map(|t| expires_in(t - now)).unwrap_or_default().into(),
-                        })
-                        .collect();
+                    invites::store(api.admin_invites(false)?, api.admin_invites(true)?);
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
-                        let a = w.global::<Admin>();
-                        a.set_smtp(smtp);
-                        a.set_invites(model(rows));
+                        w.global::<Admin>().set_smtp(smtp);
+                        invites::show(&w);
                     });
                 }
                 3 => {
@@ -1100,6 +1133,14 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 }
                 Err(e) => c.admin_msg(false, e),
             });
+        });
+    }
+    {
+        let weak = window.as_weak();
+        a.on_filter_invites(move || {
+            if let Some(w) = weak.upgrade() {
+                invites::show(&w);
+            }
         });
     }
     {

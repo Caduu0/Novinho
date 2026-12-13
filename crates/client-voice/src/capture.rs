@@ -21,6 +21,9 @@ use livekit::webrtc::{
 use crate::screen::{target_size, ShareQuality};
 use crate::VoiceEvent;
 
+/// Onde a tela capturada fica na área de trabalho: (x, y, largura, altura).
+pub type ScreenRect = Arc<Mutex<(i32, i32, i32, i32)>>;
+
 pub struct Capture {
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -38,6 +41,8 @@ impl Capture {
         video: NativeVideoSource,
         // (chave da prévia, canal de eventos): a minha própria transmissão aparece para mim
         preview: Option<(String, std::sync::mpsc::Sender<VoiceEvent>)>,
+        // quem precisa saber onde a tela fica (acesso remoto)
+        rect: Option<ScreenRect>,
         on_end: impl FnOnce(String) + Send + 'static,
     ) -> Result<Capture, String> {
         let stop = Arc::new(AtomicBool::new(false));
@@ -71,6 +76,9 @@ impl Capture {
                         let (w, h) = (frame.width() as u32, frame.height() as u32);
                         if w < 2 || h < 2 {
                             return;
+                        }
+                        if let Some(rect) = &rect {
+                            *rect.lock().unwrap() = (frame.left(), frame.top(), w as i32, h as i32);
                         }
                         let mut buf = I420Buffer::new(w, h);
                         // monitor: a captura não traz o ponteiro do mouse, então ele é desenhado aqui (se a pessoa quiser)

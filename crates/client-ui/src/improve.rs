@@ -30,7 +30,7 @@ mod tests {
 
     #[test]
     fn edited_template_wins_over_the_default() {
-        let item = novinho_proto::Improvement { id: 1, body: "a  b".into(), kind: "bug".into(), area: Some("Chat".into()), batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new() };
+        let item = novinho_proto::Improvement { id: 1, body: "a  b".into(), kind: "bug".into(), area: Some("Chat".into()), batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new(), removed_prints: 0 };
         let tpl = PromptTpl { prefix: "Lote {lote} ({quantidade})".into(), item: "{numero}) {tipo}/{area}: {texto} {prints}".into(), suffix: "fim".into(), ..Default::default() };
         assert_eq!(build_prompt(&tpl, &[item], 7, true, usize::MAX), "Lote 7 (1)\n\n1) Bug/Chat: a b\n\nfim");
     }
@@ -156,6 +156,7 @@ fn item_row(it: &Improvement) -> ImpItem {
         area: it.area.clone().unwrap_or_default().into(),
         time: format_local(it.created_at, "%H:%M").into(),
         batch: it.batch.unwrap_or(0),
+        removed: it.removed_prints,
         files: ModelRc::new(VecModel::from(it.files.iter().map(file_row).collect::<Vec<_>>())),
     }
 }
@@ -868,7 +869,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         };
         let _ = &c;
         if open.is_empty() {
-            open.push(Improvement { id: 0, body: "Exemplo de pedido".into(), kind: "melhoria".into(), area: None, batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new() });
+            open.push(Improvement { id: 0, body: "Exemplo de pedido".into(), kind: "melhoria".into(), area: None, batch: None, sent_at: None, author: String::new(), created_at: 0, updated_at: 0, files: Vec::new(), removed_prints: 0 });
         }
         build_prompt(&tpl, &open, next, true, usize::MAX).into()
     });

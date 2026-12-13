@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::prefs::{Look, Prefs, PromptTpl};
 
+fn on() -> bool {
+    true
+}
+
 /// Preferências do app que são da conta.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AccountPrefs {
@@ -27,9 +31,15 @@ pub struct AccountPrefs {
     pub notify_badge: bool,
     pub notify_popup: bool,
     pub notify_preview: bool,
+    /// Só para apps antigos, que exigem o campo; o que vale é `close_to_tray`.
     pub keep_in_tray: bool,
+    #[serde(default = "on")]
+    pub close_to_tray: bool,
     pub wallpaper_opacity: u8,
     pub keep_volume: bool,
+    /// Versão dos padrões impostos (ver `Prefs::force_defaults`); ausente = salvo antes.
+    #[serde(default)]
+    pub defaults: u8,
     pub sounds_off: u8,
     pub overlay: bool,
     pub overlay_corner: u8,
@@ -60,8 +70,10 @@ impl AccountPrefs {
             notify_popup: p.notify_popup,
             notify_preview: p.notify_preview,
             keep_in_tray: p.keep_in_tray,
+            close_to_tray: p.keep_in_tray,
             wallpaper_opacity: p.wallpaper_opacity,
             keep_volume: p.keep_volume,
+            defaults: p.defaults,
             sounds_off: p.sounds_off,
             overlay: p.overlay,
             overlay_corner: p.overlay_corner,
@@ -73,6 +85,8 @@ impl AccountPrefs {
     }
 
     pub fn apply_to(&self, p: &mut Prefs) {
+        // salvo antes dos padrões impostos: o que eles ligam fica como está neste PC (ligado)
+        let kept = (p.keep_in_tray, p.keep_volume, p.notify_mentions, p.notify_messages, p.notify_sound, p.notify_popup);
         p.auto_update = self.auto_update;
         p.admin_tab_order = self.admin_tab_order.clone();
         p.admin_tab_hidden = self.admin_tab_hidden.clone();
@@ -91,7 +105,7 @@ impl AccountPrefs {
         p.notify_badge = self.notify_badge;
         p.notify_popup = self.notify_popup;
         p.notify_preview = self.notify_preview;
-        p.keep_in_tray = self.keep_in_tray;
+        p.keep_in_tray = self.close_to_tray;
         p.wallpaper_opacity = self.wallpaper_opacity;
         p.keep_volume = self.keep_volume;
         p.sounds_off = self.sounds_off;
@@ -100,6 +114,9 @@ impl AccountPrefs {
         p.overlay_opacity = self.overlay_opacity;
         p.volumes = self.volumes.iter().map(|(k, v)| (k.clone(), *v)).collect();
         p.muted_peers = self.muted_peers.iter().cloned().collect();
+        if self.defaults < crate::prefs::DEFAULTS {
+            (p.keep_in_tray, p.keep_volume, p.notify_mentions, p.notify_messages, p.notify_sound, p.notify_popup) = kept;
+        }
     }
 }
 
@@ -112,8 +129,8 @@ pub struct Settings {
     /// Ausente no que foi salvo antes (só a aparência).
     #[serde(default)]
     pub app: Option<AccountPrefs>,
-    /// "Abrir junto com o Windows".
-    #[serde(default)]
+    /// "Abrir junto com o Windows". Nome novo no texto: o que foi salvo desligado de fábrica não vale.
+    #[serde(default, rename = "autostart_on")]
     pub autostart: Option<bool>,
 }
 
@@ -240,6 +257,33 @@ mod tests {
         got.app.as_ref().unwrap().apply_to(&mut b);
         assert_eq!((b.mic.as_str(), b.key_mic, b.notify_messages, b.volumes["9"]), ("Mic do PC B", 70, true, 150));
         assert_eq!((got.look.scale, got.autostart), (90, Some(true)), "o tamanho da interface é o deste PC");
+    }
+
+    #[test]
+    fn padroes_novos_ligam_para_quem_ja_tinha_conta() {
+        let p = Prefs::parse(r#"{"notify_messages":false,"keep_volume":false,"close_to_tray":false,"notify_sound":false}"#);
+        assert!(p.notify_messages && p.keep_volume && p.keep_in_tray && p.notify_sound);
+        // depois de imposto, vale a escolha da pessoa
+        let again = Prefs::parse(&serde_json::to_string(&Prefs { notify_sound: false, ..p }).unwrap());
+        assert!(!again.notify_sound);
+        // o que o servidor guardava de antes não desliga de novo
+        let mut old = AccountPrefs::from_prefs(&Prefs::default());
+        (old.defaults, old.notify_messages, old.keep_volume, old.close_to_tray) = (0, false, false, false);
+        let mut p = Prefs::default();
+        old.apply_to(&mut p);
+        assert!(p.notify_messages && p.keep_volume && p.keep_in_tray);
+    }
+
+    #[test]
+    fn sem_vip_a_aparencia_volta_ao_padrao() {
+        let mut look = Look { preset: 3, accent: "#ec4899".into(), accent2: "#112233".into(), corners: 2, font_family: 1, theme: 1, bubbles: true, ..Look::default() };
+        // cada permissão segura só a sua parte
+        let mut only = look.clone();
+        assert!(only.strip_vip(true, false, false, true));
+        assert_eq!((only.preset, only.accent.as_str(), only.accent2.as_str(), only.corners, only.font_family), (3, "#ec4899", "", Look::default().corners, 1));
+        assert!(look.strip_vip(false, false, false, false));
+        assert_eq!(look, Look { theme: 1, bubbles: true, ..Look::default() });
+        assert!(!look.strip_vip(false, false, false, false));
     }
 
     #[test]

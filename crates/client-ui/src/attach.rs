@@ -941,6 +941,20 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         let weak = window.as_weak();
         window.window().on_winit_window_event(move |_, event| {
             let Some(w) = weak.upgrade() else { return EventResult::Propagate };
+            // controlando outro PC: o teclado vai para lá
+            if crate::remote::window_event(&w, event) {
+                return EventResult::PreventDefault;
+            }
+            // Ctrl+R reinicia o app (fixo; só chega aqui com a janela em foco)
+            if crate::shortcuts::is_restart(event) {
+                let weak = weak.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    if let Some(w) = weak.upgrade() {
+                        crate::quit::restart(&w);
+                    }
+                });
+                return EventResult::PreventDefault;
+            }
             let chat_on_screen = w.get_logged_in()
                 && !w.get_current_channel().is_empty()
                 && !w.global::<Settings>().get_open()

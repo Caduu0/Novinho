@@ -4,7 +4,9 @@ import { AttItem } from "components/attachment.slint";
 // os cargos de cada pessoa aparecem e mudam no perfil dela (janela aberta pela lista)
 export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
 // email == "" => convite universal; expires == "" => nunca expira
-export struct AdminInviteRow { code: string, email: string, uses: string, expires: string }
+// tone: 0 cinza, 1 verde, 2 vermelho, 3 amarelo
+export struct AdminInviteRow { code: string, kind: string, email: string, by: string, when: string, status: string, tone: int, used: string, used-list: [string], revoked-by: string, revoked-when: string, closed: string }
+export struct InvitedRow { name: string, initials: string, tint: color, photo: image, has-photo: bool, username: string, when: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
 export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool, is-default: bool }
 // group: em que aba do editor de cargo aparece (1 gerais, 2 administrativas, 3 VIP)
@@ -34,6 +36,10 @@ export global UserCard {
     in property <bool> can-crown: false;
     // mostra a aba DM (donos e "Gerenciar DMs")
     in property <bool> can-dms: false;
+    // acesso remoto: só o dono muda; a conta de um dono não dá para bloquear
+    in-out property <bool> can-remote;
+    in-out property <bool> remote-allowed;
+    in-out property <bool> remote-locked;
     in property <image> banner;
     in property <bool> has-banner: false;
     in property <bool> online: false;
@@ -41,8 +47,15 @@ export global UserCard {
     in property <string> role-key;
     in property <string> joined;
     in property <string> last-seen;
+    in property <string> seen-ago;
     in property <string> sessions;
     in property <string> messages;
+    in property <string> files;
+    in property <string> call-time;
+    in property <bool> can-invite: false;
+    in property <[InvitedRow]> invited;
+    in property <string> invited-by;
+    in-out property <bool> invited-open: false;
     in property <bool> two-factor: false;
     in property <bool> disabled: false;
     in property <bool> can-edit: false;
@@ -66,7 +79,7 @@ export global UserCard {
 }
 
 export global Perms {
-    // sou dono? (o botão "Testar aviso do Windows" aparece só para donos)
+    // sou dono?
     in property <bool> owner: false;
     in property <bool> panel: false;
 
@@ -207,6 +220,8 @@ export global Menus {
     in property <string> target-role;
     in property <bool> target-online: false;
     in property <bool> can-voice: false;
+    // pedir acesso remoto (mesma call e com a permissão)
+    in property <bool> can-remote: false;
     // volume pessoal (só para quem está na call, em outra pessoa da call)
     in property <bool> can-volume: false;
     in-out property <int> volume: 100;
@@ -375,6 +390,14 @@ export global Admin {
     in property <string> n-invites;
     in property <[AdminMember]> members;
     in property <[AdminInviteRow]> invites;
+    // convites: subaba (0 ativos, 1 expirados), filtro, busca e a linha com a lista de quem usou aberta
+    in-out property <int> invite-tab: 0;
+    in-out property <int> invite-filter: 0;
+    in-out property <string> invite-search;
+    in-out property <string> invite-open;
+    in property <int> n-active;
+    in property <int> n-closed;
+    callback filter-invites();
     in property <[LogRow]> logs;
     in property <bool> more-logs: false;
     in-out property <string> log-action;
@@ -519,6 +542,14 @@ export global Settings {
     in-out property <int> account-window: 0;
     // plano de fundo personalizado (só neste computador, só para mim)
     in property <bool> can-wallpaper: false;
+    // permissões VIP (vip-known: o servidor já respondeu as minhas permissões)
+    in property <bool> vip-themes: false;
+    in property <bool> vip-colors: false;
+    in property <bool> vip-corners: false;
+    in property <bool> vip-font: false;
+    in property <bool> vip-frame: false;
+    in property <bool> vip-sounds: false;
+    in property <bool> vip-known: false;
     in property <bool> has-wallpaper: false;
     in property <image> wallpaper;
     in-out property <int> wallpaper-opacity: 100;
@@ -533,7 +564,6 @@ export global Settings {
     in-out property <bool> notify-popup: true;
     in-out property <bool> notify-preview: true;
     callback notify-changed();
-    callback test-notification();
     // não deixar o Windows baixar o volume do resto do PC durante a call
     in-out property <bool> keep-volume: true;
     callback keep-volume-changed(bool);
@@ -594,6 +624,8 @@ export global Settings {
 export struct ShareSource { id: string, title: string }
 
 export global Share {
+    // canto da mini transmissão: 0 cima-esquerda, 1 cima-direita, 2 baixo-esquerda, 3 baixo-direita
+    in-out property <int> mini-corner: 3;
     // modal "Compartilhar tela" aberto
     in-out property <bool> open: false;
     // 0 janelas, 1 telas
@@ -618,6 +650,9 @@ export global Share {
     in-out property <bool> sharing: false;
     // id da janela/tela que estou transmitindo agora (para marcar "AO VIVO" na lista)
     in-out property <string> current;
+    in-out property <string> current-title;
+    // lista de telas/janelas da barra de quem transmite
+    in-out property <bool> bar-open: false;
     // nome de quem estou assistindo ("" = ninguém) e o quadro atual
     in-out property <string> watching;
     // quem está com a mesma transmissão aberta que eu (eu incluso)
@@ -759,6 +794,10 @@ export global Gallery {
 export global Compose {
     in-out property <[MentionOpt]> suggestions;
     callback text-changed(string);
+    // escrevi uma letra (mensagem nova ou resposta)
+    callback keystroke();
+    // "fulano está digitando" (vazio = ninguém)
+    in property <string> typing-text;
     // devolve o texto novo com o @nome completado
     callback pick(string, string) -> string;
 }
@@ -787,7 +826,7 @@ export global Access {
 // ---------- Melhorias (caderno de pedidos em lotes, no painel admin) ----------
 export struct ImpFile { id: string, name: string, thumb: image, has-thumb: bool }
 // kind: 0 bug, 1 novo, 2 visual, 3 melhoria; batch 0 = lote aberto
-export struct ImpItem { id: string, body: string, kind: int, area: string, time: string, batch: int, files: [ImpFile], fmt: bool, styled: styled-text }
+export struct ImpItem { id: string, body: string, kind: int, area: string, time: string, batch: int, removed: int, files: [ImpFile], fmt: bool, styled: styled-text }
 // rk: 0 separador de dia, 1 pedido, 2 cabeçalho de lote aplicado (recolhível), 3 barra do lote aberto
 export struct ImpRow { rk: int, label: string, batch: int, expanded: bool, it: ImpItem }
 
@@ -883,6 +922,9 @@ export global MsgUi {
     callback pin(string, bool);
     callback copy(string);
     callback load-pins();
+    // ir até uma mensagem (citação ou fixada); jump-id = a que está sendo mostrada
+    callback jump(string);
+    in-out property <string> jump-id;
 }
 
 // Atalhos de teclado do app (Ctrl+K, Ctrl+/, Alt+setas, F11...). O Rust liga os callbacks.
@@ -927,7 +969,7 @@ export global WindowSizes {
     callback save(string, length, length);
 }
 
-export struct SoundRow { custom: bool, on: bool }
+export struct SoundRow { custom: bool, on: bool, variant: int }
 
 // Personalização
 export global Style {
@@ -947,8 +989,70 @@ export global Style {
     callback default-sound(int);
     callback play-sound(int);
     callback toggle-sound(int, bool);
+    callback set-variant(int, int);
     // "" = automática
     callback set-accent2(string);
     callback pick-channel-wallpaper();
     callback remove-channel-wallpaper();
+}
+
+// Acesso remoto: dar o controle deste PC ou controlar outro.
+export global Remote {
+    // o dono liberou pedir acesso
+    in-out property <bool> allowed;
+    in-out property <string> msg;
+    in-out property <bool> busy;
+    // pedir: nome na janela de confirmação ("" = nenhuma)
+    in-out property <string> confirm;
+    in-out property <string> confirm-user;
+    // esperando o "Permitir" de quem
+    in-out property <string> waiting;
+    // digitando a senha de quem
+    in-out property <string> typing;
+    // pedido esperando a minha resposta ("" = nenhum)
+    in-out property <string> asking;
+    // mostrando a senha para quem
+    in-out property <string> giving;
+    // a senha (mostrada ou digitada) e as 4 caixinhas
+    in-out property <string> pin;
+    in-out property <[string]> digits: ["", "", "", ""];
+    out property <bool> modal-open: self.confirm != "" || self.waiting != "" || self.typing != "" || self.asking != "" || self.giving != "";
+    // o que libero ao permitir
+    in-out property <bool> p-mouse: true;
+    in-out property <bool> p-keys: true;
+    in-out property <bool> p-clip: true;
+    in-out property <bool> p-sound: true;
+    in-out property <bool> p-screen: true;
+    in-out property <bool> p-admin;
+    in-out property <bool> elevated;
+    // controlando outro PC
+    in-out property <bool> viewing;
+    // ponteiro preso, só o movimento vai (jogos)
+    in-out property <bool> game;
+    in-out property <int> fps;
+    callback toggle-game();
+    in-out property <string> peer;
+    in-out property <string> elapsed;
+    in-out property <bool> paused;
+    in-out property <image> frame;
+    in-out property <bool> has-frame;
+    in-out property <[string]> screens;
+    in-out property <int> screen;
+    in-out property <bool> fullscreen;
+    callback ask(string, string);
+    callback request(string);
+    callback cancel-request();
+    callback cancel-pin();
+    callback pin-typed(string);
+    callback submit-pin();
+    callback admin-toggled(bool);
+    callback answer(bool);
+    callback end();
+    callback pick-screen(int);
+    callback toggle-fullscreen();
+    callback pointer(float, float);
+    callback button(float, float, int, bool);
+    callback wheel(float, float);
+    // painel admin (só o dono)
+    callback set-access(string, bool);
 }

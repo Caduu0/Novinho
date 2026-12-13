@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 // 14 lixeira, 15 cadeado, 16 imagem, 17 olho, 18 câmera, 19 imagem+, 20 sino, 21 #, 22 lupa,
 // 23 ajustes, 24 enviar, 25 tela cheia, 26 sair da tela cheia, 27 clipe (anexar), 28 arquivo,
 // 29 responder, 30 carinha (emoji), 31 alfinete (fixar), 32 copiar, 33 ID,
-// 42 brilhos, 43 documento, 44 pasta com engrenagem, 45 lâmpada, 46 balão de conversa
+// 42 brilhos, 43 documento, 44 pasta com engrenagem, 45 lâmpada, 46 balão de conversa, 47 acesso remoto
 
 export component Icon inherits Rectangle {
     in property <int> kind;
@@ -36,6 +36,7 @@ export component Icon inherits Rectangle {
             : root.kind == 5 ? (root.slashed ? @image-url("../icons/volume-off.svg") : (root.low ? @image-url("../icons/volume-low.svg") : @image-url("../icons/volume.svg")))
             : root.kind == 6 ? @image-url("../icons/users.svg")
             : root.kind == 7 ? @image-url("../icons/dots.svg")
+            : root.kind == 47 ? @image-url("../icons/laptop.svg")
             : root.kind == 8 ? @image-url("../icons/pencil.svg")
             : root.kind == 9 ? @image-url("../icons/check.svg")
             : root.kind == 10 ? @image-url("../icons/screen.svg")

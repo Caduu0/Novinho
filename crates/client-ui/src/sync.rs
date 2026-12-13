@@ -35,6 +35,7 @@ fn apply(ctx: &Ctx, user: &str, s: &account::Settings) {
     let (c, look) = (ctx.clone(), s.look.clone());
     let _ = ctx.ui.upgrade_in_event_loop(move |w| {
         apply_look(&w, &look);
+        enforce_vip(&c, &w);
         show_prefs(&w, &c);
         style::refresh_names(&c);
     });

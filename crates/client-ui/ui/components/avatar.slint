@@ -55,7 +55,7 @@ export component Avatar inherits Rectangle {
     if root.show-status : Rectangle {
         x: root.width - self.width + (2px * Theme.ui-scale);
         y: root.height - self.height + (2px * Theme.ui-scale);
-        width: root.width * 0.42;
+        width: max((10px * Theme.ui-scale), root.width * 0.28);
         height: self.width;
         border-radius: self.width / 2;
         background: root.ring;

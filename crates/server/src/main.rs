@@ -1,3 +1,4 @@
+mod activity;
 mod api;
 mod app;
 mod audit;
@@ -17,6 +18,7 @@ mod msgx;
 
 mod notify;
 mod presence;
+mod remote;
 mod sessions;
 mod site;
 
@@ -93,9 +95,13 @@ async fn main() {
     health::started();
     spawn_health_watch(state.clone());
     spawn_temp_accounts(state.clone());
+    activity::spawn(state.clone());
 
+    // quem não tem VIP não fica com moldura salva de antes
+    api::strip_vip_frames(&state).await;
     let app = Router::new()
         .merge(api::router())
+        .merge(remote::router())
         .route("/gateway", get(gateway::gateway))
         .with_state(state);
 

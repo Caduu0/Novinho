@@ -1,0 +1,296 @@
+import { Theme } from "../theme.slint";
+import { Button } from "button.slint";
+import { Switch } from "switch.slint";
+import { Modal } from "modal.slint";
+import { Remote } from "../state.slint";
+
+component Note inherits Text {
+    color: Theme.text-muted;
+    font-size: (12px * Theme.ui-scale) * Theme.font-scale;
+    wrap: word-wrap;
+}
+
+// a senha em 4 caixinhas
+component Digits inherits HorizontalLayout {
+    alignment: center;
+    spacing: (10px * Theme.ui-scale);
+    for d in Remote.digits : Rectangle {
+        width: (52px * Theme.ui-scale);
+        height: (62px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-darkest;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.bg-active;
+        Text {
+            width: 100%; height: 100%; text: d; color: Theme.text-header; font-weight: 700;
+            font-size: (30px * Theme.ui-scale) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
+// uma permissão: caixa, nome e o que ela deixa fazer
+component Perm inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in-out property <bool> checked;
+    callback toggled(bool);
+    height: max((42px * Theme.ui-scale), txt.preferred-height + (10px * Theme.ui-scale));
+    txt := VerticalLayout {
+        x: 0px;
+        width: parent.width - box.width - (12px * Theme.ui-scale);
+        y: (parent.height - self.preferred-height) / 2;
+        Text { text: root.title; color: Theme.text-header; font-size: (14px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+        if root.hint != "" : Note { text: root.hint; }
+    }
+    // a chavezinha na direita
+    box := Switch {
+        x: parent.width - self.width; y: (parent.height - self.height) / 2;
+        checked <=> root.checked;
+        toggled(on) => { root.toggled(on); }
+    }
+}
+
+// barra correndo sem parar, na cor principal
+component Loading inherits Rectangle {
+    // 0 a 1 a cada volta
+    property <float> turn: Math.mod(animation-tick() / 1ms, 1100) / 1100;
+    height: (6px * Theme.ui-scale);
+    border-radius: self.height / 2;
+    background: Theme.accent.with-alpha(0.18);
+    clip: true;
+    Rectangle {
+        width: parent.width * 0.35;
+        x: -self.width + (parent.width + self.width) * root.turn;
+        border-radius: parent.height / 2;
+        background: @linear-gradient(90deg, Theme.accent.with-alpha(0) 0%, Theme.accent 60%, Theme.accent 100%);
+    }
+}
+
+// você: confirma o pedido
+export component RemoteConfirm inherits Modal {
+    title: "Solicitar acesso remoto";
+    size-key: "remoto-confirmar";
+    card-max: (420px * Theme.ui-scale);
+    ok-text: "Solicitar";
+    ok-enabled: !Remote.busy;
+    msg: Remote.msg;
+    ok => { Remote.request(Remote.confirm-user); }
+    dismiss => { Remote.confirm = ""; }
+    Text { text: "Pedir para controlar o PC de " + Remote.confirm + "?"; color: Theme.text-normal; font-size: (14px * Theme.ui-scale) * Theme.font-scale; wrap: word-wrap; }
+}
+
+// a outra pessoa: escolhe o que liberar
+export component RemoteAsk inherits Modal {
+    title: Remote.asking + " quer acessar seu PC";
+    size-key: "remoto-pedido";
+    card-max: (460px * Theme.ui-scale);
+    ok-text: "Permitir";
+    cancel-text: "Recusar";
+    dismiss-outside: false;
+    msg: Remote.msg;
+    ok => { Remote.answer(true); }
+    dismiss => { Remote.answer(false); }
+    Perm { title: "Mouse"; hint: "mover, clicar, rolar"; checked <=> Remote.p-mouse; }
+    Perm { title: "Teclado e atalhos"; checked <=> Remote.p-keys; }
+    Perm { title: "Copiar e colar"; hint: "só texto"; checked <=> Remote.p-clip; }
+    Perm { title: "Ouvir o som do PC"; checked <=> Remote.p-sound; }
+    Perm { title: "Trocar de tela"; hint: "escolher qual monitor ver"; checked <=> Remote.p-screen; }
+    Perm {
+        title: "Administrador";
+        hint: Remote.elevated ? "O Novinho já está aberto como administrador." : "O Windows pede confirmação, o Novinho reabre e a pessoa pede de novo.";
+        checked <=> Remote.p-admin;
+        toggled(on) => { Remote.admin-toggled(on); }
+    }
+    Note { text: "Você vê um aviso na tela o tempo todo e encerra com um clique (ou Ctrl+Alt+Esc)."; }
+}
+
+// a outra pessoa: fala a senha
+export component RemotePinShow inherits Modal {
+    title: "Diga a senha para " + Remote.giving;
+    size-key: "remoto-senha";
+    card-max: (420px * Theme.ui-scale);
+    dismiss-outside: false;
+    msg: Remote.msg;
+    dismiss => { Remote.cancel-pin(); }
+    Digits { }
+    Note { text: "Só entra quem você permitiu. Mexeu no mouse, você manda."; horizontal-alignment: center; }
+    Button { text: "Cancelar"; kind: 1; clicked => { Remote.cancel-pin(); } }
+}
+
+// você: espera o "Permitir" e digita a senha
+export component RemotePinType inherits Modal {
+    title: Remote.typing != "" ? "Senha de " + Remote.typing : "Esperando " + Remote.waiting + " permitir…";
+    size-key: "remoto-digitar";
+    card-max: (420px * Theme.ui-scale);
+    dismiss-outside: false;
+    msg: Remote.msg;
+    dismiss => { Remote.cancel-request(); }
+    if Remote.typing == "" : Loading { }
+    if Remote.typing != "" : Rectangle {
+        height: (62px * Theme.ui-scale);
+        Digits { width: 100%; height: 100%; }
+        // o campo fica por cima, invisível: só as caixinhas aparecem
+        input := TextInput {
+            width: 100%; height: 100%;
+            color: transparent; selection-foreground-color: transparent; selection-background-color: transparent;
+            text-cursor-width: 0px;
+            text <=> Remote.pin;
+            input-type: InputType.number;
+            edited => { Remote.pin-typed(self.text); }
+            accepted => { Remote.submit-pin(); }
+        }
+        init => { input.focus(); }
+    }
+    if Remote.typing != "" : Note { text: "Peça a senha na call."; horizontal-alignment: center; }
+    if Remote.typing != "" : Button { text: "Conectar"; enabled: !Remote.busy; clicked => { Remote.submit-pin(); } }
+    Button { text: "Cancelar"; kind: 1; clicked => { Remote.cancel-request(); } }
+}
+
+// a tela do outro PC, ocupando a janela inteira
+export component RemoteView inherits Rectangle {
+    property <bool> screens-open;
+    property <float> ratio: Remote.frame.height > 0 ? Remote.frame.width / Remote.frame.height : 1.7778;
+    // em tela cheia a barra some; encostar o mouse no alto traz de volta
+    property <bool> full: Remote.fullscreen;
+    property <bool> peek;
+    property <bool> bar-on: !root.full || root.peek;
+    changed full => { root.peek = root.full; root.screens-open = false; }
+    Timer {
+        interval: 2500ms;
+        running: root.full && root.peek && !bar-hover.has-hover && !root.screens-open;
+        triggered => { root.peek = false; }
+    }
+    background: root.full ? #000000 : #0b0c0f;
+    // nada do app atrás recebe clique
+    TouchArea { scroll-event(e) => { return accept; } }
+
+    area := Rectangle {
+        property <length> pad: root.full ? 0px : (4px * Theme.ui-scale);
+        x: 0px; y: root.full ? 0px : bar.height; width: 100%; height: parent.height - self.y;
+        if !Remote.has-frame : Text {
+            text: "Conectando…"; color: Theme.text-muted; font-size: (16px * Theme.ui-scale) * Theme.font-scale;
+            horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%;
+        }
+        Rectangle {
+            width: min(parent.width - area.pad, (parent.height - area.pad) * root.ratio);
+            height: self.width / root.ratio;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            Image { width: 100%; height: 100%; source: Remote.frame; image-fit: fill; }
+            ta := TouchArea {
+                mouse-cursor: Remote.game ? MouseCursor.none : MouseCursor.default;
+                changed mouse-x => { Remote.pointer(self.mouse-x / self.width, self.mouse-y / self.height); }
+                changed mouse-y => { Remote.pointer(self.mouse-x / self.width, self.mouse-y / self.height); }
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down || e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                        if e.button == PointerEventButton.left || e.button == PointerEventButton.right || e.button == PointerEventButton.middle {
+                            Remote.button(self.mouse-x / self.width, self.mouse-y / self.height,
+                                e.button == PointerEventButton.left ? 0 : e.button == PointerEventButton.right ? 1 : 2,
+                                e.kind == PointerEventKind.down);
+                        }
+                    }
+                }
+                scroll-event(e) => { Remote.wheel(e.delta-x / 1px, e.delta-y / 1px); return accept; }
+            }
+            if !root.full : Rectangle { border-width: (2px * Theme.ui-scale); border-color: #f0883e; }
+        }
+    }
+
+    if root.full && !root.peek && !Remote.game : TouchArea {
+        x: 0px; y: 0px; width: 100%; height: 3px;
+        changed has-hover => { if self.has-hover { root.peek = true; } }
+    }
+
+    bar := Rectangle {
+        x: 0px; y: 0px; width: 100%; height: (48px * Theme.ui-scale);
+        visible: root.bar-on && !Remote.game;
+        background: Theme.bg-darkest;
+        bar-hover := TouchArea { }
+        HorizontalLayout {
+            padding-left: (14px * Theme.ui-scale);
+            padding-right: (10px * Theme.ui-scale);
+            padding-top: (8px * Theme.ui-scale);
+            padding-bottom: (8px * Theme.ui-scale);
+            spacing: (10px * Theme.ui-scale);
+            Text {
+                text: "Controlando o PC de " + Remote.peer + "  ·  " + Remote.elapsed
+                    + (Remote.fps > 0 ? "  ·  " + Remote.fps + " fps" : "")
+                    + (Remote.paused ? "  ·  pausado: a pessoa está usando o PC" : "");
+                color: Theme.text-header; font-size: (14px * Theme.ui-scale) * Theme.font-scale; font-weight: 700;
+                vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px;
+            }
+            if Remote.screens.length > 1 : Button {
+                width: (110px * Theme.ui-scale); height: (32px * Theme.ui-scale); kind: 1;
+                text: "Tela " + (Remote.screen + 1);
+                clicked => { root.screens-open = !root.screens-open; }
+            }
+            Button { width: (120px * Theme.ui-scale); height: (32px * Theme.ui-scale); kind: 1; text: "Modo jogo"; clicked => { Remote.toggle-game(); } }
+            Button { width: (110px * Theme.ui-scale); height: (32px * Theme.ui-scale); kind: 1; text: Remote.fullscreen ? "Sair da tela" : "Tela cheia"; clicked => { Remote.toggle-fullscreen(); } }
+            Button { width: (100px * Theme.ui-scale); height: (32px * Theme.ui-scale); kind: 2; text: "Encerrar"; clicked => { Remote.end(); } }
+        }
+    }
+
+    if Remote.game : Rectangle {
+        x: (parent.width - self.width) / 2; y: (10px * Theme.ui-scale);
+        width: hint.preferred-width + (28px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+        border-radius: self.height / 2;
+        background: #000000b0;
+        hint := Text {
+            width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
+            text: "Modo jogo · Ctrl+Alt+J solta o mouse"; color: #ffffff; font-size: (12px * Theme.ui-scale) * Theme.font-scale;
+        }
+    }
+
+    if root.screens-open && root.bar-on && !Remote.game : Rectangle {
+        x: parent.width - self.width - (130px * Theme.ui-scale);
+        y: bar.height;
+        width: (220px * Theme.ui-scale);
+        height: list.preferred-height;
+        border-radius: (12px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-popup;
+        list := VerticalLayout {
+            padding: (6px * Theme.ui-scale);
+            spacing: (4px * Theme.ui-scale);
+            for name[i] in Remote.screens : Button {
+                text: name; kind: i == Remote.screen ? 0 : 1; height: (32px * Theme.ui-scale);
+                clicked => { root.screens-open = false; Remote.pick-screen(i); }
+            }
+        }
+    }
+}
+
+// aviso no PC controlado: janela própria, sempre por cima, que não rouba o foco
+export component RemoteBanner inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Novinho: acesso remoto";
+    background: #14151a;
+    width: self.screen-label != "" ? 650px : 520px;
+    height: 52px;
+    in property <string> who;
+    // "Tela 1 de 2" (vazio = só há uma)
+    in property <string> screen-label;
+    callback next-screen();
+    in property <bool> paused;
+    callback pause();
+    callback stop();
+    Rectangle { border-width: 2px; border-color: #f0883e; }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 10px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 10px;
+        Rectangle {
+            width: 10px;
+            Rectangle { width: 10px; height: 10px; y: (parent.height - self.height) / 2; border-radius: 5px; background: root.paused ? #f0b232 : #f23f43; }
+        }
+        Text {
+            text: root.paused ? "Acesso de " + root.who + " pausado" : root.who + " está controlando seu PC";
+            color: #ffffff; font-size: 14px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px;
+        }
+        if root.screen-label != "" : Button { width: 120px; height: 34px; kind: 1; text: root.screen-label; clicked => { root.next-screen(); } }
+        Button { width: 100px; height: 34px; kind: 1; text: root.paused ? "Continuar" : "Pausar"; clicked => { root.pause(); } }
+        Button { width: 100px; height: 34px; kind: 2; text: "Encerrar"; clicked => { root.stop(); } }
+    }
+}

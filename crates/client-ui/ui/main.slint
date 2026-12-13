@@ -16,11 +16,15 @@ import { MenuItem } from "components/menu-item.slint";
 import { Switch } from "components/switch.slint";
 import { CheckBox } from "components/checkbox.slint";
 import { Fmt, FmtView, FmtGlyph, FmtNeed } from "format.slint";
-import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, DeviceRow, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote } from "state.slint";
+import { Crown, Settings, Admin, UserCard, AdminMember, AdminInviteRow, InvitedRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, Security, DeviceRow, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote, Remote } from "state.slint";
+import { RemoteConfirm, RemoteAsk, RemotePinShow, RemotePinType, RemoteView, RemoteBanner } from "components/remote.slint";
+export { Remote, RemoteBanner }
 import { DmList, DmTabs } from "components/dm-list.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
+import { TypingNote } from "components/typing.slint";
+import { StreamMini } from "components/stream-mini.slint";
 import { QuickSwitcher, ShortcutHelp } from "components/shortcuts-ui.slint";
 import { ZoomImage, ViewerClose } from "components/zoom-image.slint";
 
@@ -35,11 +39,12 @@ import { LoginCodeScreen, SetupWizard, ForcePasswordWindow } from "screens/secur
 import { OverlayWindow } from "overlay.slint";
 import { BarBtn } from "components/msg-bar.slint";
 import { MsgUi, Keys, ReactionItem, PinItem } from "state.slint";
+import { ShareBar } from "components/share-bar.slint";
 import { Emoji } from "emoji.slint";
 export { OverlayWindow }
 export { MsgUi, Keys, ReactionItem, PinItem, Emoji }
 
-export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote }
+export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Admin, UserCard, AdminMember, AdminInviteRow, InvitedRow, LogRow, RoleRow, PermRow, RoleOpt, ChanRow, TabPref, Improve, ImpItem, ImpFile, ImpRow, Perms, Menus, Toasts, ToastItem, Drag, Profile, Share, ShareSource, Call, CallUser, Update, MicTest, Compose, MentionOpt, Access, AccessRow, Files, PendingFile, Gallery, MediaRow, AttItem, Security, Shortcuts, QuickItem, Style, Frames, Dm, DmItem, DmAdminItem, WindowSizes, OverviewTile, PatchNote }
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string, restricted: bool, unread: bool }
@@ -50,7 +55,7 @@ export struct MemberItem { role: string, header: string, username: string, name:
 // pedaço do texto da mensagem; mention = @nome que ganha borda; link = endereço clicável
 // rich: a mensagem tem menção ou link
 export struct MsgSeg { text: string, mention: bool, link: bool, bold: bool, italic: bool, underline: bool, person: bool, role: bool, tint: color }
-export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, fmt: bool, styled: styled-text, chips: [MsgSeg], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
+export struct MessageItem { id: string, username: string, role: string, online: bool, author: string, text: string, time: string, initials: string, tint: color, mention: bool, can-delete: bool, mine: bool, edited: bool, photo: image, has-photo: bool, name-color: color, photos: [AttItem], files: [AttItem], has-link: bool, segs: [MsgSeg], rich: bool, fmt: bool, styled: styled-text, chips: [MsgSeg], links: [string], multiline: bool, reply: bool, reply-missing: bool, reply-edited: bool, reply-author: string, reply-text: string, reply-id: string, pinned: bool, reactions: [ReactionItem] }
 
 // Texto de mensagem com @menções destacadas e links clicáveis (reutilizável: cargos usam o mesmo componente).
 component MentionChip inherits Rectangle {
@@ -249,8 +254,14 @@ export component MainWindow inherits Window {
         || UserCard.username != "" || root.modal != 0 || Files.view-open || Settings.open
         || Share.open || Share.fullscreen || Compose.suggestions.length > 0
         || root.editing-id != "" || MsgUi.replying-id != "" || Call.focus != ""
-        || Shortcuts.quick-open || Shortcuts.help-open || Toasts.items.length > 0;
+        || Shortcuts.quick-open || Shortcuts.help-open || Toasts.items.length > 0 || Remote.modal-open;
     changed esc-armed => { Keys.esc-armed-changed(root.esc-armed); }
+
+    // chat à vista: sem nada por cima (é o que silencia o aviso de mensagem)
+    callback chat-visible-changed(bool);
+    out property <bool> chat-visible: root.logged-in && !Security.blocking && !Settings.open
+        && !(Call.open && root.in-voice) && !Remote.viewing;
+    changed chat-visible => { root.chat-visible-changed(root.chat-visible); }
 
     // Fecha a camada mais de cima e devolve true. Janelas obrigatórias não fecham com Esc.
     public function escape() -> bool {
@@ -291,6 +302,7 @@ export component MainWindow inherits Window {
         if Shortcuts.help-open { Shortcuts.help-open = false; return true; }
         // a janela de fixadas fica por baixo da imagem ampliada: fecha depois dela
         if MsgUi.pins-open { MsgUi.pins-open = false; return true; }
+        if Share.bar-open { Share.bar-open = false; return true; }
         if Settings.open {
             if Security.disable-open { Security.disable-open = false; Security.error = ""; return true; }
             if Security.end-id != "" { Security.end-id = ""; return true; }
@@ -310,6 +322,7 @@ export component MainWindow inherits Window {
             return true;
         }
         if Style.nick-user != "" { Style.nick-user = ""; return true; }
+        if Remote.confirm != "" { Remote.confirm = ""; return true; }
         if Share.open { Share.open = false; return true; }
         if Shortcuts.quick-open { Shortcuts.quick-open = false; return true; }
         if Share.fullscreen { Share.set-fullscreen(false); return true; }
@@ -437,9 +450,13 @@ export component MainWindow inherits Window {
     changed hov-channel => { root.hov-id = ""; }
     // alguma janela/menu (fora a busca rápida e a lista de atalhos) está aberta
     property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.role-edit != "" || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
-    property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open;
+    property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open || Remote.modal-open || Remote.viewing;
     // fechou uma janela: o foco volta para o app, senão os atalhos ficam mudos até o próximo clique
-    changed shortcuts-blocked => { if !root.shortcuts-blocked { rootfs.focus(); } }
+    changed shortcuts-blocked => {
+        if root.shortcuts-blocked { return; }
+        if root.editing-id != "" || MsgUi.replying-id != "" { Files.focus-tick += 1; }
+        else { rootfs.focus(); }
+    }
     // devolve true quando a tecla foi um atalho. typing = quem recebeu a tecla foi o campo de texto.
     function handle-key(e: KeyEvent, typing: bool) -> bool {
         if !root.logged-in || Security.blocking { return false; }
@@ -488,8 +505,13 @@ export component MainWindow inherits Window {
 
     callback close-window();
 
+    // começar a assistir abre a tela grande; fora da call (chat, DM) ela vira a mini
     property <string> watching-now: Share.watching;
-    changed watching-now => { if root.watching-now == "" && Share.fullscreen { Share.set-fullscreen(false); } }
+    changed watching-now => { if root.watching-now != "" && root.in-voice { Call.open = true; } }
+    property <bool> stream-big: Share.watching != "" && Call.open && root.in-voice;
+    changed stream-big => { if !root.stream-big && Share.fullscreen { Share.set-fullscreen(false); } }
+    // topo da caixa de texto, medido dentro da coluna do chat
+    property <length> compose-top;
     rootfs := FocusScope {
         init => { self.focus(); }
         key-pressed(e) => { if root.handle-key(e, false) { return accept; } return reject; }
@@ -620,19 +642,12 @@ export component MainWindow inherits Window {
                     // cabecalho do servidor
                     Rectangle {
                         height: (48px * Theme.ui-scale);
-                        if Dm.available : DmTabs { x: 0px; width: parent.width - (Perms.server ? (44px * Theme.ui-scale) : 0px); height: parent.height; server-name: root.guild-name; }
+                        if Dm.available : DmTabs { x: 0px; width: parent.width; height: parent.height; server-name: root.guild-name; }
                         if !Dm.available : Text {
-                            x: (16px * Theme.ui-scale); width: parent.width - (60px * Theme.ui-scale); height: parent.height;
+                            x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: parent.height;
                             text: root.guild-name;
                             color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700;
                             vertical-alignment: center; overflow: elide;
-                        }
-                        if Perms.server : Rectangle {
-                            x: parent.width - (40px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                            border-radius: (14px * Theme.ui-scale * Theme.corner);
-                            background: cfg-ta.has-hover ? Theme.bg-hover : transparent;
-                            Icon { kind: 8; x: (7px * Theme.ui-scale); y: (7px * Theme.ui-scale); tint: Theme.text-normal; }
-                            cfg-ta := TouchArea { clicked => { root.srv-msg = ""; root.modal = 1; } }
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
@@ -854,7 +869,7 @@ export component MainWindow inherits Window {
             }
 
             // chat
-            Rectangle {
+            chat-col := Rectangle {
                 background: Theme.panel-primary;
 
                 VerticalLayout {
@@ -941,12 +956,14 @@ export component MainWindow inherits Window {
                         }
                         Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
                     }
-                    if root.current-guild != "" : Flickable {
+                    if root.current-guild != "" : msgs-flick := Flickable {
                         content-height: msg-lay.preferred-height;
                         // acompanha o final da conversa; quem rolou para cima não é puxado quando a faixa de fixadas aparece
                         property <bool> at-end: true;
                         flicked => { self.at-end = self.content-y <= self.height - self.content-height + (40px * Theme.ui-scale); }
                         changed content-height => {
+                            // indo até uma mensagem antiga: não volta para o fim
+                            if MsgUi.jump-id != "" { return; }
                             self.at-end = true;
                             self.content-y = min(0px, self.height - self.content-height);
                         }
@@ -985,7 +1002,23 @@ export component MainWindow inherits Window {
                               changed txt-now => { if self.bar-on { root.hov-text = m.text; } }
                               changed pin-now => { if self.bar-on { root.hov-pinned = m.pinned; } }
                               Timer { running: mrx.bar-on; interval: 90ms; triggered => { mrx.shift = Keys.shift-down(); } }
-                              background: m.mention ? Theme.accent.with-alpha(0.16) : (mrx.bar-on ? Theme.bg-hover.with-alpha(0.55) : transparent);
+                              // "ir até a mensagem": rola até ela e deixa destacada por um instante
+                              property <bool> target: MsgUi.jump-id == m.id;
+                              property <bool> arrived: false;
+                              changed target => { self.arrived = false; }
+                              Timer {
+                                  running: mrx.target;
+                                  interval: mrx.arrived ? 1800ms : 120ms;
+                                  triggered => {
+                                      if mrx.arrived { MsgUi.jump-id = ""; }
+                                      else {
+                                          mrx.arrived = true;
+                                          msgs-flick.at-end = false;
+                                          msgs-flick.content-y = max(min(0px, msgs-flick.height - msgs-flick.content-height), min(0px, msgs-flick.height / 3 - mrx.y));
+                                      }
+                                  }
+                              }
+                              background: mrx.target ? Theme.accent.with-alpha(0.3) : m.mention ? Theme.accent.with-alpha(0.16) : (mrx.bar-on ? Theme.bg-hover.with-alpha(0.55) : transparent);
                               if m.mention : Rectangle { x: 0px; width: (3px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale * Theme.corner); background: Theme.accent; }
                               // clique direito na mensagem: menu de ações
                               TouchArea {
@@ -1053,13 +1086,18 @@ export component MainWindow inherits Window {
                                         height: (38px * Theme.ui-scale);
                                         preferred-width: (420px * Theme.ui-scale);
                                         Rectangle {
-                                            width: min(parent.width, (420px * Theme.ui-scale)); height: parent.height;
+                                            x: 0px; width: min(parent.width, (420px * Theme.ui-scale)); height: parent.height;
                                             border-radius: (10px * Theme.ui-scale * Theme.corner);
                                             background: Theme.accent.with-alpha(0.12);
                                             Rectangle { x: 0px; width: (4px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale * Theme.corner); background: Theme.accent; }
                                             Icon { x: (12px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (14px * Theme.ui-scale); height: self.width; kind: 29; tint: Theme.accent; }
-                                            Text { x: (30px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); text: m.reply-missing ? "Mensagem original apagada" : m.reply-author; color: m.reply-missing ? Theme.text-muted : Theme.accent; font-italic: m.reply-missing; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                                            Text { x: (30px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); text: m.reply-missing ? "Mensagem original apagada" : m.reply-author + (m.reply-edited ? "  (editada)" : ""); color: m.reply-missing ? Theme.text-muted : Theme.accent; font-italic: m.reply-missing; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                                             if !m.reply-missing : Text { x: (30px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); text: m.reply-text; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                                            if !m.reply-missing : TouchArea {
+                                                mouse-cursor: MouseCursor.pointer;
+                                                changed has-hover => { mrx.hv(self.has-hover); }
+                                                clicked => { MsgUi.jump(m.reply-id); }
+                                            }
                                         }
                                     }
                                     if m.text != "" && !m.rich && m.fmt : StyledText { text: m.styled; default-color: Theme.text-normal; default-font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
@@ -1288,11 +1326,15 @@ export component MainWindow inherits Window {
                         }
                         Rectangle {
                             // a caixa cresce junto com o texto
-                            height: msg.height + (20px * Theme.ui-scale);
+                            // embaixo da caixa sobra a linha do "está digitando"
+                            height: msg.height + (28px * Theme.ui-scale);
                             property <int> focus-tick: Files.focus-tick;
                             changed focus-tick => { msg.focus-input(); }
+                            property <length> at: self.absolute-position.y - chat-col.absolute-position.y;
+                            changed at => { root.compose-top = self.at; }
+                            init => { root.compose-top = self.at; }
                             msg := RichArea {
-                                x: (16px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale);
+                                x: (16px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale);
                                 min-h: (44px * Theme.ui-scale);
                                 // texto gigante: para de crescer em um terço da janela e rola por dentro
                                 max-h: max((44px * Theme.ui-scale), min((320px * Theme.ui-scale), root.height * 0.35));
@@ -1302,11 +1344,15 @@ export component MainWindow inherits Window {
                                 md <=> root.compose-text;
                                 placeholder: Dm.tab-open ? "Mensagem para " + Dm.current-name : (root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "");
                                 enabled: root.current-channel != "";
-                                right-space: root.editing-id == "" ? (84px * Theme.ui-scale) : (8px * Theme.ui-scale);
+                                left-space: root.editing-id == "" && root.current-channel != "" ? (76px * Theme.ui-scale) : 0px;
+                                right-space: (8px * Theme.ui-scale);
                                 fmt-bar: true;
                                 paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
                                 pre-key(e) => { return root.handle-key(e, true); }
-                                edited => { Compose.text-changed(self.text); }
+                                edited => {
+                                    Compose.text-changed(self.text);
+                                    if root.editing-id == "" && self.text != "" { Compose.keystroke(); }
+                                }
                                 // Enter envia; Shift+Enter quebra a linha
                                 submit-on-enter => { return true; }
                                 send => {
@@ -1322,21 +1368,25 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            // emoji: botão à esquerda do anexo; abre o seletor em cima dele
+                            // emoji e anexo: à esquerda do texto; o seletor abre em cima do emoji
                             if root.editing-id == "" && root.current-channel != "" : Rectangle {
-                                x: parent.width - (98px * Theme.ui-scale); y: parent.height - self.height - (16px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                x: (20px * Theme.ui-scale); y: msg.y + msg.height - self.height - (4px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
                                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                                 background: emo-ta.has-hover || (MsgUi.picker-open && MsgUi.picker-target == "") ? Theme.bg-hover : transparent;
                                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 30; tint: emo-ta.has-hover ? Theme.text-header : Theme.text-muted; }
-                                emo-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.picker-target = ""; MsgUi.picker-x = self.absolute-position.x + self.width; MsgUi.picker-y = self.absolute-position.y; MsgUi.picker-open = !MsgUi.picker-open; } }
+                                emo-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.picker-target = ""; MsgUi.picker-x = self.absolute-position.x + (324px * Theme.ui-scale); MsgUi.picker-y = self.absolute-position.y; MsgUi.picker-open = !MsgUi.picker-open; } }
                             }
-                            // anexar: botão no canto direito da caixa
                             if root.editing-id == "" && root.current-channel != "" : Rectangle {
-                                x: parent.width - (58px * Theme.ui-scale); y: parent.height - self.height - (16px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                x: (56px * Theme.ui-scale); y: msg.y + msg.height - self.height - (4px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
                                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                                 background: att-ta.has-hover ? Theme.bg-hover : transparent;
                                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 27; tint: att-ta.has-hover ? Theme.text-header : Theme.text-muted; }
                                 att-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.pick(); } }
+                            }
+                            if Compose.typing-text != "" : TypingNote {
+                                x: (22px * Theme.ui-scale); y: msg.y + msg.height + (2px * Theme.ui-scale);
+                                width: parent.width - (44px * Theme.ui-scale); height: (19px * Theme.ui-scale);
+                                text: Compose.typing-text;
                             }
                         }
                     }
@@ -1354,7 +1404,7 @@ export component MainWindow inherits Window {
                     leave => { root.leave-voice(); }
                 }
                 // transmissão que estou assistindo (cobre o chat)
-                if Share.watching != "" : StreamView {
+                if root.stream-big : StreamView {
                     x: 0px; y: 0px; width: parent.width; height: parent.height;
                     in-voice: root.in-voice;
                     muted: root.muted;
@@ -1364,6 +1414,21 @@ export component MainWindow inherits Window {
                     share => { Share.msg = ""; Share.refresh(); Share.open = true; }
                     camera => { Call.toggle-camera(); }
                     leave => { root.leave-voice(); }
+                }
+                // quem transmite troca de tela ou janela por aqui, sem parar
+                if Share.watching != "" && !root.stream-big : StreamMini {
+                    area-w: parent.width;
+                    area-h: parent.height;
+                    top-inset: (48px * Theme.ui-scale) + (MsgUi.pins.length > 0 ? (50px * Theme.ui-scale) : 0px);
+                    bottom-inset: root.compose-top > 0px ? parent.height - root.compose-top : (76px * Theme.ui-scale);
+                    open => {
+                        if Dm.tab-open { Dm.show(false); }
+                        Call.focus = "";
+                        Call.open = true;
+                    }
+                }
+                if Share.sharing && Call.open && root.in-voice : ShareBar {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
                 }
             }
 
@@ -1479,8 +1544,10 @@ export component MainWindow inherits Window {
                         for pn[pi] in MsgUi.pins : Rectangle {
                             height: pnl.preferred-height;
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
-                            background: Theme.bg-secondary;
+                            background: pn-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary;
                             clip: true;
+                            // clicar no cartão vai até a mensagem (fotos e botões continuam com o clique deles)
+                            pn-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pins-open = false; MsgUi.jump(pn.id); } }
                             pnl := HorizontalLayout {
                                 padding: (12px * Theme.ui-scale); spacing: (11px * Theme.ui-scale);
                                 Rectangle {
@@ -1996,6 +2063,10 @@ export component MainWindow inherits Window {
                             Menus.kind = 0;
                         }
                     }
+                    if Menus.can-remote : MenuItem {
+                        icon: 47; label: "Acesso remoto";
+                        clicked => { Remote.ask(Menus.target, Menus.target-name); Menus.kind = 0; }
+                    }
                     if Menus.can-mute : MenuItem {
                         icon: 0; danger: true; label: Menus.target-muted ? "Desmutar microfone (todos)" : "Mutar microfone (todos)";
                         clicked => { Menus.voice-mute(Menus.target, !Menus.target-muted, false); Menus.kind = 0; }
@@ -2141,8 +2212,8 @@ export component MainWindow inherits Window {
                 Rectangle {
                     height: (50px * Theme.ui-scale);
                     if Profile.can-dm && !Profile.me : Rectangle {
-                        // logo abaixo do "Online", no canto direito
-                        x: parent.width - self.width - (16px * Theme.ui-scale); y: (44px * Theme.ui-scale);
+                        // canto direito, na altura da foto (a bolinha dela já diz se está online)
+                        x: parent.width - self.width - (16px * Theme.ui-scale); y: (10px * Theme.ui-scale);
                         width: (32px * Theme.ui-scale); height: self.width;
                         border-radius: self.width / 2;
                         background: dm-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary;
@@ -2238,15 +2309,6 @@ export component MainWindow inherits Window {
                 background: pen.has-hover ? #00000099 : #00000066;
                 Icon { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 8; tint: #ffffff; }
                 pen := TouchArea { clicked => { Profile.open = false; Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
-            }
-            // "Online" no canto direito, na altura do avatar
-            Rectangle {
-                x: parent.width - self.width - (16px * Theme.ui-scale); y: (64px * Theme.ui-scale) + (12px * Theme.ui-scale);
-                height: (26px * Theme.ui-scale); width: st.preferred-width + (34px * Theme.ui-scale);
-                border-radius: (13px * Theme.ui-scale * Theme.corner);
-                background: Theme.bg-active;
-                Rectangle { x: (11px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: (8px * Theme.ui-scale); border-radius: (14px * Theme.ui-scale * Theme.corner); background: Profile.online ? Theme.green : Theme.offline; }
-                st := Text { x: (25px * Theme.ui-scale); text: Profile.online ? "Online" : "Offline"; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
             }
         }
     }
@@ -2433,6 +2495,26 @@ export component MainWindow inherits Window {
         }
     }
 
+    // acesso remoto: confirmar, permitir, senha e a tela do outro PC
+    if root.logged-in && Remote.confirm != "" : RemoteConfirm {
+        width: 100%; height: 100%;
+    }
+    if Remote.viewing : RemoteView {
+        x: 0px;
+        y: Remote.fullscreen ? 0px : (32px * Theme.ui-scale);
+        width: 100%;
+        height: parent.height - self.y;
+    }
+    if Remote.waiting != "" || Remote.typing != "" : RemotePinType {
+        width: 100%; height: 100%;
+    }
+    if Remote.asking != "" : RemoteAsk {
+        width: 100%; height: 100%;
+    }
+    if Remote.giving != "" : RemotePinShow {
+        width: 100%; height: 100%;
+    }
+
     // avisos (canto inferior direito)
     Rectangle {
         width: min(340px, root.width - (32px * Theme.ui-scale));
@@ -2482,7 +2564,7 @@ export component MainWindow inherits Window {
 
     ResizeEdges {
         x: 0; y: 0; width: parent.width; height: parent.height;
-        enabled: !root.maximized && !Share.fullscreen;
+        enabled: !root.maximized && !Share.fullscreen && !Remote.fullscreen;
 
         resize(e) => { root.resize-window(e); }
     }

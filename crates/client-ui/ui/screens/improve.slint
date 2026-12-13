@@ -24,7 +24,8 @@ component Btn inherits Rectangle {
     border-color: Theme.red;
     if root.icon >= 0 : Icon { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: root.icon; tint: root.kind == 1 ? #ffffff : Theme.text-normal; }
     lbl := Text {
-        x: root.icon >= 0 ? (32px * Theme.ui-scale) : (12px * Theme.ui-scale);
+        // sem ícone o texto fica no meio, também quando o botão é mais largo que ele
+        x: root.icon >= 0 ? (32px * Theme.ui-scale) : (parent.width - self.preferred-width) / 2;
         height: parent.height;
         text: root.text;
         font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
@@ -108,6 +109,18 @@ component Strip inherits Flickable {
 }
 
 // Um pedido: balão à direita, com os botões embaixo.
+// no lugar de um print que saiu quando o lote foi concluído
+component MissingPrint inherits Rectangle {
+    width: (128px * Theme.ui-scale);
+    height: (84px * Theme.ui-scale);
+    // contorno tracejado
+    for i in 8 : Rectangle { x: (i * parent.width / 8) + (3px * Theme.ui-scale); y: 0px; width: parent.width / 8 - (6px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.text-muted; }
+    for i in 8 : Rectangle { x: (i * parent.width / 8) + (3px * Theme.ui-scale); y: parent.height - self.height; width: parent.width / 8 - (6px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.text-muted; }
+    for i in 5 : Rectangle { x: 0px; y: (i * parent.height / 5) + (3px * Theme.ui-scale); width: (1px * Theme.ui-scale); height: parent.height / 5 - (6px * Theme.ui-scale); background: Theme.text-muted; }
+    for i in 5 : Rectangle { x: parent.width - self.width; y: (i * parent.height / 5) + (3px * Theme.ui-scale); width: (1px * Theme.ui-scale); height: parent.height / 5 - (6px * Theme.ui-scale); background: Theme.text-muted; }
+    Text { width: parent.width; height: parent.height; text: "Print removido"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+}
+
 component Bubble inherits Rectangle {
     in property <ImpItem> it;
     in property <bool> muted: false;
@@ -143,6 +156,11 @@ component Bubble inherits Rectangle {
                         spacing: (8px * Theme.ui-scale);
                         if root.it.files.length > 0 : Strip {
                             for f in root.it.files : Thumb { f: f; w: root.it.files.length == 1 ? (256px * Theme.ui-scale) : (128px * Theme.ui-scale); open => { Improve.open-zoom(f.id, f.name); } }
+                        }
+                        if root.it.removed > 0 : HorizontalLayout {
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: start;
+                            for i in min(root.it.removed, 4) : MissingPrint { }
                         }
                         if root.it.body != "" && root.it.fmt : StyledText { text: root.it.styled; default-color: Theme.text-normal; default-font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; link-color: Theme.accent; }
                         if root.it.body != "" && !root.it.fmt : Text { text: root.it.body; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
@@ -226,13 +244,17 @@ export component ImprovePanel inherits Rectangle {
                 background: Theme.bg-secondary;
                 dest := VerticalLayout {
                     y: (12px * Theme.ui-scale);
+                    height: self.preferred-height;
                     padding-left: (14px * Theme.ui-scale);
                     padding-right: (14px * Theme.ui-scale);
                     spacing: (8px * Theme.ui-scale);
                     Text { text: "Pasta do projeto no seu computador"; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                    TextField { text <=> Improve.path; placeholder: "C:\\.Projetos\\Novinho"; }
+                    HorizontalLayout {
+                        spacing: (8px * Theme.ui-scale);
+                        path-field := TextField { text <=> Improve.path; placeholder: "C:\\.Projetos\\Novinho"; horizontal-stretch: 1; }
+                        Btn { kind: 1; text: "Salvar"; width: (110px * Theme.ui-scale); height: path-field.height; clicked => { Improve.save-path(Improve.path); Improve.dest-open = false; } }
+                    }
                     Text { text: "O lote é gravado em melhorias/lote-N dentro dela (textos e prints) e o Claude Code abre nessa pasta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                    HorizontalLayout { alignment: end; Btn { kind: 1; text: "Salvar"; clicked => { Improve.save-path(Improve.path); Improve.dest-open = false; } } }
                 }
             }
         }

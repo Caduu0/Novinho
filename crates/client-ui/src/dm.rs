@@ -150,6 +150,18 @@ impl Ctx {
         self.push_dms();
     }
 
+    /// Voltei ao app com a conversa aberta na frente: o selo de não lida dela sai.
+    pub(crate) fn dm_seen(&self) {
+        let seen = {
+            let mut s = self.st.lock().unwrap();
+            let with = s.dm_with;
+            s.dm_view && s.dm_unread.remove(&with).is_some()
+        };
+        if seen {
+            self.push_dms();
+        }
+    }
+
     /// Chegou mensagem numa conversa direta.
     pub(crate) fn dm_arrived(&self, channel: Id, message: Id, mine: bool) {
         let looking = {
@@ -189,6 +201,9 @@ impl Ctx {
             let back = Some(s.server_channel).filter(|id| text(*id)).or_else(|| s.channels.iter().find(|c| c.kind == ChannelKind::Text).map(|c| c.id));
             (first, back)
         };
+        if on {
+            self.leave_call_view();
+        }
         attach::clear_pending(self);
         let _ = self.ui.upgrade_in_event_loop(|w| {
             w.global::<MsgUi>().set_pins(model(Vec::<PinItem>::new()));
@@ -206,6 +221,7 @@ impl Ctx {
         let Some(api) = self.api() else { return };
         match api.dm_open(username) {
             Ok(channel) => {
+                self.leave_call_view();
                 self.reload_dms();
                 self.load_channel(channel);
             }
@@ -328,7 +344,12 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             let Some(api) = c.api() else { return };
             match api.set_member_dm_access(&member, mode as i16) {
                 Ok(()) => c.member_dms_load(&member),
-                Err(e) => c.toast(false, e),
+                Err(e) => {
+                    c.toast(false, e);
+                    // refaz a chave: ela não pode ficar mostrando o que o servidor recusou
+                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Dm>().set_admin_mode(-1));
+                    c.member_dms_load(&member);
+                }
             }
         });
     });

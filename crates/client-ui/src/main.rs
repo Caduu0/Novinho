@@ -38,15 +38,19 @@ mod gallery;
 mod improve;
 
 mod ipc;
+mod invites;
 mod msgx;
 mod overlay;
 mod overview;
 mod quit;
+mod inject;
+mod remote;
 mod shortcuts;
 mod richedit;
 mod richtext;
 mod security;
 mod style;
+mod typing;
 mod sync;
 mod unread;
 mod win;
@@ -238,6 +242,20 @@ fn collect_look(w: &MainWindow) -> Look {
     };
     style::collect(w, &mut look);
     look
+}
+
+/// Sem a permissão VIP, o que foi personalizado volta ao padrão (e fica salvo assim).
+fn enforce_vip(ctx: &Ctx, w: &MainWindow) {
+    let s = w.global::<Settings>();
+    if !s.get_vip_known() {
+        return;
+    }
+    style::set_sound_vip(ctx, w, s.get_vip_sounds());
+    let mut look = collect_look(w);
+    if look.strip_vip(s.get_vip_themes(), s.get_vip_colors(), s.get_vip_corners(), s.get_vip_font()) {
+        apply_look(w, &look);
+        style::save(ctx, &look);
+    }
 }
 
 /// Nome e cor dos cargos base (dono, admin, membro); o dono pode editá-los.
@@ -1033,6 +1051,8 @@ impl Ctx {
         let members = self.st.lock().unwrap().members.clone();
         style::remember_names(members.iter().map(|m| (m.user.username.as_str(), m.user.display_name.as_str())));
         *USER_ROLES.lock().unwrap() = members.iter().map(|m| (m.user.id, m.roles.clone())).collect();
+        // conta desativada não aparece na lista
+        let members: Vec<MemberInfo> = members.into_iter().filter(|m| !m.disabled).collect();
         // canal privado: só aparece quem tem acesso a ele
         let members: Vec<MemberInfo> = match &self.st.lock().unwrap().viewers {
             Some(v) => members.into_iter().filter(|m| v.contains(&m.user.id)).collect(),
@@ -1162,6 +1182,11 @@ impl Ctx {
                     .collect(),
             ));
         });
+    }
+
+    /// Fui para um chat ou DM: a tela da call sai da frente (a transmissão vira a mini).
+    fn leave_call_view(&self) {
+        let _ = self.ui.upgrade_in_event_loop(|w| w.global::<Call>().set_open(false));
     }
 
     fn load_channel(&self, channel: Id) {
@@ -1321,7 +1346,10 @@ impl Ctx {
     fn refresh_perms(&self) {
         let Some(api) = self.api() else { return };
         self.load_base_roles(&api);
-        let list = api.my_perms().unwrap_or_default();
+        let perms = api.my_perms();
+        // sem resposta do servidor não se tira nada de ninguém
+        let known = perms.is_ok();
+        let list = perms.unwrap_or_default();
         self.st.lock().unwrap().perms = list.iter().cloned().collect();
         self.reload_dms();
         self.push_messages();
@@ -1344,7 +1372,16 @@ impl Ctx {
             p.set_move_members(has("move_members"));
             p.set_messages(has("manage_messages"));
             w.global::<Settings>().set_is_staff(has("admin_panel"));
+            w.global::<Settings>().set_vip_themes(has("vip_themes"));
+            w.global::<Settings>().set_vip_colors(has("vip_colors"));
+            w.global::<Settings>().set_vip_corners(has("vip_corners"));
+            w.global::<Settings>().set_vip_font(has("vip_font"));
+            w.global::<Settings>().set_vip_frame(has("vip_frame"));
+            w.global::<Settings>().set_vip_sounds(has("vip_sounds"));
+            w.global::<Settings>().set_vip_known(known);
         });
+        let this = self.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| enforce_vip(&this, &w));
         // abas do painel que o cargo libera
         let this = self.clone();
         let perms = self.st.lock().unwrap().perms.clone();
@@ -1463,6 +1500,7 @@ impl Ctx {
             ctx.load_my_bio();
             ctx.refresh_perms();
             security::refresh(&ctx);
+            remote::refresh(&ctx);
 
             ctx.reload_all();
             let mut beat = 0u32;
@@ -1511,7 +1549,9 @@ impl Ctx {
                 let c = self.clone();
                 thread::spawn(move || c.dm_changed());
             }
+            Event::Typing { channel_id, user } => typing::arrived(channel_id, &user),
             Event::MessageCreate(m) => {
+                typing::stopped(m.channel_id, m.author.id);
                 // conversa que ainda não estava na minha lista (primeira mensagem de alguém)
                 let unknown = !self.st.lock().unwrap().channels.iter().any(|c| c.id == m.channel_id) && !self.is_dm(m.channel_id);
                 if unknown {
@@ -1548,7 +1588,14 @@ impl Ctx {
                     if channel_id == s.cur_channel {
                         s.messages.retain(|x| x.id != message_id);
                     }
-                    s.messages.len() != before
+                    // quem respondeu a ela passa a mostrar que foi apagada
+                    let mut quoted = false;
+                    for r in s.messages.iter_mut().filter_map(|x| x.reply_to.as_mut()).filter(|r| r.id == message_id) {
+                        r.missing = true;
+                        r.snippet.clear();
+                        quoted = true;
+                    }
+                    s.messages.len() != before || quoted
                 };
                 if changed {
                     self.push_messages();
@@ -1557,6 +1604,15 @@ impl Ctx {
             Event::MessageUpdate(m) => {
                 let changed = {
                     let mut s = self.st.lock().unwrap();
+                    // as citações dessa mensagem mostram o texto novo
+                    let file = m.all_attachments().first().map(|a| a.name.clone());
+                    let snippet = novinho_proto::reply_snippet(&m.content, file.as_deref());
+                    let mut quoted = false;
+                    for r in s.messages.iter_mut().filter_map(|x| x.reply_to.as_mut()).filter(|r| r.id == m.id) {
+                        r.snippet = snippet.clone();
+                        r.edited = m.edited;
+                        quoted = true;
+                    }
                     match s.messages.iter_mut().find(|x| x.id == m.id) {
                         Some(x) => {
                             x.content = m.content;
@@ -1565,7 +1621,7 @@ impl Ctx {
                             x.attachments = m.attachments;
                             true
                         }
-                        None => false,
+                        None => quoted,
                     }
                 };
                 if changed {
@@ -1637,6 +1693,11 @@ impl Ctx {
                     });
                 });
             }
+            Event::RemoteRequest { session, from_name } => remote::requested(self, session, from_name),
+            Event::RemotePinWanted { session } => remote::pin_wanted(self, session),
+            Event::RemoteAnswer { session, accepted, url, token } => remote::answered(self, session, accepted, url, token),
+            Event::RemoteEnded { session } => remote::ended(self, session),
+            Event::RemoteAccessChanged => remote::refresh(self),
             Event::VoiceForce { channel_id } => match channel_id {
                 None => {
                     self.voice_send(VoiceCmd::Leave);
@@ -1731,9 +1792,18 @@ impl Ctx {
                             .find(|v| v.user.id == user.id)
                             .map(|v| (v.forced_mic, v.forced_deaf))
                             .unwrap_or_default();
-                        s.voice_states.retain(|v| v.user.id != user.id);
-                        if let Some(channel_id) = channel_id {
-                            s.voice_states.push(VoiceState { channel_id, user, forced_mic, forced_deaf, status });
+                        // a lista fica na ordem de entrada: quem só mudou de estado não sai do lugar
+                        let at = s.voice_states.iter().position(|v| v.user.id == user.id);
+                        match (at, channel_id) {
+                            (Some(i), Some(channel_id)) if s.voice_states[i].channel_id == channel_id => {
+                                s.voice_states[i] = VoiceState { channel_id, user, forced_mic, forced_deaf, status };
+                            }
+                            _ => {
+                                s.voice_states.retain(|v| v.user.id != user.id);
+                                if let Some(channel_id) = channel_id {
+                                    s.voice_states.push(VoiceState { channel_id, user, forced_mic, forced_deaf, status });
+                                }
+                            }
                         }
 
                         true
@@ -1770,6 +1840,8 @@ impl Ctx {
 fn main() -> Result<(), slint::PlatformError> {
     // Instância única: se já há um Novinho aberto, entrega o link (se houver) a ele e sai.
     let arg = std::env::args().nth(1).unwrap_or_default();
+    // reaberto como administrador pelo acesso remoto: não é um link
+    let arg = if remote::startup_args() { String::new() } else { arg };
     // Reiniciado por uma atualização: espera o processo antigo fechar (senão ele "ganha" a instância única).
     wait_for_old_instance();
     if let Ok(exe) = std::env::current_exe() {
@@ -2007,6 +2079,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 return;
             }
             c.set_status("");
+            c.leave_call_view();
             let c = c.clone();
             thread::spawn(move || c.load_channel(id));
         });
@@ -2229,6 +2302,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     extras::start_banner_animation(&window, &ctx);
     extras::wire_compose(&window, &ctx);
+    typing::wire(&window, &ctx);
     richedit::wire(&window);
     devices::wire(&window, &ctx);
     extras::wire_mic_test(&window, &ctx);
@@ -2236,7 +2310,15 @@ fn main() -> Result<(), slint::PlatformError> {
     shortcuts::wire(&window, &ctx);
     improve::wire(&window, &ctx);
     style::wire(&window, &ctx);
+    {
+        let mut p = ctx.prefs.lock().unwrap();
+        if !p.autostart_set && win::installed() && win::set_autostart(true) {
+            p.autostart_set = true;
+            save_prefs(&p);
+        }
+    }
     overview::wire(&window, &ctx);
+    remote::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);
     attach::wire(&window, &ctx);
@@ -2368,6 +2450,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 if current != 0 && c.mark_read(current) {
                     c.push_channels();
                 }
+                c.dm_seen();
             }
         });
     }
@@ -2454,7 +2537,8 @@ fn wait_for_old_instance() {
         Foundation::CloseHandle,
         System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
     };
-    let Some(pid) = std::env::var("NOVINHO_WAIT_PID").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    let waiting = std::env::var("NOVINHO_WAIT_PID").ok().or_else(|| std::env::args().find_map(|a| a.strip_prefix("--esperar=").map(str::to_string)));
+    let Some(pid) = waiting.and_then(|v| v.parse::<u32>().ok()) else { return };
     std::env::remove_var("NOVINHO_WAIT_PID");
     unsafe {
         let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
@@ -2702,6 +2786,7 @@ impl Ctx {
     }
 
     fn logout(&self) {
+        remote::reset(self);
         self.voice_send(VoiceCmd::Leave);
         self.generation.fetch_add(1, Ordering::SeqCst);
         clear_session();
@@ -2732,6 +2817,14 @@ impl Ctx {
 
             s.set_msg("".into());
             s.set_page(0);
+            s.set_vip_themes(false);
+            s.set_vip_colors(false);
+            s.set_vip_corners(false);
+            s.set_vip_font(false);
+            s.set_vip_frame(false);
+            s.set_vip_sounds(false);
+            s.set_vip_known(false);
+            style::set_sound_vip(self, &w, false);
             apply_look(&w, &Look::default());
         }
     }
@@ -2965,6 +3058,11 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             // redefinir senha e 2FA de outra pessoa: só o dono, pela aba Membros
             let can_reset = found.is_some() && me.role == Role::Owner && !is_self && user.id != supreme_id() && manageable;
             let can_volume = me_in_voice && in_voice && !is_self;
+            // acesso remoto: só para quem está na mesma call que este aparelho
+            let same_call = !is_self && {
+                let s = c.st.lock().unwrap();
+                s.voice_channel != 0 && s.voice_states.iter().any(|v| v.user.id == user.id && v.channel_id == s.voice_channel)
+            };
             let volume = c.prefs.lock().unwrap().volumes.get(&user.id.to_string()).copied().unwrap_or(100) as i32;
             let local_muted = c.prefs.lock().unwrap().muted_peers.contains(&user.id.to_string());
             // "Mutar/Desmutar (todos)" olha o mute imposto por moderador (que o servidor guarda), não o que a pessoa fez sozinha
@@ -3019,6 +3117,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 m.set_can_roles(can_roles);
                 m.set_can_voice(can_voice);
                 m.set_can_volume(can_volume);
+                m.set_can_remote(same_call && w.global::<crate::Remote>().get_allowed());
                 m.set_local_muted(local_muted);
                 m.set_can_mute(can_mute);
                 m.set_target_muted(t_muted);
@@ -3106,6 +3205,12 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         s.on_set_accent_hex(move |hex| {
             let Some(w) = c.ui.upgrade() else { return };
+            // sem "cores", só valem a cor padrão e, com "temas", as cores dos temas VIP
+            let st = w.global::<Settings>();
+            let allowed = st.get_vip_colors() || hex == "#5865f2" || (st.get_vip_themes() && ["#6366f1", "#10b981", "#ec4899"].contains(&hex.as_str()));
+            if !allowed {
+                return;
+            }
             match parse_hex(&hex) {
                 Some(col) => {
                     w.global::<Theme>().set_accent_base(col);
@@ -3321,7 +3426,12 @@ fn wire_share(window: &MainWindow, ctx: &Ctx) {
                 res: if s.get_res() == 1 { Res::P1080 } else { Res::P720 },
                 fps: [15, 30, 60][s.get_fps().clamp(0, 2) as usize],
             };
-            s.set_current(s.get_selected());
+            let selected = s.get_selected();
+            let list = if s.get_tab() == 1 { s.get_screens() } else { s.get_windows() };
+            if let Some(source) = slint::Model::iter(&list).find(|x| x.id == selected) {
+                s.set_current_title(source.title);
+            }
+            s.set_current(selected);
             c.voice_send(VoiceCmd::StartShare { source_id, monitor: s.get_tab() == 1, quality, cursor: s.get_cursor(), sound: s.get_sound() });
         });
     }
