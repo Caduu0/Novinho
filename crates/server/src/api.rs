@@ -48,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/users/{username}", axum::routing::delete(delete_user).patch(admin_update_user))
         .route("/admin/users/{username}/role", put(set_role))
         .route("/admin/users/{username}/disabled", put(set_disabled))
+        .route("/admin/users/{username}/activity", get(crate::activity::user_activity))
         .route("/admin/users/{username}/roles/{role_id}", put(assign_role).delete(unassign_role))
         .route("/admin/roles", get(list_roles).post(create_role))
         .route("/admin/roles/{id}", axum::routing::patch(update_role).delete(delete_role))
@@ -85,6 +86,7 @@ pub fn router() -> Router<AppState> {
             "/channels/{id}/messages",
             get(list_messages).post(send_message),
         )
+        .route("/channels/{id}/typing", post(typing))
 }
 
 async fn health() -> Json<Health> {
@@ -216,12 +218,12 @@ pub(crate) async fn require_tab(st: &AppState, u: &User, tabs: &[usize]) -> AppR
     if ok { Ok(()) } else { Err(AppError::Forbidden) }
 }
 
-async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
+pub(crate) async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> {
     // permissões "de uso" (apagar mensagens, banner animado) não dão acesso a contas e cargos
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages | Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -538,7 +540,7 @@ async fn register(
     // só vale para aquele e-mail e expira; o universal não expira e tem N usos.
     let inv: Option<(Option<String>, Option<i32>)> = sqlx::query_as(
         "UPDATE invites SET uses_left = uses_left - 1 \
-         WHERE code = $1 AND uses_left > 0 \
+         WHERE code = $1 AND uses_left > 0 AND revoked_at IS NULL \
            AND (expires_at IS NULL OR expires_at > $2) RETURNING email, account_hours",
     )
     .bind(&req.invite)
@@ -575,6 +577,13 @@ async fn register(
         }
     }
     ins?;
+    sqlx::query("INSERT INTO invite_uses (code, user_id, username, used_at) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING")
+        .bind(&req.invite)
+        .bind(id)
+        .bind(&req.username)
+        .bind(now_ms())
+        .execute(&mut *tx)
+        .await?;
     if let Some(h) = account_hours {
         // convite temporário: a conta some depois de `h` horas, contadas daqui
         sqlx::query("UPDATE users SET expires_at = $2 WHERE id = $1 AND role = 'member'")
@@ -1083,39 +1092,64 @@ async fn admin_overview(State(st): State<AppState>, Auth(u): Auth) -> AppResult<
     )
     .fetch_one(&st.db)
     .await?;
-    let (invites,): (i64,) = sqlx::query_as("SELECT count(*) FROM invites WHERE uses_left > 0 AND (expires_at IS NULL OR expires_at > $1)")
+    let (invites,): (i64,) = sqlx::query_as("SELECT count(*) FROM invites WHERE uses_left > 0 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $1)")
         .bind(now_ms())
         .fetch_one(&st.db)
         .await?;
     Ok(Json(Overview { users, channels, messages, online: st.presence.online_ids().len() as i64, invites }))
 }
 
-async fn admin_invites(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<AdminInvite>>> {
+#[derive(Deserialize)]
+struct InviteQuery {
+    /// `true` = os que já não valem (usados, apagados ou vencidos).
+    #[serde(default)]
+    closed: bool,
+}
+
+async fn admin_invites(State(st): State<AppState>, Auth(u): Auth, Query(q): Query<InviteQuery>) -> AppResult<Json<Vec<AdminInvite>>> {
     require_tab(&st, &u, &[2]).await?;
-    // só quem cria (copia o link) ou revoga precisa do código inteiro
+    // só quem cria (copia o link) ou revoga precisa do código inteiro; o de um encerrado não abre nada
     let mine = perms_of(&st, &u).await?;
     let full_codes = mine.contains(&Perm::CreateInvites) || mine.contains(&Perm::RevokeInvites);
 
-    let rows: Vec<(String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>)> = sqlx::query_as(
-        "SELECT i.code, c.username, i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses FROM invites i \
-         LEFT JOIN users c ON c.id = i.created_by \
-         WHERE i.uses_left > 0 AND (i.expires_at IS NULL OR i.expires_at > $1) \
-         ORDER BY i.created_at DESC",
-    )
+    let active = "i.uses_left > 0 AND i.revoked_at IS NULL AND (i.expires_at IS NULL OR i.expires_at > $1)";
+    let filter = if q.closed { format!("NOT ({active})") } else { active.to_string() };
+    type Row = (String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>, Option<i32>, Option<String>, Option<i64>);
+    let rows: Vec<Row> = sqlx::query_as(&format!(
+        "SELECT i.code, coalesce(c.display_name, c.username), i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses, \
+                i.account_hours, i.revoked_by, i.revoked_at \
+         FROM invites i LEFT JOIN users c ON c.id = i.created_by \
+         WHERE {filter} ORDER BY i.created_at DESC LIMIT 500"
+    ))
     .bind(now_ms())
     .fetch_all(&st.db)
     .await?;
+    let codes: Vec<String> = rows.iter().map(|r| r.0.clone()).collect();
+    let mut used: std::collections::HashMap<String, Vec<InviteUse>> = Default::default();
+    let uses: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT iu.code, iu.username, u.display_name, iu.used_at FROM invite_uses iu \
+         LEFT JOIN users u ON u.id = iu.user_id WHERE iu.code = ANY($1) ORDER BY iu.used_at",
+    )
+    .bind(&codes)
+    .fetch_all(&st.db)
+    .await?;
+    for (code, username, display, at) in uses {
+        used.entry(code).or_default().push(InviteUse { name: display.unwrap_or_else(|| username.clone()), username, at });
+    }
     Ok(Json(
         rows.into_iter()
-            .map(|(code, by, uses_left, created_at, email, expires_at, max_uses)| AdminInvite {
+            .map(|(code, by, uses_left, created_at, email, expires_at, max_uses, account_hours, revoked_by, revoked_at)| AdminInvite {
                 max_uses: max_uses.unwrap_or(uses_left),
+                used_by: used.remove(&code).unwrap_or_default(),
                 code: if full_codes { code } else { audit::mask_code(&code) },
-
                 created_by_name: by.unwrap_or_else(|| "removido".into()),
                 uses_left,
                 created_at,
                 email,
                 expires_at,
+                account_hours,
+                revoked_by,
+                revoked_at,
             })
             .collect(),
     ))
@@ -1128,8 +1162,13 @@ async fn admin_revoke_invite(
 ) -> AppResult<Json<Health>> {
     require(&st, &u, Perm::RevokeInvites).await?;
     let r: Option<(i32, Option<i32>, Option<String>)> =
-        sqlx::query_as("DELETE FROM invites WHERE code = $1 AND uses_left > 0 RETURNING uses_left, max_uses, email")
+        sqlx::query_as(
+            "UPDATE invites SET revoked_at = $2, revoked_by = $3 WHERE code = $1 AND uses_left > 0 AND revoked_at IS NULL \
+             RETURNING uses_left, max_uses, email",
+        )
             .bind(&code)
+            .bind(now_ms())
+            .bind(&u.username)
             .fetch_optional(&st.db)
             .await?;
     let Some((left, max, email)) = r else { return Err(AppError::NotFound) };
@@ -1151,7 +1190,7 @@ async fn server_name(st: &AppState) -> AppResult<String> {
 /// E-mail ao qual um convite ainda válido está preso (`Some(None)` = universal; `None` = inválido).
 async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<Option<String>>> {
     let r: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT email FROM invites WHERE code = $1 AND uses_left > 0 AND (expires_at IS NULL OR expires_at > $2)",
+        "SELECT email FROM invites WHERE code = $1 AND uses_left > 0 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)",
     )
     .bind(code)
     .bind(now_ms())
@@ -1675,8 +1714,8 @@ async fn list_members(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<MemberInfo>>> {
     require_member(&st, gid, u.id).await?;
-    let rows: Vec<(i64, String, String, String)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role FROM users u          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
+    let rows: Vec<(i64, String, String, String, bool)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role, u.disabled FROM users u          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
     )
     .bind(gid)
     .fetch_all(&st.db)
@@ -1685,7 +1724,7 @@ async fn list_members(
     let extra: Vec<(i64, i64)> = sqlx::query_as("SELECT user_id, role_id FROM user_roles").fetch_all(&st.db).await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role)| {
+            .map(|(id, username, display_name, role, disabled)| {
                 // só os cargos que a pessoa tem de verdade (Membro não é obrigatório; o Dono supremo
                 // pode ficar sem o cargo Dono e continua com o campo `role` = Dono)
                 let mut roles: Vec<i64> = extra.iter().filter(|(uid, _)| *uid == id).map(|(_, rid)| *rid).collect();
@@ -1695,6 +1734,7 @@ async fn list_members(
                     online: online.contains(&id),
                     user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
                     roles,
+                    disabled,
                 }
             })
             .collect(),
@@ -1871,28 +1911,23 @@ async fn voice_token(
         Some(_) => {}
     }
     crate::extras::require_view(&st, &u, cid).await?;
+    let token = livekit_token(&lk, &cid.to_string(), u.id, &u.display_name)?;
+    Ok(Json(VoiceTokenResp { url: lk.url.clone(), token }))
+}
+
+/// Chave (JWT HS256) para entrar numa sala do LiveKit.
+pub(crate) fn livekit_token(lk: &crate::app::LiveKitCfg, room: &str, user: Id, name: &str) -> AppResult<String> {
     let now = now_ms() / 1000;
     let claims = LkClaims {
         iss: lk.api_key.clone(),
-        sub: u.id.to_string(),
-        name: u.display_name,
+        sub: user.to_string(),
+        name: name.to_string(),
         nbf: now,
         exp: now + 6 * 3600,
-        video: LkVideoGrant {
-            room: cid.to_string(),
-            room_join: true,
-            can_publish: true,
-            can_subscribe: true,
-            can_update_own_metadata: true,
-        },
+        video: LkVideoGrant { room: room.to_string(), room_join: true, can_publish: true, can_subscribe: true, can_update_own_metadata: true },
     };
-    let token = jsonwebtoken::encode(
-        &jsonwebtoken::Header::default(), // HS256
-        &claims,
-        &jsonwebtoken::EncodingKey::from_secret(lk.api_secret.as_bytes()),
-    )
-    .map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok(Json(VoiceTokenResp { url: lk.url.clone(), token }))
+    jsonwebtoken::encode(&jsonwebtoken::Header::default(), &claims, &jsonwebtoken::EncodingKey::from_secret(lk.api_secret.as_bytes()))
+        .map_err(|e| AppError::Internal(e.to_string()))
 }
 
 // ---------- messages ----------
@@ -1967,6 +2002,15 @@ async fn list_messages(
     crate::media::load_attachments(&st, &mut out).await?;
     crate::msgx::fill(&st, &mut out).await?;
     Ok(Json(out))
+}
+
+/// "Estou escrevendo": só avisa quem vê o canal, nada é guardado.
+async fn typing(State(st): State<AppState>, Auth(u): Auth, Path(cid): Path<Id>) -> AppResult<StatusCode> {
+    let gid = channel_guild(&st, cid, u.id).await?;
+    crate::extras::require_view(&st, &u, cid).await?;
+    crate::dm::require_unblocked(&st, cid).await?;
+    crate::extras::publish_channel(&st, gid, cid, &Event::Typing { channel_id: cid, user: u }).await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn send_message(
@@ -2618,8 +2662,24 @@ async fn reorder_roles(
     Ok(Json(all_role_defs(&st, true).await?))
 }
 
+/// Quem não tem (ou perdeu) a permissão VIP fica sem moldura e com a foto redonda.
+pub(crate) async fn strip_vip_frames(st: &AppState) {
+    let rows: Vec<(String,)> = sqlx::query_as("SELECT u.username FROM user_looks l JOIN users u ON u.id = l.user_id WHERE l.frame > 0 OR l.square")
+        .fetch_all(&st.db)
+        .await
+        .unwrap_or_default();
+    for (name,) in rows {
+        let Ok(user) = find_user(st, &name).await else { continue };
+        let Ok(perms) = perms_of(st, &user).await else { continue };
+        if !perms.contains(&Perm::VipFrame) {
+            let _ = sqlx::query("UPDATE user_looks SET frame = 0, square = FALSE WHERE user_id = $1").bind(user.id).execute(&st.db).await;
+        }
+    }
+}
+
 /// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).
 pub(crate) async fn roles_changed(st: &AppState) {
+    strip_vip_frames(st).await;
     let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1")
         .fetch_optional(&st.db)
         .await
@@ -2674,6 +2734,11 @@ async fn set_disabled(
         st.kick_user(target.id);
     }
     dms_changed(&st).await;
+    // quem está com o app aberto recarrega a lista de membros
+    let guilds: Vec<(i64,)> = sqlx::query_as("SELECT guild_id FROM guild_members WHERE user_id = $1").bind(target.id).fetch_all(&st.db).await?;
+    for (g,) in guilds {
+        st.publish(g, None, &Event::RolesChanged { guild_id: g });
+    }
     let label = |d: bool| if d { "desativada" } else { "ativa" };
     let detail = format!("Conta: {} → {}", label(was), label(req.disabled));
     if was != req.disabled {

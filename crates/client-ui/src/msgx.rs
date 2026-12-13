@@ -23,6 +23,7 @@ pub fn fill_item(item: &mut MessageItem, m: &Message, me_id: Id) {
         item.reply = true;
         item.reply_id = r.id.to_string().into();
         item.reply_missing = r.missing;
+        item.reply_edited = r.edited;
         item.reply_author = crate::style::nick_by_name(&r.author_name).into();
         item.reply_text = crate::richtext::strip(&r.snippet).into();
     }
@@ -175,7 +176,63 @@ fn banner_line(content: &str, atts: &[Attachment]) -> String {
     }
 }
 
+/// Quantas páginas de 100 mensagens eu volto atrás da original antes de desistir.
+const JUMP_PAGES: usize = 30;
+
+impl Ctx {
+    /// Vai até uma mensagem do canal aberto: se ela for antiga, baixa o histórico até ela.
+    pub fn jump_to(&self, target: Id) {
+        let (api, channel, mut list) = {
+            let s = self.st.lock().unwrap();
+            (s.api.clone(), s.cur_channel, s.messages.clone())
+        };
+        let Some(api) = api else { return };
+        let c = self.clone();
+        thread::spawn(move || {
+            let loaded = list.iter().any(|m| m.id == target);
+            if !loaded {
+                for _ in 0..JUMP_PAGES {
+                    let Some(oldest) = list.first().map(|m| m.id) else { break };
+                    if oldest <= target {
+                        break;
+                    }
+                    let Ok(mut page) = api.messages_before(channel, oldest) else { break };
+                    if page.is_empty() {
+                        break;
+                    }
+                    page.append(&mut list);
+                    list = page;
+                }
+                if !list.iter().any(|m| m.id == target) {
+                    c.toast(false, "Não encontrei essa mensagem.".to_string());
+                    return;
+                }
+                {
+                    let mut s = c.st.lock().unwrap();
+                    if s.cur_channel != channel {
+                        return;
+                    }
+                    // o que chegou enquanto eu buscava continua na tela
+                    let last = list.last().map(|m| m.id).unwrap_or(0);
+                    list.extend(s.messages.iter().filter(|m| m.id > last).cloned());
+                    s.messages = list;
+                }
+                c.push_messages();
+            }
+            let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<MsgUi>().set_jump_id(target.to_string().into()));
+        });
+    }
+}
+
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
+    {
+        let c = ctx.clone();
+        window.global::<MsgUi>().on_jump(move |mid| {
+            if let Ok(mid) = mid.parse::<Id>() {
+                c.jump_to(mid);
+            }
+        });
+    }
     {
         // clique numa @menção: abre o mesmo cartão do clique no nome do autor
         let weak = window.as_weak();

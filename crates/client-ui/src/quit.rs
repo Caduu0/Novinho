@@ -70,7 +70,7 @@ fn leave(ctx: &Ctx, limit: Duration) {
 }
 
 /// A pessoa fechou o app: some da tela na hora, sai da call e encerra o programa.
-fn close(window: &MainWindow) {
+pub(crate) fn close(window: &MainWindow) {
     if CLOSING.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -82,6 +82,10 @@ fn close(window: &MainWindow) {
     }
     let _ = window.hide();
     win::remove_tray_icon();
+    // um acesso remoto em andamento acaba junto (e solta o que estiver apertado)
+    if let Some(ctx) = CTX.get() {
+        crate::remote::reset(ctx);
+    }
     // o overlay é outra janela: aberto, ele sozinho mantinha o programa rodando
     if let Some(o) = overlay::handle().and_then(|o| o.upgrade()) {
         let _ = o.hide();
@@ -98,6 +102,20 @@ fn close(window: &MainWindow) {
         });
     });
     *LEAVING.lock().unwrap() = Some(leaving);
+}
+
+/// Ctrl+R: fecha de verdade (sai da call) e abre um app novo, que só começa quando este terminar.
+pub(crate) fn restart(window: &MainWindow) {
+    if closing() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    // --esperar e --remoto são de quem abriu este, não passam adiante
+    let args = std::env::args().skip(1).filter(|a| a.starts_with("--") && !a.starts_with("--esperar") && a != "--remoto");
+    // se não abrir o novo, este continua aberto
+    if std::process::Command::new(exe).args(args).env("NOVINHO_WAIT_PID", std::process::id().to_string()).spawn().is_ok() {
+        close(window);
+    }
 }
 
 /// X, Alt+F4 ou "Fechar janela": vai para a bandeja (se a pessoa escolheu isso) ou fecha de verdade.

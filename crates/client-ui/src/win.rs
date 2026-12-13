@@ -85,7 +85,7 @@ pub fn remove_tray_icon() {
 }
 
 /// Clique no ícone: volta da bandeja ou, com a janela já aberta, traz para a frente.
-fn show_window() {
+pub fn show_window() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
     if restore_from_tray() {
         return;
@@ -446,6 +446,11 @@ pub fn autostart() -> bool {
         RegGetValueW(HKEY_CURRENT_USER, key.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
     };
     r == 0
+}
+
+/// É o app instalado (não uma cópia de desenvolvimento ou de teste)?
+pub fn installed() -> bool {
+    std::env::current_exe().is_ok_and(|e| e.parent().is_some_and(|d| d.ends_with("Programs/Novinho")))
 }
 
 /// Liga/desliga a abertura junto com o Windows (só para esta conta do Windows). Devolve se deu certo.

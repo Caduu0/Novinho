@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::time::Instant;
 
 use novinho_proto::{Id, VoiceStatus};
 
@@ -10,8 +11,14 @@ use novinho_proto::{Id, VoiceStatus};
 struct Inner {
     /// user_id -> nº de conexões abertas no gateway.
     conns: HashMap<Id, u32>,
-    /// user_id -> canal de voz atual.
-    voice: HashMap<Id, Id>,
+    /// user_id -> (canal de voz atual, ordem de entrada nele).
+    voice: HashMap<Id, (Id, u64)>,
+    /// Contador das entradas em call.
+    joins: u64,
+    /// user_id -> desde quando o tempo em chamada ainda não foi somado.
+    since: HashMap<Id, Instant>,
+    /// Tempo de chamadas já encerradas, à espera de ir para o banco (ms).
+    finished: HashMap<Id, i64>,
     /// user_id -> (mic mutado por moderador, fone mutado por moderador).
     forced: HashMap<Id, (bool, bool)>,
     /// user_id -> o que o app da pessoa informou (mudo, sem microfone, a quem assiste).
@@ -56,13 +63,40 @@ impl Presence {
     pub fn set_voice(&self, user_id: Id, channel: Option<Id>) -> Option<Id> {
         let mut g = self.inner.lock().unwrap();
         match channel {
-            Some(c) => g.voice.insert(user_id, c),
+            Some(c) => {
+                let old = g.voice.get(&user_id).copied();
+                let order = match old {
+                    Some((same, order)) if same == c => order,
+                    _ => {
+                        g.joins += 1;
+                        g.joins
+                    }
+                };
+                g.voice.insert(user_id, (c, order));
+                g.since.entry(user_id).or_insert_with(Instant::now);
+                old.map(|(c, _)| c)
+            }
             // o mudo de moderador fica: sair e voltar para a call não livra ninguém
             None => {
                 g.status.remove(&user_id);
-                g.voice.remove(&user_id)
+                if let Some(t) = g.since.remove(&user_id) {
+                    *g.finished.entry(user_id).or_insert(0) += t.elapsed().as_millis() as i64;
+                }
+                g.voice.remove(&user_id).map(|(c, _)| c)
             }
         }
+    }
+
+    /// Tempo em chamada ainda não gravado (ms), das encerradas e das que continuam.
+    pub fn drain_call_time(&self) -> HashMap<Id, i64> {
+        let mut g = self.inner.lock().unwrap();
+        let mut out = std::mem::take(&mut g.finished);
+        let now = Instant::now();
+        for (user, since) in g.since.iter_mut() {
+            *out.entry(*user).or_insert(0) += now.duration_since(*since).as_millis() as i64;
+            *since = now;
+        }
+        out
     }
 
     /// Guarda o estado informado pelo app; `true` se mudou.
@@ -102,17 +136,20 @@ impl Presence {
 
     #[allow(dead_code)] // usado nos testes; útil para o painel admin
     pub fn voice_of(&self, user_id: Id) -> Option<Id> {
-        self.inner.lock().unwrap().voice.get(&user_id).copied()
+        self.inner.lock().unwrap().voice.get(&user_id).map(|v| v.0)
     }
 
-    /// Pares (canal, usuário) em voz dentro de `channel_ids`.
+    /// Pares (canal, usuário) em voz dentro de `channel_ids`, na ordem em que entraram.
     pub fn voice_in(&self, channel_ids: &[Id]) -> Vec<(Id, Id)> {
         let g = self.inner.lock().unwrap();
-        g.voice
+        let mut list: Vec<(u64, Id, Id)> = g
+            .voice
             .iter()
-            .filter(|(_, c)| channel_ids.contains(c))
-            .map(|(u, c)| (*c, *u))
-            .collect()
+            .filter(|(_, (c, _))| channel_ids.contains(c))
+            .map(|(u, (c, order))| (*order, *c, *u))
+            .collect();
+        list.sort_unstable();
+        list.into_iter().map(|(_, c, u)| (c, u)).collect()
     }
 }
 
@@ -166,6 +203,19 @@ mod tests {
         p.set_voice(1, Some(5));
         assert_eq!(p.forced_of(1), (true, false));
         assert_eq!(p.force_mute(1, Some(false), None), (false, false));
+    }
+
+    #[test]
+    fn voz_fica_na_ordem_de_entrada() {
+        let p = Presence::default();
+        p.set_voice(3, Some(5));
+        p.set_voice(1, Some(5));
+        p.set_voice(2, Some(5));
+        p.set_voice(3, Some(5)); // repetir o mesmo canal não muda o lugar
+        assert_eq!(p.voice_in(&[5]), vec![(5, 3), (5, 1), (5, 2)]);
+        p.set_voice(3, None);
+        p.set_voice(3, Some(5));
+        assert_eq!(p.voice_in(&[5]), vec![(5, 1), (5, 2), (5, 3)]);
     }
 
     #[test]

@@ -108,7 +108,7 @@ export component OverviewBoard inherits Rectangle {
                 if self.pressed {
                     Admin.tile-resize(i,
                         self.from-span + Math.round((self.absolute-position.x + self.mouse-x - self.from-x) / (root.width / 12)),
-                        self.from-rows + Math.round((self.absolute-position.y + self.mouse-y - self.from-y) / (120px * Theme.ui-scale)));
+                        self.from-rows + Math.round((self.absolute-position.y + self.mouse-y - self.from-y) / (80px * Theme.ui-scale)));
                 }
             }
             Rectangle { x: parent.width - (26px * Theme.ui-scale); y: parent.height - (12px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (4px * Theme.ui-scale); border-radius: self.height / 2; background: Theme.accent; }

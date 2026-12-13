@@ -84,6 +84,8 @@ async fn on_close(st: &AppState, user: &User) {
     if !st.presence.disconnect(user.id) {
         return;
     }
+    // saiu do app: nada de controle remoto continuar de pé
+    crate::remote::drop_user(st, user.id);
     let guilds = guild_ids_of(st, user.id).await;
     for g in guilds {
         st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false });

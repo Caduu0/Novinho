@@ -17,6 +17,9 @@ use super::*;
 
 // ---------------------------------------------------------------- avisos
 
+/// O chat está na tela? (nada por cima: configurações, call, transmissão)
+pub(crate) static CHAT_VISIBLE: AtomicBool = AtomicBool::new(false);
+
 /// Vale a pena avisar desta mensagem? Nunca das minhas, nem da conversa que estou olhando.
 pub fn wants_notice(mine: bool, mention: bool, on_mention: bool, on_all: bool, looking_at_it: bool) -> bool {
     !mine && !looking_at_it && ((mention && on_mention) || on_all)
@@ -62,7 +65,8 @@ impl Ctx {
         };
         let mention = extras::mentions_me(&m.content, &me.username) || mentions_my_role(&m.content, &me);
         let front = win::app_in_front();
-        let looking = current == m.channel_id && front;
+        // só não avisa de quem está com a conversa na tela, com o app em foco
+        let looking = front && current == m.channel_id && CHAT_VISIBLE.load(Ordering::SeqCst);
         // mensagem direta avisa sempre (não depende de menção)
         let direct = self.is_dm(m.channel_id);
         if !wants_notice(m.author.id == me.id, mention, on_mention, on_all || direct, looking) {
@@ -79,14 +83,11 @@ impl Ctx {
             let text = if preview { notice_text(m) } else { "Mensagem nova".into() };
             win::notify(&title, &text);
         }
-        // som e bolinha: só quando o Novinho não está na frente
-        if front {
-            return;
-        }
         if sound && ring_now() {
             style::play_notice(mention);
         }
-        if badge {
+        // bolinha na barra de tarefas: só quando o Novinho não está na frente
+        if badge && !front {
             let _ = self.ui.upgrade_in_event_loop(|_| win::set_badge(true));
         }
     }
@@ -371,15 +372,6 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             }
         });
         let c = ctx.clone();
-        s.on_test_notification(move || {
-            if win::notify("Novinho", "Os avisos do Windows estão funcionando.") {
-                // o Windows pode esconder o aviso (Não incomodar, ou avisos do app desligados): diz onde olhar
-                c.toast(true, "Aviso enviado. Se não apareceu, ligue os avisos do Novinho em Configurações do Windows > Sistema > Notificações.");
-            } else {
-                c.toast(false, "O Windows recusou o aviso.");
-            }
-        });
-        let c = ctx.clone();
         s.on_keep_volume_changed(move |on| {
             {
                 let mut p = c.prefs.lock().unwrap();
@@ -427,6 +419,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             c.toast(true, "Plano de fundo removido.");
         });
     }
+    window.on_chat_visible_changed(|on| CHAT_VISIBLE.store(on, Ordering::SeqCst));
     {
         // liga/desliga a leitura do Esc conforme haja algo aberto para fechar
         let w = window.as_weak();

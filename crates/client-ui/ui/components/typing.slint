@@ -1,0 +1,31 @@
+import { Theme } from "../theme.slint";
+
+// três bolinhas pulando em fila, e quem está escrevendo
+export component TypingNote inherits HorizontalLayout {
+    in property <string> text;
+    spacing: (8px * Theme.ui-scale);
+    alignment: start;
+    Rectangle {
+        width: (30px * Theme.ui-scale);
+        for i in 3 : Rectangle {
+            // cada bolinha começa um pouco depois da anterior; metade da volta no ar
+            property <float> turn: Math.mod(animation-tick() / 1ms + (3 - i) * 130, 900) / 900;
+            property <float> jump: self.turn < 0.5 ? Math.sin(self.turn * 360deg) : 0;
+            width: (7px * Theme.ui-scale) + (1px * Theme.ui-scale) * self.jump;
+            height: self.width;
+            border-radius: self.width / 2;
+            x: (i * 11px) * Theme.ui-scale;
+            y: (parent.height - self.height) / 2 + (2px * Theme.ui-scale) - (6px * Theme.ui-scale) * self.jump;
+            background: Theme.accent;
+            opacity: 0.55 + 0.45 * self.jump;
+        }
+    }
+    Text {
+        text: root.text;
+        color: Theme.text-muted;
+        font-size: (12px * Theme.ui-scale) * Theme.font-scale;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

@@ -6,6 +6,8 @@ export component RichArea inherits Rectangle {
     in property <bool> enabled: true;
     // espaço à direita para botões dentro da caixa
     in property <length> right-space: 0px;
+    // e à esquerda (emoji e anexo do chat)
+    in property <length> left-space: 0px;
     // botões B I U dentro da caixa (no canto de baixo)
     in property <bool> fmt-bar: false;
     property <length> fmt-w: root.fmt-bar ? (88px * Theme.ui-scale) : 0px;
@@ -92,11 +94,11 @@ export component RichArea inherits Rectangle {
     border-color: ti.has-focus ? Theme.accent : transparent;
     TouchArea { mouse-cursor: MouseCursor.text; clicked => { ti.focus(); } }
     if ti.text == "" : Text {
-        x: (12px * Theme.ui-scale); y: root.pad;
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.fmt-w;
+        x: (12px * Theme.ui-scale) + root.left-space; y: root.pad;
+        width: parent.width - (24px * Theme.ui-scale) - root.left-space - root.right-space - root.fmt-w;
         text: root.placeholder; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
         // com botões dentro da caixa ela é baixa: o texto de exemplo fica numa linha só
-        wrap: root.right-space > 0px ? TextWrap.no-wrap : TextWrap.word-wrap;
+        wrap: root.right-space > 0px || root.left-space > 0px ? TextWrap.no-wrap : TextWrap.word-wrap;
         overflow: elide;
     }
     fl := Flickable {
@@ -109,8 +111,8 @@ export component RichArea inherits Rectangle {
         property <length> lowest: min(0px, self.height - self.content-height);
         changed lowest => { self.content-y = max(self.content-y, self.lowest); }
         ti := TextInput {
-            x: (12px * Theme.ui-scale); y: root.pad;
-            width: parent.width - (28px * Theme.ui-scale) - root.right-space - root.fmt-w;
+            x: (12px * Theme.ui-scale) + root.left-space; y: root.pad;
+            width: parent.width - (28px * Theme.ui-scale) - root.left-space - root.right-space - root.fmt-w;
             enabled: root.enabled;
             // ocupa a caixa toda, para clicar no vazio também pôr o cursor
             height: max(self.preferred-height, fl.height - 2 * root.pad);

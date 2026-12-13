@@ -11,6 +11,7 @@ use std::{
 };
 
 use novinho_client_core::{proto::SOUND_FILES, sync as account_files};
+use novinho_client_voice::sound;
 use slint::ComponentHandle;
 
 use super::*;
@@ -185,9 +186,30 @@ fn sound_file(i: usize) -> Option<PathBuf> {
     account_files::file_path(&account, SOUND_FILES.get(i)?).filter(|_| !account.is_empty())
 }
 
+/// Tenho a permissão VIP? Sem ela todo som é o Suave; o que estava escolhido fica guardado, sem uso.
+static SOUND_VIP: AtomicBool = AtomicBool::new(false);
+
+/// O .wav da própria pessoa, quando ele vale.
+fn custom_file(i: usize) -> Option<PathBuf> {
+    sound_file(i).filter(|p| SOUND_VIP.load(Ordering::Relaxed) && p.is_file())
+}
+
+fn variant_for(vip: bool, chosen: &[u8], i: usize) -> u8 {
+    chosen.get(i).copied().filter(|_| vip).unwrap_or(0)
+}
+
+pub fn set_sound_vip(ctx: &Ctx, w: &MainWindow, vip: bool) {
+    SOUND_VIP.store(vip, Ordering::Relaxed);
+    let chosen = ctx.prefs.lock().unwrap().sound_variants.clone();
+    for (i, s) in SOUNDS.iter().enumerate() {
+        sound::set_variant(*s, variant_for(vip, &chosen, i));
+    }
+    show_sounds(w);
+}
+
 /// Toca o som (o da pessoa, se ela escolheu um), mesmo que esteja desligado. É o botão "Ouvir".
 fn preview(i: usize) {
-    match sound_file(i).filter(|p| p.is_file()) {
+    match custom_file(i) {
         Some(p) => novinho_client_voice::sound::play_file(&p),
         None => novinho_client_voice::sound::play(SOUNDS[i.min(SOUNDS.len() - 1)]),
     }
@@ -211,7 +233,9 @@ fn valid_wav(data: &[u8]) -> bool {
 pub fn show_sounds(w: &MainWindow) {
     let muted = MUTED.load(Ordering::Relaxed);
     let rows: Vec<SoundRow> =
-        (0..SOUNDS.len()).map(|i| SoundRow { custom: sound_file(i).is_some_and(|p| p.is_file()), on: muted & (1 << i) == 0 }).collect();
+        (0..SOUNDS.len())
+            .map(|i| SoundRow { custom: custom_file(i).is_some(), on: muted & (1 << i) == 0, variant: sound::variant(SOUNDS[i]) as i32 })
+            .collect();
     w.global::<Style>().set_sounds(model(rows));
 }
 
@@ -294,6 +318,9 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     show_sounds(window);
     let c = ctx.clone();
     s.on_pick_sound(move |i| {
+        if !SOUND_VIP.load(Ordering::Relaxed) {
+            return;
+        }
         let c = c.clone();
         thread::spawn(move || {
             let Some(src) = extras::pick_sound() else { return };
@@ -319,6 +346,21 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     s.on_play_sound(|i| preview(i as usize));
     let c = ctx.clone();
     let weak = window.as_weak();
+    s.on_set_variant(move |i, v| {
+        let Some(s) = SOUNDS.get(i as usize).filter(|_| SOUND_VIP.load(Ordering::Relaxed)) else { return };
+        sound::set_variant(*s, v as u8);
+        {
+            let mut p = c.prefs.lock().unwrap();
+            p.sound_variants = SOUNDS.iter().map(|s| sound::variant(*s)).collect();
+            save_prefs(&p);
+        }
+        preview(i as usize);
+        if let Some(w) = weak.upgrade() {
+            show_sounds(&w);
+        }
+    });
+    let c = ctx.clone();
+    let weak = window.as_weak();
     s.on_toggle_sound(move |i, on| {
         let bit = 1u16 << i;
         let muted = if on { MUTED.fetch_and(!bit, Ordering::Relaxed) & !bit } else { MUTED.fetch_or(bit, Ordering::Relaxed) | bit };
@@ -334,6 +376,9 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     let weak = window.as_weak();
     s.on_set_accent2(move |hex| {
         let Some(w) = weak.upgrade() else { return };
+        if !w.global::<Settings>().get_vip_colors() {
+            return;
+        }
         let hex = hex.trim().to_lowercase();
         let color = parse_hex(&hex);
         if !hex.is_empty() && color.is_none() {
@@ -353,6 +398,13 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sound_choice_only_counts_for_vip() {
+        assert_eq!(super::variant_for(true, &[0, 2], 1), 2);
+        assert_eq!(super::variant_for(false, &[0, 2], 1), 0);
+        assert_eq!(super::variant_for(true, &[], 5), 0);
+    }
+
     use super::*;
 
     #[test]

@@ -80,7 +80,7 @@ pub struct Prefs {
     /// Aviso do Windows quando me mencionam / a cada mensagem nova.
     #[serde(default = "yes")]
     pub notify_mentions: bool,
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub notify_messages: bool,
     /// Detalhes do aviso (só valem com o app fora de foco): tocar som, bolinha no ícone da barra de
     /// tarefas, aviso no canto da tela e se esse aviso mostra o texto da mensagem.
@@ -88,7 +88,8 @@ pub struct Prefs {
     #[serde(default)]
     pub camera: String,
     /// O X manda o Novinho para a bandeja (segue aberto, sem janela) em vez de fechar.
-    #[serde(default)]
+    /// Gravado com nome novo: quem tinha o antigo (desligado de fábrica) passa a ligado uma vez.
+    #[serde(default = "yes", rename = "close_to_tray")]
     pub keep_in_tray: bool,
     /// Onde a janela estava ao fechar: (esquerda, topo, direita, base, maximizada).
     #[serde(default)]
@@ -120,6 +121,15 @@ pub struct Prefs {
     /// Sons desligados um a um (bit = posição na tela). `None` = ainda vale `sounds_off`.
     #[serde(default)]
     pub sounds_muted: Option<u16>,
+    /// Versão dos padrões já impostos (ver `force_defaults`).
+    #[serde(default)]
+    pub defaults: u8,
+    /// "Abrir junto com o Windows" já foi ligado uma vez neste PC (depois vale a escolha da pessoa).
+    #[serde(default)]
+    pub autostart_set: bool,
+    /// Timbre escolhido para cada som (mesma ordem da tela; ausente = o primeiro).
+    #[serde(default)]
+    pub sound_variants: Vec<u8>,
     /// Tamanho (largura, altura) que a pessoa deu a cada janela.
     #[serde(default)]
     pub window_sizes: std::collections::BTreeMap<String, (u32, u32)>,
@@ -149,14 +159,61 @@ pub struct Prefs {
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { camera: String::new(), keep_in_tray: false, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: false, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, window_sizes: Default::default(), overview_blocks: Vec::new(), mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
+        Self { camera: String::new(), keep_in_tray: true, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: true, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, sound_variants: Vec::new(), autostart_set: false, defaults: DEFAULTS, window_sizes: Default::default(), overview_blocks: Vec::new(), mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
+    }
+}
+
+/// Sobe quando um padrão novo deve ligar de novo para todos, mesmo quem tinha desligado.
+pub const DEFAULTS: u8 = 1;
+
+impl Look {
+    /// O que não está liberado pelo VIP volta ao padrão. Diz se mudou algo.
+    pub fn strip_vip(&mut self, themes: bool, colors: bool, corners: bool, font: bool) -> bool {
+        let d = Look::default();
+        let before = self.clone();
+        if !themes {
+            self.preset = d.preset;
+        }
+        if !colors {
+            // com um tema VIP liberado, a cor principal é a dele
+            if self.preset == d.preset {
+                self.accent = d.accent;
+            }
+            self.accent2 = d.accent2;
+        }
+        if !corners {
+            self.corners = d.corners;
+        }
+        if !font {
+            self.font_family = d.font_family;
+        }
+        *self != before
     }
 }
 
 impl Prefs {
+    fn force_defaults(&mut self) {
+        if self.defaults >= DEFAULTS {
+            return;
+        }
+        self.keep_in_tray = true;
+        self.keep_volume = true;
+        self.notify_mentions = true;
+        self.notify_messages = true;
+        self.notify_sound = true;
+        self.notify_popup = true;
+        self.defaults = DEFAULTS;
+    }
+
     /// Lê de um texto JSON; qualquer problema (vazio, corrompido) volta ao padrão.
     pub fn parse(s: &str) -> Prefs {
+        let mut p = Prefs::read(s);
+        p.force_defaults();
+        p
+    }
+
+    fn read(s: &str) -> Prefs {
         serde_json::from_str(s.trim_start_matches('\u{feff}')).unwrap_or_default()
     }
 }

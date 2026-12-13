@@ -52,6 +52,7 @@ pub mod camera;
 pub mod mic_test;
 pub mod sound;
 pub mod proc_audio;
+pub mod remote;
 pub mod screen;
 pub mod viewer;
 pub use viewer::{take_frame, VideoFrameRgba};
@@ -254,7 +255,7 @@ struct CamState {
     sid: TrackSid,
 }
 
-struct ShareAudio {
+pub(crate) struct ShareAudio {
     pa: Option<proc_audio::ProcAudio>,
     sid: TrackSid,
     task: tokio::task::JoinHandle<()>,
@@ -267,6 +268,15 @@ struct ShareState {
     cap: Capture,
     sid: TrackSid,
     audio: Option<ShareAudio>,
+}
+
+impl ShareAudio {
+    pub(crate) fn stop(mut self) {
+        self.task.abort();
+        if let Some(p) = self.pa.take() {
+            p.stop();
+        }
+    }
 }
 
 impl ShareState {
@@ -284,6 +294,58 @@ impl ShareState {
 /// Faixas de transmissão de tela (vídeo e o áudio dela): só chegam sob demanda (Assistir).
 fn is_share(s: TrackSource) -> bool {
     s == TrackSource::Screenshare || s == TrackSource::ScreenshareAudio
+}
+
+/// Publica na sala o áudio do programa `pid` (ou, na tela inteira, de tudo menos o Novinho).
+pub(crate) async fn share_audio(room: &Room, pid: Option<u32>, monitor: bool) -> Option<ShareAudio> {
+    // As opções de uma fonte de áudio valem para o processador de voz INTEIRO do WebRTC. Com o
+    // padrão (tudo desligado), começar a transmitir desligava o ganho automático e o filtro de
+    // ruído do MICROFONE, e a voz de quem transmitia ficava baixa. Esta fonte não passa pelo
+    // processador; os valores aqui só mantêm o microfone como estava.
+    let options = AudioSourceOptions { echo_cancellation: true, noise_suppression: true, auto_gain_control: true };
+    let src = NativeAudioSource::new(options, proc_audio::SAMPLE_RATE, proc_audio::CHANNELS, 200);
+
+    let (tx, mut rx) = unbounded_channel::<Vec<i16>>();
+    let pa = match proc_audio::ProcAudio::start(pid, !monitor, move |c| {
+        let _ = tx.send(c.to_vec());
+    }) {
+        Ok(p) => p,
+        Err(e) => {
+            log::warn!("áudio da transmissão: {e}");
+            return None;
+        }
+    };
+    let src2 = src.clone();
+    let task = tokio::spawn(async move {
+        while let Some(data) = rx.recv().await {
+            let frame = AudioFrame {
+                data: data.into(),
+                sample_rate: proc_audio::SAMPLE_RATE,
+                num_channels: proc_audio::CHANNELS,
+                samples_per_channel: proc_audio::SAMPLE_RATE / 100,
+            };
+            if src2.capture_frame(&frame).await.is_err() {
+                break;
+            }
+        }
+    });
+    let track = LocalAudioTrack::create_audio_track("tela-audio", RtcAudioSource::Native(src));
+    let publ = room
+        .local_participant()
+        .publish_track(
+            LocalTrack::Audio(track),
+            TrackPublishOptions { source: TrackSource::ScreenshareAudio, ..Default::default() },
+        )
+        .await;
+    match publ {
+        Ok(p) => Some(ShareAudio { pa: Some(pa), sid: p.sid(), task }),
+        Err(e) => {
+            log::warn!("publicar áudio da transmissão: {e}");
+            task.abort();
+            pa.stop();
+            None
+        }
+    }
 }
 
 struct Engine {
@@ -544,7 +606,7 @@ impl Engine {
         let video = NativeVideoSource::new(VideoResolution { width: mw, height: mh }, false);
         let tx = self.self_tx.clone();
         let my_key = format!("{}#screen", s.room.local_participant().identity());
-        let cap = Capture::start(source_id, monitor, quality, cursor, video.clone(), Some((my_key, self.events.clone())), move |why| {
+        let cap = Capture::start(source_id, monitor, quality, cursor, video.clone(), Some((my_key, self.events.clone())), None, move |why| {
             let _ = tx.send(VoiceCmd::ShareEnded(why));
         })?;
         let track = LocalVideoTrack::create_video_track("tela", RtcVideoSource::Native(video.clone()));
@@ -639,7 +701,7 @@ impl Engine {
         let Some(mut sh) = self.share.take() else { return Err("não estou transmitindo".into()) };
         let tx = self.self_tx.clone();
         let my_key = self.session.as_ref().map(|s| format!("{}#screen", s.room.local_participant().identity()));
-        let new_cap = match Capture::start(source_id, monitor, quality, cursor, sh.video.clone(), my_key.map(|k| (k, self.events.clone())), move |why| {
+        let new_cap = match Capture::start(source_id, monitor, quality, cursor, sh.video.clone(), my_key.map(|k| (k, self.events.clone())), None, move |why| {
             let _ = tx.send(VoiceCmd::ShareEnded(why));
         }) {
             Ok(c) => c,
@@ -673,55 +735,7 @@ impl Engine {
             return None;
         }
         let pid = if monitor { None } else { Some(proc_audio::window_pid(source_id)?) };
-        // As opções de uma fonte de áudio valem para o processador de voz INTEIRO do WebRTC. Com o
-        // padrão (tudo desligado), começar a transmitir desligava o ganho automático e o filtro de
-        // ruído do MICROFONE, e a voz de quem transmitia ficava baixa. Esta fonte não passa pelo
-        // processador; os valores aqui só mantêm o microfone como estava.
-        let options = AudioSourceOptions { echo_cancellation: true, noise_suppression: true, auto_gain_control: true };
-        let src = NativeAudioSource::new(options, proc_audio::SAMPLE_RATE, proc_audio::CHANNELS, 200);
-
-        let (tx, mut rx) = unbounded_channel::<Vec<i16>>();
-        let pa = match proc_audio::ProcAudio::start(pid, !monitor, move |c| {
-            let _ = tx.send(c.to_vec());
-        }) {
-            Ok(p) => p,
-            Err(e) => {
-                log::warn!("áudio da transmissão: {e}");
-                return None;
-            }
-        };
-        let src2 = src.clone();
-        let task = tokio::spawn(async move {
-            while let Some(data) = rx.recv().await {
-                let frame = AudioFrame {
-                    data: data.into(),
-                    sample_rate: proc_audio::SAMPLE_RATE,
-                    num_channels: proc_audio::CHANNELS,
-                    samples_per_channel: proc_audio::SAMPLE_RATE / 100,
-                };
-                if src2.capture_frame(&frame).await.is_err() {
-                    break;
-                }
-            }
-        });
-        let track = LocalAudioTrack::create_audio_track("tela-audio", RtcAudioSource::Native(src));
-        let publ = s
-            .room
-            .local_participant()
-            .publish_track(
-                LocalTrack::Audio(track),
-                TrackPublishOptions { source: TrackSource::ScreenshareAudio, ..Default::default() },
-            )
-            .await;
-        match publ {
-            Ok(p) => Some(ShareAudio { pa: Some(pa), sid: p.sid(), task }),
-            Err(e) => {
-                log::warn!("publicar áudio da transmissão: {e}");
-                task.abort();
-                pa.stop();
-                None
-            }
-        }
+        share_audio(&s.room, pid, monitor).await
     }
 
     /// Assina a faixa de tela de `id` (cancela a anterior). O leitor de quadros nasce em `TrackSubscribed`.

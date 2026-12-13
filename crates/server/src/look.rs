@@ -6,9 +6,9 @@ use axum::{
     routing::{get, put},
     Json, Router,
 };
-use novinho_proto::{file_hash, valid_user_file, AvatarFrame, FrameReq, LookDto, UserFile, FRAMES, USER_FILE_MAX};
+use novinho_proto::{file_hash, valid_user_file, AvatarFrame, FrameReq, LookDto, Perm, UserFile, FRAMES, USER_FILE_MAX};
 
-use crate::api::{roles_changed, valid_color};
+use crate::api::{require, roles_changed, valid_color};
 use crate::app::{AppError, AppResult, AppState};
 use crate::auth::Auth;
 
@@ -84,6 +84,10 @@ async fn set_frame(State(st): State<AppState>, Auth(u): Auth, Json(req): Json<Fr
     }
     if req.color.as_deref().is_some_and(|c| !c.is_empty() && !valid_color(c)) {
         return Err(AppError::BadRequest("cor inválida"));
+    }
+    // moldura e foto quadrada são VIP; voltar ao simples qualquer um pode
+    if req.frame != 0 || req.square == Some(true) {
+        require(&st, &u, Perm::VipFrame).await.map_err(|_| AppError::BadRequest("moldura e foto quadrada são VIP"))?;
     }
     sqlx::query(
         "INSERT INTO user_looks (user_id, frame, frame_color, square) VALUES ($1, $2, COALESCE($3, ''), COALESCE($4, FALSE)) \
