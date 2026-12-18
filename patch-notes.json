@@ -1,23 +1,15 @@
 {
-  "version": "0.9.0",
-  "intro": "Essa é grande. Dá pra mexer no PC de um amigo, o chat ficou mais esperto e um monte de coisinha torta foi pro lugar.",
+  "version": "0.9.1",
+  "intro": "Chaves de segurança no login, call sem espera e vários consertos do lote 8.",
   "news": [
-    { "icon": 17, "title": "Aparência VIP", "text": "Temas prontos, cores, cantos, fonte, moldura e sons são VIP, cada um liberado em separado no cargo." },
-    { "icon": 5, "title": "Sons novos", "text": "Cada coisa tem o seu som. Quem é VIP escolhe entre três timbres ou usa um .wav próprio." },
-    { "icon": 47, "title": "Acesso remoto", "text": "Na call, botão direito em alguém e peça para ajudar no PC. A pessoa escolhe o que libera e te fala uma senha de 4 números. Tem tela cheia, troca de monitor e modo jogo (Ctrl+Alt+J). Mexeu no mouse, quem manda é o dono do PC. Só pede quem o dono liberar." },
-    { "icon": 10, "title": "Troque de tela sem parar", "text": "Está transmitindo? Mude de janela ou de monitor na barrinha, sem cortar a transmissão." },
-    { "icon": 25, "title": "Mini transmissão", "text": "Foi para um chat ou DM? A tela encolhe num canto. Arraste para onde quiser e clique para voltar." },
-    { "icon": 30, "title": "Quem está digitando", "text": "Três bolinhas pulando e o nome de quem está escrevendo, no canal ou na DM." },
-    { "icon": 23, "title": "Ctrl+R reinicia", "text": "Com o Novinho na frente, Ctrl+R fecha tudo e abre de novo. Se estiver na call, você sai dela." },
-    { "icon": 29, "title": "Respostas clicáveis", "text": "A citação fica dentro do balão. Clicou, voa até a mensagem original. As fixadas também." },
-    { "icon": 6, "title": "Call em ordem de chegada", "text": "Quem entrou primeiro fica em cima." },
-    { "icon": 8, "title": "Visão geral do seu jeito", "text": "Para quem administra: os blocos vão onde você quiser, do tamanho que quiser." },
-    { "icon": 4, "title": "Convites e atividade", "text": "Para quem administra: convites ativos e expirados separados, e a atividade de cada conta bem mais completa." }
+    { "icon": 17,"title": "Chaves de segurança", "text": "Entre com o PIN ou a senha do Windows, ou com o Face ID do iPhone (QR code). Cadastre em Configurações > Segurança." },
+    { "icon": 47,"title": "Acesso remoto no cargo", "text": "Agora o acesso remoto é uma permissão do cargo. Também corrigimos o mouse que não mexia em alguns PCs (telas fora do lugar, mouse com tremidinha)." },
+    { "icon": 10,"title": "Entrar na call na hora", "text": "Clicou, entrou: a tela da call abre na hora, mudo até conectar. Clicar várias vezes não repete mais o som." },
+    { "icon": 6,"title": "Perfis clicáveis", "text": "No painel, o nome ou @ de alguém em Convites e Logs abre o perfil. Convites antigos voltam a mostrar quem usou." },
+    { "icon": 8,"title": "Visão geral sem rolagem", "text": "Os blocos cabem na janela e tem um controle de Grade para ajustar o tamanho com mais precisão." }
   ],
   "fixes": [
-    { "icon": 20, "title": "Avisos de mensagem", "text": "Agora toca em qualquer conversa que não esteja na sua frente, mesmo com o app na bandeja." },
-    { "icon": 3, "title": "Fechar não derruba", "text": "Continuar aberto ao fechar agora já vem ligado." },
-    { "icon": 30, "title": "Coisas no lugar", "text": "Emoji e anexo foram para a esquerda, a bolinha de status encolheu e as listas fecham quando você clica fora." },
-    { "icon": 18, "title": "Arrumações", "text": "Câmera com a mesma cara do microfone, editar mensagem já foca o campo e conta desativada some da lista." }
+    { "icon": 18,"title": "Listas de aparelho", "text": "As listas de microfone, fone e câmera abrem coladas no campo, sem pular de lugar." },
+    { "icon": 20,"title": "Convites antigos", "text": "\"Quem usou\" volta a aparecer em convites usados antes do histórico." }
   ]
 }

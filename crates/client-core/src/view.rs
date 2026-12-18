@@ -214,12 +214,26 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
         "media_purge_all" => ("Esvaziou a Lixeira".into(), d),
         "media_purge_all_fail" => ("Errou a senha ao esvaziar a Lixeira".into(), d),
         "remote_access" => (format!("Mudou o acesso remoto de {t}"), d),
+        "passkey_add" => ("Adicionou uma chave de segurança".into(), d),
+        "passkey_remove" => ("Removeu uma chave de segurança".into(), d),
         "remote_start" => ("Começou um acesso remoto".into(), d),
         "remote_end" => ("Encerrou um acesso remoto".into(), d),
         "message_pin" => (format!("Fixou uma mensagem em {t}"), d),
         "message_unpin" => (format!("Desafixou uma mensagem em {t}"), d),
         other => (if t.is_empty() { other.to_string() } else { format!("{other} {t}") }, d),
     }
+}
+
+/// Usuário citado como alvo da ação (vira link para o perfil no log). `None` se o alvo não é uma pessoa.
+pub fn log_target_user(action: &str, target: &str) -> Option<String> {
+    let t = target.trim().trim_start_matches('@');
+    let is_user = matches!(
+        action,
+        "password_reset" | "user_update" | "user_disable" | "user_enable" | "role_change" | "role_assign" | "role_unassign"
+            | "voice_disconnect" | "voice_move" | "voice_mute" | "password_admin_reset" | "two_factor_admin_reset" | "dm_access"
+            | "remote_access" | "register" | "login_ok" | "login_fail"
+    );
+    (is_user && !t.is_empty() && !t.contains(' ')).then(|| t.to_string())
 }
 
 /// Texto completo de uma entrada para a janela "Ver mais". Entradas antigas de cargo guardavam só as

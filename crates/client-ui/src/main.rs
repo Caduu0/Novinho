@@ -17,7 +17,7 @@ use novinho_client_core::{
     load_session,
     prefs::{load_look, load_prefs, save_look, save_prefs, Look, Prefs},
     spawn_gateway,
-    view::{avatar_color, base_role_id, describe_log, full_detail, group_members, initials, name_color_hex},
+    view::{avatar_color, base_role_id, describe_log, full_detail, log_target_user, group_members, initials, name_color_hex},
 
     Api, GatewayMsg,
 };
@@ -54,6 +54,7 @@ mod typing;
 mod sync;
 mod unread;
 mod win;
+mod webauthn;
 #[cfg(test)]
 mod wiring_test;
 #[cfg(test)]
@@ -64,6 +65,8 @@ slint::include_modules!();
 use admin_ui::*;
 
 /// Mute imposto por um moderador (mic, fone): enquanto durar, a pessoa não consegue desmutar.
+/// Número do último clique para entrar numa call: só o mais novo conecta.
+static JOIN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FORCED_MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FORCED_DEAF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -504,6 +507,7 @@ impl Ctx {
                         let me2 = me.clone();
                         let _ = me.ui.upgrade_in_event_loop(move |w| {
                             w.set_in_voice(true);
+                            w.set_voice_connecting(false);
                             // Aplica o que o usuário já tinha marcado no rodapé.
                             me2.voice_send(VoiceCmd::SetMuted(w.get_muted()));
                             me2.voice_send(VoiceCmd::SetDeafened(w.get_deafened()));
@@ -530,7 +534,10 @@ impl Ctx {
                         extras::stop_mic_test(&me);
                         FORCED_MIC.store(false, Ordering::SeqCst);
                         FORCED_DEAF.store(false, Ordering::SeqCst);
-                        let _ = me.ui.upgrade_in_event_loop(|w| w.set_in_voice(false));
+                        let _ = me.ui.upgrade_in_event_loop(|w| {
+                            w.set_in_voice(false);
+                            w.set_voice_connecting(false);
+                        });
                         me.clear_speaking();
                         me.tell_server_left_voice();
                     }
@@ -620,6 +627,7 @@ impl Ctx {
                         let _ = me.ui.upgrade_in_event_loop(move |w| {
                             w.set_status(e.into());
                             w.set_in_voice(false);
+                            w.set_voice_connecting(false);
                         });
                         me.clear_speaking();
                         me.tell_server_left_voice();
@@ -2046,6 +2054,20 @@ fn main() -> Result<(), slint::PlatformError> {
                 .find(|ch| ch.id == id && ch.kind == ChannelKind::Voice)
                 .map(|ch| ch.name.clone());
             if let Some(name) = voice_name {
+                // clique repetido no mesmo canal enquanto entra (ou já dentro): só mostra a call, sem entrar de novo
+                if let Some(w) = c.ui.upgrade() {
+                    if w.get_in_voice() && w.get_voice_channel_id() == id.to_string().as_str() {
+                        w.global::<Call>().set_open(true);
+                        return;
+                    }
+                    // entra na tela da call na hora; a conexão de verdade vem depois (mudo até lá)
+                    w.set_voice_channel_name(name.clone().into());
+                    w.set_voice_channel_id(id.to_string().into());
+                    w.set_in_voice(true);
+                    w.set_voice_connecting(true);
+                    w.global::<Call>().set_open(true);
+                }
+                let seq = JOIN_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
                 c.set_status("");
                 c.keep_pc_volume();
 
@@ -2054,6 +2076,10 @@ fn main() -> Result<(), slint::PlatformError> {
                     let Some(api) = c.api() else { return };
                     match api.voice_token(id) {
                         Ok(t) => {
+                            // trocou de canal enquanto o token vinha: só vale o último clique
+                            if JOIN_SEQ.load(Ordering::SeqCst) != seq {
+                                return;
+                            }
                             let n = name.clone();
                             let cid = id.to_string();
                             c.st.lock().unwrap().voice_channel = id;
@@ -2073,7 +2099,15 @@ fn main() -> Result<(), slint::PlatformError> {
                                 c.set_status(e);
                             }
                         }
-                        Err(e) => c.set_status(e),
+                        Err(e) => {
+                            if JOIN_SEQ.load(Ordering::SeqCst) == seq {
+                                let _ = c.ui.upgrade_in_event_loop(|w| {
+                                    w.set_in_voice(false);
+                                    w.set_voice_connecting(false);
+                                });
+                            }
+                            c.set_status(e)
+                        }
                     }
                 });
                 return;

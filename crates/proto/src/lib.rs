@@ -191,6 +191,8 @@ pub enum Perm {
     DirectMessages,
     /// Aba DM no cartão do membro: bloqueio, fixado e reset. Nunca as mensagens.
     ManageDms,
+    /// Usar o acesso remoto (pedir para controlar o PC de quem está na mesma call).
+    RemoteAccess,
     /// VIP, uma permissão para cada coisa: temas prontos, cores, cantos, fonte, moldura e sons.
     VipThemes,
     VipColors,
@@ -201,7 +203,7 @@ pub enum Perm {
 }
 
 impl Perm {
-    pub const ALL: [Perm; 36] = [
+    pub const ALL: [Perm; 37] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -233,6 +235,7 @@ impl Perm {
         Perm::ReceiveAdminMail,
         Perm::DirectMessages,
         Perm::ManageDms,
+        Perm::RemoteAccess,
         Perm::VipThemes,
         Perm::VipColors,
         Perm::VipCorners,
@@ -273,6 +276,7 @@ impl Perm {
             Perm::ReceiveAdminMail => "receive_admin_mail",
             Perm::DirectMessages => "direct_messages",
             Perm::ManageDms => "manage_dms",
+            Perm::RemoteAccess => "remote_access",
             Perm::VipThemes => "vip_themes",
             Perm::VipColors => "vip_colors",
             Perm::VipCorners => "vip_corners",
@@ -316,6 +320,7 @@ impl Perm {
             Perm::ReceiveAdminMail => "Receber e-mails de administração",
             Perm::DirectMessages => "Mensagens diretas",
             Perm::ManageDms => "Gerenciar DMs",
+            Perm::RemoteAccess => "Acesso remoto",
             Perm::VipThemes => "Temas prontos",
             Perm::VipColors => "Cores do app",
             Perm::VipCorners => "Cantos",
@@ -340,7 +345,7 @@ impl Perm {
             // Galeria, Lixeira, "Ignorar limites", "2 Fatores obrigatório" o dono liga à mão
             Role::Admin => Perm::ALL
                 .into_iter()
-                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::DirectMessages | Perm::ManageDms))
+                .filter(|p| !matches!(p, Perm::ManageRoles | Perm::AdminTabGallery | Perm::AdminTabTrash | Perm::AdminTabHealth | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::DirectMessages | Perm::ManageDms | Perm::RemoteAccess))
                 .collect(),
             Role::Member => Vec::new(),
         }
@@ -724,6 +729,55 @@ pub struct AuthResp {
     /// Só ao ativar o 2FA durante o login: aparecem uma única vez.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recovery_codes: Vec<String>,
+    /// A conta tem chave de segurança: a 2ª etapa pode ser feita com ela (PIN, Face ID...).
+    #[serde(default)]
+    pub passkey: bool,
+}
+
+// ---------- chaves de segurança (WebAuthn) ----------
+
+/// Uma chave cadastrada, como aparece na página Segurança.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyInfo {
+    pub id: Id,
+    pub name: String,
+    /// "pc" (Windows Hello) ou "phone" (iPhone, Face ID).
+    pub kind: String,
+    pub created_at: i64,
+    #[serde(default)]
+    pub last_used: Option<i64>,
+}
+
+/// O que o app precisa para pedir a chave ao Windows. Tudo em base64url.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyBegin {
+    pub challenge: String,
+    pub rp_id: String,
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub user_name: String,
+    /// Cadastro: chaves já cadastradas (não repetir). Login: as que podem entrar.
+    #[serde(default)]
+    pub credentials: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyFinishReq {
+    pub challenge: String,
+    pub client_data_json: String,
+    pub attestation_object: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasskeyLoginReq {
+    pub ticket: String,
+    pub credential_id: String,
+    pub client_data_json: String,
+    pub authenticator_data: String,
+    pub signature: String,
 }
 
 // ---------- verificação em duas etapas ----------
@@ -939,6 +993,9 @@ pub struct Overview {
 pub struct AdminInvite {
     pub code: String,
     pub created_by_name: String,
+    /// Usuário de quem criou (`None` se a conta já não existe): abre o perfil ao clicar.
+    #[serde(default)]
+    pub created_by_username: Option<String>,
     pub uses_left: i32,
     /// Total de usos quando foi criado (0 = desconhecido).
     #[serde(default)]

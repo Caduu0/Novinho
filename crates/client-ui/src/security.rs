@@ -9,7 +9,11 @@ use novinho_client_core::{clear_session, save_session, Api, SavedSession};
 use novinho_proto::{AuthResp, MeResp, MfaSetupResp, User};
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer};
 
-use crate::{Ctx, MainWindow, Security};
+use crate::{Ctx, MainWindow, PasskeyRow, Security};
+use novinho_proto::{PasskeyFinishReq, PasskeyLoginReq};
+use slint::{ModelRc, VecModel};
+
+use crate::webauthn::{self, Where};
 
 /// Login parado no meio: a senha estava certa e falta a 2ª etapa.
 struct Login {
@@ -85,6 +89,7 @@ pub(crate) fn reset_ui(w: &MainWindow) {
     w.set_pass_text("".into());
     let s = w.global::<Security>();
     s.set_login_code(false);
+    s.set_passkey_login(false);
     s.set_info("".into());
     s.set_disable_open(false);
     s.set_must_change(false);
@@ -116,6 +121,7 @@ pub(crate) fn handle_auth(c: &Ctx, api: Api, auth: AuthResp, remember: bool) {
         return;
     }
     let setup = auth.mfa_setup_required;
+    let has_passkey = auth.passkey;
     let Some(ticket) = auth.ticket.filter(|_| auth.mfa_required || setup) else {
         c.set_error("O servidor respondeu de um jeito que este app não entende. Atualize o Novinho.");
         return;
@@ -134,6 +140,7 @@ pub(crate) fn handle_auth(c: &Ctx, api: Api, auth: AuthResp, remember: bool) {
             s.set_error("".into());
             s.set_busy(false);
             s.set_use_recovery(false);
+            s.set_passkey_login(has_passkey);
             s.set_login_code(true);
         }
     });
@@ -253,6 +260,113 @@ pub(crate) fn refresh(c: &Ctx) {
     if let Ok(me) = api.me() {
         apply(c, &me);
     }
+    load_passkeys(c);
+}
+
+fn passkey_line(k: &novinho_proto::PasskeyInfo) -> String {
+    let used = k.last_used.map(|t| format!("último uso {}", crate::format_date(t, "%d/%m %H:%M"))).unwrap_or_else(|| "nunca usada".into());
+    format!("{} · adicionada {} · {used}", if k.kind == "phone" { "Face ID" } else { "Windows Hello" }, crate::format_date(k.created_at, "%d/%m"))
+}
+
+/// Lista as chaves de segurança na página Segurança.
+pub(crate) fn load_passkeys(c: &Ctx) {
+    let Some(api) = c.api() else { return };
+    let Ok(list) = api.passkeys() else { return };
+    let rows: Vec<PasskeyRow> = list
+        .iter()
+        .map(|k| PasskeyRow { id: k.id.to_string().into(), name: k.name.clone().into(), kind: k.kind.clone().into(), line: passkey_line(k).into() })
+        .collect();
+    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Security>().set_passkeys(ModelRc::new(VecModel::from(rows))));
+}
+
+fn passkey_msg(c: &Ctx, text: String, ok: bool, busy: bool) {
+    let _ = c.ui.upgrade_in_event_loop(move |w| {
+        let s = w.global::<Security>();
+        s.set_passkey_msg(text.into());
+        s.set_passkey_ok(ok);
+        s.set_passkey_busy(busy);
+    });
+}
+
+/// Cadastra uma chave (neste PC ou no iPhone). O Windows abre a própria janela.
+fn passkey_add(c: &Ctx, phone: bool) {
+    let Some(w) = c.ui.upgrade() else { return };
+    if w.global::<Security>().get_passkey_busy() {
+        return;
+    }
+    if !webauthn::available() {
+        passkey_msg(c, "Este Windows não tem suporte a chaves de segurança.".into(), false, false);
+        return;
+    }
+    let Some(api) = c.api() else { return };
+    passkey_msg(c, "Siga as instruções na janela do Windows…".into(), true, true);
+    let c = c.clone();
+    thread::spawn(move || {
+        let label = if phone { "iPhone (Face ID)".to_string() } else { format!("PC {}", std::env::var("COMPUTERNAME").unwrap_or_default()).trim().to_string() };
+        let r = (|| {
+            let begin = api.passkey_begin()?;
+            let made = webauthn::create(crate::win::main_hwnd(), &begin, &label, if phone { Where::Phone } else { Where::Pc })?;
+            api.passkey_finish(&PasskeyFinishReq {
+                challenge: begin.challenge.clone(),
+                client_data_json: webauthn::b64(&made.client_data),
+                attestation_object: webauthn::b64(&made.attestation_object),
+                name: label.clone(),
+                kind: if phone { "phone" } else { "pc" }.into(),
+            })
+        })();
+        match r {
+            Ok(_) => passkey_msg(&c, "Chave adicionada.".into(), true, false),
+            Err(e) => passkey_msg(&c, e, false, false),
+        }
+        load_passkeys(&c);
+    });
+}
+
+fn passkey_remove(c: &Ctx, id: String) {
+    let (Some(api), Ok(id)) = (c.api(), id.parse::<i64>()) else { return };
+    let c = c.clone();
+    thread::spawn(move || {
+        match api.passkey_remove(id) {
+            Ok(()) => passkey_msg(&c, "Chave removida.".into(), true, false),
+            Err(e) => passkey_msg(&c, e, false, false),
+        }
+        load_passkeys(&c);
+    });
+}
+
+/// 2ª etapa do login com a chave de segurança.
+fn login_passkey(c: &Ctx, phone: bool) {
+    let Some(w) = c.ui.upgrade() else { return };
+    let Some((mut api, ticket, remember)) =
+        FLOW.lock().unwrap().login.as_ref().map(|l| (l.api.clone(), l.ticket.clone(), l.remember))
+    else {
+        back_to_login(&w, "o tempo para entrar acabou; faça o login de novo");
+        return;
+    };
+    if !begin(&w) {
+        return;
+    }
+    let (c, mine) = (c.clone(), seq());
+    thread::spawn(move || {
+        let r = (|| {
+            let b = api.passkey_login_begin(&ticket)?;
+            let a = webauthn::get(crate::win::main_hwnd(), &b, if phone { Where::Phone } else { Where::Pc })?;
+            api.passkey_login_verify(&PasskeyLoginReq {
+                ticket: ticket.clone(),
+                credential_id: webauthn::b64(&a.credential_id),
+                client_data_json: webauthn::b64(&a.client_data),
+                authenticator_data: webauthn::b64(&a.authenticator_data),
+                signature: webauthn::b64(&a.signature),
+            })
+        })();
+        if mine != seq() {
+            return;
+        }
+        match r {
+            Ok(auth) => handle_auth(&c, api, auth, remember),
+            Err(e) => show_error(&c, mine, e),
+        }
+    });
 }
 
 /// Marca a janela como ocupada; `false` se já havia um pedido em andamento (clique duplo).
@@ -501,6 +615,12 @@ pub(crate) fn wire(window: &MainWindow, ctx: &Ctx) {
     s.on_submit_login_code(move |code| submit_login_code(&c, code.to_string()));
     let c = ctx.clone();
     s.on_send_email_code(move || send_email_code(&c));
+    let c = ctx.clone();
+    s.on_login_passkey(move |kind| login_passkey(&c, kind == 1));
+    let c = ctx.clone();
+    s.on_passkey_add(move |kind| passkey_add(&c, kind == 1));
+    let c = ctx.clone();
+    s.on_passkey_remove(move |id| passkey_remove(&c, id.to_string()));
     let ui = window.as_weak();
     s.on_cancel_login(move || {
         if let Some(w) = ui.upgrade() {

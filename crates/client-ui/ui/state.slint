@@ -5,7 +5,7 @@ import { AttItem } from "components/attachment.slint";
 export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
 // email == "" => convite universal; expires == "" => nunca expira
 // tone: 0 cinza, 1 verde, 2 vermelho, 3 amarelo
-export struct AdminInviteRow { code: string, kind: string, email: string, by: string, when: string, status: string, tone: int, used: string, used-list: [string], revoked-by: string, revoked-when: string, closed: string }
+export struct AdminInviteRow { code: string, kind: string, email: string, by: string, when: string, status: string, tone: int, used: string, used-list: [string], used-users: [string], by-user: string, revoked-user: string, revoked-by: string, revoked-when: string, closed: string }
 export struct InvitedRow { name: string, initials: string, tint: color, photo: image, has-photo: bool, username: string, when: string }
 export struct RoleMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, removable: bool }
 export struct RoleRow { base: string, id: string, name: string, color: color, members: string, perms: string, can-edit: bool, can-drag: bool, separate: bool, mentionable: bool, is-default: bool }
@@ -265,7 +265,21 @@ export global Menus {
 // um aparelho conectado na minha conta (página Segurança)
 export struct DeviceRow { id: string, name: string, details: string, current: bool, remember: bool }
 
+export struct PasskeyRow { id: string, name: string, kind: string, line: string }
+
 export global Security {
+    // chaves de segurança (Windows Hello e iPhone)
+    in property <[PasskeyRow]> passkeys;
+    in-out property <string> passkey-msg;
+    in-out property <bool> passkey-ok: true;
+    in-out property <bool> passkey-busy: false;
+    // kind: 0 este PC, 1 iPhone
+    callback passkey-add(int);
+    callback passkey-remove(string);
+    // no login: a conta tem chave e o botão aparece
+    in-out property <bool> passkey-login: false;
+    callback login-passkey(int);
+
     // dispositivos conectados
     in property <[DeviceRow]> devices;
     in property <int> other-devices: 0;
@@ -377,6 +391,9 @@ export global Admin {
     // visão geral: blocos que a pessoa arruma do jeito dela
     in property <[OverviewTile]> tiles;
     in property <int> tiles-height: 4;
+    // finura da grade (1 a 3) e o botão − / + que a muda
+    in property <int> tiles-grid: 1;
+    callback tiles-grid-step(int);
     in-out property <bool> tiles-editing: false;
     pure callback tile-at(float, float) -> int;
     callback tile-swap(int, int);
