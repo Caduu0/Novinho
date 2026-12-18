@@ -1,0 +1,8 @@
+[build]
+target = "index.html"
+dist = "dist"
+# o servidor entrega o site em /app/
+public_url = "/app/"
+
+[tools]
+wasm_opt = "version_119"

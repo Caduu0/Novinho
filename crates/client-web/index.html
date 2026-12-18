@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e1f22">
+  <title>Novinho</title>
+  <link data-trunk rel="rust" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-mutable-globals --enable-multivalue" data-bin="novinho-web">
+  <link data-trunk rel="copy-file" href="web/voice.js">
+  <link data-trunk rel="copy-file" href="web/manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="web/livekit-client.umd.js">
+  <link data-trunk rel="css" href="web/style.css">
+  <link rel="manifest" href="/app/manifest.webmanifest">
+  <script src="/app/voice.js"></script>
+</head>
+<body><div id="audio-sink" hidden></div></body>
+</html>

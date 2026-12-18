@@ -58,6 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me).patch(update_me))
         .route("/me/password", put(change_password))
         .route("/invites/{code}/preview", get(invite_preview))
+        .route("/auth/invite/check", post(invite_check))
         .route("/invite/{code}", get(invite_page))
         .route("/download", get(download_page))
         .route("/logo.svg", get(logo_svg))
@@ -1200,15 +1201,43 @@ async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<Option<Strin
     Ok(r.map(|(e,)| e))
 }
 
+/// Confere o código de convite sem gastar o uso. Limite por IP contra quem tenta adivinhar códigos:
+/// cada consulta conta, e acertar zera a contagem (10 consultas a cada 10 minutos por IP).
+async fn check_invite(st: &AppState, headers: &axum::http::HeaderMap, peer: std::net::SocketAddr, code: &str) -> AppResult<InvitePreview> {
+    let key = format!("invite:{}", client_ip(headers, peer));
+    if !st.logins.key_attempt(&key, now_ms()) {
+        return Err(AppError::TooMany("muitas tentativas de convite; espere alguns minutos"));
+    }
+    if code.len() > 64 {
+        return Err(AppError::NotFound);
+    }
+    match invite_info(st, code).await? {
+        Some(email) => {
+            st.logins.key_succeeded(&key);
+            Ok(InvitePreview { server_name: server_name(st).await?, email })
+        }
+        None => Err(AppError::NotFound),
+    }
+}
+
 /// Público (sem login): o app mostra isto no modal "Aceitar convite".
 async fn invite_preview(
     State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     Path(code): Path<String>,
 ) -> AppResult<Json<InvitePreview>> {
-    match invite_info(&st, &code).await? {
-        Some(email) => Ok(Json(InvitePreview { server_name: server_name(&st).await?, email })),
-        None => Err(AppError::NotFound),
-    }
+    Ok(Json(check_invite(&st, &headers, peer, &code).await?))
+}
+
+/// Etapa 1 do cadastro no navegador (POST para o código não ficar em endereço/registro de acesso).
+async fn invite_check(
+    State(st): State<AppState>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+    Json(req): Json<InviteCheckReq>,
+) -> AppResult<Json<InvitePreview>> {
+    Ok(Json(check_invite(&st, &headers, peer, req.code.trim()).await?))
 }
 
 pub(crate) fn esc(s: &str) -> String {
@@ -1284,7 +1313,8 @@ async fn invite_page(
                 html_page(&format!(
                     "<p>Você foi convidado para o</p><h1>{name}</h1>\
                      <a class=\"b\" href=\"novinho://invite/{safe_code}\">Criar minha conta</a>\
-                     <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>",
+                     <a class=\"l\" href=\"/download\">Ainda não tem o app? Baixar</a>{web}",
+                    web = crate::webapp::invite_link(&safe_code),
                 )),
             )
         }

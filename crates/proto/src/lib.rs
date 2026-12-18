@@ -922,6 +922,12 @@ pub struct InviteResp {
     pub emailed: bool,
 }
 
+/// Cadastro em 2 etapas (navegador): a etapa 1 só confere o código, sem gastar o convite.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InviteCheckReq {
+    pub code: String,
+}
+
 /// O que a página/tela de convite mostra (público, sem login).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InvitePreview {

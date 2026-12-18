@@ -1,0 +1,15 @@
+/* Tela crua de teste, mobile-first. O visual de verdade vem depois da aprovação do Eduardo. */
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1e1f22;color:#dbdee1;font:16px system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{display:flex;flex-direction:column;height:100dvh;max-width:720px;margin:0 auto}
+header{padding:8px 12px;background:#2b2d31;display:flex;gap:8px;align-items:center}
+header strong{flex:1}
+section{padding:12px;overflow:auto}
+.msgs{flex:1;overflow:auto;padding:8px 12px}
+.msg{margin:6px 0;word-break:break-word}.msg b{color:#fff}.msg small{opacity:.6}
+input,button,select{font:inherit;padding:12px;border-radius:8px;border:1px solid #444;background:#383a40;color:inherit;min-height:44px}
+button{background:#5865f2;border:0;color:#fff}button.alt{background:#4e5058}
+form{display:flex;gap:8px;padding:8px 12px}form input{flex:1;min-width:0}
+.col{display:flex;flex-direction:column;gap:10px}
+.err{color:#f38b8b}.log{font:12px monospace;opacity:.7;white-space:pre-wrap}

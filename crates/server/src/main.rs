@@ -22,6 +22,7 @@ mod presence;
 mod remote;
 mod sessions;
 mod site;
+mod webapp;
 
 use std::sync::Arc;
 
@@ -105,6 +106,7 @@ async fn main() {
         .merge(remote::router())
         .merge(passkey::router())
         .route("/gateway", get(gateway::gateway))
+        .merge(webapp::router())
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind");
