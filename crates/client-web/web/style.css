@@ -160,3 +160,5 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .sicon{width:96px;height:96px;margin:6px auto 10px;display:block}
 .ro{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
 .ro:last-child{border-bottom:0}.ro input{flex:1;min-width:0;background:var(--field);border:0;border-radius:10px;padding:10px;font-size:16px;color:inherit}
+
+.ro .drag{color:var(--mute);cursor:grab;flex:none}.ro .ib{flex:none}

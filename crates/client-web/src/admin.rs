@@ -69,19 +69,45 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_voice = RwSignal::new(false);
     let confirm = RwSignal::new(0 as Id);
-    let section = move |kind: ChannelKind, title: &'static str| {
-        let list = move || c.channels.get().into_iter().filter(|x| x.kind == kind && !x.name.starts_with("dm-")).collect::<Vec<_>>();
+    let dragging = RwSignal::new(0 as Id);
+    // move o canal `id` para o lugar do canal `target` (mesma categoria, mesmo tipo)
+    let reorder = move |id: Id, target: Id| {
+        let all = c.channels.get_untracked();
+        let Some(me) = all.iter().find(|x| x.id == id).cloned() else { return };
+        let mut sibs: Vec<&Channel> = all.iter().filter(|x| x.category_id == me.category_id && !x.name.starts_with("dm-")).collect();
+        sibs.sort_by_key(|x| (x.position, x.id));
+        let Some(pos) = sibs.iter().position(|x| x.id == target) else { return };
+        if id == target {
+            return;
+        }
+        spawn_local(async move { if let Err(e) = c.api().move_channel(id, me.category_id, pos as i32).await { c.fail(e) } });
+    };
+    let section = move |cat: Option<Id>, title: String| {
+        let list = move || c.channels.get().into_iter().filter(|x| x.category_id == cat && !x.name.starts_with("dm-")).collect::<Vec<_>>();
         view! {
             <div class="label">{title}</div>
             <div class="card">
                 <For each=list key=|ch| (ch.id, ch.name.clone()) children=move |ch| {
                     let id = ch.id;
                     let val = RwSignal::new(ch.name.clone());
+                    let kind = ch.kind;
+                    // vizinho anterior/seguinte na mesma categoria
+                    let neighbour = move |dir: i32| -> Option<Id> {
+                        let list: Vec<Channel> = c.channels.get().into_iter().filter(|x| x.category_id == cat && !x.name.starts_with("dm-")).collect();
+                        let i = list.iter().position(|x| x.id == id)? as i32 + dir;
+                        list.get(usize::try_from(i).ok()?).map(|x| x.id)
+                    };
                     view! {
-                        <div class="ro">
+                        <div class="ro" draggable="true"
+                            on:dragstart=move |_| dragging.set(id)
+                            on:dragover=move |e| e.prevent_default()
+                            on:drop=move |e| { e.prevent_default(); let d = dragging.get_untracked(); if d != 0 { dragging.set(0); reorder(d, id) } }>
+                            <span class="drag" title="Arraste para reordenar">"⠿"</span>
                             <span>{if kind == ChannelKind::Text { "#" } else { "🔊" }}</span>
                             <input prop:value=move || val.get() on:input=move |e| val.set(event_target_value(&e))
                                 on:change=move |_| { spawn_local(async move { if let Err(e) = c.api().rename_channel(id, val.get_untracked().trim()).await { c.fail(e) } }) } />
+                            <button class="ib" aria-label="Subir" on:click=move |_| { if let Some(t) = neighbour(-1) { reorder(id, t) } }>"▲"</button>
+                            <button class="ib" aria-label="Descer" on:click=move |_| { if let Some(t) = neighbour(1) { reorder(id, t) } }>"▼"</button>
                             <button class="ib" on:click=move |_| {
                                 if confirm.get_untracked() == id {
                                     confirm.set(0);
@@ -110,8 +136,8 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
     };
     view! {
         <Show when=move || c.perm("manage_channels") fallback=move || view! { <p class="mute">"Você não tem permissão para editar canais."</p> }>
-            {section(ChannelKind::Text, "TEXTO")}
-            {section(ChannelKind::Voice, "VOZ")}
+            {move || (!c.channels.get().iter().any(|x| x.category_id.is_none() && !x.name.starts_with("dm-"))).then(|| ()).map_or_else(|| section(None, "SEM CATEGORIA".to_string()).into_any(), |_| ().into_any())}
+            {move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k.into_iter().map(|k| section(Some(k.id), k.name.to_uppercase())).collect_view() }}
             <div class="card" style="padding:12px">
                 <label class="field"><span>"Novo canal"</span><input placeholder="nome-do-canal" prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) /></label>
                 <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)>"# Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)>"🔊 Voz"</button></div>

@@ -56,37 +56,49 @@ fn Rail(c: Ctx) -> impl IntoView {
     }
 }
 
+fn chan_row(c: Ctx, ch: Channel) -> impl IntoView {
+    let id = ch.id;
+    let voice = ch.kind == ChannelKind::Voice;
+    let open = ch.clone();
+    let name = ch.name.clone();
+    view! {
+        <button class="ch" class:sel=move || c.cur.get().is_some_and(|x| x.id == id) on:click=move |_| {
+            if voice { crate::call::enter(c, id, open.name.clone()) } else { open_channel(c, open.clone(), format!("# {}", open.name), None) }
+        }>
+            <span>{if voice { "🔊" } else { "#" }}</span><b>{name}</b>
+            {ch.restricted.then(|| view! { <span class="mute">"🔒"</span> })}
+            {(!voice).then(|| view! { <Show when=move || c.unread.get().contains(&id)><span class="badge">"•"</span></Show> })}
+            {voice.then(|| move || { let n = c.vstates.get().iter().filter(|s| s.channel_id == id).count(); (n > 0).then(|| view! { <span class="live">"● "{n}</span> }) })}
+        </button>
+    }
+}
+
 #[component]
 fn Channels(c: Ctx) -> impl IntoView {
-    let texts = move || c.channels.get().into_iter().filter(|x| x.kind == ChannelKind::Text && !x.name.starts_with("dm-")).collect::<Vec<_>>();
-    let voices = move || c.channels.get().into_iter().filter(|x| x.kind == ChannelKind::Voice).collect::<Vec<_>>();
+    let loose = move |kind: ChannelKind| c.channels.get().into_iter().filter(|x| x.kind == kind && x.category_id.is_none() && !x.name.starts_with("dm-")).collect::<Vec<_>>();
+    let cats = move || {
+        let mut k = c.cats.get();
+        k.sort_by_key(|x| (x.position, x.id));
+        k.into_iter()
+            .map(|k| {
+                let list = c.channels.get().into_iter().filter(|x| x.category_id == Some(k.id) && !x.name.starts_with("dm-")).collect::<Vec<_>>();
+                (k, list)
+            })
+            .filter(|(_, l)| !l.is_empty())
+            .collect::<Vec<_>>()
+    };
     let me = move || c.user.get();
     view! {
         <section class="chans">
             <header>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}" ▾"</header>
             <div class="list">
-                <div class="sec">"TEXTO"</div>
-                <For each=texts key=|ch| (ch.id, ch.name.clone()) children=move |ch| {
-                    let id = ch.id;
-                    let name = ch.name.clone();
-                    let open = ch.clone();
-                    view! {
-                        <button class="ch" class:sel=move || c.cur.get().is_some_and(|x| x.id == id) on:click=move |_| open_channel(c, open.clone(), format!("# {}", open.name), None)>
-                            <span>"#"</span><b>{name}</b>
-                            <Show when=move || c.unread.get().contains(&id)><span class="badge">"•"</span></Show>
-                        </button>
-                    }
-                } />
-                <div class="sec">"VOZ"</div>
-                <For each=voices key=|ch| (ch.id, ch.name.clone()) children=move |ch| {
-                    let id = ch.id;
-                    let name = ch.name.clone();
-                    view! {
-                        <button class="ch" on:click=move |_| crate::call::enter(c, id, name.clone())>
-                            <span>"🔊"</span><b>{ch.name.clone()}</b>
-                            {move || { let n = c.vstates.get().iter().filter(|s| s.channel_id == id).count(); (n > 0).then(|| view! { <span class="live">"● "{n}</span> }) }}
-                        </button>
-                    }
+                <Show when=move || !loose(ChannelKind::Text).is_empty()><div class="sec">"TEXTO"</div></Show>
+                <For each=move || loose(ChannelKind::Text) key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
+                <Show when=move || !loose(ChannelKind::Voice).is_empty()><div class="sec">"VOZ"</div></Show>
+                <For each=move || loose(ChannelKind::Voice) key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
+                <For each=cats key=|(k, l)| (k.id, k.name.clone(), l.iter().map(|x| (x.id, x.name.clone())).collect::<Vec<_>>()) children=move |(k, l)| view! {
+                    <div class="sec">{k.name.to_uppercase()}</div>
+                    {l.into_iter().map(|ch| chan_row(c, ch)).collect_view()}
                 } />
             </div>
             {move || me().map(|u| {

@@ -44,6 +44,7 @@ pub struct Ctx {
     pub me: RwSignal<Option<MeResp>>,
     pub guild: RwSignal<Option<Guild>>,
     pub channels: RwSignal<Vec<Channel>>,
+    pub cats: RwSignal<Vec<Category>>,
     pub cur: RwSignal<Option<Channel>>,
     pub cur_title: RwSignal<String>,
     /// Se a conversa aberta é uma DM: o outro usuário.
@@ -128,6 +129,7 @@ impl Ctx {
             roles: RwSignal::new(vec![]),
             dms: RwSignal::new(DmHome::default()),
             people: RwSignal::new(vec![]),
+            cats: RwSignal::new(vec![]),
             menu: RwSignal::new(None),
             reply: RwSignal::new(None),
             editing: RwSignal::new(None),
@@ -283,8 +285,12 @@ pub fn logout(c: Ctx) {
 pub async fn load_channels(c: Ctx) {
     let a = c.api();
     let Some(g) = c.guild.get_untracked() else { return };
+    if let Ok(k) = a.categories(g.id).await {
+        c.cats.set(k);
+    }
     match a.channels(g.id).await {
-        Ok(v) => {
+        Ok(mut v) => {
+            v.sort_by_key(|ch| (ch.position, ch.id));
             c.channels.set(v);
             recompute_unread(c);
         }
@@ -417,7 +423,7 @@ async fn on_event(c: Ctx, ev: Event) {
         }),
         Event::ProfileUpdate { .. } => c.av_ver.update(|v| *v += 1),
         Event::GuildUpdate(g) => c.guild.set(Some(g)),
-        Event::ChannelCreate(_) | Event::ChannelUpdate(_) | Event::ChannelDelete { .. } | Event::LayoutChanged { .. } => load_channels(c).await,
+        Event::CategoryCreate(_) | Event::ChannelCreate(_) | Event::ChannelUpdate(_) | Event::ChannelDelete { .. } | Event::LayoutChanged { .. } => load_channels(c).await,
         Event::MemberJoin { .. } | Event::RolesChanged { .. } => {
             load_members(c).await;
             load_dms(c).await;

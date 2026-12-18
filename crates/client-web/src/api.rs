@@ -85,6 +85,10 @@ impl Api {
     pub async fn roles(&self) -> R<Vec<RoleDef>> { self.get("/roles/all").await }
     pub async fn guilds(&self) -> R<Vec<Guild>> { self.get("/guilds").await }
     pub async fn channels(&self, gid: Id) -> R<Vec<Channel>> { self.get(&format!("/guilds/{gid}/channels")).await }
+    pub async fn categories(&self, gid: Id) -> R<Vec<Category>> { self.get(&format!("/guilds/{gid}/categories")).await }
+    pub async fn move_channel(&self, cid: Id, category_id: Option<Id>, position: i32) -> R<()> {
+        self.send::<_, MoveChannelReq>("PUT", &format!("/channels/{cid}/move"), Some(&MoveChannelReq { category_id, position })).await
+    }
     pub async fn members(&self, gid: Id) -> R<Vec<MemberInfo>> { self.get(&format!("/guilds/{gid}/members")).await }
     pub async fn voice_states(&self, gid: Id) -> R<Vec<VoiceState>> { self.get(&format!("/guilds/{gid}/voice-states")).await }
     pub async fn dms(&self) -> R<DmHome> { self.get("/dms").await }
