@@ -496,6 +496,9 @@ pub struct MemberInfo {
     /// Conta desativada: não aparece na lista de membros.
     #[serde(default)]
     pub disabled: bool,
+    /// Quando a conta foi criada (ms; 0 = servidor antigo). Alimenta o "No Novinho desde".
+    #[serde(default)]
+    pub joined_at: i64,
 }
 
 /// O que o app da própria pessoa informa sobre ela na call. O servidor repassa a todos, para os

@@ -1,0 +1,482 @@
+//! Estado do app (sinais do Leptos), carregamento de dados e WebSocket de eventos.
+use std::collections::{HashMap, HashSet};
+
+use futures_util::StreamExt;
+use gloo_net::websocket::{futures::WebSocket, Message as Ws};
+use gloo_timers::future::TimeoutFuture;
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use novinho_proto::*;
+use wasm_bindgen::prelude::*;
+
+use crate::api::{self, Api};
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = NovinhoVoice, catch)]
+    pub async fn leave() -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub fn bottom(id: &str);
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub fn theme(mode: &str, accent: &str, scale: f64, round: bool);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Home,
+    Chat,
+    Call,
+    Profile,
+    EditProfile,
+    Settings,
+    Appearance,
+    Security,
+    Devices,
+    Members,
+    AdminServer,
+}
+
+#[derive(Clone, Copy)]
+pub struct Ctx {
+    pub base: RwSignal<String>,
+    pub token: RwSignal<Option<String>>,
+    pub user: RwSignal<Option<User>>,
+    pub me: RwSignal<Option<MeResp>>,
+    pub guild: RwSignal<Option<Guild>>,
+    pub channels: RwSignal<Vec<Channel>>,
+    pub cur: RwSignal<Option<Channel>>,
+    pub cur_title: RwSignal<String>,
+    /// Se a conversa aberta é uma DM: o outro usuário.
+    pub cur_dm: RwSignal<Option<User>>,
+    pub msgs: RwSignal<Vec<Message>>,
+    pub online: RwSignal<HashSet<Id>>,
+    pub members: RwSignal<Vec<MemberInfo>>,
+    pub roles: RwSignal<Vec<RoleDef>>,
+    pub dms: RwSignal<DmHome>,
+    pub people: RwSignal<Vec<DmPerson>>,
+    pub perms: RwSignal<Vec<String>>,
+    pub vstates: RwSignal<Vec<VoiceState>>,
+    pub voice: RwSignal<Option<Id>>,
+    pub voice_since: RwSignal<f64>,
+    pub speaking: RwSignal<HashSet<String>>,
+    pub mic_off: RwSignal<bool>,
+    pub deaf: RwSignal<bool>,
+    pub cam: RwSignal<bool>,
+    pub scr: RwSignal<bool>,
+    pub screen: RwSignal<Screen>,
+    pub card: RwSignal<Option<Id>>,
+    pub sheet: RwSignal<bool>,
+    pub toast: RwSignal<String>,
+    pub av_ver: RwSignal<u32>,
+    pub unread: RwSignal<HashSet<Id>>,
+    pub generation: RwSignal<u32>,
+    // aparência
+    pub th_mode: RwSignal<String>,
+    pub th_accent: RwSignal<String>,
+    pub th_scale: RwSignal<f64>,
+    pub th_bubbles: RwSignal<bool>,
+    pub th_h24: RwSignal<bool>,
+    pub th_round: RwSignal<bool>,
+    // entrada
+    pub ticket: RwSignal<Option<String>>,
+    pub signup: RwSignal<bool>,
+    pub invite: RwSignal<Option<InvitePreview>>,
+    pub invite_code: RwSignal<String>,
+    pub invite_link: RwSignal<bool>,
+    pub setup: RwSignal<Option<MfaSetupResp>>,
+    pub recovery: RwSignal<Vec<String>>,
+    pub held: RwSignal<Option<AuthResp>>,
+    pub err: RwSignal<String>,
+}
+
+pub fn store() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+pub fn sget(k: &str) -> Option<String> {
+    store()?.get_item(k).ok()?
+}
+pub fn sset(k: &str, v: &str) {
+    if let Some(s) = store() {
+        let _ = s.set_item(k, v);
+    }
+}
+
+pub fn origin() -> String {
+    web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default()
+}
+
+impl Ctx {
+    pub fn new() -> Self {
+        let n = |v: &str| RwSignal::new(v.to_string());
+        Ctx {
+            base: n(&origin()),
+            token: RwSignal::new(None),
+            user: RwSignal::new(None),
+            me: RwSignal::new(None),
+            guild: RwSignal::new(None),
+            channels: RwSignal::new(vec![]),
+            cur: RwSignal::new(None),
+            cur_title: n(""),
+            cur_dm: RwSignal::new(None),
+            msgs: RwSignal::new(vec![]),
+            online: RwSignal::new(HashSet::new()),
+            members: RwSignal::new(vec![]),
+            roles: RwSignal::new(vec![]),
+            dms: RwSignal::new(DmHome::default()),
+            people: RwSignal::new(vec![]),
+            perms: RwSignal::new(vec![]),
+            vstates: RwSignal::new(vec![]),
+            voice: RwSignal::new(None),
+            voice_since: RwSignal::new(0.0),
+            speaking: RwSignal::new(HashSet::new()),
+            mic_off: RwSignal::new(false),
+            deaf: RwSignal::new(false),
+            cam: RwSignal::new(false),
+            scr: RwSignal::new(false),
+            screen: RwSignal::new(Screen::Home),
+            card: RwSignal::new(None),
+            sheet: RwSignal::new(false),
+            toast: n(""),
+            av_ver: RwSignal::new(0),
+            unread: RwSignal::new(HashSet::new()),
+            generation: RwSignal::new(0),
+            th_mode: n(&sget("th_mode").unwrap_or_else(|| "dark".into())),
+            th_accent: n(&sget("th_accent").unwrap_or_else(|| "#f59e0b".into())),
+            th_scale: RwSignal::new(sget("th_scale").and_then(|v| v.parse().ok()).unwrap_or(1.0)),
+            th_bubbles: RwSignal::new(sget("th_bubbles").is_none_or(|v| v == "1")),
+            th_h24: RwSignal::new(sget("th_h24").is_none_or(|v| v == "1")),
+            th_round: RwSignal::new(sget("th_round").is_none_or(|v| v == "1")),
+            ticket: RwSignal::new(None),
+            signup: RwSignal::new(false),
+            invite: RwSignal::new(None),
+            invite_code: n(""),
+            invite_link: RwSignal::new(false),
+            setup: RwSignal::new(None),
+            recovery: RwSignal::new(vec![]),
+            held: RwSignal::new(None),
+            err: n(""),
+        }
+    }
+
+    pub fn api(&self) -> Api {
+        Api { base: self.base.get_untracked(), token: self.token.get_untracked().unwrap_or_default() }
+    }
+    pub fn tok(&self) -> String {
+        self.token.get_untracked().unwrap_or_default()
+    }
+    pub fn base_url(&self) -> String {
+        self.base.get_untracked()
+    }
+    pub fn fail(&self, e: impl Into<String>) {
+        self.toast.set(e.into());
+        let t = self.toast;
+        spawn_local(async move {
+            TimeoutFuture::new(4500).await;
+            t.set(String::new());
+        });
+    }
+    pub fn perm(&self, p: &str) -> bool {
+        let u = self.user.get();
+        u.is_some_and(|u| u.role == Role::Owner) || self.perms.get().iter().any(|x| x == p)
+    }
+    pub fn apply_theme(&self) {
+        theme(&self.th_mode.get_untracked(), &self.th_accent.get_untracked(), self.th_scale.get_untracked(), self.th_round.get_untracked());
+    }
+    pub fn save_theme(&self) {
+        sset("th_mode", &self.th_mode.get_untracked());
+        sset("th_accent", &self.th_accent.get_untracked());
+        sset("th_scale", &self.th_scale.get_untracked().to_string());
+        sset("th_bubbles", if self.th_bubbles.get_untracked() { "1" } else { "0" });
+        sset("th_h24", if self.th_h24.get_untracked() { "1" } else { "0" });
+        sset("th_round", if self.th_round.get_untracked() { "1" } else { "0" });
+        self.apply_theme();
+    }
+}
+
+// ---- "visto por último" de cada canal, para a bolinha de não lido ----
+fn seen_map() -> HashMap<Id, Id> {
+    sget("novinho_seen").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+pub fn mark_seen(c: Ctx, cid: Id, last: Id) {
+    let mut m = seen_map();
+    if m.get(&cid).is_none_or(|x| *x < last) {
+        m.insert(cid, last);
+        if let Ok(s) = serde_json::to_string(&m) {
+            sset("novinho_seen", &s);
+        }
+    }
+    c.unread.update(|u| {
+        u.remove(&cid);
+    });
+}
+fn recompute_unread(c: Ctx) {
+    let seen = seen_map();
+    let mine = c.user.get_untracked().map(|u| u.id).unwrap_or(0);
+    let _ = mine;
+    let cur = c.cur.get_untracked().map(|x| x.id);
+    let set: HashSet<Id> = c
+        .channels
+        .get_untracked()
+        .iter()
+        .filter(|ch| ch.kind == ChannelKind::Text && Some(ch.id) != cur)
+        .filter(|ch| matches!((ch.last_message_id, seen.get(&ch.id)), (Some(l), Some(s)) if l > *s))
+        .map(|ch| ch.id)
+        .collect();
+    c.unread.set(set);
+}
+
+// ---- entrada e saída ----
+pub fn signed_in(c: Ctx, mut r: AuthResp) {
+    if r.token.is_some() && !r.recovery_codes.is_empty() {
+        // ativou o 2FA agora: mostra os códigos de recuperação antes de entrar
+        c.recovery.set(std::mem::take(&mut r.recovery_codes));
+        c.setup.set(None);
+        c.held.set(Some(r));
+        return;
+    }
+    if let (Some(t), Some(u)) = (r.token, r.user) {
+        sset("novinho_token", &t);
+        c.ticket.set(None);
+        c.err.set(String::new());
+        c.user.set(Some(u));
+        c.screen.set(Screen::Home);
+        c.token.set(Some(t.clone()));
+        start_gateway(c, t);
+    } else if let Some(tk) = r.ticket {
+        c.ticket.set(Some(tk.clone()));
+        if r.mfa_setup_required {
+            spawn_local(async move {
+                match api::setup_start(&c.base_url(), &tk).await {
+                    Ok(s) => c.setup.set(Some(s)),
+                    Err(e) => c.err.set(e),
+                }
+            });
+        }
+    }
+}
+
+pub fn logout(c: Ctx) {
+    c.generation.update(|g| *g += 1);
+    spawn_local(async move {
+        let _ = leave().await;
+    });
+    if let Some(s) = store() {
+        let _ = s.remove_item("novinho_token");
+    }
+    c.token.set(None);
+    c.user.set(None);
+    c.voice.set(None);
+    c.channels.set(vec![]);
+    c.msgs.set(vec![]);
+    c.cur.set(None);
+    c.screen.set(Screen::Home);
+}
+
+// ---- carregar dados ----
+pub async fn load_channels(c: Ctx) {
+    let a = c.api();
+    let Some(g) = c.guild.get_untracked() else { return };
+    match a.channels(g.id).await {
+        Ok(v) => {
+            c.channels.set(v);
+            recompute_unread(c);
+        }
+        Err(e) => c.fail(e),
+    }
+}
+
+pub async fn load_dms(c: Ctx) {
+    let a = c.api();
+    if let Ok(h) = a.dms().await {
+        c.dms.set(h);
+    }
+    if let Ok(p) = a.dm_people().await {
+        c.people.set(p);
+    }
+}
+
+pub async fn load_members(c: Ctx) {
+    let a = c.api();
+    let Some(g) = c.guild.get_untracked() else { return };
+    if let Ok(m) = a.members(g.id).await {
+        c.members.set(m);
+    }
+    if let Ok(r) = a.roles().await {
+        c.roles.set(r);
+    }
+    if let Ok(p) = a.perms().await {
+        c.perms.set(p.perms);
+    }
+}
+
+async fn boot(c: Ctx) {
+    let a = c.api();
+    match a.guilds().await {
+        Ok(gs) => c.guild.set(gs.into_iter().next()),
+        Err(e) => return c.fail(e),
+    }
+    if let Ok(m) = a.me().await {
+        c.me.set(Some(m));
+    }
+    load_channels(c).await;
+    load_members(c).await;
+    load_dms(c).await;
+    if let Some(g) = c.guild.get_untracked() {
+        if let Ok(v) = a.voice_states(g.id).await {
+            c.vstates.set(v);
+        }
+    }
+}
+
+// ---- WebSocket ----
+fn ws_url(base: &str, token: &str) -> String {
+    let b = base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
+    format!("{b}/gateway?token={token}")
+}
+
+pub fn start_gateway(c: Ctx, token: String) {
+    c.generation.update(|g| *g += 1);
+    let me = c.generation.get_untracked();
+    spawn_local(async move {
+        let mut wait = 1000;
+        while c.generation.get_untracked() == me {
+            if let Ok(mut ws) = WebSocket::open(&ws_url(&c.base_url(), &token)) {
+                while let Some(m) = ws.next().await {
+                    if c.generation.get_untracked() != me {
+                        return;
+                    }
+                    let Ok(Ws::Bytes(b)) = m else { continue };
+                    let Ok(ev) = rmp_serde::from_slice::<Event>(&b) else { continue };
+                    wait = 1000;
+                    on_event(c, ev).await;
+                }
+            }
+            if c.generation.get_untracked() != me {
+                return;
+            }
+            TimeoutFuture::new(wait).await;
+            wait = (wait * 2).min(15_000);
+        }
+    });
+}
+
+async fn on_event(c: Ctx, ev: Event) {
+    match ev {
+        Event::Ready { user, online, .. } => {
+            c.user.set(Some(user));
+            c.online.set(online.into_iter().collect());
+            boot(c).await;
+        }
+        Event::PresenceUpdate { user_id, online } => c.online.update(|s| {
+            if online {
+                s.insert(user_id);
+            } else {
+                s.remove(&user_id);
+            }
+        }),
+        Event::MessageCreate(m) => {
+            let viewing = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id) && matches!(c.screen.get_untracked(), Screen::Chat);
+            let is_cur = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id);
+            let known = c.channels.get_untracked().iter().any(|ch| ch.id == m.channel_id);
+            if is_cur {
+                let id = m.id;
+                let cid = m.channel_id;
+                c.msgs.update(|v| v.push(m));
+                if viewing {
+                    mark_seen(c, cid, id);
+                    bottom("msgs");
+                }
+            } else if known && c.user.get_untracked().is_some_and(|u| u.id != m.author.id) {
+                c.unread.update(|u| {
+                    u.insert(m.channel_id);
+                });
+            }
+            if !known {
+                // conversa direta: a ordem da lista muda
+                load_dms(c).await;
+            }
+        }
+        Event::MessageDelete { message_id, .. } => c.msgs.update(|v| v.retain(|m| m.id != message_id)),
+        Event::MessageUpdate(m) => c.msgs.update(|v| {
+            if let Some(x) = v.iter_mut().find(|x| x.id == m.id) {
+                *x = m
+            }
+        }),
+        Event::MessageMeta { message_id, reactions, pinned, .. } => c.msgs.update(|v| {
+            if let Some(x) = v.iter_mut().find(|x| x.id == message_id) {
+                x.reactions = reactions;
+                x.pinned = pinned;
+            }
+        }),
+        Event::ProfileUpdate { .. } => c.av_ver.update(|v| *v += 1),
+        Event::GuildUpdate(g) => c.guild.set(Some(g)),
+        Event::ChannelCreate(_) | Event::ChannelUpdate(_) | Event::ChannelDelete { .. } | Event::LayoutChanged { .. } => load_channels(c).await,
+        Event::MemberJoin { .. } | Event::RolesChanged { .. } => {
+            load_members(c).await;
+            load_dms(c).await;
+        }
+        Event::DmChanged => load_dms(c).await,
+        Event::VoiceUpdate { channel_id, user, status, .. } => c.vstates.update(|v| {
+            v.retain(|s| s.user.id != user.id);
+            if let Some(ch) = channel_id {
+                v.push(VoiceState { channel_id: ch, user, forced_mic: false, forced_deaf: false, status });
+            }
+        }),
+        Event::VoiceForce { channel_id: None } => {
+            let _ = leave().await;
+            c.voice.set(None);
+            if c.screen.get_untracked() == Screen::Call {
+                c.screen.set(Screen::Home);
+            }
+        }
+        Event::SessionEnded => logout(c),
+        _ => {}
+    }
+}
+
+/// Abre uma conversa de texto (canal ou DM).
+pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
+    c.cur_title.set(title);
+    c.cur_dm.set(dm);
+    c.cur.set(Some(ch.clone()));
+    c.msgs.set(vec![]);
+    c.screen.set(Screen::Chat);
+    spawn_local(async move {
+        match c.api().messages(ch.id).await {
+            Ok(mut v) => {
+                v.sort_by_key(|m| m.id);
+                if let Some(l) = v.last() {
+                    mark_seen(c, ch.id, l.id);
+                } else {
+                    c.unread.update(|u| {
+                        u.remove(&ch.id);
+                    });
+                }
+                c.msgs.set(v);
+                TimeoutFuture::new(30).await;
+                bottom("msgs");
+            }
+            Err(e) => c.fail(e),
+        }
+    });
+}
+
+pub fn open_dm_with(c: Ctx, user: User) {
+    c.sheet.set(false);
+    c.card.set(None);
+    let existing = c.dms.get_untracked().items.iter().find(|d| d.user.id == user.id).and_then(|d| d.channel_id);
+    spawn_local(async move {
+        let cid = match existing {
+            Some(x) => x,
+            None => match c.api().dm_open(&user.username).await {
+                Ok(r) => r.channel_id,
+                Err(e) => return c.fail(e),
+            },
+        };
+        let gid = c.guild.get_untracked().map(|g| g.id).unwrap_or(0);
+        let ch = Channel { id: cid, guild_id: gid, name: String::new(), kind: ChannelKind::Text, category_id: None, position: 0, restricted: false, last_message_id: None };
+        let title = user.display_name.clone();
+        open_channel(c, ch, title, Some(user));
+        load_dms(c).await;
+    });
+}

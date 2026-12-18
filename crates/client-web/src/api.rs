@@ -9,6 +9,8 @@ async fn call<T: DeserializeOwned>(method: &str, base: &str, path: &str, token: 
     let mut b = match method {
         "GET" => Request::get(&url),
         "PUT" => Request::put(&url),
+        "PATCH" => Request::patch(&url),
+        "DELETE" => Request::delete(&url),
         _ => Request::post(&url),
     };
     if let Some(t) = token {
@@ -34,46 +36,79 @@ fn js<T: Serialize>(v: &T) -> Option<String> {
     serde_json::to_string(v).ok()
 }
 
-pub async fn login(base: &str, username: &str, password: &str, remember: bool) -> Result<AuthResp, String> {
+/// Conexão com servidor + token, para não repetir argumentos.
+#[derive(Clone)]
+pub struct Api {
+    pub base: String,
+    pub token: String,
+}
+
+type R<T> = Result<T, String>;
+
+// ---- antes de entrar ----
+pub async fn login(base: &str, username: &str, password: &str, remember: bool) -> R<AuthResp> {
     let r = LoginReq { username: username.into(), password: password.into(), remember, two_factor: true };
     call("POST", base, "/auth/login", None, js(&r)).await
 }
-pub async fn mfa_verify(base: &str, ticket: &str, code: &str) -> Result<AuthResp, String> {
+pub async fn mfa_verify(base: &str, ticket: &str, code: &str) -> R<AuthResp> {
     call("POST", base, "/auth/mfa/verify", None, js(&MfaCodeReq { ticket: ticket.into(), code: code.into() })).await
 }
-pub async fn passkey_begin(base: &str, ticket: &str) -> Result<PasskeyBegin, String> {
+pub async fn passkey_begin(base: &str, ticket: &str) -> R<PasskeyBegin> {
     call("POST", base, "/auth/passkey/begin", None, js(&MfaTicketReq { ticket: ticket.into() })).await
 }
-pub async fn passkey_verify(base: &str, req: &PasskeyLoginReq) -> Result<AuthResp, String> {
+pub async fn passkey_verify(base: &str, req: &PasskeyLoginReq) -> R<AuthResp> {
     call("POST", base, "/auth/passkey/verify", None, js(req)).await
 }
-pub async fn guilds(base: &str, t: &str) -> Result<Vec<Guild>, String> {
-    call("GET", base, "/guilds", Some(t), None).await
-}
-pub async fn channels(base: &str, t: &str, gid: Id) -> Result<Vec<Channel>, String> {
-    call("GET", base, &format!("/guilds/{gid}/channels"), Some(t), None).await
-}
-pub async fn messages(base: &str, t: &str, cid: Id) -> Result<Vec<Message>, String> {
-    call("GET", base, &format!("/channels/{cid}/messages?limit=50"), Some(t), None).await
-}
-pub async fn send(base: &str, t: &str, cid: Id, content: &str) -> Result<serde_json::Value, String> {
-    call("POST", base, &format!("/channels/{cid}/messages"), Some(t), js(&SendMessageReq { content: content.into(), reply_to: None })).await
-}
-pub async fn voice_token(base: &str, t: &str, cid: Id) -> Result<VoiceTokenResp, String> {
-    call("POST", base, &format!("/channels/{cid}/voice-token"), Some(t), None).await
-}
-pub async fn voice_state(base: &str, t: &str, cid: Option<Id>) -> Result<serde_json::Value, String> {
-    call("PUT", base, "/voice/state", Some(t), js(&VoiceStateReq { channel_id: cid, status: None })).await
-}
-pub async fn invite_check(base: &str, code: &str) -> Result<InvitePreview, String> {
+pub async fn invite_check(base: &str, code: &str) -> R<InvitePreview> {
     call("POST", base, "/auth/invite/check", None, js(&InviteCheckReq { code: code.into() })).await
 }
-pub async fn register(base: &str, r: &RegisterReq) -> Result<AuthResp, String> {
+pub async fn register(base: &str, r: &RegisterReq) -> R<AuthResp> {
     call("POST", base, "/auth/register", None, js(r)).await
 }
-pub async fn setup_start(base: &str, ticket: &str) -> Result<MfaSetupResp, String> {
+pub async fn setup_start(base: &str, ticket: &str) -> R<MfaSetupResp> {
     call("POST", base, "/auth/mfa/setup/start", None, js(&MfaTicketReq { ticket: ticket.into() })).await
 }
-pub async fn setup_confirm(base: &str, ticket: &str, code: &str) -> Result<AuthResp, String> {
+pub async fn setup_confirm(base: &str, ticket: &str, code: &str) -> R<AuthResp> {
     call("POST", base, "/auth/mfa/setup/confirm", None, js(&MfaCodeReq { ticket: ticket.into(), code: code.into() })).await
+}
+
+// ---- depois de entrar ----
+impl Api {
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> R<T> {
+        call("GET", &self.base, path, Some(&self.token), None).await
+    }
+    async fn send<T: DeserializeOwned, B: Serialize>(&self, method: &str, path: &str, body: Option<&B>) -> R<T> {
+        call(method, &self.base, path, Some(&self.token), body.and_then(|b| js(b))).await
+    }
+    pub async fn me(&self) -> R<MeResp> { self.get("/me").await }
+    pub async fn perms(&self) -> R<MyPerms> { self.get("/me/permissions").await }
+    pub async fn roles(&self) -> R<Vec<RoleDef>> { self.get("/roles/all").await }
+    pub async fn guilds(&self) -> R<Vec<Guild>> { self.get("/guilds").await }
+    pub async fn channels(&self, gid: Id) -> R<Vec<Channel>> { self.get(&format!("/guilds/{gid}/channels")).await }
+    pub async fn members(&self, gid: Id) -> R<Vec<MemberInfo>> { self.get(&format!("/guilds/{gid}/members")).await }
+    pub async fn voice_states(&self, gid: Id) -> R<Vec<VoiceState>> { self.get(&format!("/guilds/{gid}/voice-states")).await }
+    pub async fn dms(&self) -> R<DmHome> { self.get("/dms").await }
+    pub async fn dm_people(&self) -> R<Vec<DmPerson>> { self.get("/dms/people").await }
+    pub async fn dm_open(&self, username: &str) -> R<DmOpenResp> { self.send::<_, ()>("POST", &format!("/dms/{username}"), None).await }
+    pub async fn messages(&self, cid: Id) -> R<Vec<Message>> { self.get(&format!("/channels/{cid}/messages?limit=60")).await }
+    pub async fn send_msg(&self, cid: Id, content: &str) -> R<serde_json::Value> {
+        self.send("POST", &format!("/channels/{cid}/messages"), Some(&SendMessageReq { content: content.into(), reply_to: None })).await
+    }
+    pub async fn voice_token(&self, cid: Id) -> R<VoiceTokenResp> { self.send::<_, ()>("POST", &format!("/channels/{cid}/voice-token"), None).await }
+    pub async fn voice_state(&self, cid: Option<Id>) -> R<serde_json::Value> {
+        self.send("PUT", "/voice/state", Some(&VoiceStateReq { channel_id: cid, status: None })).await
+    }
+    pub async fn bio(&self, uid: Id) -> R<serde_json::Value> { self.get(&format!("/users/{uid}/bio")).await }
+    pub async fn put_bio(&self, bio: &str) -> R<serde_json::Value> { self.send("PUT", "/me/bio", Some(&serde_json::json!({ "bio": bio }))).await }
+    pub async fn update_me(&self, name: &str) -> R<User> { self.send("PATCH", "/me", Some(&UpdateMeReq { display_name: name.into() })).await }
+    pub async fn sessions(&self) -> R<Vec<SessionInfo>> { self.get("/me/sessions").await }
+    pub async fn end_session(&self, id: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/me/sessions/{id}"), None).await }
+    pub async fn end_others(&self) -> R<serde_json::Value> { self.send::<_, ()>("POST", "/me/sessions/end-others", None).await }
+    pub async fn passkeys(&self) -> R<Vec<PasskeyInfo>> { self.get("/me/passkeys").await }
+    pub async fn rename_guild(&self, gid: Id, name: &str) -> R<Guild> { self.send("PATCH", &format!("/guilds/{gid}"), Some(&RenameGuildReq { name: name.into() })).await }
+    pub async fn create_channel(&self, gid: Id, name: &str, kind: ChannelKind) -> R<Channel> {
+        self.send("POST", &format!("/guilds/{gid}/channels"), Some(&CreateChannelReq { name: name.into(), kind, category_id: None })).await
+    }
+    pub async fn rename_channel(&self, cid: Id, name: &str) -> R<Channel> { self.send("PATCH", &format!("/channels/{cid}"), Some(&UpdateChannelReq { name: name.into() })).await }
+    pub async fn delete_channel(&self, cid: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/channels/{cid}"), None).await }
 }

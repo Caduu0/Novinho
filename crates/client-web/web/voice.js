@@ -24,13 +24,33 @@
       if (room) await this.leave();
       room = new L.Room({ adaptiveStream: true, dynacast: true });
       room.on(L.RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === 'audio') sink().appendChild(track.attach());
+        const self = window.NovinhoVoice;
+        if (track.kind === 'audio') { const a = track.attach(); a.muted = !!self._deaf; sink().appendChild(a); }
       });
       room.on(L.RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((e) => e.remove()));
       await room.connect(url, token);
       if (withMic) await room.localParticipant.setMicrophoneEnabled(true);
     },
     async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m); },
+    deaf(d) { this._deaf = d; sink().querySelectorAll('audio').forEach((a) => { a.muted = d; }); },
+    async camera(on) { if (room) await room.localParticipant.setCameraEnabled(on); },
+    async screen(on) { if (room) await room.localParticipant.setScreenShareEnabled(on); },
+    // quem está falando agora (ids separados por vírgula); também encaixa os vídeos nos quadrinhos da grade
+    speaking() {
+      if (!room) return '';
+      const L = window.LivekitClient;
+      const ps = [room.localParticipant, ...room.remoteParticipants.values()];
+      ps.forEach((p) => {
+        const el = document.getElementById('vid-' + p.identity);
+        if (!el) return;
+        const pub = p.getTrackPublication(L.Track.Source.ScreenShare) || p.getTrackPublication(L.Track.Source.Camera);
+        const tr = pub && pub.track && !pub.isMuted ? pub.track : null;
+        const has = el.firstChild;
+        if (tr && !has) el.appendChild(tr.attach());
+        if (!tr && has) { el.innerHTML = ''; }
+      });
+      return ps.filter((p) => p.isSpeaking).map((p) => p.identity).join(',');
+    },
     async leave() { if (room) { const r = room; room = null; await r.disconnect(); } },
     who() {
       if (!room) return '';
@@ -39,6 +59,60 @@
       return names.join(', ');
     },
   };
+  // Ajudas da interface: imagens com login (cache), escolher e enviar arquivo, teclado do celular, rolagem.
+  const blobs = new Map();
+  window.NovinhoUI = {
+    async blobUrl(url, token, ver) {
+      const k = url + '#' + ver;
+      if (blobs.has(k)) return blobs.get(k);
+      let out = '';
+      try {
+        const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+        if (r.ok) out = URL.createObjectURL(await r.blob());
+      } catch (e) {}
+      blobs.set(k, out);
+      return out;
+    },
+    // abre o seletor, envia o arquivo por PUT; devolve "" (ok), "cancel" ou a mensagem de erro
+    pickAndPut(url, token, accept) {
+      return new Promise((ok) => {
+        const i = document.createElement('input');
+        i.type = 'file'; i.accept = accept;
+        i.onchange = async () => {
+          const f = i.files && i.files[0];
+          if (!f) return ok('cancel');
+          try {
+            const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: f });
+            if (r.ok) return ok('');
+            let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {}
+            ok(m);
+          } catch (e) { ok('sem conexão'); }
+        };
+        i.oncancel = () => ok('cancel');
+        i.click();
+      });
+    },
+    now() { return Date.now(); },
+    hm(ms, h24) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !h24 }); },
+    date(ms) { return new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }); },
+    bottom(id) { const e = document.getElementById(id); if (e) e.scrollTop = e.scrollHeight; },
+    copy(t) { return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false); },
+    theme(mode, accent, scale, round) {
+      const d = document.documentElement;
+      const dark = mode === 'auto' ? !window.matchMedia('(prefers-color-scheme: light)').matches : mode !== 'light';
+      d.dataset.theme = dark ? 'dark' : 'light';
+      d.style.setProperty('--accent', accent);
+      d.style.setProperty('--scale', scale);
+      d.dataset.round = round ? '1' : '0';
+    },
+  };
+  // altura real da tela com o teclado aberto (o app encolhe e o campo de mensagem sobe junto)
+  const vv = window.visualViewport;
+  const setVV = () => document.documentElement.style.setProperty('--vvh', (vv ? vv.height : window.innerHeight) + 'px');
+  setVV();
+  if (vv) { vv.addEventListener('resize', setVV); vv.addEventListener('scroll', setVV); }
+  window.addEventListener('resize', setVV);
+
   // Chave de segurança / PIN / biometria do aparelho (WebAuthn). Tudo em base64url, como o servidor espera.
   const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));

@@ -271,6 +271,7 @@ mod tests {
             online,
             disabled: false,
             roles: vec![base_role_id(role)],
+            joined_at: 0,
         }
     }
 

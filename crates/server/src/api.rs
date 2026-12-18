@@ -1800,8 +1800,8 @@ async fn list_members(
     Path(gid): Path<Id>,
 ) -> AppResult<Json<Vec<MemberInfo>>> {
     require_member(&st, gid, u.id).await?;
-    let rows: Vec<(i64, String, String, String, bool)> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role, u.disabled FROM users u          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
+    let rows: Vec<(i64, String, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.role, u.disabled, u.created_at FROM users u          JOIN guild_members m ON m.user_id = u.id WHERE m.guild_id = $1 ORDER BY u.id",
     )
     .bind(gid)
     .fetch_all(&st.db)
@@ -1810,7 +1810,7 @@ async fn list_members(
     let extra: Vec<(i64, i64)> = sqlx::query_as("SELECT user_id, role_id FROM user_roles").fetch_all(&st.db).await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, username, display_name, role, disabled)| {
+            .map(|(id, username, display_name, role, disabled, joined_at)| {
                 // só os cargos que a pessoa tem de verdade (Membro não é obrigatório; o Dono supremo
                 // pode ficar sem o cargo Dono e continua com o campo `role` = Dono)
                 let mut roles: Vec<i64> = extra.iter().filter(|(uid, _)| *uid == id).map(|(_, rid)| *rid).collect();
@@ -1821,6 +1821,7 @@ async fn list_members(
                     user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
                     roles,
                     disabled,
+                    joined_at,
                 }
             })
             .collect(),
