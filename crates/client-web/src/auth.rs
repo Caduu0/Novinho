@@ -11,8 +11,41 @@ use crate::state::{signed_in, Ctx};
 extern "C" {
     #[wasm_bindgen(js_namespace = NovinhoAuth, catch)]
     async fn passkeyGet(challenge: &str, rp_id: &str, cred_ids: JsValue) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_namespace = NovinhoAuth, catch)]
+    async fn passkeyCreate(challenge: &str, rp_id: &str, user_id: &str, user_name: &str, cred_ids: JsValue) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn json_parse(s: &str) -> JsValue;
+}
+
+/// Pede a chave ao aparelho (digital, Face ID, PIN) e conclui o login da 2ª etapa.
+pub async fn passkey_login(c: Ctx, tk: String) {
+    let b = c.base_url();
+    let res: Result<AuthResp, String> = async {
+        let begin = api::passkey_begin(&b, &tk).await?;
+        let ids = json_parse(&serde_json::to_string(&begin.credentials).map_err(|e| e.to_string())?);
+        let out = passkeyGet(&begin.challenge, &begin.rp_id, ids).await.map_err(|_| "A chave de segurança foi cancelada ou não está disponível.".to_string())?;
+        let v: serde_json::Value = serde_json::from_str(&out.as_string().unwrap_or_default()).map_err(|e| e.to_string())?;
+        let g = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+        api::passkey_verify(&b, &PasskeyLoginReq { ticket: tk.clone(), credential_id: g("credential_id"), client_data_json: g("client_data_json"), authenticator_data: g("authenticator_data"), signature: g("signature") }).await
+    }
+    .await;
+    match res {
+        Ok(r) => signed_in(c, r),
+        Err(e) => c.err.set(e),
+    }
+}
+
+/// Cadastra a digital / Face ID / PIN deste aparelho como chave de acesso.
+pub async fn passkey_register(c: Ctx) -> Result<(), String> {
+    let a = c.api();
+    let begin = a.passkey_reg_begin().await?;
+    let ids = json_parse(&serde_json::to_string(&begin.credentials).map_err(|e| e.to_string())?);
+    let out = passkeyCreate(&begin.challenge, &begin.rp_id, &begin.user_id, &begin.user_name, ids).await
+        .map_err(|_| "O cadastro da chave foi cancelado ou este aparelho não suporta (precisa de HTTPS).".to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&out.as_string().unwrap_or_default()).map_err(|e| e.to_string())?;
+    let g = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    a.passkey_reg_finish(&PasskeyFinishReq { challenge: begin.challenge.clone(), client_data_json: g("client_data_json"), attestation_object: g("attestation_object"), name: "Este navegador".into(), kind: "phone".into() }).await?;
+    Ok(())
 }
 
 /// `/app/convite/CODIGO` -> `CODIGO`.
@@ -51,6 +84,25 @@ pub fn Login(c: Ctx) -> impl IntoView {
             }
         });
     };
+    let bio = move |_| {
+        c.err.set(String::new());
+        let (n, p) = (name.get_untracked(), pass.get_untracked());
+        if n.trim().is_empty() || p.is_empty() {
+            c.err.set("Preencha usuário e senha e toque de novo: a digital / Face ID confirma a segunda etapa.".into());
+            return;
+        }
+        spawn_local(async move {
+            match api::login(&c.base_url(), &n, &p, true).await {
+                Ok(r) if r.passkey && r.ticket.is_some() => {
+                    let tk = r.ticket.clone().unwrap();
+                    c.ticket.set(Some(tk.clone()));
+                    passkey_login(c, tk).await;
+                }
+                Ok(r) => signed_in(c, r),
+                Err(e) => c.err.set(if e == "não autenticado" { "Usuário ou senha incorretos.".into() } else { e }),
+            }
+        });
+    };
     view! {
         <div class="screen auth"><div class="scroll">
             <div class="logo">"N"</div>
@@ -64,6 +116,8 @@ pub fn Login(c: Ctx) -> impl IntoView {
                 <Show when=move || !c.err.get().is_empty()><p class="msg-err">{move || c.err.get()}</p></Show>
                 <button class="btn" type="submit">"Entrar"</button>
             </form>
+            <p class="sep">"ou"</p>
+            <button class="btn ghost" on:click=bio>"🔑 Entrar com digital / Face ID"</button>
             <div class="spacer"></div>
             <p class="center mute" style="margin:28px 0 8px">"Não tem conta? "
                 <button class="link" on:click=move |_| { c.err.set(String::new()); c.signup.set(true) }>"Criar conta"</button></p>
@@ -87,22 +141,7 @@ pub fn Verify(c: Ctx) -> impl IntoView {
     };
     let passkey = move |_| {
         let Some(tk) = c.ticket.get_untracked() else { return };
-        spawn_local(async move {
-            let b = c.base_url();
-            let res: Result<AuthResp, String> = async {
-                let begin = api::passkey_begin(&b, &tk).await?;
-                let ids = json_parse(&serde_json::to_string(&begin.credentials).map_err(|e| e.to_string())?);
-                let out = passkeyGet(&begin.challenge, &begin.rp_id, ids).await.map_err(|_| "A chave de segurança foi cancelada ou não está disponível.".to_string())?;
-                let v: serde_json::Value = serde_json::from_str(&out.as_string().unwrap_or_default()).map_err(|e| e.to_string())?;
-                let g = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-                api::passkey_verify(&b, &PasskeyLoginReq { ticket: tk.clone(), credential_id: g("credential_id"), client_data_json: g("client_data_json"), authenticator_data: g("authenticator_data"), signature: g("signature") }).await
-            }
-            .await;
-            match res {
-                Ok(r) => signed_in(c, r),
-                Err(e) => c.err.set(e),
-            }
-        });
+        spawn_local(async move { passkey_login(c, tk).await });
     };
     view! {
         <div class="screen auth"><div class="scroll">

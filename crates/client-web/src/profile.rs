@@ -188,7 +188,8 @@ pub fn Appearance(c: Ctx) -> impl IntoView {
 #[component]
 pub fn Security(c: Ctx) -> impl IntoView {
     let sessions = RwSignal::new(Vec::<SessionInfo>::new());
-    let keys = RwSignal::new(0usize);
+    let keys = RwSignal::new(Vec::<PasskeyInfo>::new());
+    let kerr = RwSignal::new(String::new());
     let reload = move || {
         spawn_local(async move {
             let a = c.api();
@@ -196,7 +197,7 @@ pub fn Security(c: Ctx) -> impl IntoView {
                 sessions.set(s);
             }
             if let Ok(k) = a.passkeys().await {
-                keys.set(k.len());
+                keys.set(k);
             }
         });
     };
@@ -213,9 +214,25 @@ pub fn Security(c: Ctx) -> impl IntoView {
                 <div class="label">"VERIFICAÇÃO EM 2 ETAPAS"</div>
                 <div class="card">
                     <div class="li"><b>"Código no aplicativo (2FA)"<small style="color:var(--ok)">{move || if c.me.get().is_some_and(|m| m.two_factor_enabled) { "Ativado" } else { "Desativado" }}</small></b></div>
-                    <div class="li"><b>"Chave de acesso (digital / Face ID / PIN)"<small>{move || format!("{} chave(s) cadastrada(s)", keys.get())}</small></b></div>
+                    <div class="li"><b>"Chave de acesso (digital / Face ID / PIN)"<small>{move || format!("{} chave(s) cadastrada(s)", keys.get().len())}</small></b></div>
                 </div>
-                <p class="mute small" style="padding:0 4px">"Para cadastrar uma nova chave de acesso, use o app do computador."</p>
+                <div class="card">
+                    <For each=move || keys.get() key=|k| k.id children=move |k| {
+                        let id = k.id;
+                        view! { <div class="li"><span class="ic">"🔑"</span><b>{k.name.clone()}</b>
+                            <button class="link" on:click=move |_| { spawn_local(async move { let _ = c.api().passkey_remove(id).await; reload() }) }>"Remover"</button></div> }
+                    } />
+                </div>
+                <Show when=move || !kerr.get().is_empty()><p class="msg-err">{move || kerr.get()}</p></Show>
+                <button class="btn ghost" on:click=move |_| {
+                    kerr.set(String::new());
+                    spawn_local(async move {
+                        match crate::auth::passkey_register(c).await {
+                            Ok(()) => reload(),
+                            Err(e) => kerr.set(e),
+                        }
+                    });
+                }>"＋ Adicionar chave neste aparelho"</button>
                 <div class="label">"DISPOSITIVOS CONECTADOS"</div>
                 <div class="card">
                     <For each=move || sessions.get() key=|s| (s.id, s.current) children=move |s| {

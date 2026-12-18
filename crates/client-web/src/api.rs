@@ -105,6 +105,10 @@ impl Api {
     pub async fn end_session(&self, id: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/me/sessions/{id}"), None).await }
     pub async fn end_others(&self) -> R<serde_json::Value> { self.send::<_, ()>("POST", "/me/sessions/end-others", None).await }
     pub async fn passkeys(&self) -> R<Vec<PasskeyInfo>> { self.get("/me/passkeys").await }
+    pub async fn passkeys_list(&self) -> R<Vec<PasskeyInfo>> { self.get("/me/passkeys").await }
+    pub async fn passkey_reg_begin(&self) -> R<PasskeyBegin> { self.send::<_, ()>("POST", "/me/passkeys/begin", None).await }
+    pub async fn passkey_reg_finish(&self, req: &PasskeyFinishReq) -> R<PasskeyInfo> { self.send("POST", "/me/passkeys/finish", Some(req)).await }
+    pub async fn passkey_remove(&self, id: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/me/passkeys/{id}"), None).await }
     pub async fn rename_guild(&self, gid: Id, name: &str) -> R<Guild> { self.send("PATCH", &format!("/guilds/{gid}"), Some(&RenameGuildReq { name: name.into() })).await }
     pub async fn create_channel(&self, gid: Id, name: &str, kind: ChannelKind) -> R<Channel> {
         self.send("POST", &format!("/guilds/{gid}/channels"), Some(&CreateChannelReq { name: name.into(), kind, category_id: None })).await

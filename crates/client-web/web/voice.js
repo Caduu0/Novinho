@@ -118,6 +118,20 @@
   const unb64 = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   window.NovinhoAuth = {
     available() { return !!(window.PublicKeyCredential && navigator.credentials); },
+    async passkeyCreate(challenge, rpId, userId, userName, credIds) {
+      const cred = await navigator.credentials.create({
+        publicKey: {
+          challenge: unb64(challenge),
+          rp: { id: rpId, name: 'Novinho' },
+          user: { id: unb64(userId), name: userName, displayName: userName },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+          excludeCredentials: credIds.map((id) => ({ type: 'public-key', id: unb64(id) })),
+          authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+          timeout: 120000,
+        },
+      });
+      return JSON.stringify({ client_data_json: b64(cred.response.clientDataJSON), attestation_object: b64(cred.response.attestationObject) });
+    },
     async passkeyGet(challenge, rpId, credIds) {
       const cred = await navigator.credentials.get({
         publicKey: {
