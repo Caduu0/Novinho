@@ -303,8 +303,9 @@ export component SettingsPage inherits Rectangle {
     property <length> dd-y;
     property <length> dd-w;
     function open-devices(kind: int, x: length, y: length, w: length) {
-        root.dd-x = x - root.absolute-position.x;
-        root.dd-y = y - root.absolute-position.y + (4px * Theme.ui-scale);
+        // a lista mora dentro de `area` (à direita do menu), não da janela inteira
+        root.dd-x = x - area.absolute-position.x;
+        root.dd-y = y - area.absolute-position.y + (4px * Theme.ui-scale);
         root.dd-w = w;
         Settings.devices-open = Settings.devices-open == kind ? 0 : kind;
     }
@@ -756,7 +757,8 @@ GridLayout {
             if Settings.page == 1 && Settings.devices-open != 0 : Rectangle {
                 property <length> wanted: min(dl.preferred-height, (220px * Theme.ui-scale));
                 x: root.dd-x; width: root.dd-w; height: self.wanted;
-                y: min(root.dd-y, root.height - self.wanted - (8px * Theme.ui-scale));
+                // sem espaço embaixo, abre para cima do campo
+                y: root.dd-y + self.wanted + (8px * Theme.ui-scale) > area.height ? max(root.dd-y - self.wanted - (52px * Theme.ui-scale), (8px * Theme.ui-scale)) : root.dd-y;
                 border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active; clip: true;
                 TouchArea { }
                 Flickable {

@@ -14,6 +14,7 @@ mod limits;
 mod mail;
 mod media;
 mod mfa;
+mod passkey;
 mod msgx;
 
 mod notify;
@@ -102,6 +103,7 @@ async fn main() {
     let app = Router::new()
         .merge(api::router())
         .merge(remote::router())
+        .merge(passkey::router())
         .route("/gateway", get(gateway::gateway))
         .with_state(state);
 

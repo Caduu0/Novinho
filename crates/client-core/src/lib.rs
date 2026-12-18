@@ -154,6 +154,27 @@ impl Api {
     pub fn mfa_setup_confirm(&mut self, ticket: &str, code: &str) -> Result<AuthResp, String> {
         self.authenticate("/auth/mfa/setup/confirm", &MfaCodeReq { ticket: ticket.into(), code: code.into() })
     }
+    // ----- chaves de segurança (WebAuthn) -----
+    pub fn passkeys(&self) -> Result<Vec<PasskeyInfo>, String> {
+        self.get("/me/passkeys")
+    }
+    pub fn passkey_begin(&self) -> Result<PasskeyBegin, String> {
+        self.post("/me/passkeys/begin", &())
+    }
+    pub fn passkey_finish(&self, req: &PasskeyFinishReq) -> Result<PasskeyInfo, String> {
+        self.post("/me/passkeys/finish", req)
+    }
+    pub fn passkey_remove(&self, id: Id) -> Result<(), String> {
+        self.req("DELETE", &format!("/me/passkeys/{id}")).call().map_err(err_text)?;
+        Ok(())
+    }
+    /// Login: pede o desafio da chave de segurança.
+    pub fn passkey_login_begin(&self, ticket: &str) -> Result<PasskeyBegin, String> {
+        self.post("/auth/passkey/begin", &MfaTicketReq { ticket: ticket.into() })
+    }
+    pub fn passkey_login_verify(&mut self, req: &PasskeyLoginReq) -> Result<AuthResp, String> {
+        self.authenticate("/auth/passkey/verify", req)
+    }
     pub fn two_factor_setup(&self) -> Result<MfaSetupResp, String> {
         self.post("/me/2fa/setup", &())
     }

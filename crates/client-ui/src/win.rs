@@ -341,6 +341,10 @@ unsafe fn dot_icon() -> windows::Win32::UI::WindowsAndMessaging::HICON {
 }
 
 /// Janela principal (guardada quando aparece): o aviso do Windows precisa de uma.
+pub(crate) fn main_hwnd() -> isize {
+    MAIN_HWND.load(Ordering::SeqCst)
+}
+
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 static NOTICE: AtomicU64 = AtomicU64::new(0);
 

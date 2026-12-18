@@ -134,7 +134,8 @@ pub(crate) async fn allowed(st: &AppState, u: &User) -> AppResult<bool> {
         return Ok(true);
     }
     let (on,): (bool,) = sqlx::query_as("SELECT remote_access FROM users WHERE id = $1").bind(u.id).fetch_one(&st.db).await?;
-    Ok(on)
+    // a liberação individual (dono) ou a permissão do cargo
+    Ok(on || crate::api::perms_of(st, u).await?.contains(&novinho_proto::Perm::RemoteAccess))
 }
 
 async fn require_access(st: &AppState, u: &User) -> AppResult<()> {

@@ -233,6 +233,8 @@ export component MainWindow inherits Window {
     in property <[MessageItem]> messages;
     // voz
     in-out property <bool> in-voice: false;
+    // entrou na tela da call, mas a conexão ainda está sendo feita
+    in-out property <bool> voice-connecting: false;
     in property <string> voice-channel-name;
     in property <string> voice-channel-id;
     in-out property <bool> muted: false;
@@ -1402,6 +1404,12 @@ export component MainWindow inherits Window {
                     share => { Share.msg = ""; Share.refresh(); Share.open = true; }
                     camera => { Call.toggle-camera(); }
                     leave => { root.leave-voice(); }
+                }
+                if Call.open && root.in-voice && root.voice-connecting : Rectangle {
+                    x: (parent.width - self.width) / 2; y: (14px * Theme.ui-scale);
+                    width: conn-txt.preferred-width + (36px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+                    border-radius: self.height / 2; background: Theme.bg-popup; border-width: (1px * Theme.ui-scale); border-color: Theme.accent;
+                    conn-txt := Text { text: "Conectando à call… (microfone mudo até conectar)"; color: Theme.accent; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 // transmissão que estou assistindo (cobre o chat)
                 if root.stream-big : StreamView {

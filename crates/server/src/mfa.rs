@@ -162,7 +162,7 @@ pub async fn flags(st: &AppState, id: Id) -> AppResult<(bool, bool)> {
 }
 
 /// Cria a sessão e registra a entrada.
-async fn sign_in(st: &AppState, user: User, remember: bool, detail: &str, ip: &str) -> AppResult<AuthResp> {
+pub(crate) async fn sign_in(st: &AppState, user: User, remember: bool, detail: &str, ip: &str) -> AppResult<AuthResp> {
     let (_, must_change_password) = flags(st, user.id).await?;
     let token = auth::create_session(st, user.id, remember).await?;
     audit::record(st, Some(&user), "login_ok", &user.username, detail).await;
@@ -173,7 +173,10 @@ async fn sign_in(st: &AppState, user: User, remember: bool, detail: &str, ip: &s
 /// Depois da senha certa (login ou cadastro): entra direto, ou devolve um ticket para a 2ª etapa.
 /// Conta com 2FA nunca recebe sessão por aqui, qualquer que seja o app.
 pub async fn after_password(st: &AppState, user: User, remember: bool, app_supports: bool, ip: &str) -> AppResult<AuthResp> {
-    let (enabled, _) = flags(st, user.id).await?;
+    let (totp, _) = flags(st, user.id).await?;
+    // chave de segurança cadastrada vale como 2ª etapa, como o app de códigos
+    let keys = crate::passkey::count(st, user.id).await? > 0;
+    let enabled = totp || keys;
     if !enabled && !required(st, &user).await? {
         return sign_in(st, user, remember, "", ip).await;
     }
@@ -193,13 +196,13 @@ pub async fn after_password(st: &AppState, user: User, remember: bool, app_suppo
         .bind(now + TICKET_MS)
         .execute(&st.db)
         .await?;
-    Ok(AuthResp { mfa_required: enabled, mfa_setup_required: !enabled, ticket: Some(ticket), ..Default::default() })
+    Ok(AuthResp { mfa_required: enabled, mfa_setup_required: !enabled, ticket: Some(ticket), passkey: keys, ..Default::default() })
 }
 
 const TICKET_GONE: &str = "o tempo para entrar acabou; faça o login de novo";
 
 /// Quem é o dono do ticket (sem gastá-lo).
-async fn ticket_user(st: &AppState, ticket: &str, kind: &str) -> AppResult<(User, bool)> {
+pub(crate) async fn ticket_user(st: &AppState, ticket: &str, kind: &str) -> AppResult<(User, bool)> {
     let r: Option<(i64, String, String, String, bool, bool)> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role, u.disabled, t.remember FROM mfa_tickets t \
          JOIN users u ON u.id = t.user_id WHERE t.token_hash = $1 AND t.kind = $2 AND t.expires_at > $3",
@@ -219,7 +222,7 @@ async fn ticket_user(st: &AppState, ticket: &str, kind: &str) -> AppResult<(User
 }
 
 /// Gasta o ticket: só um pedido consegue.
-async fn spend_ticket(st: &AppState, ticket: &str) -> AppResult<()> {
+pub(crate) async fn spend_ticket(st: &AppState, ticket: &str) -> AppResult<()> {
     let r = sqlx::query("DELETE FROM mfa_tickets WHERE token_hash = $1")
         .bind(auth::token_hash(ticket))
         .execute(&st.db)
@@ -232,7 +235,7 @@ async fn spend_ticket(st: &AppState, ticket: &str) -> AppResult<()> {
 }
 
 /// Conta a tentativa antes de conferir (trava contra adivinhar o código).
-fn count_attempt(st: &AppState, user: Id) -> AppResult<()> {
+pub(crate) fn count_attempt(st: &AppState, user: Id) -> AppResult<()> {
     if st.logins.key_attempt(&guard_key(user), now_ms()) {
         Ok(())
     } else {
@@ -241,7 +244,7 @@ fn count_attempt(st: &AppState, user: Id) -> AppResult<()> {
 }
 
 /// O ':' não é aceito em nome de usuário: não colide com a trava de senha.
-fn guard_key(user: Id) -> String {
+pub(crate) fn guard_key(user: Id) -> String {
     format!("mfa:{user}")
 }
 
@@ -527,6 +530,8 @@ async fn clear_two_factor(st: &AppState, id: Id) -> AppResult<()> {
     .bind(id)
     .execute(&st.db)
     .await?;
+    // o reset de 2FA do dono também solta as chaves de segurança (quem perdeu o aparelho volta a entrar)
+    sqlx::query("DELETE FROM passkeys WHERE user_id = $1").bind(id).execute(&st.db).await?;
     Ok(())
 }
 

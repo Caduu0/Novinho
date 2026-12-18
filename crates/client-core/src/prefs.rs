@@ -136,6 +136,9 @@ pub struct Prefs {
     /// Blocos da visão geral do admin, na ordem: (qual, largura, altura). Vazio = padrão.
     #[serde(default)]
     pub overview_blocks: Vec<(u8, u8, u8)>,
+    /// Finura da grade da visão geral (1 a 3): a altura dos blocos é contada em passos menores.
+    #[serde(default = "grid_one")]
+    pub overview_grid: u8,
     /// Overlay da call por cima dos jogos.
     #[serde(default = "yes")]
     pub overlay: bool,
@@ -160,7 +163,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self { camera: String::new(), keep_in_tray: true, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: true, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, sound_variants: Vec::new(), autostart_set: false, defaults: DEFAULTS, window_sizes: Default::default(), overview_blocks: Vec::new(), mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, sound_variants: Vec::new(), autostart_set: false, defaults: DEFAULTS, window_sizes: Default::default(), overview_blocks: Vec::new(), overview_grid: 1, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
     }
 }
 
@@ -296,6 +299,9 @@ fn side() -> i32 {
 
 
 fn one() -> i32 {
+    1
+}
+fn grid_one() -> u8 {
     1
 }
 fn onef() -> f32 {

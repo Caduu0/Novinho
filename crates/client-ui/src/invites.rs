@@ -77,6 +77,9 @@ fn row(i: &AdminInvite, closed: bool, now: i64) -> AdminInviteRow {
         tone,
         used: names.join(", ").into(),
         used_list: model(i.used_by.iter().map(used).collect::<Vec<_>>()),
+        used_users: model(i.used_by.iter().map(|u| SharedString::from(u.username.as_str())).collect::<Vec<_>>()),
+        by_user: i.created_by_username.clone().unwrap_or_default().into(),
+        revoked_user: i.revoked_by.clone().unwrap_or_default().into(),
         revoked_by: i.revoked_by.clone().unwrap_or_default().into(),
         revoked_when: i.revoked_at.map(short).unwrap_or_default().into(),
         closed: closed_at(i).map(short).unwrap_or_else(|| "—".into()).into(),
@@ -150,7 +153,7 @@ mod tests {
     use super::*;
 
     fn invite(uses_left: i32, max: i32) -> AdminInvite {
-        AdminInvite { code: "abc".into(), created_by_name: "Cadu".into(), uses_left, max_uses: max, created_at: 0, email: None, expires_at: Some(7 * 86_400_000), account_hours: None, used_by: Vec::new(), revoked_by: None, revoked_at: None }
+        AdminInvite { code: "abc".into(), created_by_name: "Cadu".into(), created_by_username: Some("cadu".into()), uses_left, max_uses: max, created_at: 0, email: None, expires_at: Some(7 * 86_400_000), account_hours: None, used_by: Vec::new(), revoked_by: None, revoked_at: None }
     }
 
     #[test]
