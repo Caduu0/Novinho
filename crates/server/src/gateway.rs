@@ -117,8 +117,8 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
     // Assina o barramento ANTES de ler as guilds, para não perder MemberJoin no meio.
     let mut rx = st.bus.subscribe();
 
-    let rows: Result<Vec<(i64, String, i64)>, _> = sqlx::query_as(
-        "SELECT g.id, g.name, g.owner_id FROM guilds g \
+    let rows: Result<Vec<(i64, String, i64, i64)>, _> = sqlx::query_as(
+        "SELECT g.id, g.name, g.owner_id, g.icon_at FROM guilds g \
          JOIN guild_members m ON m.guild_id = g.id WHERE m.user_id = $1 ORDER BY g.id",
     )
     .bind(user.id)
@@ -127,7 +127,7 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
     let Ok(rows) = rows else { return };
     let guilds: Vec<Guild> = rows
         .into_iter()
-        .map(|(id, name, owner_id)| Guild { id, name, owner_id })
+        .map(|(id, name, owner_id, icon_at)| Guild { id, name, owner_id, icon_at })
         .collect();
     let mut subscribed: HashSet<i64> = guilds.iter().map(|g| g.id).collect();
 

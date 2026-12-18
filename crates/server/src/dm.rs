@@ -21,6 +21,7 @@ pub const NOT_DM: &str = "NOT EXISTS (SELECT 1 FROM dm_threads d WHERE d.channel
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/dms", get(home))
+        .route("/dms/people", get(people_list))
         .route("/dms/{username}", post(open))
         .route("/dms/{username}/block", put(block).delete(unblock))
         .route("/dms/{username}/pin", put(pin).delete(unpin))
@@ -98,6 +99,22 @@ async fn people(st: &AppState, except: Id) -> AppResult<Vec<Person>> {
         out.push(Person { user, disabled, usable });
     }
     Ok(out)
+}
+
+/// Lista do botão "+": só contas ativas com chat liberado (e só para quem também tem chat liberado).
+async fn people_list(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<novinho_proto::DmPerson>>> {
+    if !perms_of(&st, &u).await?.contains(&Perm::DirectMessages) {
+        return Ok(Json(vec![]));
+    }
+    let with_photo: std::collections::HashSet<Id> =
+        sqlx::query_as::<_, (Id,)>("SELECT id FROM users WHERE avatar_img IS NOT NULL").fetch_all(&st.db).await?.into_iter().map(|r| r.0).collect();
+    let list = people(&st, u.id)
+        .await?
+        .into_iter()
+        .filter(|p| p.usable && !p.disabled)
+        .map(|p| novinho_proto::DmPerson { has_avatar: with_photo.contains(&p.user.id), user: p.user })
+        .collect();
+    Ok(Json(list))
 }
 
 async fn pinned_of(st: &AppState, user: Id) -> AppResult<Id> {

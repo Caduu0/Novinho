@@ -66,6 +66,10 @@ pub fn router() -> Router<AppState> {
         .route("/logo.png", get(logo_png))
         .route("/guilds", get(list_guilds))
         .route("/guilds/{id}", axum::routing::patch(rename_guild))
+        .route(
+            "/guilds/{id}/icon",
+            get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+        )
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
         .route("/guilds/{id}/voice-states", get(voice_states))
@@ -1512,8 +1516,8 @@ async fn set_role(
 // ---------- guilds / channels ----------
 
 async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<Guild>>> {
-    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, g.owner_id FROM guilds g \
+    let rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
+        "SELECT g.id, g.name, g.owner_id, g.icon_at FROM guilds g \
          JOIN guild_members m ON m.guild_id = g.id WHERE m.user_id = $1 ORDER BY g.id",
     )
     .bind(u.id)
@@ -1521,7 +1525,7 @@ async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Jso
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, name, owner_id)| Guild { id, name, owner_id })
+            .map(|(id, name, owner_id, icon_at)| Guild { id, name, owner_id, icon_at })
             .collect(),
     ))
 }
@@ -1568,6 +1572,57 @@ async fn create_default_guild(
 }
 
 /// Renomeia o servidor (dono ou admin do Novinho).
+/// Foto do servidor: PNG ou JPEG, até 2 MB.
+const GUILD_ICON_MAX: usize = 2 * 1024 * 1024;
+
+/// Dono sempre pode; os demais precisam do cargo com "Trocar foto do servidor".
+async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>) -> AppResult<Json<Guild>> {
+    require(st, u, Perm::ManageServerIcon).await?;
+    require_member(st, gid, u.id).await?;
+    if let Some(b) = &data {
+        let ok = b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xFF, 0xD8]);
+        if !ok {
+            return Err(AppError::BadRequest("formato inválido (use PNG ou JPEG)"));
+        }
+        if b.len() > GUILD_ICON_MAX {
+            return Err(AppError::BadRequest("imagem grande demais (até 2 MB)"));
+        }
+    }
+    let had = data.is_some();
+    let at = if had { now_ms() } else { 0 };
+    let r: Option<(i64, String, i64, i64)> = sqlx::query_as("UPDATE guilds SET icon_img = $2, icon_at = $3 WHERE id = $1 RETURNING id, name, owner_id, icon_at")
+        .bind(gid)
+        .bind(data.map(|b| b.to_vec()))
+        .bind(at)
+        .fetch_optional(&st.db)
+        .await?;
+    let Some((id, name, owner_id, icon_at)) = r else { return Err(AppError::NotFound) };
+    let g = Guild { id, name, owner_id, icon_at };
+    audit::record(st, Some(u), "guild_icon", &g.name, if had { "Trocou a foto do servidor" } else { "Removeu a foto do servidor" }).await;
+    st.publish(gid, None, &Event::GuildUpdate(g.clone()));
+    Ok(Json(g))
+}
+
+async fn put_guild_icon(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>, body: axum::body::Bytes) -> AppResult<Json<Guild>> {
+    save_guild_icon(&st, &u, gid, Some(body)).await
+}
+
+async fn del_guild_icon(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>) -> AppResult<Json<Guild>> {
+    save_guild_icon(&st, &u, gid, None).await
+}
+
+async fn get_guild_icon(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>) -> AppResult<axum::response::Response> {
+    require_member(&st, gid, u.id).await?;
+    let r: Option<(Option<Vec<u8>>,)> = sqlx::query_as("SELECT icon_img FROM guilds WHERE id = $1").bind(gid).fetch_optional(&st.db).await?;
+    match r {
+        Some((Some(b),)) => {
+            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+            Ok(([("content-type", ct), ("cache-control", "no-cache")], b).into_response())
+        }
+        _ => Err(AppError::NotFound),
+    }
+}
+
 async fn rename_guild(
     State(st): State<AppState>,
     Auth(u): Auth,
@@ -1580,15 +1635,15 @@ async fn rename_guild(
         return Err(AppError::BadRequest("nome inválido"));
     }
     let old_name = server_name(&st).await?;
-    let r: Option<(i64, String, i64)> =
-        sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id")
+    let r: Option<(i64, String, i64, i64)> =
+        sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id, icon_at")
 
             .bind(gid)
             .bind(req.name.trim())
             .fetch_optional(&st.db)
             .await?;
-    let Some((id, name, owner_id)) = r else { return Err(AppError::NotFound) };
-    let g = Guild { id, name, owner_id };
+    let Some((id, name, owner_id, icon_at)) = r else { return Err(AppError::NotFound) };
+    let g = Guild { id, name, owner_id, icon_at };
     if old_name != g.name {
         audit::record(&st, Some(&u), "guild_rename", &g.name, &format!("Nome: {old_name} → {}", g.name)).await;
     }

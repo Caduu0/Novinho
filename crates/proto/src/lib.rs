@@ -171,6 +171,8 @@ pub enum Perm {
     AdminTabTrash,
     AdminTabHealth,
     ManageServer,
+    /// Trocar a foto do servidor (o dono sempre pode).
+    ManageServerIcon,
     ManageChannels,
     CreateInvites,
     RevokeInvites,
@@ -203,7 +205,7 @@ pub enum Perm {
 }
 
 impl Perm {
-    pub const ALL: [Perm; 37] = [
+    pub const ALL: [Perm; 38] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -217,6 +219,7 @@ impl Perm {
         Perm::AdminTabTrash,
         Perm::AdminTabHealth,
         Perm::ManageServer,
+        Perm::ManageServerIcon,
         Perm::ManageChannels,
         Perm::CreateInvites,
         Perm::RevokeInvites,
@@ -258,6 +261,7 @@ impl Perm {
             Perm::AdminTabTrash => "admin_tab_trash",
             Perm::AdminTabHealth => "admin_tab_health",
             Perm::ManageServer => "manage_server",
+            Perm::ManageServerIcon => "manage_server_icon",
             Perm::ManageChannels => "manage_channels",
             Perm::CreateInvites => "create_invites",
             Perm::RevokeInvites => "revoke_invites",
@@ -302,6 +306,7 @@ impl Perm {
             Perm::AdminTabTrash => "Aba Lixeira",
             Perm::AdminTabHealth => "Aba Saúde do Sistema",
             Perm::ManageServer => "Renomear o servidor",
+            Perm::ManageServerIcon => "Trocar foto do servidor",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
             Perm::RevokeInvites => "Revogar convites",
@@ -426,6 +431,9 @@ pub struct Guild {
     pub id: Id,
     pub name: String,
     pub owner_id: Id,
+    /// Quando a foto do servidor mudou (0 = sem foto). A imagem vem de `GET /guilds/{id}/icon`.
+    #[serde(default)]
+    pub icon_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1271,6 +1279,15 @@ pub struct DmHome {
     /// Quem eu bloqueei (tenha conversa ou não).
     #[serde(default)]
     pub blocked: Vec<Id>,
+}
+
+/// Quem aparece na lista do "+" (conta ativa e chat liberado): nome e foto.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DmPerson {
+    pub user: User,
+    /// Tem foto de perfil (`GET /users/{id}/avatar`).
+    #[serde(default)]
+    pub has_avatar: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
