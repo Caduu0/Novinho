@@ -11,18 +11,28 @@ pub type Block = (u8, u8, u8);
 
 const COLS: u32 = 12;
 const MIN_SPAN: i32 = 3;
-const MAX_ROWS: i32 = 4;
+/// Altura máxima de um bloco, em passos da grade (cada nível de finura multiplica por 4).
+const BASE_ROWS: i32 = 4;
 
 /// 0 Usuários, 1 Canais (grandes em cima); 2 Mensagens, 3 Online, 4 Convites (embaixo).
 const DEFAULT: [Block; 5] = [(0, 6, 2), (1, 6, 2), (2, 4, 2), (3, 4, 2), (4, 4, 2)];
 
-/// O que veio do disco só vale se tiver cada bloco uma vez, com tamanho possível.
-fn clean(saved: &[Block]) -> Vec<Block> {
+/// O padrão na finura `g`: as alturas são contadas em passos menores, o desenho é o mesmo.
+fn default_for(g: u8) -> Vec<Block> {
+    DEFAULT.iter().map(|b| (b.0, b.1, b.2 * g)).collect()
+}
+
+fn grid_of(saved: u8) -> u8 {
+    saved.clamp(1, 3)
+}
+
+/// O que veio do disco só vale se tiver cada bloco uma vez, com tamanho possível (na finura `g`).
+fn clean(saved: &[Block], g: u8) -> Vec<Block> {
     let mut kinds: Vec<u8> = saved.iter().map(|b| b.0).collect();
     kinds.sort_unstable();
     let ok = kinds == [0, 1, 2, 3, 4]
-        && saved.iter().all(|b| (MIN_SPAN..=COLS as i32).contains(&(b.1 as i32)) && (1..=MAX_ROWS).contains(&(b.2 as i32)));
-    if ok { saved.to_vec() } else { DEFAULT.to_vec() }
+        && saved.iter().all(|b| (MIN_SPAN..=COLS as i32).contains(&(b.1 as i32)) && (1..=BASE_ROWS * g as i32).contains(&(b.2 as i32)));
+    if ok { saved.to_vec() } else { default_for(g) }
 }
 
 /// Posição de cada bloco como fração da área (x, y, largura, altura) e a altura total em unidades.
@@ -70,10 +80,10 @@ fn swap(blocks: &mut [Block], a: usize, b: usize) {
     }
 }
 
-fn resize(blocks: &mut [Block], i: usize, span: i32, rows: i32) {
+fn resize(blocks: &mut [Block], i: usize, span: i32, rows: i32, g: u8) {
     if let Some(b) = blocks.get_mut(i) {
         b.1 = span.clamp(MIN_SPAN, COLS as i32) as u8;
-        b.2 = rows.clamp(1, MAX_ROWS) as u8;
+        b.2 = rows.clamp(1, BASE_ROWS * g as i32) as u8;
     }
 }
 
@@ -88,10 +98,12 @@ fn tiles(blocks: &[Block]) -> (Vec<OverviewTile>, i32) {
 }
 
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
-    let blocks = Rc::new(std::cell::RefCell::new(clean(&ctx.prefs.lock().unwrap().overview_blocks)));
+    let grid = Rc::new(std::cell::Cell::new(grid_of(ctx.prefs.lock().unwrap().overview_grid)));
+    let blocks = Rc::new(std::cell::RefCell::new(clean(&ctx.prefs.lock().unwrap().overview_blocks, grid.get())));
     let model = Rc::new(VecModel::<OverviewTile>::default());
     let admin = window.global::<Admin>();
     admin.set_tiles(ModelRc::from(model.clone()));
+    admin.set_tiles_grid(grid.get() as i32);
 
     // atualiza linha por linha: recriar a lista soltaria o bloco que está sendo puxado
     let show = {
@@ -113,10 +125,11 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
     show();
 
     let save = {
-        let (blocks, c) = (blocks.clone(), ctx.clone());
+        let (blocks, grid, c) = (blocks.clone(), grid.clone(), ctx.clone());
         Rc::new(move || {
             let mut p = c.prefs.lock().unwrap();
             p.overview_blocks = blocks.borrow().clone();
+            p.overview_grid = grid.get();
             save_prefs(&p);
         })
     };
@@ -129,15 +142,32 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         s();
         keep();
     });
-    let (b, s) = (blocks.clone(), show.clone());
+    let (b, s, g) = (blocks.clone(), show.clone(), grid.clone());
     admin.on_tile_resize(move |i, span, rows| {
-        resize(&mut b.borrow_mut(), i as usize, span, rows);
+        resize(&mut b.borrow_mut(), i as usize, span, rows, g.get());
         s();
+    });
+    // grade mais fina = alturas contadas em passos menores; o desenho atual não muda
+    let (b, s, g, keep, weak) = (blocks.clone(), show.clone(), grid.clone(), save.clone(), window.as_weak());
+    admin.on_tiles_grid_step(move |d| {
+        let (old, new) = (g.get(), grid_of((g.get() as i32 + d.signum()).clamp(1, 3) as u8));
+        if new == old {
+            return;
+        }
+        for blk in b.borrow_mut().iter_mut() {
+            blk.2 = ((blk.2 as u32 * new as u32 / old as u32).max(1)).min((BASE_ROWS * new as i32) as u32) as u8;
+        }
+        g.set(new);
+        if let Some(w) = weak.upgrade() {
+            w.global::<Admin>().set_tiles_grid(new as i32);
+        }
+        s();
+        keep();
     });
     let keep = save.clone();
     admin.on_tiles_save(move || keep());
     admin.on_tiles_reset(move || {
-        *blocks.borrow_mut() = DEFAULT.to_vec();
+        *blocks.borrow_mut() = default_for(grid.get());
         show();
         save();
     });
@@ -193,17 +223,29 @@ mod tests {
     #[test]
     fn tamanho_tem_limite() {
         let mut b = DEFAULT.to_vec();
-        resize(&mut b, 0, 40, 0);
+        resize(&mut b, 0, 40, 0, 1);
         assert_eq!(b[0], (0, 12, 1));
-        resize(&mut b, 0, 1, 9);
+        resize(&mut b, 0, 1, 9, 1);
         assert_eq!(b[0], (0, 3, 4));
+        resize(&mut b, 0, 1, 20, 3);
+        assert_eq!(b[0], (0, 3, 12));
     }
 
     #[test]
     fn arquivo_estragado_volta_ao_padrao() {
-        assert_eq!(clean(&[]), DEFAULT.to_vec());
-        assert_eq!(clean(&[(0, 6, 2); 5]), DEFAULT.to_vec());
+        assert_eq!(clean(&[], 1), DEFAULT.to_vec());
+        assert_eq!(clean(&[(0, 6, 2); 5], 1), DEFAULT.to_vec());
+        // linha mais alta que a grade permite também volta ao padrão
+        assert_eq!(clean(&[(0, 6, 8), (1, 6, 2), (2, 4, 2), (3, 4, 2), (4, 4, 2)], 1), DEFAULT.to_vec());
         let ok = vec![(4, 12, 3), (3, 3, 1), (2, 3, 1), (1, 3, 1), (0, 3, 1)];
-        assert_eq!(clean(&ok), ok);
+        assert_eq!(clean(&ok, 1), ok);
+    }
+
+    #[test]
+    fn grade_fina_mantem_o_desenho() {
+        let (a, _) = place(&DEFAULT);
+        let (b, total) = place(&default_for(3));
+        assert_eq!(total, 12);
+        assert_eq!(a, b);
     }
 }

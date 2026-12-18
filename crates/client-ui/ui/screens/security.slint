@@ -51,6 +51,14 @@ export component LoginCodeScreen inherits Rectangle {
         card := VerticalLayout {
             padding: (28px * Theme.ui-scale);
             spacing: (12px * Theme.ui-scale);
+            if Security.passkey-login : VerticalLayout {
+                spacing: (10px * Theme.ui-scale);
+                Text { text: "Confirme que é você"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
+                Note { text: "Senha ok. Falta liberar com a sua chave de segurança."; horizontal-alignment: center; }
+                Button { text: Security.busy ? "Aguardando o Windows…" : "Usar PIN / senha do Windows"; enabled: !Security.busy; clicked => { Security.login-passkey(0); } }
+                Button { text: "Usar iPhone · Face ID (QR code)"; kind: 1; enabled: !Security.busy; clicked => { Security.login-passkey(1); } }
+                Note { text: "Ou use o código do aplicativo, abaixo."; horizontal-alignment: center; }
+            }
             Text { text: Security.use-recovery ? "Código de recuperação" : "Verificação em duas etapas"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; wrap: word-wrap; }
             Note {
                 text: Security.use-recovery
@@ -255,6 +263,30 @@ component QuietButton inherits Rectangle {
 }
 
 // ---------- dispositivos conectados ----------
+component PasskeysPanel inherits Panel {
+    PanelTitle { text: "Chaves de segurança"; }
+    Note { text: "Entre sem digitar código: confirme com PIN ou senha do Windows, ou com o Face ID do iPhone. A senha continua existindo."; }
+    for k[i] in Security.passkeys : VerticalLayout {
+        if i > 0 : Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+        HorizontalLayout {
+            padding-top: (10px * Theme.ui-scale); padding-bottom: (10px * Theme.ui-scale); spacing: (12px * Theme.ui-scale);
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center;
+                Text { text: (k.kind == "phone" ? "📱 " : "💻 ") + k.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+                Text { text: k.line; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+            }
+            SoftDanger { text: "Remover"; clicked => { Security.passkey-remove(k.id); } }
+        }
+    }
+    if Security.passkeys.length == 0 : Note { text: "Nenhuma chave cadastrada."; }
+    HorizontalLayout {
+        alignment: start; spacing: (10px * Theme.ui-scale);
+        Button { width: (260px * Theme.ui-scale); text: "+ Adicionar chave deste PC (PIN/senha)"; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(0); } }
+        Button { width: (210px * Theme.ui-scale); text: "+ Adicionar iPhone (Face ID)"; kind: 1; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(1); } }
+    }
+    if Security.passkey-msg != "" : Text { text: Security.passkey-msg; color: Security.passkey-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+}
+
 component DevicesPanel inherits Panel {
     HorizontalLayout {
         spacing: (12px * Theme.ui-scale);
@@ -348,6 +380,7 @@ export component SecurityPage inherits VerticalLayout {
         PasswordForm { }
     }
     }
+    PasskeysPanel { }
     DevicesPanel { }
 }
 

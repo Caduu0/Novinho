@@ -66,7 +66,13 @@ component TwoLines inherits VerticalLayout {
     in property <string> top;
     in property <string> bottom;
     alignment: center;
-    Text { text: root.top; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+    in property <bool> link;
+    callback link-clicked();
+    Rectangle {
+        height: tl.preferred-height;
+        tl := Text { width: 100%; text: root.top; color: root.link && lt.has-hover ? Theme.accent : Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+        lt := TouchArea { enabled: root.link; mouse-cursor: MouseCursor.pointer; clicked => { root.link-clicked(); } }
+    }
     if root.bottom != "" : Text { text: root.bottom; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
 }
 
@@ -98,6 +104,13 @@ export component AdminPanel inherits Rectangle {
         width: self.preferred-width;
         height: (34px * Theme.ui-scale);
         spacing: (8px * Theme.ui-scale);
+        if Admin.tiles-editing : Rectangle {
+            width: (190px * Theme.ui-scale); height: (34px * Theme.ui-scale); border-radius: self.height / 2; background: Theme.bg-secondary;
+            Text { x: (14px * Theme.ui-scale); text: "Grade"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; height: parent.height; }
+            Rectangle { x: (70px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: parent.height; Text { text: "−"; color: gm.has-hover ? Theme.accent : Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; } gm := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tiles-grid-step(-1); } } }
+            Text { x: (98px * Theme.ui-scale); width: (50px * Theme.ui-scale); height: parent.height; text: ["Larga", "Média", "Fina"][Math.clamp(Admin.tiles-grid - 1, 0, 2)]; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+            Rectangle { x: (148px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: parent.height; Text { text: "+"; color: gp.has-hover ? Theme.accent : Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; } gp := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tiles-grid-step(1); } } }
+        }
         if Admin.tiles-editing : Button { height: (34px * Theme.ui-scale); width: (150px * Theme.ui-scale); text: "Restaurar padrão"; kind: 1; clicked => { Admin.tiles-reset(); } }
     }
     // abas na ordem que a pessoa escolheu (as ocultas não aparecem)
@@ -163,7 +176,8 @@ export component AdminPanel inherits Rectangle {
     if Admin.tab != 6 : Flickable {
         x: (40px * Theme.ui-scale); y: (144px * Theme.ui-scale); width: root.body-w; height: root.height - (144px * Theme.ui-scale);
         content-width: self.width;
-        content-height: body.preferred-height + (40px * Theme.ui-scale);
+        // a Visão geral cabe na janela: sem folga que faça a página rolar
+        content-height: body.preferred-height + (Admin.tab == 0 ? 0px : (40px * Theme.ui-scale));
         // arrumando os blocos, arrastar não pode rolar a página
         mouse-drag-pan-enabled: !Admin.tiles-editing;
         body := VerticalLayout {
@@ -174,7 +188,7 @@ export component AdminPanel inherits Rectangle {
             // ----- visao geral -----
             // os blocos enchem a tela; muitas linhas, a página rola
             if Admin.tab == 0 : OverviewBoard {
-                height: max(root.height - (144px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), Admin.tiles-height * (96px * Theme.ui-scale));
+                height: max(root.height - (144px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), (260px * Theme.ui-scale));
             }
             if Admin.tab == 0 && Admin.tiles-editing : Text {
                 text: "Arraste um bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo neste PC";
@@ -432,7 +446,7 @@ export component AdminPanel inherits Rectangle {
                             Cell { text: i.code; width: (90px * Theme.ui-scale); }
                             Cell { text: i.kind; muted: true; width: (110px * Theme.ui-scale); }
                             Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; preferred-width: 0px; }
-                            TwoLines { top: i.by; bottom: i.when; width: (170px * Theme.ui-scale); }
+                            TwoLines { top: i.by; bottom: i.when; width: (170px * Theme.ui-scale); link: i.by-user != ""; link-clicked => { UserCard.open-card(i.by-user); } }
                             Rectangle {
                                 width: (116px * Theme.ui-scale);
                                 property <color> tone: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted;
@@ -455,9 +469,9 @@ export component AdminPanel inherits Rectangle {
                                     font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
                                     vertical-alignment: center; overflow: elide;
                                 }
-                                who := TouchArea { enabled: i.used != ""; mouse-cursor: MouseCursor.pointer; clicked => { Admin.invite-open = Admin.invite-open == i.code ? "" : i.code; } }
+                                who := TouchArea { enabled: i.used != ""; mouse-cursor: MouseCursor.pointer; clicked => { if i.used-users.length == 1 { UserCard.open-card(i.used-users[0]); } else { Admin.invite-open = Admin.invite-open == i.code ? "" : i.code; } } }
                             }
-                            if Admin.invite-tab == 1 : TwoLines { top: i.revoked-by != "" ? i.revoked-by : "—"; bottom: i.revoked-when; width: (100px * Theme.ui-scale); }
+                            if Admin.invite-tab == 1 : TwoLines { top: i.revoked-by != "" ? i.revoked-by : "—"; bottom: i.revoked-when; width: (100px * Theme.ui-scale); link: i.revoked-user != ""; link-clicked => { UserCard.open-card(i.revoked-user); } }
                             if Admin.invite-tab == 1 : Cell { text: i.closed; muted: true; width: (100px * Theme.ui-scale); }
                             if Admin.invite-tab == 0 : HorizontalLayout {
                                 width: (184px * Theme.ui-scale);
@@ -473,7 +487,7 @@ export component AdminPanel inherits Rectangle {
                             padding-top: (6px * Theme.ui-scale);
                             padding-bottom: (8px * Theme.ui-scale);
                             spacing: (4px * Theme.ui-scale);
-                            for line in i.used-list : Text { text: line; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            for line[n] in i.used-list : Rectangle { height: (20px * Theme.ui-scale); Text { text: line; color: lta2.has-hover ? Theme.accent : Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; } lta2 := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(i.used-users[n]); } } }
                         }
                     }
                     if Admin.invites.length == 0 : Cell { height: (46px * Theme.ui-scale); text: Admin.invite-tab == 0 ? "Nenhum convite ativo." : "Nenhum convite aqui."; muted: true; }
@@ -653,8 +667,20 @@ export component AdminPanel inherits Rectangle {
                         padding-right: (12px * Theme.ui-scale);
                         spacing: (12px * Theme.ui-scale);
                         Cell { text: l.time; muted: true; width: (100px * Theme.ui-scale); vertical-alignment: top; }
-                        Cell { text: l.actor; width: (120px * Theme.ui-scale); vertical-alignment: top; }
-                        Cell { text: l.action; width: (root.body-w - (376px * Theme.ui-scale)) / 2; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                        Rectangle {
+                            width: (120px * Theme.ui-scale); height: ac.preferred-height;
+                            ac := Cell { text: l.actor; color: l.actor != "—" && at.has-hover ? Theme.accent : Theme.text-normal; width: 100%; vertical-alignment: top; }
+                            at := TouchArea { enabled: l.actor != "—" && l.actor != ""; mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(l.actor); } }
+                        }
+                        VerticalLayout {
+                            width: (root.body-w - (376px * Theme.ui-scale)) / 2; spacing: (2px * Theme.ui-scale);
+                            Cell { text: l.action; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                            if l.target != "" : Rectangle {
+                                height: (18px * Theme.ui-scale);
+                                Text { text: "@" + l.target; color: tt.has-hover ? Theme.accent : Theme.yellow; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                tt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(l.target); } }
+                            }
+                        }
                         Cell { text: l.detail; muted: true; width: (root.body-w - (376px * Theme.ui-scale)) / 2; vertical-alignment: top; overflow: elide; }
                         Cell { text: "Ver mais"; color: Theme.accent; font-weight: 600; width: (84px * Theme.ui-scale); vertical-alignment: top; horizontal-alignment: right; }
                     }

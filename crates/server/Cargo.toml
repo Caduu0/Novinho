@@ -17,6 +17,8 @@ rand = "0.8"
 sha2 = "0.10"
 hmac = "0.12"
 sha1 = "0.10"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+base64 = "0.22"
 hex = "0.4"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 futures-util = "0.3"

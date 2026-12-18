@@ -223,7 +223,7 @@ pub(crate) async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> 
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages | Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages | Perm::RemoteAccess | Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -1114,9 +1114,9 @@ async fn admin_invites(State(st): State<AppState>, Auth(u): Auth, Query(q): Quer
 
     let active = "i.uses_left > 0 AND i.revoked_at IS NULL AND (i.expires_at IS NULL OR i.expires_at > $1)";
     let filter = if q.closed { format!("NOT ({active})") } else { active.to_string() };
-    type Row = (String, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>, Option<i32>, Option<String>, Option<i64>);
+    type Row = (String, Option<String>, Option<String>, i32, i64, Option<String>, Option<i64>, Option<i32>, Option<i32>, Option<String>, Option<i64>);
     let rows: Vec<Row> = sqlx::query_as(&format!(
-        "SELECT i.code, coalesce(c.display_name, c.username), i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses, \
+        "SELECT i.code, coalesce(c.display_name, c.username), c.username, i.uses_left, i.created_at, i.email, i.expires_at, i.max_uses, \
                 i.account_hours, i.revoked_by, i.revoked_at \
          FROM invites i LEFT JOIN users c ON c.id = i.created_by \
          WHERE {filter} ORDER BY i.created_at DESC LIMIT 500"
@@ -1138,11 +1138,12 @@ async fn admin_invites(State(st): State<AppState>, Auth(u): Auth, Query(q): Quer
     }
     Ok(Json(
         rows.into_iter()
-            .map(|(code, by, uses_left, created_at, email, expires_at, max_uses, account_hours, revoked_by, revoked_at)| AdminInvite {
+            .map(|(code, by, by_user, uses_left, created_at, email, expires_at, max_uses, account_hours, revoked_by, revoked_at)| AdminInvite {
                 max_uses: max_uses.unwrap_or(uses_left),
                 used_by: used.remove(&code).unwrap_or_default(),
                 code: if full_codes { code } else { audit::mask_code(&code) },
                 created_by_name: by.unwrap_or_else(|| "removido".into()),
+                created_by_username: by_user,
                 uses_left,
                 created_at,
                 email,
