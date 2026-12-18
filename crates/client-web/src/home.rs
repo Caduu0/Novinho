@@ -2,6 +2,7 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use novinho_proto::*;
+use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::prelude::*;
 
 use crate::state::*;
@@ -116,22 +117,58 @@ fn AttImg(c: Ctx, id: Id) -> impl IntoView {
 }
 
 #[component]
+fn FileChip(c: Ctx, a: Attachment) -> impl IntoView {
+    let (id, name) = (a.id, a.name.clone());
+    let size = if a.size > 1_000_000 { format!("{:.1} MB", a.size as f64 / 1e6) } else { format!("{} KB", (a.size / 1000).max(1)) };
+    view! {
+        <button class="file" on:click=move |_| { let (u, t, n) = (format!("{}/attachments/{id}", c.base_url()), c.tok(), name.clone()); spawn_local(async move { let _ = download(&u, &t, &n).await; }) }>
+            <span>"📎"</span><b>{a.name.clone()}</b><small>{size}</small></button>
+    }
+}
+
+#[component]
 fn Bubble(c: Ctx, m: Message) -> impl IntoView {
-    let mine = c.user.get_untracked().is_some_and(|u| u.id == m.author.id);
+    let me = c.user.get_untracked();
+    let my_id = me.as_ref().map(|u| u.id).unwrap_or(0);
+    let my_name = me.map(|u| u.username).unwrap_or_default();
+    let mine = m.author.id == my_id;
     let color = if mine { "inherit".to_string() } else { member_name_color(c, m.author.id) };
     let is_dm = c.cur_dm.get_untracked().is_some();
     let h24 = c.th_h24.get_untracked();
     let atts: Vec<Attachment> = if m.attachments.is_empty() { m.attachment.clone().into_iter().collect() } else { m.attachments.clone() };
-    let rx: Vec<(String, usize)> = m.reactions.iter().map(|r| (r.emoji.clone(), r.users.len())).collect();
+    let (cid, mid) = (m.channel_id, m.id);
+    let rx: Vec<(String, usize, bool)> = m.reactions.iter().map(|r| (r.emoji.clone(), r.users.len(), r.users.contains(&my_id))).collect();
+    // toque longo (celular), botão direito e "⋯" (computador) abrem o menu
+    let gen = RwSignal::new(0u32);
+    let (m1, m2) = (m.clone(), m.clone());
+    let down = move |_| {
+        gen.update(|g| *g += 1);
+        let my = gen.get_untracked();
+        let m = m1.clone();
+        spawn_local(async move {
+            TimeoutFuture::new(450).await;
+            if gen.try_get_untracked() == Some(my) {
+                c.menu.set(Some(m));
+            }
+        });
+    };
+    let cancel = move |_| { gen.try_update(|g| *g += 1); };
+    let quote = m.reply_to.clone().map(|r| view! { <div class="quote"><b>{r.author_name.clone()}</b><span>{r.snippet.replace("**", "").replace("__", "").replace('*', "")}</span></div> });
     view! {
-        <div class="row" class:mine=mine>
+        <div class="row" class:mine=mine id=format!("m-{mid}")>
             {(!mine).then(|| view! { <Av c=c id=m.author.id name=m.author.display_name.clone() size=32 /> })}
-            <div class="bub">
+            <div class="bub" on:touchstart=down on:touchend=cancel on:touchmove=cancel on:touchcancel=cancel
+                on:contextmenu=move |e| { e.prevent_default(); c.menu.set(Some(m2.clone())) }>
+                <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}>"⋯"</button>
                 {(!mine && !is_dm).then(|| view! { <span class="nm" style=format!("color:{color}")>{m.author.display_name.clone()}</span> })}
-                {m.content.clone()}
-                {atts.into_iter().filter(|a| !a.removed).map(|a| if a.image { view! { <AttImg c=c id=a.id /> }.into_any() } else { view! { <div>"📎 "{a.name}</div> }.into_any() }).collect_view()}
+                {quote}
+                {m.pinned.then(|| view! { <span class="pin">"📌 "</span> })}
+                {crate::rich::view(&m.content, &my_name)}
+                {atts.into_iter().filter(|a| !a.removed).map(|a| if a.image { view! { <AttImg c=c id=a.id /> }.into_any() } else { view! { <FileChip c=c a=a /> }.into_any() }).collect_view()}
                 <span class="tm">{hm(m.created_at as f64, h24)}{if m.edited { " · editada" } else { "" }}</span>
-                <div>{rx.into_iter().map(|(e, n)| view! { <span class="rx">{e}" "{n}</span> }).collect_view()}</div>
+                <div>{rx.into_iter().map(|(e, n, on)| { let e2 = e.clone(); view! {
+                    <button class="rx" class:on=on on:click=move |_| { let e = e2.clone(); spawn_local(async move { if let Err(x) = c.api().react(cid, mid, &e).await { c.fail(x) } }) }>{e}" "{n}</button>
+                } }).collect_view()}</div>
             </div>
         </div>
     }
@@ -140,16 +177,46 @@ fn Bubble(c: Ctx, m: Message) -> impl IntoView {
 #[component]
 pub fn Chat(c: Ctx) -> impl IntoView {
     let (text, set_text) = signal(String::new());
+    let sending = RwSignal::new(false);
+    // editar: coloca o texto da mensagem no campo
+    Effect::new(move |_| {
+        if let Some(m) = c.editing.get() {
+            set_text.set(m.content.clone());
+            focus("composer");
+        }
+    });
     let send = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let (t, Some(ch)) = (text.get_untracked(), c.cur.get_untracked()) else { return };
-        if t.trim().is_empty() {
+        if t.trim().is_empty() || sending.get_untracked() {
             return;
         }
+        let editing = c.editing.get_untracked();
+        let reply = c.reply.get_untracked().map(|m| m.id);
         set_text.set(String::new());
+        c.editing.set(None);
+        c.reply.set(None);
         spawn_local(async move {
-            if let Err(e) = c.api().send_msg(ch.id, &t).await {
+            let r = match editing {
+                Some(m) => c.api().edit_msg(ch.id, m.id, &t).await,
+                None => c.api().send_msg(ch.id, &t, reply).await.map(|_| ()),
+            };
+            if let Err(e) = r {
                 c.fail(e)
+            }
+        });
+    };
+    let attach = move |_| {
+        let Some(ch) = c.cur.get_untracked() else { return };
+        let content = text.get_untracked();
+        sending.set(true);
+        spawn_local(async move {
+            let r = pick_and_send(&c.base_url(), ch.id, &c.tok(), &content).await.as_string().unwrap_or_default();
+            sending.set(false);
+            if r.is_empty() {
+                set_text.set(String::new());
+            } else if r != "cancel" {
+                c.fail(r);
             }
         });
     };
@@ -157,6 +224,36 @@ pub fn Chat(c: Ctx) -> impl IntoView {
         Some(u) => if c.online.get().contains(&u.id) { "online".to_string() } else { "offline".to_string() },
         None => format!("{} online", c.online.get().len()),
     };
+    // sugestões de @menção: pessoas, cargos que aceitam menção e @everyone
+    let sugg = move || {
+        let t = text.get();
+        let at = t.rfind('@')?;
+        if t[..at].chars().next_back().is_some_and(|ch| ch.is_alphanumeric()) {
+            return None;
+        }
+        let q = t[at + 1..].to_lowercase();
+        if q.contains(char::is_whitespace) {
+            return None;
+        }
+        let mut out: Vec<(String, String)> = vec![];
+        if "everyone".starts_with(&q) {
+            out.push(("everyone".into(), "Avisar todo mundo".into()));
+        }
+        for r in c.roles.get().iter().filter(|r| r.mentionable) {
+            let k = r.name.to_lowercase().replace(' ', "");
+            if k.starts_with(&q) {
+                out.push((k, format!("Cargo {}", r.name)));
+            }
+        }
+        for m in c.members.get().iter().filter(|m| !m.disabled) {
+            if m.user.username.to_lowercase().starts_with(&q) || m.user.display_name.to_lowercase().starts_with(&q) {
+                out.push((m.user.username.clone(), m.user.display_name.clone()));
+            }
+        }
+        out.truncate(6);
+        (!out.is_empty()).then_some((at, out))
+    };
+    let fmt = move |mark: &'static str| move |_: leptos::ev::MouseEvent| wrap_sel("composer", mark);
     view! {
         <div class="top">
             <button class="ib back" on:click=move |_| c.screen.set(Screen::Home) aria-label="Voltar">"←"</button>
@@ -165,12 +262,72 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             <button class="ib" on:click=move |_| c.screen.set(Screen::Members) aria-label="Membros">"👥"</button>
         </div>
         <div id="msgs" class="msgs" class:flat=move || !c.th_bubbles.get()>
-            <For each=move || c.msgs.get() key=|m| (m.id, m.edited, m.content.clone(), m.reactions.len()) children=move |m| view! { <Bubble c=c m=m /> } />
+            <For each=move || c.msgs.get() key=|m| (m.id, m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |m| view! { <Bubble c=c m=m /> } />
         </div>
+        {move || sugg().map(|(at, list)| view! {
+            <div class="sugg">{list.into_iter().map(|(k, label)| {
+                let k2 = k.clone();
+                view! { <button type="button" on:pointerdown=|e| e.prevent_default() on:click=move |_| { let t = text.get_untracked(); set_text.set(format!("{}@{} ", &t[..at], k2)); focus("composer") }>
+                    <b>"@"{k}</b><small>{label}</small></button> }
+            }).collect_view()}</div>
+        })}
+        {move || c.reply.get().map(|m| view! {
+            <div class="ctx-bar"><span>"↩ Respondendo a "<b>{m.author.display_name.clone()}</b></span>
+                <button class="ib" on:click=move |_| c.reply.set(None) aria-label="Cancelar">"✕"</button></div>
+        })}
+        {move || c.editing.get().map(|_| view! {
+            <div class="ctx-bar"><span>"✏️ Editando mensagem"</span>
+                <button class="ib" on:click=move |_| { c.editing.set(None); set_text.set(String::new()) } aria-label="Cancelar">"✕"</button></div>
+        })}
         <form class="compose" on:submit=send>
-            <input placeholder=move || format!("Mensagem em {}", c.cur_title.get()) autocomplete="off" prop:value=move || text.get() on:input=move |e| set_text.set(event_target_value(&e)) />
-            <button class="send" type="submit" aria-label="Enviar">"➤"</button>
+            <div class="fmt">
+                <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("**") aria-label="Negrito"><b>"B"</b></button>
+                <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("*") aria-label="Itálico"><i>"I"</i></button>
+                <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("__") aria-label="Sublinhado"><u>"U"</u></button>
+            </div>
+            <div class="row-in">
+                <button type="button" class="ib att" on:click=attach aria-label="Anexar" disabled=move || c.editing.get().is_some()>"📎"</button>
+                <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get()) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| set_text.set(event_target_value(&e)) />
+                <button class="send" type="submit" aria-label="Enviar">"➤"</button>
+            </div>
         </form>
+        <MsgMenu c=c />
+    }
+}
+
+/// Menu da mensagem: reagir, responder, editar, fixar, copiar, apagar.
+#[component]
+fn MsgMenu(c: Ctx) -> impl IntoView {
+    view! {
+        {move || c.menu.get().map(|m| {
+            let me_id = c.user.get_untracked().map(|u| u.id).unwrap_or(0);
+            let mine = m.author.id == me_id;
+            let is_dm = c.cur_dm.get_untracked().is_some();
+            let can_del = mine || c.perm("manage_messages");
+            let can_pin = is_dm || c.perm("manage_messages");
+            let (cid, mid, pinned) = (m.channel_id, m.id, m.pinned);
+            let close = move || c.menu.set(None);
+            let run = move |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>>>>| {
+                c.menu.set(None);
+                spawn_local(async move { if let Err(e) = f.await { c.fail(e) } });
+            };
+            let (m_reply, m_edit, m_copy) = (m.clone(), m.clone(), m.content.clone());
+            view! {
+                <div class="shade" on:click=move |_| close()>
+                    <div class="sheet" on:click=move |e| e.stop_propagation()>
+                        <div class="grab"></div>
+                        <div class="emojis">{["👍", "❤️", "😂", "😮", "😢", "🙏"].into_iter().map(|e| view! {
+                            <button on:click=move |_| run(Box::pin(async move { c.api().react(cid, mid, e).await }))>{e}</button>
+                        }).collect_view()}</div>
+                        <button class="li" on:click=move |_| { c.editing.set(None); c.reply.set(Some(m_reply.clone())); c.menu.set(None); focus("composer") }><span class="ic">"↩"</span><b>"Responder"</b></button>
+                        {mine.then(|| view! { <button class="li" on:click=move |_| { c.reply.set(None); c.editing.set(Some(m_edit.clone())); c.menu.set(None) }><span class="ic">"✏️"</span><b>"Editar"</b></button> })}
+                        {can_pin.then(|| view! { <button class="li" on:click=move |_| run(Box::pin(async move { c.api().pin(cid, mid, !pinned).await }))><span class="ic">"📌"</span><b>{if pinned { "Desafixar" } else { "Fixar" }}</b></button> })}
+                        <button class="li" on:click=move |_| { copy_text(&m_copy); c.menu.set(None) }><span class="ic">"📋"</span><b>"Copiar texto"</b></button>
+                        {can_del.then(|| view! { <button class="li danger-t" on:click=move |_| run(Box::pin(async move { c.api().delete_msg(cid, mid).await }))><span class="ic">"🗑"</span><b>"Apagar"</b></button> })}
+                    </div>
+                </div>
+            }
+        })}
     }
 }
 

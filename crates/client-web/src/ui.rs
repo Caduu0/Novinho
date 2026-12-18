@@ -18,6 +18,16 @@ extern "C" {
     pub fn now() -> f64;
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pickAndPut)]
     pub async fn pick_and_put(url: &str, token: &str, accept: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pickAndSend)]
+    pub async fn pick_and_send(base: &str, cid: Id, token: &str, content: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub async fn download(url: &str, token: &str, name: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = copy)]
+    pub fn copy_text(t: &str);
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = focus)]
+    pub fn focus(id: &str);
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = wrapSel)]
+    pub fn wrap_sel(id: &str, mark: &str);
 }
 
 const PALETTE: [&str; 8] = ["#e0a82e", "#e24d3f", "#1fb58a", "#9b59b6", "#3b9ae1", "#17b4cf", "#ec4899", "#6366f1"];

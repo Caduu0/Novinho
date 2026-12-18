@@ -49,6 +49,10 @@ pub struct Ctx {
     /// Se a conversa aberta é uma DM: o outro usuário.
     pub cur_dm: RwSignal<Option<User>>,
     pub msgs: RwSignal<Vec<Message>>,
+    /// Mensagem com o menu de ações aberto, a que está sendo respondida e a que está sendo editada.
+    pub menu: RwSignal<Option<Message>>,
+    pub reply: RwSignal<Option<Message>>,
+    pub editing: RwSignal<Option<Message>>,
     pub online: RwSignal<HashSet<Id>>,
     pub members: RwSignal<Vec<MemberInfo>>,
     pub roles: RwSignal<Vec<RoleDef>>,
@@ -124,6 +128,9 @@ impl Ctx {
             roles: RwSignal::new(vec![]),
             dms: RwSignal::new(DmHome::default()),
             people: RwSignal::new(vec![]),
+            menu: RwSignal::new(None),
+            reply: RwSignal::new(None),
+            editing: RwSignal::new(None),
             perms: RwSignal::new(vec![]),
             vstates: RwSignal::new(vec![]),
             voice: RwSignal::new(None),
@@ -440,6 +447,9 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
     c.cur_dm.set(dm);
     c.cur.set(Some(ch.clone()));
     c.msgs.set(vec![]);
+    c.reply.set(None);
+    c.editing.set(None);
+    c.menu.set(None);
     c.screen.set(Screen::Chat);
     spawn_local(async move {
         match c.api().messages(ch.id).await {

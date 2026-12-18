@@ -92,6 +92,45 @@
         i.click();
       });
     },
+    // escolhe um arquivo (câmera/galeria/arquivos) e envia como anexo da conversa; "" ok, "cancel" ou erro
+    pickAndSend(base, cid, token, content) {
+      return new Promise((ok) => {
+        const i = document.createElement('input');
+        i.type = 'file';
+        i.onchange = async () => {
+          const f = i.files && i.files[0];
+          if (!f) return ok('cancel');
+          try {
+            const meta = new TextEncoder().encode(JSON.stringify({ name: f.name, content }));
+            const head = new Uint8Array(4); new DataView(head.buffer).setUint32(0, meta.length, true);
+            const body = new Blob([head, meta, f]);
+            const r = await fetch(base + '/channels/' + cid + '/attachments', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body });
+            if (r.ok) return ok('');
+            let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {}
+            ok(m);
+          } catch (e) { ok('sem conexão'); }
+        };
+        i.oncancel = () => ok('cancel');
+        i.click();
+      });
+    },
+    async download(url, token, name) {
+      const r = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      const u = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 10000);
+    },
+    focus(id) { setTimeout(() => { const e = document.getElementById(id); if (e) e.focus(); }, 30); },
+    // envolve o trecho selecionado (ou o cursor) com ** * __ e avisa o app
+    wrapSel(id, mark) {
+      const e = document.getElementById(id); if (!e) return;
+      const a = e.selectionStart ?? e.value.length, b = e.selectionEnd ?? a;
+      const v = e.value;
+      e.value = v.slice(0, a) + mark + v.slice(a, b) + mark + v.slice(b);
+      e.dispatchEvent(new Event('input', { bubbles: true }));
+      e.focus(); const pos = a === b ? a + mark.length : b + mark.length * 2; e.setSelectionRange(pos, pos);
+    },
+    copy(t) { try { navigator.clipboard.writeText(t); } catch (e) {} },
     now() { return Date.now(); },
     hm(ms, h24) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !h24 }); },
     date(ms) { return new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }); },

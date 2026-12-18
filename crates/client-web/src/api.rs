@@ -91,8 +91,18 @@ impl Api {
     pub async fn dm_people(&self) -> R<Vec<DmPerson>> { self.get("/dms/people").await }
     pub async fn dm_open(&self, username: &str) -> R<DmOpenResp> { self.send::<_, ()>("POST", &format!("/dms/{username}"), None).await }
     pub async fn messages(&self, cid: Id) -> R<Vec<Message>> { self.get(&format!("/channels/{cid}/messages?limit=60")).await }
-    pub async fn send_msg(&self, cid: Id, content: &str) -> R<serde_json::Value> {
-        self.send("POST", &format!("/channels/{cid}/messages"), Some(&SendMessageReq { content: content.into(), reply_to: None })).await
+    pub async fn send_msg(&self, cid: Id, content: &str, reply_to: Option<Id>) -> R<serde_json::Value> {
+        self.send("POST", &format!("/channels/{cid}/messages"), Some(&SendMessageReq { content: content.into(), reply_to })).await
+    }
+    pub async fn edit_msg(&self, cid: Id, mid: Id, content: &str) -> R<()> {
+        self.send::<_, EditMessageReq>("PATCH", &format!("/channels/{cid}/messages/{mid}"), Some(&EditMessageReq { content: content.into() })).await
+    }
+    pub async fn delete_msg(&self, cid: Id, mid: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/channels/{cid}/messages/{mid}"), None).await }
+    pub async fn react(&self, cid: Id, mid: Id, emoji: &str) -> R<()> {
+        self.send::<_, ReactReq>("POST", &format!("/channels/{cid}/messages/{mid}/reactions"), Some(&ReactReq { emoji: emoji.into() })).await
+    }
+    pub async fn pin(&self, cid: Id, mid: Id, on: bool) -> R<()> {
+        self.send::<_, ()>(if on { "PUT" } else { "DELETE" }, &format!("/channels/{cid}/messages/{mid}/pin"), None).await
     }
     pub async fn voice_token(&self, cid: Id) -> R<VoiceTokenResp> { self.send::<_, ()>("POST", &format!("/channels/{cid}/voice-token"), None).await }
     pub async fn voice_state(&self, cid: Option<Id>) -> R<serde_json::Value> {
