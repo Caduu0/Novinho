@@ -1,5 +1,5 @@
 //! Chaves de segurança (WebAuthn): cadastro e conferência feitos aqui, sem biblioteca de WebAuthn.
-//! Só ES256 (P-256), atestado "none". O servidor guarda só a chave pública.
+//! ES256 (P-256) e RS256 (RSA; o Windows Hello de alguns PCs só cria este), atestado "none". O servidor guarda só a chave pública.
 //! O app usa o diálogo do Windows (Windows Hello: PIN/digital/rosto ou senha; iPhone: QR code + Face ID).
 
 use axum::{
@@ -12,6 +12,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use novinho_proto::*;
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use rand::RngCore;
+use rsa::{pkcs1::{DecodeRsaPublicKey, EncodeRsaPublicKey}, pkcs1v15, BigUint, RsaPublicKey};
 use sha2::{Digest, Sha256};
 
 use crate::app::{now_ms, AppError, AppResult, AppState};
@@ -202,29 +203,48 @@ fn parse_attestation(att: &[u8], rp_id: &str) -> AppResult<Registered> {
     let mut p = 55 + id_len;
     let Some(Cbor::Map(key)) = cbor_read(ad, &mut p, 0) else { return Err(bad()) };
     let get = |k: i64| map_get(&key, &Cbor::Int(k));
-    // kty 2 (EC), alg -7 (ES256), crv 1 (P-256)
-    if get(1) != Some(&Cbor::Int(2)) || get(3) != Some(&Cbor::Int(-7)) || get(-1) != Some(&Cbor::Int(1)) {
-        return Err(AppError::BadRequest("só chaves ES256 são aceitas"));
-    }
-    let (Some(Cbor::Bytes(x)), Some(Cbor::Bytes(y))) = (get(-2), get(-3)) else { return Err(bad()) };
-    if x.len() != 32 || y.len() != 32 || cred_id.is_empty() || cred_id.len() > 1024 {
+    if cred_id.is_empty() || cred_id.len() > 1024 {
         return Err(bad());
     }
-    let mut public_key = vec![0x04];
-    public_key.extend_from_slice(x);
-    public_key.extend_from_slice(y);
-    VerifyingKey::from_sec1_bytes(&public_key).map_err(|_| bad())?;
+    let public_key = if get(1) == Some(&Cbor::Int(2)) && get(3) == Some(&Cbor::Int(-7)) && get(-1) == Some(&Cbor::Int(1)) {
+        // kty 2 (EC), alg -7 (ES256), crv 1 (P-256)
+        let (Some(Cbor::Bytes(x)), Some(Cbor::Bytes(y))) = (get(-2), get(-3)) else { return Err(bad()) };
+        if x.len() != 32 || y.len() != 32 {
+            return Err(bad());
+        }
+        let mut public_key = vec![0x04];
+        public_key.extend_from_slice(x);
+        public_key.extend_from_slice(y);
+        VerifyingKey::from_sec1_bytes(&public_key).map_err(|_| bad())?;
+        public_key
+    } else if get(1) == Some(&Cbor::Int(3)) && get(3) == Some(&Cbor::Int(-257)) {
+        // kty 3 (RSA), alg -257 (RS256): guardada como PKCS#1 DER (começa com 0x30)
+        let (Some(Cbor::Bytes(n)), Some(Cbor::Bytes(e))) = (get(-1), get(-2)) else { return Err(bad()) };
+        if n.len() < 128 || n.len() > 1024 || e.is_empty() || e.len() > 8 {
+            return Err(bad());
+        }
+        let key = RsaPublicKey::new(BigUint::from_bytes_be(n), BigUint::from_bytes_be(e)).map_err(|_| bad())?;
+        key.to_pkcs1_der().map_err(|_| bad())?.as_bytes().to_vec()
+    } else {
+        return Err(AppError::BadRequest("só chaves ES256 ou RS256 são aceitas"));
+    };
     Ok(Registered { cred_id, public_key })
 }
 
 /// Confere a assinatura de um login. Devolve o novo contador.
 fn check_assertion(public_key: &[u8], auth_data: &[u8], client_data: &[u8], sig_der: &[u8], rp_id: &str, old_count: i64) -> AppResult<i64> {
     let count = check_auth_data(auth_data, rp_id)?;
-    let key = VerifyingKey::from_sec1_bytes(public_key).map_err(|_| AppError::BadRequest("chave inválida"))?;
-    let sig = Signature::from_der(sig_der).map_err(|_| AppError::BadRequest("assinatura inválida"))?;
     let mut msg = auth_data.to_vec();
     msg.extend_from_slice(&Sha256::digest(client_data));
-    key.verify(&msg, &sig).map_err(|_| AppError::BadRequest("a chave não confere"))?;
+    if public_key.first() == Some(&0x30) {
+        let key = RsaPublicKey::from_pkcs1_der(public_key).map_err(|_| AppError::BadRequest("chave inválida"))?;
+        let sig = pkcs1v15::Signature::try_from(sig_der).map_err(|_| AppError::BadRequest("assinatura inválida"))?;
+        pkcs1v15::VerifyingKey::<Sha256>::new(key).verify(&msg, &sig).map_err(|_| AppError::BadRequest("a chave não confere"))?;
+    } else {
+        let key = VerifyingKey::from_sec1_bytes(public_key).map_err(|_| AppError::BadRequest("chave inválida"))?;
+        let sig = Signature::from_der(sig_der).map_err(|_| AppError::BadRequest("assinatura inválida"))?;
+        key.verify(&msg, &sig).map_err(|_| AppError::BadRequest("a chave não confere"))?;
+    }
     // contador que não sobe indica chave clonada (quando a chave usa contador)
     if (count != 0 || old_count != 0) && i64::from(count) <= old_count {
         return Err(AppError::BadRequest("a chave foi recusada (contador repetido)"));
@@ -438,6 +458,29 @@ mod tests {
         assert!(check_assertion(&pubkey, &ad, b"{}", der.as_bytes(), "novinho.exemplo", 0).is_err());
         // outro endereço
         assert!(check_assertion(&pubkey, &ad, client, der.as_bytes(), "outro.site", 0).is_err());
+    }
+
+    #[test]
+    fn rsa_cadastro_e_login() {
+        use rsa::{pkcs1v15::SigningKey as RsaSigner, traits::PublicKeyParts, RsaPrivateKey};
+        let sk = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+        let pk = sk.to_public_key();
+        let (n, e) = (pk.n().to_bytes_be(), pk.e().to_bytes_be());
+        // {1: 3, 3: -257, -1: n, -2: e}
+        let mut cose = vec![0xa4, 0x01, 0x03, 0x03, 0x39, 0x01, 0x00, 0x20, 0x59, 0x01, 0x00];
+        cose.extend_from_slice(&n);
+        cose.extend_from_slice(&[0x21, 0x43]);
+        cose.extend_from_slice(&e);
+        let ad = auth_data("novinho.exemplo", 0x45, 0, Some((&[9, 9], cose)));
+        let r = parse_attestation(&attestation(&ad), "novinho.exemplo").unwrap();
+        assert_eq!(r.public_key[0], 0x30);
+        let client = br#"{"type":"webauthn.get","challenge":"abc"}"#;
+        let ad = auth_data("novinho.exemplo", 0x05, 1, None);
+        let mut msg = ad.clone();
+        msg.extend_from_slice(&Sha256::digest(client));
+        let sig = rsa::signature::SignatureEncoding::to_vec(&rsa::signature::Signer::sign(&RsaSigner::<Sha256>::new(sk), &msg));
+        assert_eq!(check_assertion(&r.public_key, &ad, client, &sig, "novinho.exemplo", 0).unwrap(), 1);
+        assert!(check_assertion(&r.public_key, &ad, b"{}", &sig, "novinho.exemplo", 0).is_err());
     }
 
     #[test]

@@ -674,10 +674,11 @@ export component AdminPanel inherits Rectangle {
                         }
                         VerticalLayout {
                             width: (root.body-w - (376px * Theme.ui-scale)) / 2; spacing: (2px * Theme.ui-scale);
-                            Cell { text: l.action; vertical-alignment: top; wrap: word-wrap; overflow: clip; }
+                            alignment: start;
+                            Cell { text: l.action; vertical-alignment: top; horizontal-alignment: left; wrap: word-wrap; overflow: clip; }
                             if l.target != "" : Rectangle {
                                 height: (18px * Theme.ui-scale);
-                                Text { text: "@" + l.target; color: tt.has-hover ? Theme.accent : Theme.yellow; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                Text { x: 0px; width: self.preferred-width; horizontal-alignment: left; text: "@" + l.target; color: tt.has-hover ? Theme.accent : Theme.yellow; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                                 tt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(l.target); } }
                             }
                         }

@@ -80,12 +80,25 @@ pub async fn user_activity(State(st): State<AppState>, Auth(u): Auth, Path(usern
     .bind(id)
     .fetch_all(&st.db)
     .await?;
-    let invited_by: Option<(String,)> = sqlx::query_as(
-        "SELECT c.display_name FROM invite_uses iu JOIN invites i ON i.code = iu.code JOIN users c ON c.id = i.created_by WHERE iu.user_id = $1",
-    )
+    // quem convidou: pelo histórico de usos; se faltar, pelo log antigo "invite_use"; sem criador
+    // (convite inicial do sistema ou conta que criou o convite foi excluída) diz isso em vez de "—"
+    let who = "coalesce(c.display_name, CASE WHEN i.created_by IS NULL THEN 'Convite inicial do sistema' ELSE 'Conta excluída' END)";
+    let mut invited_by: Option<(String,)> = sqlx::query_as(&format!(
+        "SELECT {who} FROM invite_uses iu JOIN invites i ON i.code = iu.code LEFT JOIN users c ON c.id = i.created_by \
+         WHERE iu.user_id = $1 ORDER BY iu.used_at LIMIT 1"
+    ))
     .bind(id)
     .fetch_optional(&st.db)
     .await?;
+    if invited_by.is_none() {
+        invited_by = sqlx::query_as(&format!(
+            "SELECT {who} FROM audit_log a JOIN invites i ON i.code = a.target LEFT JOIN users c ON c.id = i.created_by \
+             WHERE a.action = 'invite_use' AND a.actor_id = $1 ORDER BY a.ts LIMIT 1"
+        ))
+        .bind(id)
+        .fetch_optional(&st.db)
+        .await?;
+    }
     Ok(Json(UserActivity {
         created_at,
         last_online,

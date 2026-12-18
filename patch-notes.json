@@ -1,15 +1,22 @@
 {
-  "version": "0.9.1",
-  "intro": "Chaves de segurança no login, call sem espera e vários consertos do lote 8.",
-  "news": [
-    { "icon": 17,"title": "Chaves de segurança", "text": "Entre com o PIN ou a senha do Windows, ou com o Face ID do iPhone (QR code). Cadastre em Configurações > Segurança." },
-    { "icon": 47,"title": "Acesso remoto no cargo", "text": "Agora o acesso remoto é uma permissão do cargo. Também corrigimos o mouse que não mexia em alguns PCs (telas fora do lugar, mouse com tremidinha)." },
-    { "icon": 10,"title": "Entrar na call na hora", "text": "Clicou, entrou: a tela da call abre na hora, mudo até conectar. Clicar várias vezes não repete mais o som." },
-    { "icon": 6,"title": "Perfis clicáveis", "text": "No painel, o nome ou @ de alguém em Convites e Logs abre o perfil. Convites antigos voltam a mostrar quem usou." },
-    { "icon": 8,"title": "Visão geral sem rolagem", "text": "Os blocos cabem na janela e tem um controle de Grade para ajustar o tamanho com mais precisão." }
-  ],
+  "version": "0.9.2",
+  "intro": "Ajustes nos Logs, em \"Convidado por\" e na chave do PIN do Windows.",
+  "news": [],
   "fixes": [
-    { "icon": 18,"title": "Listas de aparelho", "text": "As listas de microfone, fone e câmera abrem coladas no campo, sem pular de lugar." },
-    { "icon": 20,"title": "Convites antigos", "text": "\"Quem usou\" volta a aparecer em convites usados antes do histórico." }
+    {
+      "icon": 8,
+      "title": "Logs alinhados",
+      "text": "O @ de quem sofreu a ação fica junto da frase, sem boiar para o lado."
+    },
+    {
+      "icon": 20,
+      "title": "Convidado por",
+      "text": "O perfil mostra quem convidou (ou diz se foi o convite inicial) em vez de só um traço."
+    },
+    {
+      "icon": 17,
+      "title": "PIN do Windows",
+      "text": "A chave de segurança com PIN do Windows Hello agora também funciona em PCs que só criam chave RSA."
+    }
   ]
 }

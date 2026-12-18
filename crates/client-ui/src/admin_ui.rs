@@ -237,7 +237,7 @@ impl Ctx {
             k.set_files(if act.files > 0 { format!("{} ({})", invites::thousands(act.files), attach::size_text(act.file_bytes)) } else { "0".into() }.into());
             k.set_call_time(invites::call_time(act.call_seconds).into());
             k.set_can_invite(act.can_invite);
-            k.set_invited_by(act.invited_by.unwrap_or_else(|| "—".into()).into());
+            k.set_invited_by(act.invited_by.unwrap_or_else(|| "Sem registro (conta antiga)".into()).into());
             k.set_invited(model(
                 invited
                     .into_iter()

@@ -92,8 +92,12 @@ pub fn create(hwnd: isize, begin: &PasskeyBegin, label: &str, at: Where) -> Resu
         pwszIcon: null(),
         pwszDisplayName: display.as_ptr(),
     };
-    let mut alg = WEBAUTHN_COSE_CREDENTIAL_PARAMETER { dwVersion: 1, pwszCredentialType: WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, lAlg: -7 };
-    let params = WEBAUTHN_COSE_CREDENTIAL_PARAMETERS { cCredentialParameters: 1, pCredentialParameters: &mut alg };
+    // ES256 primeiro e RS256 de reserva: o Windows Hello de alguns PCs (TPM mais antigo) só cria RSA
+    let mut algs = [
+        WEBAUTHN_COSE_CREDENTIAL_PARAMETER { dwVersion: 1, pwszCredentialType: WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, lAlg: -7 },
+        WEBAUTHN_COSE_CREDENTIAL_PARAMETER { dwVersion: 1, pwszCredentialType: WEBAUTHN_CREDENTIAL_TYPE_PUBLIC_KEY, lAlg: -257 },
+    ];
+    let params = WEBAUTHN_COSE_CREDENTIAL_PARAMETERS { cCredentialParameters: algs.len() as u32, pCredentialParameters: algs.as_mut_ptr() };
     let mut data = client_data("webauthn.create", &begin.challenge, &begin.rp_id);
     let hash = wide("SHA-256");
     let cd = WEBAUTHN_CLIENT_DATA { dwVersion: 1, cbClientDataJSON: data.len() as u32, pbClientDataJSON: data.as_mut_ptr(), pwszHashAlgId: hash.as_ptr() };
