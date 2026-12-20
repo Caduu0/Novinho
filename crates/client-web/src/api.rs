@@ -121,6 +121,7 @@ impl Api {
     pub async fn pin(&self, cid: Id, mid: Id, on: bool) -> R<()> {
         self.send::<_, ()>(if on { "PUT" } else { "DELETE" }, &format!("/channels/{cid}/messages/{mid}/pin"), None).await
     }
+    pub async fn typing(&self, cid: Id) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/channels/{cid}/typing"), None).await }
     pub async fn voice_token(&self, cid: Id) -> R<VoiceTokenResp> { self.send::<_, ()>("POST", &format!("/channels/{cid}/voice-token"), None).await }
     pub async fn voice_state(&self, cid: Option<Id>) -> R<serde_json::Value> {
         self.send("PUT", "/voice/state", Some(&VoiceStateReq { channel_id: cid, status: None })).await

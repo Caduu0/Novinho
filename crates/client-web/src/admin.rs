@@ -27,6 +27,8 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
     let allowed = move |i: usize| c.perm("admin_panel") && c.perm(TABS[i].1);
     let first = (0..TABS.len()).find(|i| allowed(*i)).unwrap_or(0);
     let tab = RwSignal::new(first);
+    // só refaz a aba quando ela muda ou o acesso muda de verdade: recarregar permissões não fecha janelas abertas
+    let cur = Memo::new(move |_| { let t = tab.get(); (t, allowed(t)) });
     view! {
         <div class="screen admin">
             <Top c=c title="Administração".to_string() back=Screen::Home />
@@ -38,7 +40,7 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                 }).collect_view()}
             </nav>
             <div class="scroll">
-                {move || if !allowed(tab.get()) { view! { <p class="mute center">"Você não tem acesso a esta aba."</p> }.into_any() } else { match tab.get() {
+                {move || { let (t, ok) = cur.get(); if !ok { view! { <p class="mute center">"Você não tem acesso a esta aba."</p> }.into_any() } else { match t {
                     0 => view! { <Overview c=c /> }.into_any(),
                     1 => view! { <MembersTab c=c /> }.into_any(),
                     2 => view! { <InvitesTab c=c /> }.into_any(),
@@ -49,22 +51,37 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                     7 => view! { <MediaTab c=c trash=false /> }.into_any(),
                     8 => view! { <MediaTab c=c trash=true /> }.into_any(),
                     _ => view! { <HealthTab c=c /> }.into_any(),
-                } }}
+                } } }}
             </div>
         </div>
     }
+}
+
+/// Recarrega a aba sempre que chega um aviso em tempo real que mexe nos dados do painel
+/// (igual ao app de PC: quem tem o painel aberto vê na hora o que outro admin mudou).
+fn on_tick(c: Ctx, f: impl Fn() + 'static) {
+    let first = std::cell::Cell::new(true);
+    Effect::new(move |_| {
+        c.admin_tick.track();
+        if first.replace(false) {
+            return;
+        }
+        f();
+    });
 }
 
 /// Visão geral: números do servidor.
 #[component]
 fn Overview(c: Ctx) -> impl IntoView {
     let o = RwSignal::new(None::<novinho_proto::Overview>);
-    spawn_local(async move {
+    let load = move || spawn_local(async move {
         match c.api().overview().await {
             Ok(v) => o.set(Some(v)),
             Err(e) => c.fail(e),
         }
     });
+    load();
+    on_tick(c, load);
     let stat = move |icon: &'static str, label: &'static str, f: fn(&novinho_proto::Overview) -> i64| view! {
         <div class="stat"><I n=icon class="sm" /><b>{move || o.get().map(|v| f(&v).to_string()).unwrap_or_else(|| "…".into())}</b><small>{label}</small></div>
     };
@@ -372,6 +389,7 @@ fn MembersTab(c: Ctx) -> impl IntoView {
         match c.api().admin_users().await { Ok(v) => users.set(v), Err(e) => c.fail(e) }
     });
     reload();
+    on_tick(c, reload);
     let put = move |u: AdminUser| users.update(|v| if let Some(x) = v.iter_mut().find(|x| x.user.id == u.user.id) { *x = u });
     let list = move || {
         let q = q.get().to_lowercase();
@@ -796,6 +814,7 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
         match c.api().invites(closed.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
     });
     reload();
+    on_tick(c, reload);
     let link = move |code: &str| format!("{}/app/convite/{code}", c.base_url());
     let create = move |_| {
         let req = match mode.get_untracked() {

@@ -89,8 +89,8 @@ fn voice_people(c: Ctx, id: Id) -> impl IntoView {
                         <span class="vpa" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=uid name=s.user.display_name.clone() size=22 /></span>
                         <span class="vpn" style=format!("color:{col}")>{s.user.display_name.clone()}</span>
                         {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
-                        {s.status.self_mute.then(|| view! { <I n="mic-off" class="sm mute" /> })}
-                        {s.status.self_deaf.then(|| view! { <I n="headphones-off" class="sm mute" /> })}
+                        {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm mute" } /> })}
+                        {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm mute" } /> })}
                     </button>
                 }
             })
@@ -216,7 +216,7 @@ pub fn member_groups(c: Ctx, q: &str) -> Vec<(String, Vec<MemberInfo>)> {
 pub fn MemberList(c: Ctx, #[prop(optional)] q: Option<ReadSignal<String>>) -> impl IntoView {
     let groups = move || member_groups(c, &q.map(|q| q.get()).unwrap_or_default());
     view! {
-        <For each=groups key=|g| (g.0.clone(), g.1.iter().map(|m| m.user.id).collect::<Vec<_>>()) children=move |g| {
+        <For each=groups key=|g| (g.0.clone(), g.1.iter().map(|m| (m.user.id, m.user.display_name.clone())).collect::<Vec<_>>()) children=move |g| {
             let title = format!("{} — {}", g.0, g.1.len());
             let off = g.0 == "OFFLINE";
             view! {
@@ -500,6 +500,15 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             <div class="ctx-bar"><I n="pencil" class="sm" /><span>"Editando mensagem"</span>
                 <button class="ib" on:click=move |_| { c.editing.set(None); set_text.set(String::new()) } aria-label="Cancelar"><I n="close" class="sm" /></button></div>
         })}
+        {move || {
+            let cid = c.cur.get().map(|x| x.id)?;
+            let names: Vec<String> = c.typing.get().into_iter().filter(|x| x.0 == cid).map(|x| x.2).collect();
+            (!names.is_empty()).then(|| view! { <div class="typing"><span class="dots"><i></i><i></i><i></i></span>{match names.len() {
+                1 => format!("{} está digitando…", names[0]),
+                2 => format!("{} e {} estão digitando…", names[0], names[1]),
+                _ => "Várias pessoas estão digitando…".to_string(),
+            }}</div> })
+        }}
         <form class="comp" on:submit=send>
             <div class="fmt">
                 <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("**") aria-label="Negrito"><b>"B"</b></button>
@@ -508,7 +517,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             </div>
             <div class="row-in">
                 <button type="button" class="ib" on:click=attach aria-label="Anexar" title="Anexar" disabled=move || c.editing.get().is_some()><I n="paperclip" /></button>
-                <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get().replacen("# ", "#", 1)) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| set_text.set(event_target_value(&e)) />
+                <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get().replacen("# ", "#", 1)) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| { let v = event_target_value(&e); if !v.is_empty() { send_typing(c) } set_text.set(v) } />
                 <button class="send" type="submit" aria-label="Enviar"><I n="send" class="sm" /></button>
             </div>
         </form>
@@ -587,4 +596,18 @@ fn NewChat(c: Ctx) -> impl IntoView {
             </div>
         </div>
     }
+}
+
+/// Avisa que estou digitando (no máximo a cada 3 s), como o app de PC.
+fn send_typing(c: Ctx) {
+    thread_local! { static LAST: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) }; }
+    let Some(ch) = c.cur.get_untracked() else { return };
+    let n = now();
+    if LAST.with(|l| n - l.get() < 3000.0) {
+        return;
+    }
+    LAST.with(|l| l.set(n));
+    spawn_local(async move {
+        let _ = c.api().typing(ch.id).await;
+    });
 }

@@ -738,6 +738,8 @@ async fn update_me(
         .await?;
     if let Some(d) = audit::changed("Nome de exibição", &old_name, &u.display_name) {
         audit::record(&st, Some(&u), "me_update", &u.username, &d).await;
+        // o nome novo aparece na hora para todos (app de PC e site)
+        roles_changed(&st).await;
     }
 
     Ok(Json(u))
@@ -819,6 +821,8 @@ pub(crate) async fn remove_user(st: &AppState, id: Id, role: Role) -> AppResult<
     .await?;
     sqlx::query("DELETE FROM users WHERE id = $1").bind(id).execute(&st.db).await?;
     dms_changed(st).await;
+    // a conta some da lista de membros de todos na hora
+    roles_changed(st).await;
     Ok(())
 }
 
@@ -982,6 +986,8 @@ async fn admin_update_user(
             out.user.username
         );
         audit::record(&st, Some(&u), "user_update", &target.username, &detail).await;
+        // nome, usuário ou descrição mudaram: todos os clientes recarregam a lista de membros
+        roles_changed(&st).await;
         if target.id != u.id {
             let text = format!("Um administrador ({}) alterou a sua conta. {}", u.username, changes.join(". "));
             // trocou o e-mail: o endereço antigo também precisa saber
@@ -1181,6 +1187,8 @@ async fn admin_revoke_invite(
     let para = email.unwrap_or_else(|| "qualquer pessoa".into());
     let detail = format!("Era para {para}\n\nANTES\nPara: {para}\nUsos restantes: {left} de {}", max.unwrap_or(left));
     audit::record(&st, Some(&u), "invite_revoke", &code, &detail).await;
+    // quem está com o painel aberto (app de PC ou site) vê o convite sair na hora
+    roles_changed(&st).await;
 
     Ok(Json(Health { status: "ok".into(), version: String::new() }))
 }
@@ -1383,6 +1391,7 @@ async fn insert_invite(
     let temp = account_hours.map(|h| format!("\nConta dura: {h} hora(s)")).unwrap_or_default();
     audit::record(st, Some(creator), "invite_create", &code, &format!("{resumo}\n\nUsos: {uses}\nValidade: {validade}{temp}")).await;
 
+    roles_changed(st).await;
     Ok(InviteResp { code, emailed: false })
 }
 

@@ -72,6 +72,12 @@ pub struct Ctx {
     pub voice_since: RwSignal<f64>,
     pub speaking: RwSignal<HashSet<String>>,
     pub mic_off: RwSignal<bool>,
+    /// Mudo imposto por um moderador: (microfone, fone). Enquanto valer, não dá para desmutar.
+    pub forced: RwSignal<(bool, bool)>,
+    /// Quem está digitando: (canal, nome, até quando em ms).
+    pub typing: RwSignal<Vec<(Id, Id, String, f64)>>,
+    /// Sobe a cada aviso que muda dados do painel: as abas abertas recarregam sozinhas.
+    pub admin_tick: RwSignal<u32>,
     pub deaf: RwSignal<bool>,
     pub cam: RwSignal<bool>,
     pub scr: RwSignal<bool>,
@@ -155,6 +161,9 @@ impl Ctx {
             voice_since: RwSignal::new(0.0),
             speaking: RwSignal::new(HashSet::new()),
             mic_off: RwSignal::new(false),
+            forced: RwSignal::new((false, false)),
+            typing: RwSignal::new(vec![]),
+            admin_tick: RwSignal::new(0),
             deaf: RwSignal::new(false),
             cam: RwSignal::new(false),
             scr: RwSignal::new(false),
@@ -401,6 +410,9 @@ async fn on_event(c: Ctx, ev: Event) {
             c.user.set(Some(user));
             c.online.set(online.into_iter().collect());
             boot(c).await;
+            // reconectou: reafirma ao servidor em que call estou (senão some da lista dos outros)
+            crate::call::resend_status(c);
+            c.admin_tick.update(|t| *t += 1);
         }
         Event::PresenceUpdate { user_id, online } => c.online.update(|s| {
             if online {
@@ -409,7 +421,24 @@ async fn on_event(c: Ctx, ev: Event) {
                 s.remove(&user_id);
             }
         }),
+        Event::Typing { channel_id, user } => {
+            if c.user.get_untracked().is_some_and(|u| u.id == user.id) {
+                return;
+            }
+            let until = crate::ui::now() + 6000.0;
+            c.typing.update(|v| {
+                v.retain(|x| !(x.0 == channel_id && x.1 == user.id));
+                v.push((channel_id, user.id, user.display_name.clone(), until));
+            });
+            spawn_local(async move {
+                TimeoutFuture::new(6100).await;
+                let n = crate::ui::now();
+                c.typing.update(|v| v.retain(|x| x.3 > n));
+            });
+        }
         Event::MessageCreate(m) => {
+            // quem mandou a mensagem parou de digitar
+            c.typing.update(|v| v.retain(|x| !(x.0 == m.channel_id && x.1 == m.author.id)));
             let viewing = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id) && matches!(c.screen.get_untracked(), Screen::Chat);
             let is_cur = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id);
             let known = c.channels.get_untracked().iter().any(|ch| ch.id == m.channel_id);
@@ -419,7 +448,7 @@ async fn on_event(c: Ctx, ev: Event) {
             if is_cur {
                 let id = m.id;
                 let cid = m.channel_id;
-                c.msgs.update(|v| v.push(m));
+                c.msgs.update(|v| if !v.iter().any(|x| x.id == m.id) { v.push(m) });
                 if viewing {
                     mark_seen(c, cid, id);
                     bottom("msgs");
@@ -447,27 +476,82 @@ async fn on_event(c: Ctx, ev: Event) {
                 x.pinned = pinned;
             }
         }),
-        Event::ProfileUpdate { .. } => c.av_ver.update(|v| *v += 1),
-        Event::GuildUpdate(g) => c.guild.set(Some(g)),
-        Event::CategoryCreate(_) | Event::ChannelCreate(_) | Event::ChannelUpdate(_) | Event::ChannelDelete { .. } | Event::LayoutChanged { .. } => load_channels(c).await,
+        Event::ProfileUpdate { .. } => {
+            c.av_ver.update(|v| *v += 1);
+            // nome, descrição ou cores podem ter mudado junto
+            load_members(c).await;
+        }
+        Event::GuildUpdate(g) => {
+            c.guild.set(Some(g));
+            c.admin_tick.update(|t| *t += 1);
+        }
+        Event::ChannelDelete { channel_id, .. } => {
+            // o canal aberto foi apagado: volta para o primeiro canal de texto, como no app de PC
+            let was = c.cur.get_untracked().is_some_and(|ch| ch.id == channel_id) && c.cur_dm.get_untracked().is_none();
+            c.vstates.update(|v| v.retain(|x| x.channel_id != channel_id));
+            load_channels(c).await;
+            if was {
+                if let Some(ch) = c.channels.get_untracked().into_iter().find(|x| x.kind == ChannelKind::Text && !x.name.starts_with("dm-")) {
+                    let t = format!("# {}", ch.name);
+                    open_channel(c, ch, t, None);
+                } else {
+                    c.cur.set(None);
+                    c.msgs.set(vec![]);
+                }
+            }
+        }
+        Event::CategoryCreate(_) | Event::ChannelCreate(_) | Event::ChannelUpdate(_) | Event::LayoutChanged { .. } => {
+            load_channels(c).await;
+            // o mudo de moderador também chega por aqui: atualiza quem está em cada call
+            if let Some(g) = c.guild.get_untracked() {
+                if let Ok(v) = c.api().voice_states(g.id).await {
+                    c.vstates.set(v);
+                }
+            }
+            c.admin_tick.update(|t| *t += 1);
+        }
         Event::MemberJoin { .. } | Event::RolesChanged { .. } => {
+            // cargos, permissões, contas criadas/apagadas/desativadas, coroa, molduras: recarrega tudo
+            if let Ok(me) = c.api().me().await {
+                c.user.set(Some(me.user.clone()));
+                c.me.set(Some(me));
+            }
             load_members(c).await;
             load_dms(c).await;
+            c.admin_tick.update(|t| *t += 1);
         }
-        Event::DmChanged => load_dms(c).await,
+        Event::DmChanged => {
+            load_dms(c).await;
+            c.admin_tick.update(|t| *t += 1);
+        }
         Event::VoiceUpdate { channel_id, user, status, .. } => c.vstates.update(|v| {
-            v.retain(|s| s.user.id != user.id);
-            if let Some(ch) = channel_id {
-                v.push(VoiceState { channel_id: ch, user, forced_mic: false, forced_deaf: false, status });
+            // o mudo de moderador acompanha a pessoa; quem só mudou de estado não sai do lugar
+            let (fm, fd) = v.iter().find(|x| x.user.id == user.id).map(|x| (x.forced_mic, x.forced_deaf)).unwrap_or_default();
+            match (v.iter().position(|x| x.user.id == user.id), channel_id) {
+                (Some(i), Some(ch)) if v[i].channel_id == ch => v[i] = VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status },
+                _ => {
+                    v.retain(|x| x.user.id != user.id);
+                    if let Some(ch) = channel_id {
+                        v.push(VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status });
+                    }
+                }
             }
         }),
         Event::VoiceForce { channel_id: None } => {
             let _ = leave().await;
             c.voice.set(None);
+            c.forced.set((false, false));
             if c.screen.get_untracked() == Screen::Call {
                 c.screen.set(Screen::Home);
             }
+            c.fail("Você foi desconectado da call por um moderador.");
         }
+        Event::VoiceForce { channel_id: Some(id) } => {
+            let name = c.channels.get_untracked().into_iter().find(|x| x.id == id).map(|x| x.name).unwrap_or_default();
+            crate::call::move_to(c, id, name);
+            c.fail("Você foi movido para outro canal de voz.");
+        }
+        Event::VoiceMuteForce { mic, deaf } => crate::call::apply_forced(c, mic, deaf),
         Event::SessionEnded => logout(c),
         _ => {}
     }

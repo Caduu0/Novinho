@@ -49,6 +49,7 @@ pub fn enter(c: Ctx, id: Id, name: String) {
                     }
                     send_status(c);
                     poll(c, id);
+                    heartbeat(c, id);
                 }
                 Err(e) => {
                     c.fail(format!("Não consegui entrar na call: {}", e.as_string().unwrap_or_default()));
@@ -73,6 +74,66 @@ fn poll(c: Ctx, id: Id) {
         }
         c.speaking.set(Default::default());
     });
+}
+
+/// Tocou "mover" de um moderador: troca de canal sem abrir a tela da call.
+pub fn move_to(c: Ctx, id: Id, name: String) {
+    let screen = c.screen.get_untracked();
+    enter(c, id, name);
+    if screen != Screen::Call {
+        c.screen.set(screen);
+    }
+}
+
+/// Reafirma ao servidor onde estou na call (depois de reconectar).
+pub fn resend_status(c: Ctx) {
+    send_status(c);
+}
+
+/// A cada 8 s, como no app de PC: repete em que call estou e confere quem está em cada canal
+/// (a lista nunca fica errada se um aviso se perder) e o mudo imposto por moderador.
+fn heartbeat(c: Ctx, id: Id) {
+    spawn_local(async move {
+        loop {
+            TimeoutFuture::new(8000).await;
+            if c.voice.get_untracked() != Some(id) {
+                return;
+            }
+            send_status(c);
+            let Some(g) = c.guild.get_untracked() else { continue };
+            if let Ok(vs) = c.api().voice_states(g.id).await {
+                c.vstates.set(vs.clone());
+                let me = c.user.get_untracked().map(|u| u.id);
+                if let Some(v) = vs.iter().find(|v| v.channel_id == id && Some(v.user.id) == me) {
+                    if (v.forced_mic, v.forced_deaf) != c.forced.get_untracked() {
+                        apply_forced(c, v.forced_mic, v.forced_deaf);
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Um moderador mutou ou liberou meu microfone / fone (igual ao app de PC).
+pub fn apply_forced(c: Ctx, mic: bool, deafen: bool) {
+    let (was_mic, was_deaf) = c.forced.get_untracked();
+    c.forced.set((mic, deafen));
+    if deafen {
+        set_voice_raw(c, true, true);
+    } else if mic {
+        set_voice_raw(c, true, c.deaf.get_untracked());
+    }
+    // liberou: devolve o que o moderador tinha tirado
+    if was_deaf && !deafen {
+        set_voice_raw(c, c.mic_off.get_untracked(), false);
+    }
+    if (was_mic || was_deaf) && !mic && !deafen {
+        set_voice_raw(c, false, c.deaf.get_untracked());
+    }
+    c.vstates.update(|v| if let Some(me) = c.user.get_untracked() { if let Some(x) = v.iter_mut().find(|x| x.user.id == me.id) { x.forced_mic = mic; x.forced_deaf = deafen } });
+    if mic || deafen {
+        c.fail(if deafen { "Um moderador mutou o seu fone." } else { "Um moderador mutou o seu microfone." });
+    }
 }
 
 /// Conta para o servidor como estou (mudo, sem som, transmitindo) para os outros verem os ícones.
@@ -101,6 +162,16 @@ pub fn toggle_deaf(c: Ctx) {
 }
 
 fn set_voice(c: Ctx, mic_off: bool, deafened: bool) {
+    // mudo de moderador: não dá para desmutar até ele liberar
+    let (fm, fd) = c.forced.get_untracked();
+    if (fd && !deafened) || ((fm || fd) && !mic_off) {
+        c.fail("Um moderador mutou você nesta call. Só ele pode liberar.");
+        return;
+    }
+    set_voice_raw(c, mic_off, deafened);
+}
+
+fn set_voice_raw(c: Ctx, mic_off: bool, deafened: bool) {
     let (m0, d0) = (c.mic_off.get_untracked(), c.deaf.get_untracked());
     c.mic_off.set(mic_off);
     c.deaf.set(deafened);
@@ -146,6 +217,7 @@ pub fn hangup(c: Ctx) {
         let _ = leave().await;
         let _ = c.api().voice_state(None).await;
         c.voice.set(None);
+        c.forced.set((false, false));
         c.cam.set(false);
         c.scr.set(false);
         if c.screen.get_untracked() == Screen::Call {
@@ -183,7 +255,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                 <h2>{move || c.vname.get()}<small class="ok">{move || if c.voice.get().is_some() { format!("Voz conectada · {}", clock()) } else { "Conectando…".to_string() }}</small></h2>
             </div>
             <div class="grid">
-                <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing) children=move |s| {
+                <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing, s.forced_mic, s.forced_deaf) children=move |s| {
                     let id = s.user.id;
                     let sid = id.to_string();
                     let sid2 = sid.clone();
@@ -193,8 +265,8 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=72 />
                             <span class="nm">{name}
-                                {s.status.self_mute.then(|| view! { <I n="mic-off" class="sm" /> })}
-                                {s.status.self_deaf.then(|| view! { <I n="headphones-off" class="sm" /> })}
+                                {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm" } /> })}
+                                {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm" } /> })}
                                 {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
                             </span>
                         </div>
