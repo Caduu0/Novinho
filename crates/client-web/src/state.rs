@@ -67,6 +67,8 @@ pub struct Ctx {
     pub voice: RwSignal<Option<Id>>,
     /// Nome do canal de voz aberto na tela da call.
     pub vname: RwSignal<String>,
+    /// Coroa do Dono supremo (quem é, ícone e onde aparece).
+    pub crown: RwSignal<Option<CrownDto>>,
     pub voice_since: RwSignal<f64>,
     pub speaking: RwSignal<HashSet<String>>,
     pub mic_off: RwSignal<bool>,
@@ -149,6 +151,7 @@ impl Ctx {
             vstates: RwSignal::new(vec![]),
             voice: RwSignal::new(None),
             vname: RwSignal::new(String::new()),
+            crown: RwSignal::new(None),
             voice_since: RwSignal::new(0.0),
             speaking: RwSignal::new(HashSet::new()),
             mic_off: RwSignal::new(false),
@@ -335,6 +338,9 @@ pub async fn load_members(c: Ctx) {
     }
     if let Ok(p) = a.perms().await {
         c.perms.set(p.perms);
+    }
+    if let Ok(k) = a.crown().await {
+        c.crown.set(Some(k));
     }
 }
 

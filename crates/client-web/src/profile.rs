@@ -123,6 +123,8 @@ pub fn Profile(c: Ctx) -> impl IntoView {
                             <form class="pname" on:submit=move |e| { e.prevent_default(); save_name(); focus("bio") }>
                                 <input id="pname" maxlength="32" aria-label="Nome de exibição" size=move || name.get().chars().count().clamp(3, 32) prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| save_name() />
                                 <I n="pencil" class="sm mute" />
+                                {move || crown_of(c, uid, "before").map(|k| view! { <span class="pcrown before"><I n=k class="sm" /></span> })}
+                                {move || crown_of(c, uid, "after").map(|k| view! { <span class="pcrown after"><I n=k class="sm" /></span> })}
                             </form>
                             <div class="mute">"@"{u.username.clone()}</div>
                             <div class="chips">{move || chips(my_roles(c, uid))}</div>
@@ -342,7 +344,7 @@ pub fn MemberCard(c: Ctx, id: Id) -> impl IntoView {
                 {move || user().map(|u| view! {
                     <div class="pav"><Av c=c id=u.id name=u.display_name.clone() size=88 status=true /></div>
                     <div class="pbody">
-                        <div class="pname"><span>{u.display_name.clone()}</span></div>
+                        <div class="pname"><span><CName c=c id=u.id name=u.display_name.clone() /></span></div>
                         <div class="mute">"@"{u.username.clone()}</div>
                         <div class="chips">{chips(my_roles(c, id))}</div>
                         <Show when=move || !bio.get().is_empty()><div class="bio"><div class="sec2">"SOBRE MIM"</div>{move || bio.get()}</div></Show>

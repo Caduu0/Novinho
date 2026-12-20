@@ -133,6 +133,7 @@ fn General(c: Ctx) -> impl IntoView {
 fn ChannelsTab(c: Ctx) -> impl IntoView {
     let new_name = RwSignal::new(String::new());
     let new_voice = RwSignal::new(false);
+    let new_cat = RwSignal::new(String::new());
     let confirm = RwSignal::new(0 as Id);
     let dragging = RwSignal::new(0 as Id);
     // põe o canal `id` na categoria `cat`, na posição `pos` (pode ser outra categoria)
@@ -165,8 +166,27 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
                     let d = dragging.get_untracked();
                     if d != 0 { dragging.set(0); let n = untrack(list).iter().filter(|x| x.id != d).count(); move_to(d, cat, n as i32) }
                 }>
-            <div class="label">{title}</div>
+            {match cat {
+                None => view! { <div class="label">{title}</div> }.into_any(),
+                Some(kid) => {
+                    let cname = RwSignal::new(c.cats.get_untracked().into_iter().find(|k| k.id == kid).map(|k| k.name).unwrap_or_default());
+                    view! {
+                        <div class="cathead">
+                            <I n="folder-cog" class="sm mute" />
+                            <input aria-label="Nome da categoria" prop:value=move || cname.get() on:input=move |e| cname.set(event_target_value(&e))
+                                on:change=move |_| spawn_local(async move { match c.api().rename_category(kid, cname.get_untracked().trim()).await { Ok(_) => load_channels(c).await, Err(e) => c.fail(e) } }) />
+                            <button class="ib" title="Apagar categoria (os canais ficam sem categoria)" aria-label="Apagar categoria" on:click=move |_| {
+                                if confirm.get_untracked() == -kid {
+                                    confirm.set(0);
+                                    spawn_local(async move { match c.api().delete_category(kid).await { Ok(_) => load_channels(c).await, Err(e) => c.fail(e) } });
+                                } else { confirm.set(-kid) }
+                            }>{move || if confirm.get() == -kid { view! { <I n="check" class="red" /> } } else { view! { <I n="trash" /> } }}</button>
+                        </div>
+                    }.into_any()
+                }
+            }}
             <div class="card">
+                <Show when=move || list().is_empty()><div class="li mute small">"Arraste um canal para cá."</div></Show>
                 <For each=list key=|ch| (ch.id, ch.name.clone(), ch.category_id, ch.position) children=move |ch| {
                     let id = ch.id;
                     let val = RwSignal::new(ch.name.clone());
@@ -218,12 +238,22 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
     };
     view! {
         <Show when=move || c.perm("manage_channels") fallback=move || view! { <p class="mute">"Você não tem permissão para editar canais."</p> }>
-            {move || (!c.channels.get().iter().any(|x| x.category_id.is_none() && !x.name.starts_with("dm-"))).then(|| ()).map_or_else(|| section(None, "SEM CATEGORIA".to_string()).into_any(), |_| ().into_any())}
-            {move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k.into_iter().map(|k| section(Some(k.id), k.name.to_uppercase())).collect_view() }}
+            {section(None, "SEM CATEGORIA".to_string())}
+            <For each=move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k } key=|k| (k.id, k.name.clone()) children=move |k| section(Some(k.id), k.name.to_uppercase()) />
             <div class="card" style="padding:12px">
                 <label class="field"><span>"Novo canal"</span><input placeholder="nome-do-canal" prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) /></label>
                 <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)><I n="hash" class="sm" />"Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)><I n="volume" class="sm" />"Voz"</button></div>
                 <button class="btn" on:click=create><I n="plus" class="sm" />"Novo canal"</button>
+            </div>
+            <div class="card" style="padding:12px;margin-top:12px">
+                <label class="field"><span>"Nova categoria"</span><input placeholder="Nome da categoria" prop:value=move || new_cat.get() on:input=move |e| new_cat.set(event_target_value(&e)) /></label>
+                <button class="btn alt" on:click=move |_| {
+                    let Some(g) = c.guild.get_untracked() else { return };
+                    let n = new_cat.get_untracked().trim().to_string();
+                    if n.is_empty() { return }
+                    new_cat.set(String::new());
+                    spawn_local(async move { match c.api().create_category(g.id, &n).await { Ok(_) => load_channels(c).await, Err(e) => c.fail(e) } });
+                }><I n="plus" class="sm" />"Criar categoria"</button>
             </div>
         </Show>
     }
@@ -281,7 +311,7 @@ fn RolesTab(c: Ctx) -> impl IntoView {
                 } }).collect_view()}
             </div>
             <button class="btn" on:click=save>"Salvar cargo"</button>
-            <Show when=move || { let o = open.get(); o > 0 }><button class="btn danger" style="margin-top:8px" on:click=del>{move || if confirm.get() { "Toque de novo para apagar" } else { "Apagar cargo" }}</button></Show>
+            <Show when=move || { let o = open.get(); o > 3 }><button class="btn danger" style="margin-top:8px" on:click=del>{move || if confirm.get() { "Toque de novo para apagar" } else { "Apagar cargo" }}</button></Show>
             <button class="link" style="margin:14px auto;display:block" on:click=move |_| open.set(0)>"Voltar à lista"</button>
         }>
             <div class="card">
@@ -289,10 +319,10 @@ fn RolesTab(c: Ctx) -> impl IntoView {
                     let base = !r.base.is_empty();
                     let r2 = r.clone();
                     view! {
-                        <button class="li" disabled=base on:click=move |_| edit(Some(r2.clone()))>
+                        <button class="li" on:click=move |_| edit(Some(r2.clone()))>
                             <span class="ic" style=format!("background:{}", r.color)></span>
-                            <b>{r.name.clone()}<small>{format!("{} pessoa(s){}", r.members, if base { " · cargo do sistema" } else { "" })}</small></b>
-                            {(!base).then(|| view! { <I n="angle-right" class="sm go" /> })}
+                            <b>{r.name.clone()}<small>{format!("{} pessoa(s){}", r.members, if base { " · cargo base" } else { "" })}</small></b>
+                            <I n="angle-right" class="sm go" />
                         </button>
                     }
                 } />
@@ -359,7 +389,7 @@ fn MembersTab(c: Ctx) -> impl IntoView {
                 view! {
                     <button class="li" class:dim=u.disabled on:click=move |_| open.set(name.clone())>
                         <Av c=c id=uid name=u.user.display_name.clone() size=36 status=true />
-                        <b>{u.user.display_name.clone()}<small>{format!("@{}{}{}", u.user.username, if owner { " · Dono" } else { "" }, if u.disabled { " · desativada" } else { "" })}</small></b>
+                        <b><CName c=c id=uid name=u.user.display_name.clone() /><small>{format!("@{}{}{}", u.user.username, if owner { " · Dono" } else { "" }, if u.disabled { " · desativada" } else { "" })}</small></b>
                         <I n="angle-right" class="sm go" />
                     </button>
                 }
@@ -511,7 +541,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                 <div class="uhead">
                     <div class="uav"><Av c=c id=uid name=u.user.display_name.clone() size=92 status=true /></div>
                     <div class="unm">
-                        <div class="row"><b>{move || cur.get().user.display_name}</b>
+                        <div class="row"><b>{move || view! { <CName c=c id=uid name=cur.get().user.display_name /> }}</b>
                             <span class="badge" class:off=move || cur.get().disabled>{move || if cur.get().disabled { "Desativada" } else { "Ativa" }}</span></div>
                         <small>{move || {
                             let a = act.get();
@@ -639,7 +669,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
 #[component]
 fn CrownTab(c: Ctx, crown: RwSignal<Option<CrownDto>>) -> impl IntoView {
     let save = move |icon: String, pos: String| spawn_local(async move {
-        match c.api().set_crown(&icon, &pos).await { Ok(k) => crown.set(Some(k)), Err(e) => c.fail(e) }
+        match c.api().set_crown(&icon, &pos).await { Ok(k) => { crown.set(Some(k.clone())); c.crown.set(Some(k)) } Err(e) => c.fail(e) }
     });
     let icon = move || crown.get().map(|k| k.icon).unwrap_or_default();
     let pos = move || crown.get().map(|k| k.pos).unwrap_or_default();
@@ -963,6 +993,7 @@ fn MediaTab(c: Ctx, trash: bool) -> impl IntoView {
     let page = RwSignal::new(0i32);
     let list = RwSignal::new(Vec::<MediaItem>::new());
     let pw = RwSignal::new(String::new());
+    let empty_ask = RwSignal::new(false);
     let owner = move || c.user.get().is_some_and(|u| u.role == Role::Owner);
     let reload = move || spawn_local(async move {
         match c.api().media(trash, images.get_untracked(), page.get_untracked(), &kind.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
@@ -1004,10 +1035,22 @@ fn MediaTab(c: Ctx, trash: bool) -> impl IntoView {
             <Show when=owner>
                 <div class="label">"ESVAZIAR A LIXEIRA"</div>
                 <div class="card pad">
-                    <p class="mute small">"Apaga tudo de vez. Não dá para desfazer. Digite a sua senha para confirmar."</p>
-                    <label class="field"><span>"Sua senha"</span><input type="password" placeholder="Digite a sua senha" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label>
-                    <Confirm label="Esvaziar a Lixeira" danger=true on=Callback::new(move |_| { let p = pw.get_untracked(); pw.set(String::new()); act(Box::pin(async move { c.api().empty_trash(&p).await })) }) />
+                    <p class="mute small">"Apaga tudo de vez. Não dá para desfazer."</p>
+                    <button class="btn danger sm auto" on:click=move |_| { pw.set(String::new()); empty_ask.set(true) }>"Esvaziar a Lixeira"</button>
                 </div>
+                <Show when=move || empty_ask.get()>
+                    <div class="mshade" on:click=move |_| empty_ask.set(false)>
+                        <div class="modal confirm" on:click=|e| e.stop_propagation()>
+                            <h3>"Esvaziar a Lixeira"</h3>
+                            <p>"Apaga de vez tudo o que está na Lixeira. Não dá para desfazer. Digite a sua senha para confirmar."</p>
+                            <div class="mbody"><label class="field"><span>"Sua senha"</span><input id="emptypw" type="password" placeholder="Digite a sua senha" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label></div>
+                            <div class="ufoot">
+                                <button class="btn alt" on:click=move |_| empty_ask.set(false)>"Cancelar"</button>
+                                <button class="btn red" on:click=move |_| { let p = pw.get_untracked(); if p.is_empty() { return c.fail("Digite a sua senha.") } pw.set(String::new()); empty_ask.set(false); act(Box::pin(async move { c.api().empty_trash(&p).await })) }>"Confirmar"</button>
+                            </div>
+                        </div>
+                    </div>
+                </Show>
             </Show>
         })}
     }

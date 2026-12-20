@@ -169,7 +169,7 @@ fn Channels(c: Ctx) -> impl IntoView {
                     <footer class="ubar">
                         <button class="who" on:click=move |_| c.screen.set(Screen::Profile) aria-label="Meu perfil">
                             <Av c=c id=uid name=nm.clone() size=36 status=true />
-                            <span><b>{nm.clone()}</b><small>"online"</small></span>
+                            <span><b><CName c=c id=uid name=nm.clone() /></b><small>"online"</small></span>
                         </button>
                         <button class="ib" class:red=move || c.mic_off.get() on:click=move |_| call::toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
                         <button class="ib" class:red=move || c.deaf.get() on:click=move |_| call::toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
@@ -227,7 +227,7 @@ pub fn MemberList(c: Ctx, #[prop(optional)] q: Option<ReadSignal<String>>) -> im
                     view! {
                         <button class="mem" class:off=off on:click=move |_| c.card.set(Some(id))>
                             <Av c=c id=id name=m.user.display_name.clone() size=32 status=true />
-                            <span style=format!("color:{col}")>{m.user.display_name.clone()}</span>
+                            <span style=format!("color:{col}")><CName c=c id=m.user.id name=m.user.display_name.clone() /></span>
                         </button>
                     }
                 }).collect_view()}
@@ -317,7 +317,7 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool, #[prop(optional)] mo
             <div class="bub" on:touchstart=down on:touchend=cancel on:touchmove=cancel on:touchcancel=cancel
                 on:contextmenu=move |e| { e.prevent_default(); c.menu.set(Some(m2.clone())) }>
                 <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}><I n="dots" class="sm" /></button>
-                {(!mine && !is_dm && !cont).then(|| view! { <span class="nm" style=format!("color:{color}")>{m.author.display_name.clone()}</span> })}
+                {(!mine && !is_dm && !cont).then(|| view! { <span class="nm" style=format!("color:{color}")><CName c=c id=author_id name=m.author.display_name.clone() /></span> })}
                 {quote}
                 {m.pinned.then(|| view! { <span class="pinned"><I n="pin" class="xs" />"Fixada"</span> })}
                 {crate::rich::view(&m.content, &my_name)}

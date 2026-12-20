@@ -97,6 +97,7 @@ pub fn Av(c: Ctx, id: Id, name: String, #[prop(default = 40)] size: u32, #[prop(
                 {move || if url.get().is_empty() { init.clone().into_any() } else { view! { <img src=url.get() alt="" /> }.into_any() }}
             </span>
             {status.then(|| view! { <span class="st" class:on=move || c.online.get().contains(&id)></span> })}
+            {move || crown_of(c, id, "photo").map(|k| view! { <span class="avcrown"><I n=k class="xs" /></span> })}
         </span>
     }
 }
@@ -165,4 +166,23 @@ pub fn member_name_color(c: Ctx, id: Id) -> String {
         .and_then(|m| top_role(c, m))
         .map(|r| r.color)
         .unwrap_or_else(|| "inherit".into())
+}
+
+/// Ícone da coroa se `id` é o Dono supremo e a coroa está na posição `pos` ("after", "before" ou "photo").
+pub fn crown_of(c: Ctx, id: Id, pos: &str) -> Option<&'static str> {
+    let k = c.crown.get()?;
+    if k.user_id != id || k.pos != pos {
+        return None;
+    }
+    ["crown", "star", "diamond", "bolt", "heart"].into_iter().find(|x| *x == k.icon)
+}
+
+/// Nome com a coroa do Dono supremo antes ou depois, como no app de PC.
+#[component]
+pub fn CName(c: Ctx, id: Id, name: String) -> impl IntoView {
+    view! {
+        {move || crown_of(c, id, "before").map(|k| view! { <I n=k class="xs crown" /> })}
+        {name}
+        {move || crown_of(c, id, "after").map(|k| view! { <I n=k class="xs crown" /> })}
+    }
 }

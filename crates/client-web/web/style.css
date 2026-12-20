@@ -351,3 +351,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .home.indm .rail-me{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:auto;padding-top:8px;border-top:2px solid var(--active);width:48px}
   .rail-me .me{line-height:0;margin-top:4px}.rail-me .me .st{border-color:var(--bg)}
 }
+.i.crown{color:#f5c542;margin:0 3px;vertical-align:-2px}
+.avw{position:relative}.avcrown{position:absolute;top:-6px;right:-6px;width:18px;height:18px;border-radius:50%;background:var(--bg);display:grid;place-items:center;color:#f5c542}
+.pcrown{position:absolute;top:50%;transform:translateY(-50%);color:#f5c542;line-height:0}.pcrown.before{right:calc(100% + 4px)}.pcrown.after{left:calc(100% + 26px)}
+/* mais respiro no fim de todas as janelas */
+.win .scroll{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+.ubody{padding-bottom:28px!important}
+.ucard .ufoot{padding-bottom:20px}
+.mbody{padding:12px 20px 0}.mbody .field{margin-bottom:0}
+.modal.confirm .ufoot{padding:18px 20px 20px}
+.pcard .pbody{padding-bottom:24px}
+.cathead{display:flex;align-items:center;gap:6px;margin:14px 0 6px;padding-left:4px}.cathead input{flex:1;min-width:0;background:none;border:1px solid transparent;border-radius:8px;padding:4px 8px;font-size:.78em;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.cathead input:focus,.cathead input:hover{border-color:var(--line);background:var(--bg);color:var(--text);outline:0}
