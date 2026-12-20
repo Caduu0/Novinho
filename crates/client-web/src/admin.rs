@@ -3,13 +3,12 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use novinho_proto::*;
 
-use wasm_bindgen::prelude::*;
 
 use crate::state::*;
 use crate::ui::*;
 
 /// As 10 abas do app de PC, na mesma ordem; cada uma depende da permissão da aba.
-const TABS: [(&str, &str, &str); 10] = [
+const TABS: [(&str, &str, &str); 7] = [
     ("Visão geral", "admin_tab_overview", "eye"),
     ("Membros", "admin_tab_members", "users"),
     ("Convites", "admin_tab_invites", "plus"),
@@ -17,9 +16,6 @@ const TABS: [(&str, &str, &str); 10] = [
     ("Logs", "admin_tab_logs", "file-text"),
     ("Servidor", "admin_tab_channels", "folder-cog"),
     ("Melhorias", "admin_tab_improve", "bulb"),
-    ("Galeria", "admin_tab_gallery", "image"),
-    ("Lixeira", "admin_tab_trash", "trash"),
-    ("Saúde do Sistema", "admin_tab_health", "heart"),
 ];
 
 #[component]
@@ -47,10 +43,8 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                     3 => view! { <RolesTab c=c /> }.into_any(),
                     4 => view! { <LogsTab c=c /> }.into_any(),
                     5 => view! { <ServerTab c=c /> }.into_any(),
-                    6 => view! { <ImproveTab c=c /> }.into_any(),
-                    7 => view! { <MediaTab c=c trash=false /> }.into_any(),
-                    8 => view! { <MediaTab c=c trash=true /> }.into_any(),
-                    _ => view! { <HealthTab c=c /> }.into_any(),
+                    // Galeria, Lixeira e Saúde do Sistema ficam só no app de PC
+                    _ => view! { <ImproveTab c=c /> }.into_any(),
                 } } }}
             </div>
         </div>
@@ -149,8 +143,7 @@ fn General(c: Ctx) -> impl IntoView {
 #[component]
 fn ChannelsTab(c: Ctx) -> impl IntoView {
     let new_name = RwSignal::new(String::new());
-    let new_voice = RwSignal::new(false);
-    let new_cat = RwSignal::new(String::new());
+    let new_kind = RwSignal::new(0u8);
     let confirm = RwSignal::new(0 as Id);
     let dragging = RwSignal::new(0 as Id);
     // põe o canal `id` na categoria `cat`, na posição `pos` (pode ser outra categoria)
@@ -239,38 +232,38 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
             </div>
         }
     };
-    let create = move |_| {
+    let create = move |_: ()| {
         let Some(g) = c.guild.get_untracked() else { return };
-        let n = new_name.get_untracked();
-        if n.trim().is_empty() {
+        let n = new_name.get_untracked().trim().to_string();
+        if n.is_empty() {
             return;
         }
-        let kind = if new_voice.get_untracked() { ChannelKind::Voice } else { ChannelKind::Text };
+        let k = new_kind.get_untracked();
         new_name.set(String::new());
         spawn_local(async move {
-            if let Err(e) = c.api().create_channel(g.id, n.trim(), kind).await {
-                c.fail(e)
-            }
+            let r = match k {
+                1 => c.api().create_category(g.id, &n).await.map(|_| ()),
+                2 => c.api().create_channel(g.id, &n, ChannelKind::Voice).await.map(|_| ()),
+                _ => c.api().create_channel(g.id, &n, ChannelKind::Text).await.map(|_| ()),
+            };
+            match r { Ok(_) => load_channels(c).await, Err(e) => c.fail(e) }
         });
     };
     view! {
         <Show when=move || c.perm("manage_channels") fallback=move || view! { <p class="mute">"Você não tem permissão para editar canais."</p> }>
             {section(None, "SEM CATEGORIA".to_string())}
             <For each=move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k } key=|k| (k.id, k.name.clone()) children=move |k| section(Some(k.id), k.name.to_uppercase()) />
-            <div class="card" style="padding:12px">
-                <label class="field"><span>"Novo canal"</span><input placeholder="nome-do-canal" prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) /></label>
-                <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)><I n="hash" class="sm" />"Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)><I n="volume" class="sm" />"Voz"</button></div>
-                <button class="btn" on:click=create><I n="plus" class="sm" />"Novo canal"</button>
-            </div>
-            <div class="card" style="padding:12px;margin-top:12px">
-                <label class="field"><span>"Nova categoria"</span><input placeholder="Nome da categoria" prop:value=move || new_cat.get() on:input=move |e| new_cat.set(event_target_value(&e)) /></label>
-                <button class="btn alt" on:click=move |_| {
-                    let Some(g) = c.guild.get_untracked() else { return };
-                    let n = new_cat.get_untracked().trim().to_string();
-                    if n.is_empty() { return }
-                    new_cat.set(String::new());
-                    spawn_local(async move { match c.api().create_category(g.id, &n).await { Ok(_) => load_channels(c).await, Err(e) => c.fail(e) } });
-                }><I n="plus" class="sm" />"Criar categoria"</button>
+            // criar numa linha só: tipo (Texto | Categoria | Voz), nome e Criar
+            <div class="card newrow">
+                <div class="seg">
+                    <button class:on=move || new_kind.get() == 0 on:click=move |_| new_kind.set(0)><I n="hash" class="sm" />"Texto"</button>
+                    <button class:on=move || new_kind.get() == 1 on:click=move |_| new_kind.set(1)><I n="folder" class="sm" />"Categoria"</button>
+                    <button class:on=move || new_kind.get() == 2 on:click=move |_| new_kind.set(2)><I n="volume" class="sm" />"Voz"</button>
+                </div>
+                <div class="nr-in">
+                    <input placeholder=move || if new_kind.get() == 1 { "Nome da categoria" } else { "nome-do-canal" } prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) on:keydown=move |e| if e.key() == "Enter" { create(()) } />
+                    <button class="btn" on:click=move |_| create(())><I n="plus" class="sm" />"Criar"</button>
+                </div>
             </div>
         </Show>
     }
@@ -315,7 +308,7 @@ fn RolesTab(c: Ctx) -> impl IntoView {
         <Show when=move || open.get() == 0 fallback=move || view! {
             <div class="card" style="padding:12px">
                 <label class="field"><span>"Nome do cargo"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
-                <label class="field"><span>"Cor"</span><input type="color" prop:value=move || color.get() on:input=move |e| color.set(event_target_value(&e)) /></label>
+                <ColorPick label="Cor" v=color />
                 <div class="li"><b>"Aparece separado na lista de membros"</b><Toggle on=sep /></div>
                 <div class="li"><b>"Todos podem marcar @cargo"</b><Toggle on=men /></div>
             </div>
@@ -347,12 +340,6 @@ fn RolesTab(c: Ctx) -> impl IntoView {
             <button class="btn" on:click=move |_| edit(None)><I n="plus" class="sm" />"Novo cargo"</button>
         </Show>
     }
-}
-
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = blobUrl, catch)]
-    async fn blob_url4(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
 }
 
 /// Botão que pede um segundo toque para confirmar (ações que não dá para desfazer).
@@ -848,16 +835,16 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
                 {move || match mode.get() {
                     1 => view! {
                         <label class="field"><span>"E-mail de quem vai receber"</span><input type="email" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) /></label>
-                        <label class="field"><span>"Vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || days.get() on:input=move |e| days.set(event_target_value(&e)) /></label>
+                        <Stepper label="Vale por quantos dias" v=days min=1 max=365 />
                     }.into_any(),
                     2 => view! {
                         <p class="hint">"Quem entrar por este convite ganha uma conta que é apagada sozinha quando o tempo acaba."</p>
-                        <label class="field"><span>"A conta dura quantas horas (1 a 24)"</span><input type="number" min="1" max="24" prop:value=move || hours.get() on:input=move |e| hours.set(event_target_value(&e)) /></label>
-                        <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || tuses.get() on:input=move |e| tuses.set(event_target_value(&e)) /></label>
-                        <label class="field"><span>"O convite vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || tdays.get() on:input=move |e| tdays.set(event_target_value(&e)) /></label>
+                        <Stepper label="A conta dura quantas horas (1 a 24)" v=hours min=1 max=24 />
+                        <Stepper label="Quantas pessoas podem usar" v=tuses min=1 max=100 />
+                        <Stepper label="O convite vale por quantos dias" v=tdays min=1 max=365 />
                     }.into_any(),
                     _ => view! {
-                        <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || uses.get() on:input=move |e| uses.set(event_target_value(&e)) /></label>
+                        <Stepper label="Quantas pessoas podem usar" v=uses min=1 max=100 />
                     }.into_any(),
                 }}
                 <button class="btn" on:click=create><I n="plus" class="sm" />"Criar convite"</button>
@@ -994,119 +981,3 @@ fn ImproveTab(c: Ctx) -> impl IntoView {
     }
 }
 
-#[component]
-fn Thumb(c: Ctx, source: String, id: Id) -> impl IntoView {
-    let url = RwSignal::new(String::new());
-    let (tok, base) = (c.tok(), c.base_url());
-    spawn_local(async move {
-        if let Ok(v) = blob_url4(&format!("{base}/admin/media/{source}/{id}"), &tok, 0).await { let _ = url.try_set(v.as_string().unwrap_or_default()); }
-    });
-    view! { <Show when=move || !url.get().is_empty() fallback=|| view! { <span class="ph"><I n="image" /></span> }><img src=move || url.get() alt="" loading="lazy" /></Show> }
-}
-
-/// Galeria e Lixeira: imagens ou arquivos, por tipo, 24 por página.
-#[component]
-fn MediaTab(c: Ctx, trash: bool) -> impl IntoView {
-    let images = RwSignal::new(true);
-    let kind = RwSignal::new(String::new());
-    let page = RwSignal::new(0i32);
-    let list = RwSignal::new(Vec::<MediaItem>::new());
-    let pw = RwSignal::new(String::new());
-    let empty_ask = RwSignal::new(false);
-    let owner = move || c.user.get().is_some_and(|u| u.role == Role::Owner);
-    let reload = move || spawn_local(async move {
-        match c.api().media(trash, images.get_untracked(), page.get_untracked(), &kind.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
-    });
-    reload();
-    let act = move |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<serde_json::Value, String>>>>| spawn_local(async move { match f.await { Ok(_) => reload(), Err(e) => c.fail(e) } });
-    view! {
-        <div class="seg"><button class:on=move || images.get() on:click=move |_| { images.set(true); page.set(0); reload() }><I n="image" class="sm" />"Imagens"</button>
-            <button class:on=move || !images.get() on:click=move |_| { images.set(false); page.set(0); reload() }><I n="file" class="sm" />"Arquivos"</button></div>
-        <div class="fchips">{[("", "Todos"), ("chat", "Chat"), ("avatar", "Fotos de perfil"), ("banner", "Banners"), ("print", "Prints")].into_iter().map(|(k, l)| view! {
-            <button class="chip" class:on=move || kind.get() == k on:click=move |_| { kind.set(k.to_string()); page.set(0); reload() }>{l}</button>
-        }).collect_view()}</div>
-        <Show when=move || list.get().is_empty()><p class="mute center pad">{if trash { "A Lixeira está vazia." } else { "Nada por aqui." }}</p></Show>
-        <div class="mgrid" class:files=move || !images.get()>
-            <For each=move || list.get() key=|m| (m.source.clone(), m.id) children=move |m| {
-                let (src, id) = (m.source.clone(), m.id);
-                let src2 = src.clone();
-                let img = m.mime.starts_with("image/");
-                view! {
-                    <div class="mitem">
-                        {if img { view! { <div class="thumb"><Thumb c=c source=src.clone() id=id /></div> }.into_any() } else { view! { <div class="thumb ph"><I n="file" /></div> }.into_any() }}
-                        <div class="minfo"><b>{m.name.clone()}</b><small>{format!("@{} · {} · {}", m.owner, bytes(m.size), if m.at > 0 { date(m.at as f64) } else { "—".into() })}</small><small>{m.origin.clone()}</small></div>
-                        <div class="macts">{if trash { view! {
-                            <button class="btn alt sm" on:click=move |_| act(Box::pin(async move { c.api().media_restore(id).await }))><I n="reply" class="sm" />"Recuperar"</button>
-                            <Show when=owner><Confirm label="Apagar de vez" danger=true on=Callback::new(move |_| act(Box::pin(async move { c.api().media_purge(id).await }))) /></Show>
-                        }.into_any() } else { view! {
-                            <Confirm label="Mandar para a Lixeira" on=Callback::new(move |_| { let s = src2.clone(); act(Box::pin(async move { c.api().media_trash(&s, id).await })) }) />
-                        }.into_any() }}</div>
-                    </div>
-                }
-            } />
-        </div>
-        <div class="pager">
-            <button class="btn alt sm auto" disabled=move || page.get() == 0 on:click=move |_| { page.update(|p| *p -= 1); reload() }><I n="angle-left" class="sm" />"Anterior"</button>
-            <span class="mute small">{move || format!("Página {}", page.get() + 1)}</span>
-            <button class="btn alt sm auto" disabled=move || list.get().len() < 24 on:click=move |_| { page.update(|p| *p += 1); reload() }>"Próxima"<I n="angle-right" class="sm" /></button>
-        </div>
-        {(trash).then(|| view! {
-            <Show when=owner>
-                <div class="label">"ESVAZIAR A LIXEIRA"</div>
-                <div class="card pad">
-                    <p class="mute small">"Apaga tudo de vez. Não dá para desfazer."</p>
-                    <button class="btn danger sm auto" on:click=move |_| { pw.set(String::new()); empty_ask.set(true) }>"Esvaziar a Lixeira"</button>
-                </div>
-                <Show when=move || empty_ask.get()>
-                    <div class="mshade" on:click=move |_| empty_ask.set(false)>
-                        <div class="modal confirm" on:click=|e| e.stop_propagation()>
-                            <h3>"Esvaziar a Lixeira"</h3>
-                            <p>"Apaga de vez tudo o que está na Lixeira. Não dá para desfazer. Digite a sua senha para confirmar."</p>
-                            <div class="mbody"><label class="field"><span>"Sua senha"</span><input id="emptypw" type="password" placeholder="Digite a sua senha" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label></div>
-                            <div class="ufoot">
-                                <button class="btn alt" on:click=move |_| empty_ask.set(false)>"Cancelar"</button>
-                                <button class="btn red" on:click=move |_| { let p = pw.get_untracked(); if p.is_empty() { return c.fail("Digite a sua senha.") } pw.set(String::new()); empty_ask.set(false); act(Box::pin(async move { c.api().empty_trash(&p).await })) }>"Confirmar"</button>
-                            </div>
-                        </div>
-                    </div>
-                </Show>
-            </Show>
-        })}
-    }
-}
-
-/// Saúde do Sistema: versão, tempo ligado, backup, banco e rotinas.
-#[component]
-fn HealthTab(c: Ctx) -> impl IntoView {
-    let h = RwSignal::new(None::<SystemHealth>);
-    let notify = RwSignal::new(false);
-    spawn_local(async move {
-        match c.api().health().await { Ok(v) => { notify.set(v.notify_me); h.set(Some(v)) } Err(e) => c.fail(e) }
-    });
-    let up = |s: i64| { let d = s / 86400; let hh = s / 3600 % 24; let m = s / 60 % 60; if d > 0 { format!("{d}d {hh}h") } else { format!("{hh}h {m}min") } };
-    view! {
-        {move || h.get().map(|v| {
-            let smtp = v.smtp;
-            view! {
-                <div class="stats">
-                    <div class="stat"><I n="bolt" class="sm" /><b>{v.version.clone()}</b><small>"Versão do servidor"</small></div>
-                    <div class="stat"><I n="signal" class="sm" /><b>{up(v.uptime_s)}</b><small>"Ligado há"</small></div>
-                    <div class="stat"><I n="folder-cog" class="sm" /><b>{bytes(v.db_bytes)}</b><small>{format!("Banco · {} tabelas", v.db_tables)}</small></div>
-                </div>
-                <div class="label">"BACKUP"</div>
-                <div class="card"><div class="li"><I n=if v.backup_ok { "check" } else { "mic-alert" } class=if v.backup_ok { "ok" } else { "red" } /><b>{v.backup.clone()}</b></div></div>
-                <div class="label">"ROTINAS AUTOMÁTICAS"</div>
-                <div class="card">{v.routines.iter().map(|r| view! {
-                    <div class="li"><span class="hdot" class:on=r.ok></span><b>{r.name.clone()}<small>{format!("{} · {} · última vez: {}", r.desc, r.every, if r.last_ms > 0 { when(r.last_ms) } else { "ainda não rodou".into() })}</small>
-                        {(!r.detail.is_empty()).then(|| view! { <small>{r.detail.clone()}</small> })}</b></div>
-                }).collect_view()}</div>
-                <div class="label">"MAIORES TABELAS"</div>
-                <div class="card">{v.tables.iter().take(8).map(|t| view! {
-                    <div class="li"><b>{t.name.clone()}<small>{format!("{} linhas", t.rows)}</small></b><span class="mute small">{bytes(t.bytes)}</span></div>
-                }).collect_view()}</div>
-                <div class="card"><div class="li"><b>"Receber avisos do sistema por e-mail"<small>{if smtp { "Quando uma rotina falhar ou o banco cair." } else { "O servidor ainda não está configurado para mandar e-mail." }}</small></b>
-                    <Toggle on=notify after=Callback::new(move |_| { let on = notify.get_untracked(); spawn_local(async move { if let Err(e) = c.api().health_notify(on).await { notify.set(!on); c.fail(e) } }) }) /></div></div>
-            }
-        })}
-    }
-}

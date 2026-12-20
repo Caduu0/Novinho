@@ -283,7 +283,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   body{font-size:calc(14px*var(--scale))}
   .home .rail,.home .chans,.home .chat,.home .members{display:flex!important}
   .home.nomem .members{display:none!important}
-  .chans{flex:0 0 240px}.chat .back{display:none}
+  .chans{flex:0 0 256px}.chat .back{display:none}
   .callstrip{display:none}
   .ch{min-height:34px}
   .bub{max-width:70%}
@@ -365,3 +365,33 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .typing{display:flex;align-items:center;gap:8px;padding:2px 16px 4px;font-size:.78em;color:var(--mute);min-height:20px}
 .typing .dots{display:inline-flex;gap:3px}.typing .dots i{width:5px;height:5px;border-radius:50%;background:var(--mute);animation:tdot 1.2s infinite}.typing .dots i:nth-child(2){animation-delay:.2s}.typing .dots i:nth-child(3){animation-delay:.4s}
 @keyframes tdot{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-2px)}}
+/* criar canal/categoria numa linha só */
+.newrow{padding:12px;display:flex;flex-direction:column;gap:10px}.newrow .seg{margin:0}
+.nr-in{display:flex;gap:8px}.nr-in input{flex:1;min-width:0;min-height:44px;padding:0 12px;border-radius:var(--r);background:var(--bg);border:0;color:var(--text);font:inherit}
+.nr-in .btn{width:auto;flex:none;padding:0 18px;margin:0}
+@media(min-width:900px){.newrow{flex-direction:row;align-items:center}.newrow .seg{flex:none}.newrow .seg button{flex:none;padding:0 14px}.nr-in{flex:1}}
+.newrow .seg button{background:var(--bg)}
+/* controles próprios (sem os do navegador/sistema) */
+.stepper .stp{display:flex;align-items:center;gap:8px;margin-top:6px}
+.stepper .stp input{flex:1;min-width:0;text-align:center;padding:0;font-size:16px;font-weight:600}
+.stepper .stp button{width:36px;height:36px;flex:none;border-radius:8px;background:var(--panel2);color:var(--text);font-size:20px;line-height:1;display:grid;place-items:center}
+.stepper .stp button:hover:not(:disabled){background:var(--hover)}.stepper .stp button:disabled{opacity:.35}
+.cpick .cgrid{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;margin:8px 0}
+.cpick .cgrid button{aspect-ratio:1;border-radius:6px;border:2px solid transparent;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
+.cpick .cgrid button.on{border-color:var(--text)}
+.chex{display:flex;align-items:center;gap:10px}.chex i{width:28px;height:28px;border-radius:6px;flex:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.15)}
+.chex input{flex:1;text-transform:lowercase;font-family:ui-monospace,monospace}
+.dd{position:relative}.ddb{width:100%;display:flex;align-items:center;gap:8px;background:var(--bg);border-radius:8px;padding:11px 12px;font-size:.92em;color:var(--text);text-align:left}
+.ddb>span:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ddb .i{color:var(--mute);transition:transform .15s}.dd.open .ddb .i{transform:rotate(180deg)}
+.ddshade{position:fixed;inset:0;z-index:40}
+.ddl{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:41;background:var(--pop);border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.45);max-height:260px;overflow:auto}
+.ddl button{display:block;width:100%;text-align:left;padding:9px 10px;border-radius:6px;font-size:.92em;color:var(--text)}
+.ddl button:hover{background:var(--hover)}.ddl button.on{color:var(--accent);font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;height:6px;border-radius:999px;background:var(--bg);outline:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--accent);border:3px solid var(--text);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--accent);border:3px solid var(--text);cursor:pointer}
+input[type=range]::-moz-range-track{height:6px;border-radius:999px;background:var(--bg)}
+input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background:var(--accent)}
+/* barra do usuário: o nome usa todo o espaço livre e só corta se não couber */
+.ubar .who>span:last-child{flex:1}
+@media(min-width:900px){.ubar{gap:0;padding-left:6px;padding-right:6px}.ubar .ib{width:32px;height:32px}.ubar .who{gap:6px;padding:2px}}

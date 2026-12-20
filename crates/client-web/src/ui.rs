@@ -186,3 +186,74 @@ pub fn CName(c: Ctx, id: Id, name: String) -> impl IntoView {
         {move || crown_of(c, id, "after").map(|k| view! { <I n=k class="xs crown" /> })}
     }
 }
+
+/// Campo de número com botões − e + do próprio Novinho (sem as setinhas do navegador).
+#[component]
+pub fn Stepper(#[prop(into)] label: String, v: RwSignal<String>, min: i64, max: i64) -> impl IntoView {
+    let get = move || v.get_untracked().trim().parse::<i64>().unwrap_or(min);
+    let step = move |d: i64| v.set((get() + d).clamp(min, max).to_string());
+    let at_min = move || v.get().trim().parse::<i64>().unwrap_or(min) <= min;
+    let at_max = move || v.get().trim().parse::<i64>().unwrap_or(min) >= max;
+    view! {
+        <div class="field stepper">
+            <span>{label}</span>
+            <div class="stp">
+                <button type="button" on:click=move |_| step(-1) aria-label="Diminuir" disabled=at_min>"−"</button>
+                <input inputmode="numeric" prop:value=move || v.get()
+                    on:input=move |e| v.set(event_target_value(&e).chars().filter(|ch| ch.is_ascii_digit()).collect())
+                    on:blur=move |_| v.set(get().clamp(min, max).to_string()) />
+                <button type="button" on:click=move |_| step(1) aria-label="Aumentar" disabled=at_max>"+"</button>
+            </div>
+        </div>
+    }
+}
+
+/// Escolha de cor do Novinho: paleta pronta + código da cor (sem a janela de cores do Windows).
+#[component]
+pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoView {
+    const COLS: [&str; 20] = [
+        "#f04747", "#e8590c", "#f5a623", "#f5c542", "#a3d65c", "#43b581", "#1abc9c", "#20c5c5", "#3ba1e6", "#5865f2",
+        "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
+    ];
+    let hex = RwSignal::new(v.get_untracked());
+    Effect::new(move |_| hex.set(v.get()));
+    view! {
+        <div class="field cpick">
+            <span>{label}</span>
+            <div class="cgrid">
+                {COLS.into_iter().map(|c| view! {
+                    <button type="button" style=format!("background:{c}") class:on=move || v.get().eq_ignore_ascii_case(c) on:click=move |_| v.set(c.to_string()) aria-label=c></button>
+                }).collect_view()}
+            </div>
+            <div class="chex">
+                <i style=move || format!("background:{}", v.get())></i>
+                <input maxlength="7" prop:value=move || hex.get() placeholder="#f5a623" on:input=move |e| {
+                    let mut t = event_target_value(&e).trim().to_string();
+                    if !t.starts_with('#') { t.insert(0, '#') }
+                    hex.set(t.clone());
+                    if t.len() == 7 && t[1..].chars().all(|ch| ch.is_ascii_hexdigit()) { v.set(t.to_lowercase()) }
+                } />
+            </div>
+        </div>
+    }
+}
+
+/// Lista de opções do Novinho (sem a caixa de seleção do sistema). `opts` = (valor, texto).
+#[component]
+pub fn Dropdown(v: RwSignal<String>, #[prop(into)] opts: Signal<Vec<(String, String)>>, on_pick: Callback<String>) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let cur = move || { let x = v.get(); opts.get().into_iter().find(|o| o.0 == x).map(|o| o.1).unwrap_or_else(|| opts.get().first().map(|o| o.1.clone()).unwrap_or_default()) };
+    view! {
+        <div class="dd" class:open=move || open.get()>
+            <button type="button" class="ddb" on:click=move |_| open.update(|o| *o = !*o)><span>{cur}</span><I n="angle-small-down" class="sm" /></button>
+            <Show when=move || open.get()>
+                <div class="ddshade" on:click=move |_| open.set(false)></div>
+                <div class="ddl">
+                    {move || opts.get().into_iter().map(|(k, t)| { let k2 = k.clone(); let k3 = k.clone(); view! {
+                        <button type="button" class:on=move || v.get() == k2 on:click=move |_| { open.set(false); v.set(k3.clone()); on_pick.run(k3.clone()) }>{t}</button>
+                    }}).collect_view()}
+                </div>
+            </Show>
+        </div>
+    }
+}

@@ -440,21 +440,19 @@ pub fn VoiceSettings(c: Ctx) -> impl IntoView {
             preview.set(on);
         });
     };
-    let select = move |kind: &'static str, key: &'static str, sig: RwSignal<String>, live: &'static str| view! {
-        <label class="dsel">
-            <select on:change=move |e| {
-                let v = event_target_value(&e);
-                set_pref(key, &v);
-                sig.set(v.clone());
-                if !live.is_empty() { spawn_local(async move { switch_device(live, &v).await }) }
-                if kind == "audioinput" && testing.get_untracked() { spawn_local(async move { let _ = mic_test(true).await; }) }
-                if kind == "videoinput" && preview.get_untracked() { spawn_local(async move { let _ = cam_preview("campv", true).await; }) }
-            } prop:value=move || sig.get()>
-                <option value="">"Padrão do aparelho"</option>
-                {move || list.get().into_iter().filter(|d| d.0 == kind).map(|d| view! { <option value=d.1.clone() selected=sig.get_untracked() == d.1>{d.2.clone()}</option> }).collect_view()}
-            </select>
-            <I n="angle-small-down" class="sm" />
-        </label>
+    let select = move |kind: &'static str, key: &'static str, sig: RwSignal<String>, live: &'static str| {
+        let opts = Signal::derive(move || {
+            let mut v = vec![(String::new(), "Padrão do aparelho".to_string())];
+            v.extend(list.get().into_iter().filter(|d| d.0 == kind).map(|d| (d.1, d.2)));
+            v
+        });
+        let pick = Callback::new(move |v: String| {
+            set_pref(key, &v);
+            if !live.is_empty() { let v = v.clone(); spawn_local(async move { switch_device(live, &v).await }) }
+            if kind == "audioinput" && testing.get_untracked() { spawn_local(async move { let _ = mic_test(true).await; }) }
+            if kind == "videoinput" && preview.get_untracked() { spawn_local(async move { let _ = cam_preview("campv", true).await; }) }
+        });
+        view! { <Dropdown v=sig opts=opts on_pick=pick /> }
     };
     let has_out = move || list.get().iter().any(|d| d.0 == "audiooutput");
     view! {
