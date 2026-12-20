@@ -35,6 +35,8 @@ pub enum Screen {
     Notifications,
     Voice,
     AdminServer,
+    /// Configurações > Meu perfil (edição).
+    EditProfile,
 }
 
 #[derive(Clone, Copy)]
@@ -80,6 +82,8 @@ pub struct Ctx {
     pub admin_tick: RwSignal<u32>,
     /// Há alterações não salvas no painel (sair pergunta antes) e a saída que espera a resposta.
     pub dirty: RwSignal<bool>,
+    /// Molduras e fotos quadradas (VIP) de quem tem.
+    pub frames: RwSignal<Vec<AvatarFrame>>,
     pub leave: RwSignal<Option<Callback<()>>>,
     pub deaf: RwSignal<bool>,
     pub cam: RwSignal<bool>,
@@ -168,6 +172,7 @@ impl Ctx {
             typing: RwSignal::new(vec![]),
             admin_tick: RwSignal::new(0),
             dirty: RwSignal::new(false),
+            frames: RwSignal::new(vec![]),
             leave: RwSignal::new(None),
             deaf: RwSignal::new(false),
             cam: RwSignal::new(false),
@@ -358,6 +363,9 @@ pub async fn load_members(c: Ctx) {
     }
     if let Ok(k) = a.crown().await {
         c.crown.set(Some(k));
+    }
+    if let Ok(f) = a.avatar_frames().await {
+        c.frames.set(f);
     }
 }
 

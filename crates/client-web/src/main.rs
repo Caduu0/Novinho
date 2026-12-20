@@ -109,7 +109,7 @@ fn Main(c: Ctx) -> impl IntoView {
                         Screen::Profile => view! { <profile::Profile c=c /> }.into_any(),
                         Screen::Members => view! { <profile::Members c=c /> }.into_any(),
                         Screen::AdminServer => view! { <admin::AdminServer c=c /> }.into_any(),
-                        Screen::Settings | Screen::Appearance | Screen::Security | Screen::Devices | Screen::Notifications | Screen::Voice => view! { <profile::SettingsWin c=c /> }.into_any(),
+                        Screen::Settings | Screen::Appearance | Screen::Security | Screen::Devices | Screen::Notifications | Screen::Voice | Screen::EditProfile => view! { <profile::SettingsWin c=c /> }.into_any(),
                         _ => ().into_any(),
                     }}
                 </div>

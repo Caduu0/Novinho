@@ -133,6 +133,11 @@ impl Api {
         self.send("PUT", "/voice/state", Some(&VoiceStateReq { channel_id: Some(cid), status: Some(status) })).await
     }
     pub async fn bio(&self, uid: Id) -> R<serde_json::Value> { self.get(&format!("/users/{uid}/bio")).await }
+    pub async fn my_email(&self) -> R<EmailResp> { self.get("/me/email").await }
+    pub async fn avatar_frames(&self) -> R<Vec<AvatarFrame>> { self.get("/avatar-frames").await }
+    pub async fn set_frame(&self, frame: i32, color: &str, square: bool) -> R<()> {
+        self.send("PUT", "/me/frame", Some(&serde_json::json!({ "frame": frame, "color": color, "square": square }))).await
+    }
     pub async fn put_bio(&self, bio: &str) -> R<serde_json::Value> { self.send("PUT", "/me/bio", Some(&serde_json::json!({ "bio": bio }))).await }
     pub async fn update_me(&self, name: &str) -> R<User> { self.send("PATCH", "/me", Some(&UpdateMeReq { display_name: name.into() })).await }
     pub async fn sessions(&self) -> R<Vec<SessionInfo>> { self.get("/me/sessions").await }

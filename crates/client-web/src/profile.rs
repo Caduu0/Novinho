@@ -65,12 +65,60 @@ fn joined(c: Ctx, id: Id) -> String {
     c.members.get().into_iter().find(|m| m.user.id == id).filter(|m| m.joined_at > 0).map(|m| format!("No Novinho desde {}", date(m.joined_at as f64))).unwrap_or_default()
 }
 
-/// Meu perfil: só o perfil. Nome e "Sobre mim" se editam ali mesmo; câmera na foto e no banner.
+/// Meu perfil (barra de baixo): só para ver, como o cartão dos outros. A edição fica em Configurações > Meu perfil.
 #[component]
 pub fn Profile(c: Ctx) -> impl IntoView {
     let bio = RwSignal::new(String::new());
-    let bio_saved = RwSignal::new(String::new());
+    if let Some(u) = c.user.get_untracked() {
+        spawn_local(async move {
+            if let Ok(v) = c.api().bio(u.id).await { bio.set(v["bio"].as_str().unwrap_or_default().to_string()) }
+        });
+    }
+    view! {
+        <div class="profile">
+            {move || c.user.get().map(|u| {
+                let uid = u.id;
+                view! {
+                    <div class="pcard">
+                        <Banner c=c id=uid />
+                        <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button>
+                        <div class="pav"><Av c=c id=uid name=u.display_name.clone() size=88 /></div>
+                        <div class="pbody">
+                            <NameLine c=c id=uid name=u.display_name.clone() />
+                            <div class="mute">{format!("@{}", u.username)}</div>
+                            <div class="chips">{move || chips(my_roles(c, uid))}</div>
+                            {move || (!bio.get().trim().is_empty()).then(|| view! { <div class="bio"><div class="sec2">"SOBRE MIM"</div><p class="biot">{bio.get()}</p></div> })}
+                            <div class="mute small">{move || joined(c, uid)}</div>
+                        </div>
+                    </div>
+                }
+            })}
+        </div>
+    }
+}
+
+/// Nome centralizado exatamente no mesmo eixo do @usuário: a coroa fica por fora da conta, colada ao nome.
+#[component]
+pub fn NameLine(c: Ctx, id: Id, name: String) -> impl IntoView {
+    view! {
+        <div class="pnv"><b>
+            {move || crown_of(c, id, "before").map(|k| view! { <span class="cr before"><I n=k class="sm" /></span> })}
+            {name}
+            {move || crown_of(c, id, "after").map(|k| view! { <span class="cr after"><I n=k class="sm" /></span> })}
+        </b></div>
+    }
+}
+
+/// Configurações > Meu perfil: editar nome, "Sobre mim", foto, banner, formato e moldura (como no app de PC).
+/// Foto e banner sem botão: no PC o mouse em cima escurece e mostra a câmera; no celular o toque já abre a troca.
+#[component]
+pub fn EditProfile(c: Ctx) -> impl IntoView {
     let name = RwSignal::new(c.user.get_untracked().map(|u| u.display_name).unwrap_or_default());
+    let bio = RwSignal::new(String::new());
+    let bio_saved = RwSignal::new(String::new());
+    let email = RwSignal::new(String::new());
+    let busy = RwSignal::new(false);
+    let tap = RwSignal::new(0u8); // 1 banner, 2 foto: a câmera aparece no toque (celular)
     if let Some(u) = c.user.get_untracked() {
         spawn_local(async move {
             if let Ok(v) = c.api().bio(u.id).await {
@@ -78,65 +126,107 @@ pub fn Profile(c: Ctx) -> impl IntoView {
                 bio.set(b.clone());
                 bio_saved.set(b);
             }
+            if let Ok(e) = c.api().my_email().await { email.set(e.email.unwrap_or_default()) }
         });
     }
-    let save_name = move || {
-        let n = name.get_untracked().trim().to_string();
-        if n.is_empty() || c.user.get_untracked().is_some_and(|u| u.display_name == n) {
-            return;
-        }
+    let saved_name = move || c.user.get().map(|u| u.display_name).unwrap_or_default();
+    track_dirty(c, move || name.get().trim() != saved_name() || bio.get().trim() != bio_saved.get());
+    let undo = move |_| { name.set(saved_name()); bio.set(bio_saved.get_untracked()) };
+    let save = move |_| {
+        let (n, b) = (name.get_untracked().trim().to_string(), bio.get_untracked().trim().to_string());
+        if n.is_empty() { return c.fail("O nome não pode ficar vazio.".to_string()) }
+        busy.set(true);
         spawn_local(async move {
-            match c.api().update_me(&n).await {
-                Ok(u) => {
-                    c.user.set(Some(u));
-                    load_members(c).await;
-                }
-                Err(e) => c.fail(e),
+            if n != c.user.get_untracked().map(|u| u.display_name).unwrap_or_default() {
+                match c.api().update_me(&n).await { Ok(u) => { name.set(u.display_name.clone()); c.user.set(Some(u)) } Err(e) => { busy.set(false); return c.fail(e) } }
             }
+            if b != bio_saved.get_untracked() {
+                match c.api().put_bio(&b).await { Ok(_) => bio_saved.set(b), Err(e) => { busy.set(false); return c.fail(e) } }
+            }
+            busy.set(false);
+            c.fail("Perfil salvo.");
+            load_members(c).await;
         });
     };
-    let save_bio = move || {
-        let b = bio.get_untracked().trim().to_string();
-        if b == bio_saved.get_untracked() {
-            return;
-        }
-        spawn_local(async move {
-            match c.api().put_bio(&b).await {
-                Ok(_) => bio_saved.set(b),
-                Err(e) => c.fail(e),
-            }
-        });
+    let pick = move |what: &'static str, k: u8| {
+        tap.set(k);
+        spawn_local(async move { change_img(c, what).await; tap.set(0) });
     };
+    // formato e moldura (VIP), como no app de PC
+    let mine = move || {
+        let me = c.user.get().map(|u| u.username.to_lowercase()).unwrap_or_default();
+        c.frames.get().into_iter().find(|f| f.username.to_lowercase() == me).map(|f| (f.frame, f.color, f.square)).unwrap_or((0, String::new(), false))
+    };
+    let vip = move || c.perm("vip_frame");
+    let set_frame = move |frame: i32, color: String, square: bool| spawn_local(async move {
+        match c.api().set_frame(frame, if frame == 6 { &color } else { "" }, square).await {
+            Ok(_) => { if let Ok(f) = c.api().avatar_frames().await { c.frames.set(f) } }
+            Err(e) => c.fail(e),
+        }
+    });
+    const SW: [&str; 6] = ["#5865f2", "#8b5cf6", "#06b6d4", "#10b981", "#f43f5e", "#f59e0b"];
     view! {
-        <div class="profile">
-            {move || c.user.get().map(|u| {
-                let uid = u.id;
-                view! {
-                    <div class="pcard">
-                        <Banner c=c id=uid edit=true />
-                        <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button>
-                        <div class="pav">
-                            <Av c=c id=uid name=u.display_name.clone() size=88 />
-                            <button class="cam small" on:click=move |_| spawn_local(change_img(c, "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="photo-camera" class="sm" /></button>
-                        </div>
-                        <div class="pbody">
-                            <form class="pname" on:submit=move |e| { e.prevent_default(); save_name(); focus("bio") }>
-                                <input id="pname" maxlength="32" aria-label="Nome de exibição" size=move || name.get().chars().count().clamp(3, 32) prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| save_name() />
-                                <I n="pencil" class="sm mute" />
-                                {move || crown_of(c, uid, "before").map(|k| view! { <span class="pcrown before"><I n=k class="sm" /></span> })}
-                                {move || crown_of(c, uid, "after").map(|k| view! { <span class="pcrown after"><I n=k class="sm" /></span> })}
-                            </form>
-                            <div class="mute">"@"{u.username.clone()}</div>
-                            <div class="chips">{move || chips(my_roles(c, uid))}</div>
-                            <div class="bio">
-                                <div class="sec2">"SOBRE MIM"<I n="pencil" class="xs mute" /></div>
-                                <textarea id="bio" rows="3" maxlength="190" placeholder="Conte algo sobre você" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e)) on:blur=move |_| save_bio()></textarea>
+        <div class="screen">
+            <Top c=c title="Meu perfil".to_string() sub="Configurações".to_string() back=Screen::Settings />
+            <div class="scroll pe">
+                {move || c.user.get().map(|u| {
+                    let uid = u.id;
+                    let uname = u.username.clone();
+                    view! {
+                        <div class="pecard">
+                            <button class="pe-bnr" class:tap=move || tap.get() == 1 on:click=move |_| pick("banner", 1) aria-label="Trocar banner" title="Trocar banner">
+                                <Banner c=c id=uid />
+                                <span class="ovl"><I n="photo-camera" /></span>
+                            </button>
+                            <button class="pe-av" class:tap=move || tap.get() == 2 on:click=move |_| pick("avatar", 2) aria-label="Trocar foto" title="Trocar foto">
+                                <Av c=c id=uid name=u.display_name.clone() size=96 />
+                                <span class="ovl"><I n="photo-camera" /></span>
+                            </button>
+                            <div class="pe-info">
+                                <label class="pe-f"><span>"NOME DE EXIBIÇÃO"</span>
+                                    <input maxlength="32" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
+                                <div class="pe-sub">{move || {
+                                    let roles: Vec<String> = my_roles(c, uid).into_iter().map(|r| r.name).collect();
+                                    let mut t = format!("@{uname}");
+                                    if !roles.is_empty() { t.push_str(&format!(" · {}", roles.join(", "))) }
+                                    let e = email.get();
+                                    t.push_str(&format!(" · {}", if e.is_empty() { "Sem e-mail cadastrado (peça a um admin)".to_string() } else { e }));
+                                    t
+                                }}</div>
+                                <label class="pe-f"><span>"SOBRE MIM"</span>
+                                    <textarea rows="3" maxlength="190" placeholder="Conte algo sobre você" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e))></textarea></label>
                             </div>
-                            <div class="mute small">{move || joined(c, uid)}</div>
                         </div>
+                    }
+                })}
+                <div class="card pe-card">
+                    <b>"Formato da sua foto"<span class="vipb">"VIP"</span></b>
+                    <small>"Todos veem a sua foto assim."</small>
+                    <div class="seg" class:locked=move || !vip()>
+                        <button class:on=move || !mine().2 disabled=move || !vip() on:click=move |_| { let (f, col, _) = mine(); set_frame(f, col, false) }>"Círculo"</button>
+                        <button class:on=move || mine().2 disabled=move || !vip() on:click=move |_| { let (f, col, _) = mine(); set_frame(f, col, true) }>"Quadrado"</button>
                     </div>
-                }
-            })}
+                </div>
+                <div class="card pe-card">
+                    <b>"Moldura da sua foto"<span class="vipb">"VIP"</span></b>
+                    <small>"Todos veem."</small>
+                    <div class="seg" class:locked=move || !vip()>
+                        <button class:on=move || mine().0 == 0 disabled=move || !vip() on:click=move |_| { let (_, col, sq) = mine(); set_frame(0, col, sq) }>"Nenhuma"</button>
+                        <button class:on=move || { let f = mine().0; f != 0 && f != 5 } disabled=move || !vip() on:click=move |_| { let (_, col, sq) = mine(); set_frame(6, if col.is_empty() { SW[0].to_string() } else { col }, sq) }>"Cor fixa"</button>
+                        <button class:on=move || mine().0 == 5 disabled=move || !vip() on:click=move |_| { let (_, col, sq) = mine(); set_frame(5, col, sq) }>"RGB animado"</button>
+                    </div>
+                    <Show when=move || { let f = mine().0; f != 0 && f != 5 }>
+                        <div class="swatches">{SW.into_iter().map(|h| view! {
+                            <button style=format!("background:{h}") class:on=move || mine().1.eq_ignore_ascii_case(h) on:click=move |_| { let sq = mine().2; set_frame(6, h.to_string(), sq) } aria-label=h></button>
+                        }).collect_view()}</div>
+                    </Show>
+                    {move || (!vip()).then(|| view! { <p class="hint">"Formato e moldura são vantagens VIP: peça a um admin."</p> })}
+                </div>
+                <div class="pe-foot">
+                    <button class="btn alt" on:click=undo prop:disabled=move || !c.dirty.get()>"Desfazer"</button>
+                    <button class="btn" on:click=save prop:disabled=move || busy.get() || !c.dirty.get()>{move || if busy.get() { "Salvando…" } else { "Salvar alterações" }}</button>
+                </div>
+            </div>
         </div>
     }
 }
@@ -149,7 +239,7 @@ fn Row(icon: &'static str, title: &'static str, #[prop(optional)] sub: Option<St
 /// Configurações: no celular, a lista e depois cada tela; no PC, uma janela com a lista à esquerda.
 #[component]
 pub fn SettingsWin(c: Ctx) -> impl IntoView {
-    let go = move |s: Screen| Callback::new(move |_| c.screen.set(s));
+    let go = move |s: Screen| Callback::new(move |_| guard(c, move || c.screen.set(s)));
     let at = move |s: &'static [Screen]| Signal::derive(move || s.contains(&c.screen.get()));
     let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels") || c.perm("manage_roles");
     view! {
@@ -160,7 +250,7 @@ pub fn SettingsWin(c: Ctx) -> impl IntoView {
                     {move || c.user.get().map(|u| {
                         let id = u.id;
                         view! {
-                            <button class="li card me-row" on:click=move |_| c.screen.set(Screen::Profile)>
+                            <button class="li card me-row" class:sel=move || c.screen.get() == Screen::EditProfile on:click=move |_| c.screen.set(Screen::EditProfile)>
                                 <Av c=c id=id name=u.display_name.clone() size=40 status=true />
                                 <b>{u.display_name.clone()}<small>"Ver meu perfil"</small></b><I n="angle-right" class="sm go" />
                             </button>
@@ -181,7 +271,7 @@ pub fn SettingsWin(c: Ctx) -> impl IntoView {
                         <div class="label">"ADMINISTRAÇÃO"</div>
                         <div class="card"><Row icon="crown" title="Administração" on=go(Screen::AdminServer) /></div>
                     </Show>
-                    <button class="li card danger-t" on:click=move |_| logout(c)><I n="logout" /><b>"Sair da conta"</b></button>
+                    <button class="li card danger-t" on:click=move |_| guard(c, move || logout(c))><I n="logout" /><b>"Sair da conta"</b></button>
                 </div>
             </nav>
             <div class="setbody">
@@ -190,6 +280,7 @@ pub fn SettingsWin(c: Ctx) -> impl IntoView {
                     Screen::Notifications => view! { <Notifications c=c /> }.into_any(),
                     Screen::Voice => view! { <VoiceSettings c=c /> }.into_any(),
                     Screen::Devices => view! { <Security c=c devices=true /> }.into_any(),
+                    Screen::EditProfile => view! { <EditProfile c=c /> }.into_any(),
                     _ => view! { <Security c=c /> }.into_any(),
                 }}
             </div>
@@ -344,7 +435,7 @@ pub fn MemberCard(c: Ctx, id: Id) -> impl IntoView {
                 {move || user().map(|u| view! {
                     <div class="pav"><Av c=c id=u.id name=u.display_name.clone() size=88 status=true /></div>
                     <div class="pbody">
-                        <div class="pname"><span><CName c=c id=u.id name=u.display_name.clone() /></span></div>
+                        <NameLine c=c id=u.id name=u.display_name.clone() />
                         <div class="mute">"@"{u.username.clone()}</div>
                         <div class="chips">{chips(my_roles(c, id))}</div>
                         <Show when=move || !bio.get().is_empty()><div class="bio"><div class="sec2">"SOBRE MIM"</div>{move || bio.get()}</div></Show>

@@ -90,12 +90,27 @@ pub fn Av(c: Ctx, id: Id, name: String, #[prop(default = 40)] size: u32, #[prop(
         });
     });
     let init = initials(&name);
-    let style = format!("width:{size}px;height:{size}px;font-size:{}px;background:{}", size * 2 / 5, color_of(id));
+    // moldura e foto quadrada (VIP), iguais às do app de PC
+    let look = move || {
+        let un = c.members.get().iter().find(|m| m.user.id == id).map(|m| m.user.username.to_lowercase())
+            .or_else(|| c.user.get().filter(|u| u.id == id).map(|u| u.username.to_lowercase()))?;
+        c.frames.get().into_iter().find(|f| f.username.to_lowercase() == un)
+    };
+    let style = move || {
+        let sq = look().is_some_and(|f| f.square);
+        format!("width:{size}px;height:{size}px;font-size:{}px;background:{};border-radius:{}", size * 2 / 5, color_of(id), if sq { "22%" } else { "50%" })
+    };
+    let ring = move || look().filter(|f| f.frame > 0).map(|f| {
+        let col = match f.frame { 1 => "#f0b232".to_string(), 2 => "#22d3ee".into(), 3 => "#ff5c9d".into(), 4 => "#23a559".into(), _ => f.color.clone() };
+        let w = ((size as f64) * 0.07).max(2.0);
+        (f.frame == 5, format!("border-width:{w:.1}px;border-color:{col};border-radius:{}", if f.square { "22%" } else { "50%" }))
+    });
     view! {
         <span class="avw">
             <span class="av" style=style>
                 {move || if url.get().is_empty() { init.clone().into_any() } else { view! { <img src=url.get() alt="" /> }.into_any() }}
             </span>
+            {move || ring().map(|(rgb, st)| view! { <span class="avf" class:rgb=rgb style=st></span> })}
             {status.then(|| view! { <span class="st" class:on=move || c.online.get().contains(&id)></span> })}
             {move || crown_of(c, id, "photo").map(|k| view! { <span class="avcrown"><I n=k class="xs" /></span> })}
         </span>
