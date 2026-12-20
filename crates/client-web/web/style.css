@@ -243,7 +243,9 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .atune{flex:none}.atune.on{background:var(--active);color:var(--head)}
 .tpop{position:absolute;right:8px;top:calc(100% + 6px);z-index:40;width:min(300px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 10px;box-shadow:0 12px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px}
 .tpop>b{color:var(--head);font-size:.95em;padding:0 4px}.tpop>small{color:var(--mute);font-size:.8em;padding:0 4px 6px}
-.trow{display:flex;align-items:center;gap:10px;padding:4px;border-radius:10px;min-height:40px}.trow:hover{background:var(--hover)}
+.trow{position:relative;display:flex;align-items:center;gap:10px;padding:4px;border-radius:10px;min-height:40px;cursor:grab;touch-action:none;user-select:none}.trow:hover{background:var(--hover)}
+.trow.drag{background:color-mix(in srgb,var(--accent) 28%,transparent);cursor:grabbing}
+.trow.ovu::before,.trow.ovd::after{content:"";position:absolute;left:0;right:0;height:3px;border-radius:2px;background:var(--accent)}.trow.ovu::before{top:-2px}.trow.ovd::after{bottom:-2px}
 .trow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trow span.mute{color:var(--mute)}
 .trow .tmv{width:30px;height:30px;border-radius:15px;background:var(--hover)}.trow .tmv:disabled{background:none;opacity:.3}
 .atabs button{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:8px 12px;border-radius:8px;color:var(--mute);font-weight:600;font-size:.9em}
@@ -479,6 +481,11 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 .pe .ovl .i{width:auto;height:auto}
 @media (hover:hover){.pe-bnr:hover .ovl,.pe-av:hover .ovl{opacity:1}}
 .pe-bnr.tap .ovl,.pe-av.tap .ovl{opacity:1}
+/* janela do membro (admin): mesma câmera do editor de perfil */
+.ovb{position:absolute;inset:0;padding:0;border-radius:inherit;z-index:2}.ovb.av{border-radius:50%}
+.ovb .ovl{position:absolute;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);color:#fff;opacity:0;transition:opacity .12s;pointer-events:none;border-radius:inherit}
+.ovb .ovl .i{width:auto;height:auto}.ovb .ovl .i svg{width:28px;height:28px;filter:drop-shadow(0 1px 3px rgba(0,0,0,.6))}.ovb.av .ovl .i svg{width:34px;height:34px}
+@media (hover:hover){.ovb:hover .ovl{opacity:1}}.ovb.tap .ovl{opacity:1}
 .pe-info{padding:56px 18px 16px}
 .pe-f{display:flex;flex-direction:column;gap:6px;margin-top:12px}.pe-f>span{font-size:11px;font-weight:700;color:var(--mute);letter-spacing:.02em}
 .pe-f input,.pe-f textarea{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--text);resize:none;width:100%}
@@ -488,3 +495,4 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 .vipb{font-size:10px;font-weight:800;background:linear-gradient(90deg,#f59e0b,#ec4899);color:#111;border-radius:6px;padding:2px 6px}
 .pe-foot{display:flex;justify-content:flex-end;gap:8px;flex:none}
 @media (max-width:899px){.pe-foot .btn{flex:1}}
+.ucard>.ib.x{z-index:3}

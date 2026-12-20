@@ -73,6 +73,15 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
         l.insert(j as usize, t);
         commit(l);
     };
+    // arrastar a linha para mudar a ordem, como no app de PC (as setas continuam valendo)
+    let drag = RwSignal::new(None::<usize>);
+    let over = RwSignal::new(0usize);
+    let press = RwSignal::new(None::<(usize, f64, f64)>); // linha, y inicial, altura da linha
+    let drop_at = move || {
+        if let Some(d) = drag.get_untracked() { let o = over.get_untracked(); if o != d { mv(d, o as i32 - d as i32) } }
+        drag.set(None);
+        press.set(None);
+    };
     let flip = move |k: usize| {
         let mut l = prefs.get_untracked();
         let others = l.iter().enumerate().filter(|(n, x)| *n != k && x.1).count();
@@ -101,7 +110,28 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                         <b>"Personalizar painel"</b>
                         <small>"Escolha a ordem das abas e quais aparecem."</small>
                         {move || { let p = prefs.get(); let n = p.len(); p.into_iter().enumerate().map(|(k, (i, on))| view! {
-                            <div class="trow">
+                            <div class="trow" class:drag=move || drag.get() == Some(k)
+                                class:ovu=move || drag.get().is_some_and(|d| over.get() == k && k < d)
+                                class:ovd=move || drag.get().is_some_and(|d| over.get() == k && k > d)
+                                on:pointerdown=move |e| {
+                                    use wasm_bindgen::JsCast;
+                                    let on_btn = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|el| el.closest("button").ok().flatten().is_some());
+                                    if on_btn || e.button() != 0 { return }
+                                    if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                                        let _ = el.set_pointer_capture(e.pointer_id());
+                                        press.set(Some((k, e.client_y() as f64, el.get_bounding_client_rect().height() + 2.0)));
+                                    }
+                                }
+                                on:pointermove=move |e| {
+                                    let Some((i, y0, h)) = press.get_untracked() else { return };
+                                    let dy = e.client_y() as f64 - y0;
+                                    if drag.get_untracked().is_none() && dy.abs() <= 5.0 { return }
+                                    let o = (i as f64 + (dy / h).round()).clamp(0.0, (n - 1) as f64) as usize;
+                                    if drag.get_untracked() != Some(i) { drag.set(Some(i)) }
+                                    if over.get_untracked() != o { over.set(o) }
+                                }
+                                on:pointerup=move |_| drop_at()
+                                on:pointercancel=move |_| { drag.set(None); press.set(None) }>
                                 <button class="toggle" class:on=on on:click=move |_| flip(k) aria-label=TABS[i].0></button>
                                 <span class:mute=!on>{TABS[i].0}</span>
                                 <button class="ib tmv" prop:disabled=k == 0 on:click=move |_| mv(k, -1) aria-label="Subir"><I n="angle-small-up" class="sm" /></button>
@@ -677,16 +707,17 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
         r
     };
     let rn = uname.clone();
+    let tap = RwSignal::new(0u8); // 1 banner, 2 foto: a câmera aparece no toque (celular)
     let (dm_u, dm_n) = (uname.clone(), u.user.display_name.clone());
     view! {
         <div class="mshade" on:click=move |_| close()>
             <div class="modal ucard" on:click=|e| e.stop_propagation()>
                 <div class="ubanner"><crate::profile::Banner c=c id=uid />
-                    {can_edit.then(|| { let n = uname.clone(); view! { <button class="cam" on:click=move |_| spawn_local(admin_img(c, n.clone(), "banner")) aria-label="Trocar banner" title="Trocar banner"><I n="photo-camera" class="sm" /></button> } })}</div>
+                    {can_edit.then(|| { let n = uname.clone(); view! { <button class="ovb" class:tap=move || tap.get() == 1 on:click=move |_| { let n = n.clone(); tap.set(1); spawn_local(async move { admin_img(c, n, "banner").await; tap.set(0) }) } aria-label="Trocar banner" title="Trocar banner"><span class="ovl"><I n="photo-camera" /></span></button> } })}</div>
                 <button class="ib x" on:click=move |_| close() aria-label="Fechar"><I n="close" class="sm" /></button>
                 <div class="uhead">
                     <div class="uav"><Av c=c id=uid name=u.user.display_name.clone() size=92 status=true />
-                        {can_edit.then(|| { let n = uname.clone(); view! { <button class="cam small" on:click=move |_| spawn_local(admin_img(c, n.clone(), "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="photo-camera" class="sm" /></button> } })}</div>
+                        {can_edit.then(|| { let n = uname.clone(); view! { <button class="ovb av" class:tap=move || tap.get() == 2 on:click=move |_| { let n = n.clone(); tap.set(2); spawn_local(async move { admin_img(c, n, "avatar").await; tap.set(0) }) } aria-label="Trocar foto" title="Trocar foto"><span class="ovl"><I n="photo-camera" /></span></button> } })}</div>
                     <div class="unm">
                         <div class="row"><b>{move || view! { <CName c=c id=uid name=cur.get().user.display_name /> }}</b>
                             <span class="badge" class:off=move || cur.get().disabled>{move || if cur.get().disabled { "Desativada" } else { "Ativa" }}</span></div>
@@ -711,7 +742,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                         <label class="field"><span>"E-mail"</span><input type="email" placeholder="pessoa@exemplo.com" prop:disabled=!can_edit prop:value=move || f_email.get() on:input=move |e| f_email.set(event_target_value(&e)) /></label>
                         <label class="field"><span>"Descrição (até 190 letras)"</span><input maxlength="190" placeholder="Sem descrição" prop:disabled=!can_edit prop:value=move || f_bio.get() on:input=move |e| f_bio.set(event_target_value(&e)) /></label>
                         {(!can_edit).then(|| view! { <p class="hint">"Você não pode editar esta conta."</p> })}
-                        {can_edit.then(|| view! { <p class="hint">"Para trocar a foto ou o banner, toque na câmera em cima deles."</p> })}
+                        {can_edit.then(|| view! { <p class="hint">"Para trocar a foto ou o banner, toque neles."</p> })}
                     </Show>
                     <Show when=move || tab.get() == 1>
                         <div class="utitle">"CARGOS"</div>
