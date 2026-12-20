@@ -5,6 +5,7 @@ mod auth;
 mod call;
 mod home;
 mod icons;
+mod improve;
 mod logtext;
 mod profile;
 mod rich;

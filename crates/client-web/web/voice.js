@@ -144,6 +144,58 @@
       e.focus(); const pos = a === b ? a + mark.length : b + mark.length * 2; e.setSelectionRange(pos, pos);
     },
     copy(t) { try { navigator.clipboard.writeText(t); } catch (e) {} },
+    // prints da aba Melhorias: guardados aqui até o pedido existir; depois vão por POST ?name=
+    _pend: [],
+    _pid: 0,
+    _addPend(files) {
+      for (const f of files) { if (!f || !/^image\//.test(f.type)) continue; this._pend.push({ id: ++this._pid, f, url: URL.createObjectURL(f) }); }
+      return this.pendList();
+    },
+    pendList() { return JSON.stringify(this._pend.map((p) => [p.id, p.url])); },
+    pickPending() {
+      return new Promise((ok) => {
+        const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
+        i.onchange = () => ok(this._addPend([...(i.files || [])]));
+        i.oncancel = () => ok(this.pendList());
+        i.click();
+      });
+    },
+    pastePending(ev) {
+      const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+      if (!fs.length) return false;
+      ev.preventDefault(); this._addPend(fs); return true;
+    },
+    dropPending(id) { const i = this._pend.findIndex((p) => p.id === id); if (i >= 0) { URL.revokeObjectURL(this._pend[i].url); this._pend.splice(i, 1); } },
+    async _post(url, token, f) {
+      const name = f.name && f.name !== 'image.png' ? f.name : 'print-' + Date.now() + '.png';
+      const r = await fetch(url + '?name=' + encodeURIComponent(name), { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' }, body: f });
+      if (r.ok) return '';
+      let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {} return m;
+    },
+    async uploadPending(url, token) {
+      const all = this._pend.splice(0);
+      for (const p of all) { try { const e = await this._post(url, token, p.f); if (e) return e; } catch (e) { return 'sem conexão'; } URL.revokeObjectURL(p.url); }
+      return '';
+    },
+    pickAndPost(url, token) {
+      return new Promise((ok) => {
+        const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
+        i.onchange = async () => {
+          const fs = [...(i.files || [])]; if (!fs.length) return ok('cancel');
+          for (const f of fs) { try { const e = await this._post(url, token, f); if (e) return ok(e); } catch (e) { return ok('sem conexão'); } }
+          ok('');
+        };
+        i.oncancel = () => ok('cancel');
+        i.click();
+      });
+    },
+    async pasteAndPost(ev, url, token) {
+      const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+      if (!fs.length) return 'none';
+      ev.preventDefault();
+      for (const f of fs) { try { const e = await this._post(url, token, f); if (e) return e; } catch (e) { return 'sem conexão'; } }
+      return '';
+    },
     pref(k, d) { const v = localStorage.getItem('pref_' + k); return v === null ? d : v; },
     setPref(k, v) { localStorage.setItem('pref_' + k, v); },
     async askNotify() { try { return await Notification.requestPermission(); } catch (e) { return 'denied'; } },

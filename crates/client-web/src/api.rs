@@ -179,6 +179,8 @@ impl Api {
     }
     pub async fn improvements(&self) -> R<ImprovementsList> { self.get("/admin/improvements").await }
     pub async fn add_improvement(&self, req: &ImprovementReq) -> R<Improvement> { self.send("POST", "/admin/improvements", Some(req)).await }
+    pub async fn update_improvement(&self, id: Id, req: &ImprovementUpdateReq) -> R<Improvement> { self.send("PUT", &format!("/admin/improvements/{id}"), Some(req)).await }
+    pub async fn delete_improvement_file(&self, id: Id, fid: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/improvements/{id}/files/{fid}"), None).await }
     pub async fn delete_improvement(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/improvements/{id}"), None).await }
     pub async fn close_improvements(&self) -> R<CloseBatchResp> { self.send::<_, ()>("POST", "/admin/improvements/close", None).await }
     pub async fn reopen_improvement(&self, id: Id) -> R<Improvement> { self.send::<_, ()>("POST", &format!("/admin/improvements/{id}/reopen"), None).await }

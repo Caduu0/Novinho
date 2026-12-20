@@ -208,7 +208,35 @@ pub fn Stepper(#[prop(into)] label: String, v: RwSignal<String>, min: i64, max: 
     }
 }
 
-/// Escolha de cor do Novinho: paleta pronta + código da cor (sem a janela de cores do Windows).
+fn hex_to_hsv(h: &str) -> (f64, f64, f64) {
+    let p = |i: usize| u8::from_str_radix(h.get(i..i + 2).unwrap_or("00"), 16).unwrap_or(0) as f64 / 255.0;
+    let (r, g, b) = (p(1), p(3), p(5));
+    let mx = r.max(g).max(b);
+    let mn = r.min(g).min(b);
+    let d = mx - mn;
+    let hue = if d == 0.0 { 0.0 } else if mx == r { 60.0 * (((g - b) / d) % 6.0) } else if mx == g { 60.0 * ((b - r) / d + 2.0) } else { 60.0 * ((r - g) / d + 4.0) };
+    ((hue + 360.0) % 360.0, if mx == 0.0 { 0.0 } else { d / mx }, mx)
+}
+
+fn hsv_to_hex(h: f64, s: f64, v: f64) -> String {
+    let c = v * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = v - c;
+    let (r, g, b) = match (h / 60.0) as i32 { 0 => (c, x, 0.0), 1 => (x, c, 0.0), 2 => (0.0, c, x), 3 => (0.0, x, c), 4 => (x, 0.0, c), _ => (c, 0.0, x) };
+    let t = |f: f64| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+    format!("#{:02x}{:02x}{:02x}", t(r), t(g), t(b))
+}
+
+/// Posição (0 a 1) do ponteiro dentro do elemento; segura o ponteiro para o arraste seguir fora dele.
+fn rel_pos(e: &leptos::ev::PointerEvent, capture: bool) -> (f64, f64) {
+    let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) else { return (0.0, 0.0) };
+    if capture { let _ = el.set_pointer_capture(e.pointer_id()); }
+    let r = el.get_bounding_client_rect();
+    (((e.client_x() as f64 - r.left()) / r.width()).clamp(0.0, 1.0), ((e.client_y() as f64 - r.top()) / r.height()).clamp(0.0, 1.0))
+}
+
+/// Escolha de cor do Novinho: paleta pronta, código da cor e, tocando no quadrado da cor atual,
+/// a área de cor com bolinha arrastável e a faixa de tons (sem a janela de cores do Windows).
 #[component]
 pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoView {
     const COLS: [&str; 20] = [
@@ -216,7 +244,22 @@ pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoV
         "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
     ];
     let hex = RwSignal::new(v.get_untracked());
-    Effect::new(move |_| hex.set(v.get()));
+    let open = RwSignal::new(false);
+    // cor em HSV enquanto arrasta; só grava (v) quando solta
+    let hsv = RwSignal::new(hex_to_hsv(&v.get_untracked()));
+    let drag = RwSignal::new(0u8); // 1 área, 2 faixa
+    let at = RwSignal::new((0.0f64, 0.0f64));
+    Effect::new(move |_| { let x = v.get(); hex.set(x.clone()); if drag.get_untracked() == 0 { hsv.set(hex_to_hsv(&x)) } });
+    let live = move || { let (h, s, b) = hsv.get(); hsv_to_hex(h, s, b) };
+    let set_hex = move |t: String| {
+        let mut t = t.trim().to_string();
+        if !t.starts_with('#') { t.insert(0, '#') }
+        hex.set(t.clone());
+        if t.len() == 7 && t[1..].chars().all(|ch| ch.is_ascii_hexdigit()) { v.set(t.to_lowercase()) }
+    };
+    let area_move = move |e: &leptos::ev::PointerEvent, cap: bool| { let (x, y) = rel_pos(e, cap); hsv.update(|c| { c.1 = x; c.2 = 1.0 - y }); hex.set(live()); };
+    let hue_move = move |e: &leptos::ev::PointerEvent, cap: bool| { let (x, _) = rel_pos(e, cap); hsv.update(|c| c.0 = (x * 360.0).min(359.9)); hex.set(live()); };
+    let release = move |_| { if drag.get_untracked() != 0 { drag.set(0); v.set(live()) } };
     view! {
         <div class="field cpick">
             <span>{label}</span>
@@ -226,13 +269,39 @@ pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoV
                 }).collect_view()}
             </div>
             <div class="chex">
-                <i style=move || format!("background:{}", v.get())></i>
-                <input maxlength="7" prop:value=move || hex.get() placeholder="#f5a623" on:input=move |e| {
-                    let mut t = event_target_value(&e).trim().to_string();
-                    if !t.starts_with('#') { t.insert(0, '#') }
-                    hex.set(t.clone());
-                    if t.len() == 7 && t[1..].chars().all(|ch| ch.is_ascii_hexdigit()) { v.set(t.to_lowercase()) }
-                } />
+                <button type="button" class="cnow" style=move || format!("background:{}", live()) on:click=move |e| {
+                    // a janelinha fica por cima de tudo (fixa na tela), logo abaixo do quadrado, sem ser cortada
+                    if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+                        let r = el.get_bounding_client_rect();
+                        let (vw, vh) = web_sys::window().map(|w| (w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0), w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0))).unwrap_or((1280.0, 800.0));
+                        let x = r.left().min(vw - 296.0).max(8.0);
+                        let y = if r.bottom() + 290.0 > vh { (r.top() - 290.0).max(8.0) } else { r.bottom() + 8.0 };
+                        at.set((x, y));
+                    }
+                    open.update(|o| *o = !*o)
+                } aria-label="Escolher outra cor" title="Escolher outra cor"></button>
+                <input maxlength="7" prop:value=move || hex.get() placeholder="#f5a623" on:input=move |e| set_hex(event_target_value(&e)) />
+                <Show when=move || open.get()>
+                    <div class="cshade" on:click=move |_| open.set(false)></div>
+                    <div class="cpop" style=move || { let (x, y) = at.get(); format!("left:{x:.0}px;top:{y:.0}px") }>
+                        <div class="sv" style=move || format!("--h:{}", hsv.get().0)
+                            on:pointerdown=move |e| { drag.set(1); area_move(&e, true) }
+                            on:pointermove=move |e| if drag.get_untracked() == 1 { area_move(&e, false) }
+                            on:pointerup=release on:pointercancel=release>
+                            <b style=move || { let (_, s, b) = hsv.get(); format!("left:{:.2}%;top:{:.2}%;background:{}", s * 100.0, (1.0 - b) * 100.0, live()) }></b>
+                        </div>
+                        <div class="hue"
+                            on:pointerdown=move |e| { drag.set(2); hue_move(&e, true) }
+                            on:pointermove=move |e| if drag.get_untracked() == 2 { hue_move(&e, false) }
+                            on:pointerup=release on:pointercancel=release>
+                            <b style=move || { let h = hsv.get().0; format!("left:{:.2}%;background:hsl({h:.0},100%,50%)", h / 3.6) }></b>
+                        </div>
+                        <div class="crow">
+                            <i style=move || format!("background:{}", live())></i>
+                            <input maxlength="7" prop:value=move || hex.get() on:input=move |e| set_hex(event_target_value(&e)) />
+                        </div>
+                    </div>
+                </Show>
             </div>
         </div>
     }

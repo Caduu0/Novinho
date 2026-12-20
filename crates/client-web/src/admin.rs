@@ -6,6 +6,7 @@ use novinho_proto::*;
 
 use crate::state::*;
 use crate::ui::*;
+use crate::improve::ImproveTab;
 
 /// As 10 abas do app de PC, na mesma ordem; cada uma depende da permissão da aba.
 const TABS: [(&str, &str, &str); 7] = [
@@ -279,11 +280,17 @@ fn RolesTab(c: Ctx) -> impl IntoView {
     let men = RwSignal::new(false);
     let perms = RwSignal::new(Vec::<String>::new());
     let confirm = RwSignal::new(false);
+    let rtab = RwSignal::new(0u8);
+    let base = RwSignal::new(String::new());
+    // o cargo Dono: só o Dono supremo mexe nas permissões dele
+    let locked = move || base.get() == "owner" && !c.crown.get().is_some_and(|k| c.user.get().is_some_and(|u| u.id == k.user_id));
     let edit = move |r: Option<RoleDef>| {
         confirm.set(false);
+        rtab.set(0);
+        base.set(r.as_ref().map(|r| r.base.clone()).unwrap_or_default());
         match r {
             Some(r) => { open.set(r.id); name.set(r.name); color.set(r.color); sep.set(r.separate); men.set(r.mentionable); perms.set(r.perms) }
-            None => { open.set(-1); name.set(String::new()); color.set("#5865f2".into()); sep.set(false); men.set(false); perms.set(vec![]) }
+            None => { open.set(-1); name.set(String::new()); color.set("#5865f2".into()); sep.set(false); men.set(false); perms.set(vec!["admin_tab_overview".into()]) }
         }
     };
     let save = move |_| {
@@ -306,20 +313,54 @@ fn RolesTab(c: Ctx) -> impl IntoView {
     };
     view! {
         <Show when=move || open.get() == 0 fallback=move || view! {
-            <div class="card" style="padding:12px">
-                <label class="field"><span>"Nome do cargo"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
-                <ColorPick label="Cor" v=color />
-                <div class="li"><b>"Aparece separado na lista de membros"</b><Toggle on=sep /></div>
-                <div class="li"><b>"Todos podem marcar @cargo"</b><Toggle on=men /></div>
+            // abas como no app de PC: Personalização, Gerais, Administrativas, VIP
+            <div class="seg">
+                {["Personalização", "Gerais", "Administrativas", "VIP"].into_iter().enumerate().map(|(i, l)| view! {
+                    <button class:on=move || rtab.get() == i as u8 on:click=move |_| rtab.set(i as u8)>{l}</button>
+                }).collect_view()}
             </div>
-            <div class="label">"PERMISSÕES"</div>
-            <div class="card">
-                {Perm::ALL.iter().map(|p| { let (k, l) = (p.as_str().to_string(), p.label()); let k2 = k.clone(); view! {
-                    <div class="li"><b>{l}</b>
-                        <button class="toggle" class:on=move || perms.get().contains(&k) aria-label=l
-                            on:click=move |_| perms.update(|v| if let Some(i) = v.iter().position(|x| *x == k2) { v.remove(i); } else { v.push(k2.clone()) })></button></div>
-                } }).collect_view()}
-            </div>
+            {move || match rtab.get() {
+                0 => view! {
+                    <div class="card" style="padding:12px">
+                        <label class="field"><span>"Nome do cargo"</span><input placeholder="Ex.: Amigo" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
+                        <ColorPick label="Cor" v=color />
+                        <div class="li"><b>"Mostrar separado na lista de membros"</b><Toggle on=sep /></div>
+                        <div class="li"><b>"Permitir mencionar este cargo"<small>"Qualquer pessoa pode marcar @cargo no chat e quem tem o cargo é avisado."</small></b><Toggle on=men /></div>
+                    </div>
+                }.into_any(),
+                t => {
+                    let hint = match t { 1 => "O dia a dia de quem tem o cargo.", 2 => "Poder sobre o servidor e sobre outras pessoas. Libere com cuidado.", _ => "Mimos e vantagens extras." };
+                    let row = move |p: Perm, sub: bool| {
+                        let (k, l) = (p.as_str().to_string(), p.label());
+                        let k2 = k.clone();
+                        view! {
+                            <div class="li" class:psub=sub><b>{l}</b>
+                                <button class="toggle" class:on=move || perms.get().contains(&k) aria-label=l disabled=locked
+                                    on:click=move |_| perms.update(|v| {
+                                        if let Some(i) = v.iter().position(|x| *x == k2) { v.remove(i); } else {
+                                            v.push(k2.clone());
+                                            // ligar o painel já libera a Visão geral (dá para desmarcar depois)
+                                            if p == Perm::AdminPanel && !v.iter().any(|x| x == "admin_tab_overview") { v.push("admin_tab_overview".into()) }
+                                        }
+                                    })></button></div>
+                        }
+                    };
+                    view! {
+                        {locked().then(|| view! { <p class="hint">"Só o Dono supremo muda as permissões do cargo Dono."</p> })}
+                        <p class="hint">{hint}</p>
+                        <div class="card">
+                            {(t == 2).then(|| view! {
+                                {row(Perm::AdminPanel, false)}
+                                // as abas do painel só aparecem com "Ver o painel de administração" ligado
+                                <Show when=move || perms.get().iter().any(|x| x == "admin_panel")>
+                                    {Perm::ALL.into_iter().filter(|p| p.is_tab()).map(|p| row(p, true)).collect_view()}
+                                </Show>
+                            })}
+                            {Perm::ALL.into_iter().filter(move |p| *p != Perm::AdminPanel && !p.is_tab() && perm_group(*p) == t).map(|p| row(p, false)).collect_view()}
+                        </div>
+                    }.into_any()
+                }
+            }}
             <button class="btn" on:click=save>"Salvar cargo"</button>
             <Show when=move || { let o = open.get(); o > 3 }><button class="btn danger" style="margin-top:8px" on:click=del>{move || if confirm.get() { "Toque de novo para apagar" } else { "Apagar cargo" }}</button></Show>
             <button class="link" style="margin:14px auto;display:block" on:click=move |_| open.set(0)>"Voltar à lista"</button>
@@ -918,66 +959,14 @@ fn LogsTab(c: Ctx) -> impl IntoView {
 }
 
 /// Melhorias: anotar pedidos (bug, melhoria, urgente), apagar e fechar o lote.
-#[component]
-fn ImproveTab(c: Ctx) -> impl IntoView {
-    let data = RwSignal::new(None::<ImprovementsList>);
-    let body = RwSignal::new(String::new());
-    let kind = RwSignal::new("melhoria".to_string());
-    let reload = move || spawn_local(async move {
-        match c.api().improvements().await { Ok(v) => data.set(Some(v)), Err(e) => c.fail(e) }
-    });
-    reload();
-    let add = move |_| {
-        let b = body.get_untracked().trim().to_string();
-        if b.is_empty() { return }
-        let req = ImprovementReq { body: b, kind: kind.get_untracked(), area: None };
-        spawn_local(async move { match c.api().add_improvement(&req).await { Ok(_) => { body.set(String::new()); reload() } Err(e) => c.fail(e) } });
-    };
-    let open_items = move || data.get().map(|d| d.items.into_iter().filter(|i| i.batch.is_none()).collect::<Vec<_>>()).unwrap_or_default();
-    let batches = move || {
-        let mut out: Vec<(i32, Vec<Improvement>)> = vec![];
-        for i in data.get().map(|d| d.items).unwrap_or_default().into_iter().filter(|i| i.batch.is_some()) {
-            let b = i.batch.unwrap_or(0);
-            match out.iter_mut().find(|x| x.0 == b) { Some(x) => x.1.push(i), None => out.push((b, vec![i])) }
-        }
-        out.sort_by_key(|x| -x.0);
-        out
-    };
-    let kind_label = |k: &str| match k { "bug" => "Bug", "urgente" => "Urgente", _ => "Melhoria" };
-    let row = move |i: Improvement, closed: bool| {
-        let id = i.id;
-        view! {
-            <div class="li imp">
-                <span class=format!("kind k-{}", i.kind)>{kind_label(&i.kind)}</span>
-                <b><span class="body">{i.body.clone()}</span><small>{format!("{} · {}{}", i.author, date(i.created_at as f64), if i.files.is_empty() { String::new() } else { format!(" · {} print(s)", i.files.len()) })}</small></b>
-                {if closed {
-                    view! { <button class="ib" title="Reabrir" aria-label="Reabrir" on:click=move |_| spawn_local(async move { match c.api().reopen_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })><I n="reply" class="sm" /></button> }.into_any()
-                } else {
-                    view! { <button class="ib" title="Apagar" aria-label="Apagar" on:click=move |_| spawn_local(async move { match c.api().delete_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })><I n="trash" class="sm" /></button> }.into_any()
-                }}
-            </div>
-        }
-    };
-    view! {
-        <div class="card pad">
-            <label class="field"><span>"Novo pedido"</span><textarea rows="3" placeholder="O que precisa mudar?" prop:value=move || body.get() on:input=move |e| body.set(event_target_value(&e))></textarea></label>
-            <div class="seg">{["bug", "melhoria", "urgente"].into_iter().map(|k| view! {
-                <button class:on=move || kind.get() == k on:click=move |_| kind.set(k.to_string())>{kind_label(k)}</button>
-            }).collect_view()}</div>
-            <button class="btn" on:click=add><I n="plus" class="sm" />"Anotar"</button>
-        </div>
-        <div class="label">{move || format!("LOTE {} (ABERTO) · {} PEDIDO(S)", data.get().map(|d| d.next_batch).unwrap_or(1), open_items().len())}</div>
-        <div class="card">
-            <Show when=move || open_items().is_empty()><div class="li mute">"Nenhum pedido aberto."</div></Show>
-            {move || open_items().into_iter().map(|i| row(i, false)).collect_view()}
-        </div>
-        <Show when=move || !open_items().is_empty()>
-            <Confirm label="Fechar o lote" on=Callback::new(move |_| spawn_local(async move { match c.api().close_improvements().await { Ok(r) => { c.fail(format!("Lote {} fechado com {} pedido(s).", r.batch, r.count)); reload() } Err(e) => c.fail(e) } })) />
-        </Show>
-        {move || batches().into_iter().map(|(b, items)| view! {
-            <div class="label">{format!("LOTE {b} · {} PEDIDO(S)", items.len())}</div>
-            <div class="card">{items.into_iter().map(|i| row(i, true)).collect_view()}</div>
-        }).collect_view()}
+
+
+/// Em que aba do editor de cargo a permissão aparece (igual ao app de PC): 1 gerais, 2 administrativas, 3 VIP.
+fn perm_group(p: Perm) -> u8 {
+    match p {
+        Perm::DirectMessages | Perm::CreateInvites | Perm::RequireTwoFactor | Perm::RemoteAccess => 1,
+        Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
+        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds => 3,
+        _ => 2,
     }
 }
-

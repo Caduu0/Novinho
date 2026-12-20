@@ -56,7 +56,7 @@ pub fn Banner(c: Ctx, id: Id, #[prop(optional)] edit: bool) -> impl IntoView {
     });
     view! {
         <div class="banner" style=move || if url.get().is_empty() { String::new() } else { format!("background-image:url({})", url.get()) }>
-            {edit.then(|| view! { <button class="cam" on:click=move |_| spawn_local(change_img(c, "banner")) aria-label="Trocar banner" title="Trocar banner"><I n="camera" class="sm" /></button> })}
+            {edit.then(|| view! { <button class="cam" on:click=move |_| spawn_local(change_img(c, "banner")) aria-label="Trocar banner" title="Trocar banner"><I n="photo-camera" class="sm" /></button> })}
         </div>
     }
 }
@@ -117,7 +117,7 @@ pub fn Profile(c: Ctx) -> impl IntoView {
                         <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button>
                         <div class="pav">
                             <Av c=c id=uid name=u.display_name.clone() size=88 />
-                            <button class="cam small" on:click=move |_| spawn_local(change_img(c, "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="camera" class="sm" /></button>
+                            <button class="cam small" on:click=move |_| spawn_local(change_img(c, "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="photo-camera" class="sm" /></button>
                         </div>
                         <div class="pbody">
                             <form class="pname" on:submit=move |e| { e.prevent_default(); save_name(); focus("bio") }>
