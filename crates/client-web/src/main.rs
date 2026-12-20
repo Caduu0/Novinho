@@ -67,6 +67,8 @@ fn Main(c: Ctx) -> impl IntoView {
             Screen::Settings => view! { <profile::Settings c=c /> }.into_any(),
             Screen::Appearance => view! { <profile::Appearance c=c /> }.into_any(),
             Screen::Security | Screen::Devices => view! { <profile::Security c=c /> }.into_any(),
+            Screen::Notifications => view! { <profile::Notifications c=c /> }.into_any(),
+            Screen::Voice => view! { <profile::VoiceSettings c=c /> }.into_any(),
             Screen::Members => view! { <profile::Members c=c /> }.into_any(),
             Screen::AdminServer => view! { <admin::AdminServer c=c /> }.into_any(),
         }}

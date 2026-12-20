@@ -16,8 +16,9 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                 <div class="tabs">
                     <button class:on=move || tab.get() == 0 on:click=move |_| tab.set(0)>"Geral"</button>
                     <button class:on=move || tab.get() == 1 on:click=move |_| tab.set(1)>"Canais"</button>
+                    <Show when=move || c.perm("manage_roles")><button class:on=move || tab.get() == 2 on:click=move |_| tab.set(2)>"Cargos"</button></Show>
                 </div>
-                <Show when=move || tab.get() == 0 fallback=move || view! { <ChannelsTab c=c /> }><General c=c /></Show>
+                {move || match tab.get() { 0 => view! { <General c=c /> }.into_any(), 1 => view! { <ChannelsTab c=c /> }.into_any(), _ => view! { <RolesTab c=c /> }.into_any() }}
             </div>
         </div>
     }
@@ -143,6 +144,79 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
                 <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)>"# Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)>"🔊 Voz"</button></div>
                 <button class="btn" on:click=create>"+ Novo canal"</button>
             </div>
+        </Show>
+    }
+}
+
+/// Cargos: criar, renomear, cor, permissões e apagar (cargos de dono/admin/membro ficam só para leitura).
+#[component]
+fn RolesTab(c: Ctx) -> impl IntoView {
+    let open = RwSignal::new(0 as Id); // cargo aberto (-1 = novo)
+    let name = RwSignal::new(String::new());
+    let color = RwSignal::new("#5865f2".to_string());
+    let sep = RwSignal::new(false);
+    let men = RwSignal::new(false);
+    let perms = RwSignal::new(Vec::<String>::new());
+    let confirm = RwSignal::new(false);
+    let edit = move |r: Option<RoleDef>| {
+        confirm.set(false);
+        match r {
+            Some(r) => { open.set(r.id); name.set(r.name); color.set(r.color); sep.set(r.separate); men.set(r.mentionable); perms.set(r.perms) }
+            None => { open.set(-1); name.set(String::new()); color.set("#5865f2".into()); sep.set(false); men.set(false); perms.set(vec![]) }
+        }
+    };
+    let save = move |_| {
+        let id = open.get_untracked();
+        let req = RoleReq { name: name.get_untracked().trim().to_string(), color: Some(color.get_untracked()), perms: perms.get_untracked(), separate: Some(sep.get_untracked()), mentionable: Some(men.get_untracked()) };
+        if req.name.is_empty() { return c.fail("Dê um nome ao cargo.".to_string()) }
+        spawn_local(async move {
+            match c.api().role_save(if id > 0 { Some(id) } else { None }, &req).await {
+                Ok(_) => { open.set(0); load_members(c).await }
+                Err(e) => c.fail(e),
+            }
+        });
+    };
+    let del = move |_| {
+        if !confirm.get_untracked() { return confirm.set(true) }
+        let id = open.get_untracked();
+        spawn_local(async move {
+            match c.api().role_delete(id).await { Ok(_) => { open.set(0); load_members(c).await } Err(e) => c.fail(e) }
+        });
+    };
+    view! {
+        <Show when=move || open.get() == 0 fallback=move || view! {
+            <div class="card" style="padding:12px">
+                <label class="field"><span>"Nome do cargo"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
+                <label class="field"><span>"Cor"</span><input type="color" prop:value=move || color.get() on:input=move |e| color.set(event_target_value(&e)) /></label>
+                <div class="li"><b>"Aparece separado na lista de membros"</b><Toggle on=sep /></div>
+                <div class="li"><b>"Todos podem marcar @cargo"</b><Toggle on=men /></div>
+            </div>
+            <div class="label">"PERMISSÕES"</div>
+            <div class="card">
+                {Perm::ALL.iter().map(|p| { let (k, l) = (p.as_str().to_string(), p.label()); let k2 = k.clone(); view! {
+                    <div class="li"><b>{l}</b>
+                        <button class="toggle" class:on=move || perms.get().contains(&k) aria-label=l
+                            on:click=move |_| perms.update(|v| if let Some(i) = v.iter().position(|x| *x == k2) { v.remove(i); } else { v.push(k2.clone()) })></button></div>
+                } }).collect_view()}
+            </div>
+            <button class="btn" on:click=save>"Salvar cargo"</button>
+            <Show when=move || { let o = open.get(); o > 0 }><button class="btn danger" style="margin-top:8px" on:click=del>{move || if confirm.get() { "Toque de novo para apagar" } else { "Apagar cargo" }}</button></Show>
+            <button class="link" style="margin:14px auto;display:block" on:click=move |_| open.set(0)>"Voltar à lista"</button>
+        }>
+            <div class="card">
+                <For each=move || { let mut r = c.roles.get(); r.sort_by_key(|x| (x.position, x.id)); r } key=|r| (r.id, r.name.clone(), r.color.clone(), r.members) children=move |r| {
+                    let base = !r.base.is_empty();
+                    let r2 = r.clone();
+                    view! {
+                        <button class="li" disabled=base on:click=move |_| edit(Some(r2.clone()))>
+                            <span class="ic" style=format!("background:{}", r.color)></span>
+                            <b>{r.name.clone()}<small>{format!("{} pessoa(s){}", r.members, if base { " · cargo do sistema" } else { "" })}</small></b>
+                            {(!base).then(|| view! { <span class="go">"›"</span> })}
+                        </button>
+                    }
+                } />
+            </div>
+            <button class="btn" on:click=move |_| edit(None)>"+ Novo cargo"</button>
         </Show>
     }
 }

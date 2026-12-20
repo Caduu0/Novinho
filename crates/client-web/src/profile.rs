@@ -139,7 +139,11 @@ pub fn Settings(c: Ctx) -> impl IntoView {
                     <Row icon="📱" title="Dispositivos conectados" on=go(Screen::Devices) />
                 </div>
                 <div class="label">"APP"</div>
-                <div class="card"><Row icon="🎨" title="Aparência" on=go(Screen::Appearance) /></div>
+                <div class="card">
+                    <Row icon="🎨" title="Aparência" on=go(Screen::Appearance) />
+                    <Row icon="🔔" title="Notificações" on=go(Screen::Notifications) />
+                    <Row icon="🎙️" title="Voz e vídeo" on=go(Screen::Voice) />
+                </div>
                 <Show when=admin>
                     <div class="label">"ADMINISTRAÇÃO"</div>
                     <div class="card"><Row icon="🛡️" title="Servidor" on=go(Screen::AdminServer) /></div>
@@ -345,6 +349,68 @@ pub fn MemberCard(c: Ctx, id: Id) -> impl IntoView {
                     <Show when=can_dm><button class="btn" on:click=move |_| { if let Some(u) = user() { open_dm_with(c, u) } }>"💬 Enviar mensagem"</button></Show>
                 })}
                 <p class="center mute small" style="margin-top:12px">"Toque fora para fechar"</p>
+            </div>
+        </div>
+    }
+}
+
+fn pref_toggle(k: &'static str, def: bool) -> RwSignal<bool> {
+    let on = RwSignal::new(pref(k, if def { "1" } else { "0" }) == "1");
+    Effect::new(move |_| set_pref(k, if on.get() { "1" } else { "0" }));
+    on
+}
+
+#[component]
+pub fn Notifications(c: Ctx) -> impl IntoView {
+    let state = RwSignal::new(notify_state());
+    let popup = pref_toggle("n_popup", true);
+    let sound = pref_toggle("n_sound", true);
+    let preview = pref_toggle("n_preview", true);
+    let only_mentions = pref_toggle("n_mentions", false);
+    view! {
+        <div class="screen">
+            <Top c=c title="Notificações".to_string() sub="Configurações".to_string() back=Screen::Settings />
+            <div class="scroll">
+                <div class="label">"AVISOS DO NAVEGADOR"</div>
+                <div class="card">
+                    <div class="li"><b>"Permissão do navegador"<small>{move || match state.get().as_str() { "granted" => "Permitido", "denied" => "Bloqueado (libere nas configurações do site)", "unsupported" => "Este navegador não suporta", _ => "Ainda não pedida" }}</small></b>
+                        <Show when=move || state.get() == "default"><button class="link" on:click=move |_| { spawn_local(async move { ask_notify().await; state.set(notify_state()) }) }>"Permitir"</button></Show></div>
+                    <div class="li"><b>"Mostrar aviso na tela"</b><Toggle on=popup /></div>
+                    <div class="li"><b>"Mostrar prévia do texto"</b><Toggle on=preview /></div>
+                    <div class="li"><b>"Tocar som"</b><Toggle on=sound /></div>
+                    <div class="li"><b>"Só quando me mencionarem"</b><Toggle on=only_mentions /></div>
+                </div>
+                <p class="mute small" style="padding:0 4px">"Os avisos funcionam enquanto o Novinho estiver aberto numa aba. Avisos com o navegador fechado (push) exigem um serviço externo e não estão ativados."</p>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+pub fn VoiceSettings(c: Ctx) -> impl IntoView {
+    let list = RwSignal::new(Vec::<(String, String, String)>::new());
+    let mic = RwSignal::new(pref("mic", ""));
+    let out = RwSignal::new(pref("out", ""));
+    spawn_local(async move {
+        let s = devices().await.as_string().unwrap_or_default();
+        let v: Vec<serde_json::Value> = serde_json::from_str(&s).unwrap_or_default();
+        list.set(v.iter().map(|d| (d["k"].as_str().unwrap_or("").to_string(), d["id"].as_str().unwrap_or("").to_string(), d["l"].as_str().unwrap_or("").to_string())).collect());
+    });
+    let select = move |kind: &'static str, key: &'static str, sig: RwSignal<String>| view! {
+        <select on:change=move |e| { let v = event_target_value(&e); set_pref(key, &v); sig.set(v) } prop:value=move || sig.get()>
+            <option value="">"Padrão do aparelho"</option>
+            {move || list.get().into_iter().filter(|d| d.0 == kind).map(|d| view! { <option value=d.1.clone()>{d.2.clone()}</option> }).collect_view()}
+        </select>
+    };
+    view! {
+        <div class="screen">
+            <Top c=c title="Voz e vídeo".to_string() sub="Configurações".to_string() back=Screen::Settings />
+            <div class="scroll">
+                <div class="label">"MICROFONE"</div>
+                <div class="card" style="padding:12px">{select("audioinput", "mic", mic)}</div>
+                <div class="label">"SAÍDA DE SOM"</div>
+                <div class="card" style="padding:12px">{select("audiooutput", "out", out)}</div>
+                <p class="mute small" style="padding:0 4px">"A mudança vale na próxima vez que você entrar numa call. Alguns navegadores (como o Safari) não deixam escolher a saída de som."</p>
             </div>
         </div>
     }

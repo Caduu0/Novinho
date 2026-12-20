@@ -29,7 +29,9 @@
       });
       room.on(L.RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((e) => e.remove()));
       await room.connect(url, token);
-      if (withMic) await room.localParticipant.setMicrophoneEnabled(true);
+      const P = window.NovinhoUI.pref, mic = P('mic', ''), out = P('out', '');
+      if (out) { try { await room.switchActiveDevice('audiooutput', out); } catch (e) {} }
+      if (withMic) await room.localParticipant.setMicrophoneEnabled(true, mic ? { deviceId: mic } : undefined);
     },
     async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m); },
     deaf(d) { this._deaf = d; sink().querySelectorAll('audio').forEach((a) => { a.muted = d; }); },
@@ -131,6 +133,32 @@
       e.focus(); const pos = a === b ? a + mark.length : b + mark.length * 2; e.setSelectionRange(pos, pos);
     },
     copy(t) { try { navigator.clipboard.writeText(t); } catch (e) {} },
+    pref(k, d) { const v = localStorage.getItem('pref_' + k); return v === null ? d : v; },
+    setPref(k, v) { localStorage.setItem('pref_' + k, v); },
+    async askNotify() { try { return await Notification.requestPermission(); } catch (e) { return 'denied'; } },
+    notifyState() { return window.Notification ? Notification.permission : 'unsupported'; },
+    // aviso de mensagem com a aba aberta (só com a permissão do navegador); som curto opcional
+    notify(title, body, mention) {
+      const P = this.pref;
+      if (P('n_mentions', '0') === '1' && !mention) return;
+      if (P('n_sound', '1') === '1') {
+        try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(), g = a.createGain();
+          o.frequency.value = mention ? 880 : 660; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15); } catch (e) {}
+      }
+      if (P('n_popup', '1') === '1' && window.Notification && Notification.permission === 'granted') {
+        try { new Notification(title, { body: P('n_preview', '1') === '1' ? body : 'Nova mensagem', tag: 'novinho' }); } catch (e) {}
+      }
+    },
+    async devices() {
+      try {
+        let l = await navigator.mediaDevices.enumerateDevices();
+        if (l.some((d) => d.kind === 'audioinput' && !d.label)) {
+          const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop());
+          l = await navigator.mediaDevices.enumerateDevices();
+        }
+        return JSON.stringify(l.filter((d) => d.kind === 'audioinput' || d.kind === 'audiooutput').map((d) => ({ k: d.kind, id: d.deviceId, l: d.label || d.kind })));
+      } catch (e) { return '[]'; }
+    },
     now() { return Date.now(); },
     hm(ms, h24) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !h24 }); },
     date(ms) { return new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }); },

@@ -33,6 +33,8 @@ pub enum Screen {
     Security,
     Devices,
     Members,
+    Notifications,
+    Voice,
     AdminServer,
 }
 
@@ -391,6 +393,9 @@ async fn on_event(c: Ctx, ev: Event) {
             let viewing = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id) && matches!(c.screen.get_untracked(), Screen::Chat);
             let is_cur = c.cur.get_untracked().is_some_and(|ch| ch.id == m.channel_id);
             let known = c.channels.get_untracked().iter().any(|ch| ch.id == m.channel_id);
+            if is_cur && !viewing_tab(c) && c.user.get_untracked().is_some_and(|u| u.id != m.author.id) {
+                notify_msg(c, &m);
+            }
             if is_cur {
                 let id = m.id;
                 let cid = m.channel_id;
@@ -400,6 +405,7 @@ async fn on_event(c: Ctx, ev: Event) {
                     bottom("msgs");
                 }
             } else if known && c.user.get_untracked().is_some_and(|u| u.id != m.author.id) {
+                notify_msg(c, &m);
                 c.unread.update(|u| {
                     u.insert(m.channel_id);
                 });
@@ -495,4 +501,17 @@ pub fn open_dm_with(c: Ctx, user: User) {
         open_channel(c, ch, title, Some(user));
         load_dms(c).await;
     });
+}
+
+fn viewing_tab(_c: Ctx) -> bool {
+    !web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden())
+}
+
+/// Aviso (com a aba aberta): marca se a mensagem cita o meu @usuário ou @everyone.
+fn notify_msg(c: Ctx, m: &Message) {
+    let me = c.user.get_untracked().map(|u| u.username.to_lowercase()).unwrap_or_default();
+    let t = m.content.to_lowercase();
+    let mention = t.contains(&format!("@{me}")) || t.contains("@everyone");
+    let body = if m.content.trim().is_empty() { "📎 anexo".to_string() } else { m.content.clone() };
+    crate::ui::notify(&m.author.display_name, &body, mention);
 }

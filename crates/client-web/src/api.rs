@@ -89,6 +89,13 @@ impl Api {
     pub async fn move_channel(&self, cid: Id, category_id: Option<Id>, position: i32) -> R<()> {
         self.send::<_, MoveChannelReq>("PUT", &format!("/channels/{cid}/move"), Some(&MoveChannelReq { category_id, position })).await
     }
+    pub async fn role_save(&self, id: Option<Id>, req: &RoleReq) -> R<RoleDef> {
+        match id {
+            Some(id) => self.send("PATCH", &format!("/admin/roles/{id}"), Some(req)).await,
+            None => self.send("POST", "/admin/roles", Some(req)).await,
+        }
+    }
+    pub async fn role_delete(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/roles/{id}"), None).await }
     pub async fn members(&self, gid: Id) -> R<Vec<MemberInfo>> { self.get(&format!("/guilds/{gid}/members")).await }
     pub async fn voice_states(&self, gid: Id) -> R<Vec<VoiceState>> { self.get(&format!("/guilds/{gid}/voice-states")).await }
     pub async fn dms(&self) -> R<DmHome> { self.get("/dms").await }

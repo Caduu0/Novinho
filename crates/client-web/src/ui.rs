@@ -22,6 +22,18 @@ extern "C" {
     pub async fn pick_and_send(base: &str, cid: Id, token: &str, content: &str) -> JsValue;
     #[wasm_bindgen(js_namespace = NovinhoUI)]
     pub async fn download(url: &str, token: &str, name: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub fn pref(k: &str, d: &str) -> String;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = setPref)]
+    pub fn set_pref(k: &str, v: &str);
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = askNotify)]
+    pub async fn ask_notify() -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = notifyState)]
+    pub fn notify_state() -> String;
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub fn notify(title: &str, body: &str, mention: bool);
+    #[wasm_bindgen(js_namespace = NovinhoUI)]
+    pub async fn devices() -> JsValue;
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = copy)]
     pub fn copy_text(t: &str);
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = focus)]
