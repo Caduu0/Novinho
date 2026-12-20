@@ -337,3 +337,4 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .modal.confirm{width:min(420px,100%);padding:18px 0 0}.modal.confirm h3{padding:0 20px;color:var(--head)}.modal.confirm p{padding:8px 20px 0;color:var(--text);line-height:1.45;font-size:.92em}
 .btn.red{background:var(--danger)!important;color:#fff!important}
 @media (max-width:560px){.ugrid{grid-template-columns:1fr}.ubanner{height:84px}.uav{top:-40px}.uav .av{width:72px!important;height:72px!important}.uhead{padding-left:112px}.tiles{flex-direction:column}}
+.srvpic{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.srvpic small{font-size:.8em}

@@ -119,7 +119,7 @@ fn General(c: Ctx) -> impl IntoView {
         <div class="card srvcard">
             <GuildIcon c=c size=72 />
             <Show when=move || c.perm("manage_server_icon")>
-                <button class="btn alt sm auto" on:click=change title="PNG ou JPG, até 2 MB"><I n="camera" class="sm" />"Trocar foto"</button>
+                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG ou JPG, até 2 MB"</small></div>
             </Show>
         </div>
         <Show when=move || c.perm("manage_server")>
