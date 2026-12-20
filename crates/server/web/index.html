@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Novinho · voz, chat e transmissão para a sua turma</title>
-<meta name="description" content="App para Windows com calls de voz, chat e transmissão de tela para o seu grupo de amigos. Veja como é e baixe.">
+<meta name="description" content="Calls de voz, chat e transmissão de tela para o seu grupo de amigos, no app para Windows ou direto no navegador, até no celular.">
 <meta name="theme-color" content="#14111f">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Novinho · o cantinho da sua turma">
-<meta property="og:description" content="Calls, chat e transmissão de tela para o seu grupo. Veja como é e baixe para Windows.">
+<meta property="og:description" content="Calls, chat e transmissão de tela para o seu grupo. No app para Windows ou no navegador, até no celular.">
 <meta property="og:url" content="https://novinho.caduu.com.br/">
 <meta property="og:image" content="https://novinho.caduu.com.br/lp/chat.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -58,6 +58,17 @@ nav a:hover{color:var(--text)}
 /* telas do app */
 .shot{border-radius:18px;border:1px solid var(--line);box-shadow:0 30px 70px #0008;overflow:hidden;background:#1e1f22}
 .hero .stage{position:relative;max-width:1000px;margin:54px auto 0}
+/* PC e celular juntos: no computador o celular encosta pouco na janela; no celular fica na frente, com o PC atrás em 3D */
+.hero .stage.duo{display:flex;align-items:flex-end;max-width:1080px}
+.duo .pc{width:84%}
+.duo .ph{width:200px;flex:none;margin:0 0 -36px -70px}
+.phone{border-radius:34px;border:8px solid #0d0b14;box-shadow:0 30px 60px #000a,0 0 0 1px #ffffff22;overflow:hidden;background:#1e1f22}
+.phone img{width:100%}
+.news{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.news div{display:flex;gap:16px;padding:14px 18px;border-radius:16px;background:var(--card);border:1px solid var(--line)}
+.news b{flex:none;width:96px}
+.news p{color:var(--muted);font-size:15px}
+.news .first{grid-column:1/-1;border-color:#ffc21a66}
 .sticker{position:absolute;right:-22px;top:-30px;width:112px;height:112px;border-radius:50%;display:grid;place-content:center;rotate:10deg;background:linear-gradient(135deg,var(--a),var(--b));color:var(--ink);font-weight:800;line-height:1.1;text-align:center;box-shadow:0 14px 30px #ff7a5966}
 .sticker small{font-size:12px;font-weight:700}
 
@@ -106,8 +117,15 @@ footer .legal{margin-top:32px;font-size:13px}
   footer .cols>div:first-child{grid-column:1/-1}
   section{padding-top:64px}
   .sticker{width:84px;height:84px;right:-6px;top:-34px;font-size:13px}
+  .news{grid-template-columns:minmax(0,1fr)}
+  .news div{flex-direction:column;gap:2px}
 }
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+@media (max-width:700px){
+  .hero .stage.duo{display:block;height:min(182vw,780px);perspective:900px;margin-top:34px}
+  .duo .pc{position:absolute;left:4%;right:4%;top:0;width:auto;transform:translateY(var(--py,0px)) rotateX(18deg) rotateY(-14deg) scale(.92);transform-origin:50% 0;filter:blur(1.4px) brightness(.72)}
+  .duo .ph{position:absolute;left:50%;top:22%;width:72%;margin:0;transform:translate(-50%,var(--fy,0px)) rotate(-5deg);box-shadow:0 40px 80px #000c,0 0 0 1px #ffffff22,0 0 60px #ff9a3c33}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}.duo .pc,.duo .ph{--py:0px!important;--fy:0px!important}}
 </style>
 </head>
 <body>
@@ -116,6 +134,7 @@ footer .legal{margin-top:32px;font-size:13px}
   <div class="wrap">
     <a class="brand" href="#inicio"><img src="/logo.svg" alt="" width="34" height="34">Novinho</a>
     <nav aria-label="Seções">
+      <a href="#novidades">Novidades</a>
       <a href="#voz">Voz</a>
       <a href="#transmissao">Transmissão</a>
       <a href="#chat">Chat</a>
@@ -130,20 +149,43 @@ footer .legal{margin-top:32px;font-size:13px}
 <main id="inicio">
   <div class="hero">
     <div class="wrap">
-      <span class="pill"><i></i>App para Windows</span>
+      <span class="pill"><i></i>Windows · navegador · celular</span>
       <h1>O cantinho da sua <span class="grad">turma</span></h1>
-      <p class="lead">Call de voz, chat e transmissão de tela para jogar e ficar de resenha com os amigos, num app leve feito para o seu grupo.</p>
+      <p class="lead">Call de voz, chat e transmissão de tela para ficar de resenha com os amigos. No app leve para Windows ou direto no navegador, até no celular.</p>
       <div class="actions">
-        <a class="btn btn-main" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">Baixar para Windows</a>
-        <a class="btn btn-soft" href="#voz">Ver como é</a>
+        <a class="btn btn-main" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>Baixar para Windows</a>
+        <a class="btn btn-soft" href="/app/"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>Abrir no navegador</a>
       </div>
-      <p class="note">Baixar é livre. Para criar sua conta, você <strong>precisa de um convite</strong> de quem já está na turma.</p>
-      <div class="stage">
-        <div class="shot"><img src="/lp/chat.png" width="1280" height="800" alt="Tela principal do Novinho: lista de canais, pessoas na call, conversa do canal geral e membros online"></div>
-        <div class="sticker" aria-hidden="true">Só pra<br>turma<small>com convite</small></div>
+      <p class="note">Para criar sua conta, você <strong>precisa de um convite</strong> de quem já está na turma.</p>
+      <div class="stage duo">
+        <div class="shot pc"><img src="/lp/chat.png" width="1280" height="800" alt="Tela principal do Novinho no computador: lista de canais, pessoas na call, conversa do canal geral e membros online"></div>
+        <div class="phone ph"><img src="/lp/celular.png" width="780" height="1688" alt="O Novinho no navegador do celular: conversa do canal resenha em balões"></div>
       </div>
     </div>
   </div>
+
+  <section id="novidades">
+    <div class="wrap">
+      <div class="head" style="text-align:left;margin-left:0;max-width:none">
+        <h2>O que chegou <span class="grad">nas últimas versões</span></h2>
+        <p>Um resumo de cada atualização.</p>
+      </div>
+      <div class="news">
+        <div class="first"><b class="grad">Navegador</b><p>Novinho no navegador do celular e do computador, sem instalar. Tudo sincronizado com o app de PC na hora: mensagens, call, cargos e convites.</p></div>
+        <div><b class="grad">0.9.2</b><p>Chave de acesso com o PIN do Windows e registros de atividade mais organizados.</p></div>
+        <div><b class="grad">0.9.1</b><p>Entrar com chave de acesso (digital, Face ID ou PIN), call sem espera e perfis clicáveis.</p></div>
+        <div><b class="grad">0.9.0</b><p>Acesso remoto, mini transmissão, aviso de quem está digitando e vantagens VIP por cargo.</p></div>
+        <div><b class="grad">0.8.7</b><p>Notas da atualização, molduras RGB na foto, sons novos e janelas que mudam de tamanho.</p></div>
+        <div><b class="grad">0.8.6</b><p>Mensagens diretas e mais opções de personalização na sua conta.</p></div>
+        <div><b class="grad">0.8.5</b><p>Canais fora de categoria e lista de membros só com quem tem acesso ao canal.</p></div>
+        <div><b class="grad">0.8.4</b><p>Notificações, mensagens não lidas, convite temporário e ícone perto do relógio do Windows.</p></div>
+        <div><b class="grad">0.8.3</b><p>Aparelhos conectados na sua conta e clique direito em cargos e membros.</p></div>
+        <div><b class="grad">0.8.2</b><p>Negrito, itálico e sublinhado, atalhos de teclado e cargo padrão para quem chega.</p></div>
+        <div><b class="grad">0.8.1</b><p>Responder, reagir e fixar mensagens, @todos, ordem dos cargos e coroa do dono.</p></div>
+        <div><b class="grad">0.8.0</b><p>Verificação em 2 etapas, links clicáveis e anexos com galeria.</p></div>
+      </div>
+    </div>
+  </section>
 
   <section id="voz">
     <div class="wrap feature">
@@ -305,5 +347,15 @@ footer .legal{margin-top:32px;font-size:13px}
   </div>
 </footer>
 
+<script>
+// celular: as duas telas do topo se movem um pouco ao rolar (efeito de profundidade)
+(function(){
+  var st=document.querySelector('.stage.duo');if(!st)return;
+  var mq=matchMedia('(max-width:700px)'),rm=matchMedia('(prefers-reduced-motion:reduce)'),ok=false;
+  function f(){ok=false;if(!mq.matches||rm.matches){st.style.removeProperty('--py');st.style.removeProperty('--fy');return}
+    var y=Math.min(window.scrollY,600);st.style.setProperty('--py',(y*0.18).toFixed(1)+'px');st.style.setProperty('--fy',(-y*0.08).toFixed(1)+'px')}
+  addEventListener('scroll',function(){if(!ok){ok=true;requestAnimationFrame(f)}},{passive:true});f();
+})();
+</script>
 </body>
 </html>

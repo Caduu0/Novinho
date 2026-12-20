@@ -16,6 +16,7 @@ const PAGE: &str = include_str!("../web/index.html");
 fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
     let bytes: &'static [u8] = match name {
         "chat.png" => include_bytes!("../web/chat.png"),
+        "celular.png" => include_bytes!("../web/celular.png"),
         "call.png" => include_bytes!("../web/call.png"),
         "transmissao.png" => include_bytes!("../web/transmissao.png"),
         "cargos.png" => include_bytes!("../web/cargos.png"),
