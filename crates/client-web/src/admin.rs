@@ -253,12 +253,12 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
         <Show when=move || c.perm("manage_channels") fallback=move || view! { <p class="mute">"Você não tem permissão para editar canais."</p> }>
             {section(None, "SEM CATEGORIA".to_string())}
             <For each=move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k } key=|k| (k.id, k.name.clone()) children=move |k| section(Some(k.id), k.name.to_uppercase()) />
-            // criar numa linha só: tipo (Texto | Categoria | Voz), nome e Criar
+            // criar numa linha só: tipo (Texto | Voz | Categoria), nome e Criar
             <div class="card newrow">
                 <div class="seg">
                     <button class:on=move || new_kind.get() == 0 on:click=move |_| new_kind.set(0)><I n="hash" class="sm" />"Texto"</button>
-                    <button class:on=move || new_kind.get() == 1 on:click=move |_| new_kind.set(1)><I n="folder" class="sm" />"Categoria"</button>
                     <button class:on=move || new_kind.get() == 2 on:click=move |_| new_kind.set(2)><I n="volume" class="sm" />"Voz"</button>
+                    <button class:on=move || new_kind.get() == 1 on:click=move |_| new_kind.set(1)><I n="folder" class="sm" />"Categoria"</button>
                 </div>
                 <div class="nr-in">
                     <input placeholder=move || if new_kind.get() == 1 { "Nome da categoria" } else { "nome-do-canal" } prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) on:keydown=move |e| if e.key() == "Enter" { create(()) } />
