@@ -48,7 +48,7 @@ export { DeviceRow, Fmt, FmtView, FmtGlyph, FmtNeed, Crown, Theme, Settings, Adm
 
 export struct CategoryItem { id: string, title: string, collapsed: bool }
 export struct ChannelItem { id: string, name: string, voice: bool, category-id: string, restricted: bool, unread: bool }
-export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool }
+export struct VoiceUserItem { username: string, role: string, channel-id: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool, plat: int }
 // header != "" => linha de titulo de grupo (DONO / ADMIN / MEMBROS)
 export struct MemberItem { role: string, header: string, username: string, name: string, initials: string, tint: color, online: bool, photo: image, has-photo: bool, name-color: color }
 // mention: a mensagem cita @eu; can-delete: sou o autor ou tenho "Gerenciar mensagens"
@@ -732,6 +732,7 @@ export component MainWindow inherits Window {
                                                     watching: vu.watching;
                                                     no-mic: vu.no-mic;
                                                     no-speaker: vu.no-speaker;
+                                                    plat: vu.plat;
                                                     photo: vu.photo;
                                                     has-photo: vu.has-photo;
                                                     watch => { Share.watch(vu.name); }

@@ -257,3 +257,13 @@ pub fn Dropdown(v: RwSignal<String>, #[prop(into)] opts: Signal<Vec<(String, Str
         </div>
     }
 }
+
+/// Ícone de onde a pessoa está na call: celular ou computador (site). App de PC não mostra nada.
+pub fn plat_icon(p: &str, class: &'static str) -> Option<impl IntoView> {
+    let (n, t) = match p {
+        "mobile" => ("mobile", "No celular"),
+        "pc" | "web" => ("laptop", "No computador"),
+        _ => return None,
+    };
+    Some(view! { <span class="plat" title=t><I n=n class=class /></span> })
+}

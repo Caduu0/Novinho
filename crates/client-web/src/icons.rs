@@ -25,6 +25,7 @@ pub fn svg(name: &str) -> &'static str {
         "file-text" => include_str!("../icons/file-text.svg"),
         "folder-cog" => include_str!("../icons/folder-cog.svg"),
         "folder" => include_str!("../icons/folder.svg"),
+        "mobile" => include_str!("../icons/mobile.svg"),
         "gear" => include_str!("../icons/gear.svg"),
         "grip-dots-vertical" => include_str!("../icons/grip-dots-vertical.svg"),
         "hangup" => include_str!("../icons/hangup.svg"),

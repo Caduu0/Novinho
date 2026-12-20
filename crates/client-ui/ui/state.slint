@@ -714,7 +714,7 @@ export global Update {
 }
 
 // Tela da call (estilo Discord): quem está na call do canal de voz em que estou.
-export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, banner: image, has-banner: bool, cam: image, has-cam: bool, screen: image, has-screen: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool }
+export struct CallUser { username: string, name: string, initials: string, tint: color, speaking: bool, live: bool, muted: bool, deaf: bool, photo: image, has-photo: bool, banner: image, has-banner: bool, cam: image, has-cam: bool, screen: image, has-screen: bool, name-color: color, forced: bool, watching: bool, no-mic: bool, no-speaker: bool, plat: int }
 
 export global Call {
     // tela da call aberta (clicar de novo no canal de voz em que já estou)

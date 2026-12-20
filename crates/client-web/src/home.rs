@@ -88,6 +88,8 @@ fn voice_people(c: Ctx, id: Id) -> impl IntoView {
                     <button class="vp" on:click=move |_| c.card.set(Some(uid))>
                         <span class="vpa" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=uid name=s.user.display_name.clone() size=22 /></span>
                         <span class="vpn" style=format!("color:{col}")>{s.user.display_name.clone()}</span>
+                        {plat_icon(&s.status.platform, "xs")}
+                        <span class="vsp"></span>
                         {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
                         {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm mute" } /> })}
                         {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm mute" } /> })}

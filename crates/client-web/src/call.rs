@@ -255,7 +255,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                 <h2>{move || c.vname.get()}<small class="ok">{move || if c.voice.get().is_some() { format!("Voz conectada · {}", clock()) } else { "Conectando…".to_string() }}</small></h2>
             </div>
             <div class="grid">
-                <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing, s.forced_mic, s.forced_deaf) children=move |s| {
+                <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing, s.forced_mic, s.forced_deaf, s.status.platform.clone()) children=move |s| {
                     let id = s.user.id;
                     let sid = id.to_string();
                     let sid2 = sid.clone();
@@ -265,6 +265,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=72 />
                             <span class="nm">{name}
+                                {crate::ui::plat_icon(&s.status.platform, "sm")}
                                 {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm" } /> })}
                                 {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm" } /> })}
                                 {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}

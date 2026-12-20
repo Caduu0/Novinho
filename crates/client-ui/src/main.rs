@@ -981,6 +981,7 @@ impl Ctx {
                         watching: !v.status.watching.is_empty(),
                         no_mic: v.status.no_mic,
                         no_speaker: v.status.no_speaker,
+                        plat: plat_icon(&v.status.platform),
                         photo: extras::photo_of(v.user.id).0,
                         has_photo: extras::photo_of(v.user.id).1,
                     })
@@ -1003,6 +1004,7 @@ impl Ctx {
                     watching: !v.status.watching.is_empty(),
                     no_mic: v.status.no_mic,
                     no_speaker: v.status.no_speaker,
+                    plat: plat_icon(&v.status.platform),
                     photo: extras::photo_of(v.user.id).0,
                     has_photo: extras::photo_of(v.user.id).1,
                     banner: extras::image_of('b', v.user.id).unwrap_or_default(),
@@ -3569,4 +3571,14 @@ fn wire_call(window: &MainWindow) {
             w.global::<Menus>().invoke_open_user(username, x, y);
         }
     });
+}
+
+/// Ícone de onde a pessoa está na call (igual ao site): app de PC não mostra nada,
+/// site no celular = celular (48), site no computador ou navegador não identificado = computador (37).
+fn plat_icon(p: &str) -> i32 {
+    match p {
+        "mobile" => 48,
+        "pc" | "web" => 37,
+        _ => 0,
+    }
 }

@@ -46,13 +46,13 @@ component Tile inherits Rectangle {
     Rectangle {
         x: (10px * Theme.ui-scale);
         y: root.height - self.height - (10px * Theme.ui-scale);
-        width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px), root.width - (20px * Theme.ui-scale));
+        width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) + (u.plat != 0 ? (20px * Theme.ui-scale) : 0px), root.width - (20px * Theme.ui-scale));
         height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
         border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: #000000a0;
         lbl := Text {
             x: (10px * Theme.ui-scale) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
-            width: parent.width - (20px * Theme.ui-scale) - (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) - (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
+            width: parent.width - (20px * Theme.ui-scale) - (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) - (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) - (u.plat != 0 ? (20px * Theme.ui-scale) : 0px);
             height: parent.height;
             text: u.has-screen ? u.name + "  ·  sua transmissão" : u.name;
             color: u.name-color;
@@ -62,6 +62,8 @@ component Tile inherits Rectangle {
         }
         cb := CrownMark { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: u.username; slot: "before"; size: (16px * Theme.ui-scale); }
         cm := CrownMark { x: lbl.x + min(lbl.preferred-width, lbl.width) + (4px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: u.username; slot: "after"; size: (16px * Theme.ui-scale); }
+        // de onde a pessoa está: celular ou computador (site); app de PC não mostra nada
+        if u.plat != 0 : Icon { x: cm.x + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px); y: (parent.height - self.height) / 2; kind: u.plat; tint: #cfd3da; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); }
     }
     TouchArea {
         clicked => { root.clicked(); }

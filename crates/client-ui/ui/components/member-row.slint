@@ -29,6 +29,9 @@ export component MemberRow inherits Rectangle {
     in property <bool> watching: false;
     in property <bool> no-mic: false;
     in property <bool> no-speaker: false;
+    // de onde a pessoa está na call: 0 = app de PC (nada), 37 = site no computador, 48 = site no celular
+    in property <int> plat: 0;
+    property <length> plat-w: root.plat != 0 ? (20px * Theme.ui-scale) : 0px;
     property <length> right-pad: root.live ? (66px * Theme.ui-scale) : (10px * Theme.ui-scale);
     property <bool> show-mic: root.muted || root.deaf;
     property <bool> show-head: root.deaf || root.no-speaker;
@@ -72,7 +75,7 @@ export component MemberRow inherits Rectangle {
         }
         nm := Text {
             x: (root.compact ? (38px * Theme.ui-scale) : (50px * Theme.ui-scale)) + (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px);
-            width: parent.width - self.x - root.right-pad - root.icons-w;
+            width: parent.width - self.x - root.right-pad - root.icons-w - root.plat-w;
             height: parent.height;
             text: root.name;
             font-size: (root.compact ? (14px * Theme.ui-scale) : (15px * Theme.ui-scale)) * Theme.font-scale;
@@ -116,5 +119,14 @@ export component MemberRow inherits Rectangle {
         x: (root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale)) + nm.x + min(nm.preferred-width, max(0px, nm.width - (20px * Theme.ui-scale))) + (4px * Theme.ui-scale);
         y: (parent.height - self.height) / 2;
         username: root.username; slot: "after"; size: root.compact ? (14px * Theme.ui-scale) : (16px * Theme.ui-scale);
+    }
+    // ícone de plataforma logo depois do nome (e da coroa, se houver)
+    if root.plat != 0 : Icon {
+        x: cb.x + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
+        y: (parent.height - self.height) / 2;
+        kind: root.plat;
+        tint: Theme.text-muted;
+        width: (14px * Theme.ui-scale);
+        height: (14px * Theme.ui-scale);
     }
 }

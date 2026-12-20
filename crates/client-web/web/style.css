@@ -395,3 +395,5 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 /* barra do usuário: o nome usa todo o espaço livre e só corta se não couber */
 .ubar .who>span:last-child{flex:1}
 @media(min-width:900px){.ubar{gap:0;padding-left:6px;padding-right:6px}.ubar .ib{width:32px;height:32px}.ubar .who{gap:6px;padding:2px}}
+/* ícone de plataforma na call: logo depois do nome; mudo/fone/ao vivo seguem na ponta direita */
+.vp .vpn{flex:0 1 auto}.vp .vsp{flex:1}.plat{display:inline-grid;color:var(--mute);flex:none}.plat .i.xs{width:14px;height:14px}.tile .nm .plat{color:#cfd3da}
