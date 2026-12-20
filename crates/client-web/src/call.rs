@@ -139,7 +139,7 @@ pub fn apply_forced(c: Ctx, mic: bool, deafen: bool) {
 /// Conta para o servidor como estou (mudo, sem som, transmitindo) para os outros verem os ícones.
 fn send_status(c: Ctx) {
     let Some(id) = c.voice.get_untracked() else { return };
-    let st = VoiceStatus { self_mute: c.mic_off.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), ..Default::default() };
+    let st = VoiceStatus { self_mute: c.mic_off.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), platform: platform(), ..Default::default() };
     spawn_local(async move {
         let _ = c.api().voice_status(id, st).await;
     });
@@ -281,5 +281,23 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                 <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call"><I n="hangup" /></button>
             </div>
         </div>
+    }
+}
+
+/// De onde esta pessoa está na call: celular ou computador (pelo navegador).
+pub fn platform() -> String {
+    let Some(w) = web_sys::window() else { return "web".into() };
+    let ua = w.navigator().user_agent().unwrap_or_default();
+    let coarse = w.match_media("(pointer: coarse)").ok().flatten().is_some_and(|m| m.matches());
+    let mobile_ua = ["Mobi", "Android", "iPhone", "iPad", "iPod"].iter().any(|k| ua.contains(k));
+    if mobile_ua || (coarse && ua.contains("Macintosh")) {
+        "mobile".into()
+    } else if ua.is_empty() {
+        "web".into()
+    } else if coarse {
+        // tela de toque sem cara de celular (tablet com Windows, por exemplo): não dá para ter certeza
+        "web".into()
+    } else {
+        "pc".into()
     }
 }
