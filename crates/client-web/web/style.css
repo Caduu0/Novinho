@@ -449,3 +449,6 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 .bub .att-gone{display:flex;gap:8px;align-items:center;margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(127,127,127,.2);font-style:italic;opacity:.8;font-size:13px}
 .uav .cam.small{right:-4px;bottom:-4px}
 .kv b.kvi{display:inline-flex;align-items:center;gap:6px}.kv.inv-p{gap:8px;align-items:center}.kv.inv-p>span{flex:1}
+.mshade.top9{z-index:90}
+.chh h2.click,.bub .nm.click{cursor:pointer}.chh h2.click:hover,.bub .nm.click:hover{text-decoration:underline}
+.row-in{position:relative}.epick{position:absolute;left:0;bottom:calc(100% + 8px);z-index:20;display:grid;grid-template-columns:repeat(8,38px);gap:0;padding:10px;border-radius:14px;background:var(--panel2);border:1px solid var(--panel);box-shadow:0 4px 16px rgba(0,0,0,.4)}.epick button{width:38px;height:38px;border-radius:10px;display:grid;place-items:center}.epick button:hover{background:var(--hover,rgba(127,127,127,.2))}.epick img{width:26px;height:26px}.ib.ebtn.on{background:rgba(127,127,127,.2)}

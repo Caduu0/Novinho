@@ -78,6 +78,9 @@ pub struct Ctx {
     pub typing: RwSignal<Vec<(Id, Id, String, f64)>>,
     /// Sobe a cada aviso que muda dados do painel: as abas abertas recarregam sozinhas.
     pub admin_tick: RwSignal<u32>,
+    /// Há alterações não salvas no painel (sair pergunta antes) e a saída que espera a resposta.
+    pub dirty: RwSignal<bool>,
+    pub leave: RwSignal<Option<Callback<()>>>,
     pub deaf: RwSignal<bool>,
     pub cam: RwSignal<bool>,
     pub scr: RwSignal<bool>,
@@ -164,6 +167,8 @@ impl Ctx {
             forced: RwSignal::new((false, false)),
             typing: RwSignal::new(vec![]),
             admin_tick: RwSignal::new(0),
+            dirty: RwSignal::new(false),
+            leave: RwSignal::new(None),
             deaf: RwSignal::new(false),
             cam: RwSignal::new(false),
             scr: RwSignal::new(false),
@@ -640,7 +645,22 @@ pub fn back_to_server(c: Ctx) {
 
 /// Fecha a janela aberta e volta para a tela de baixo (início ou conversa).
 pub fn close_win(c: Ctx) {
-    c.screen.set(c.under.get_untracked());
+    guard(c, move || c.screen.set(c.under.get_untracked()));
+}
+
+/// Faz `f` na hora, ou pergunta "Sair sem salvar?" antes, se houver alteração não salva.
+pub fn guard(c: Ctx, f: impl Fn() + Send + Sync + 'static) {
+    if c.dirty.get_untracked() {
+        c.leave.set(Some(Callback::new(move |_| f())));
+    } else {
+        f()
+    }
+}
+
+/// Liga o aviso de alteração não salva enquanto `changed` for verdadeiro (e desliga ao fechar o editor).
+pub fn track_dirty(c: Ctx, changed: impl Fn() -> bool + Send + Sync + 'static) {
+    Effect::new(move |_| c.dirty.set(changed()));
+    on_cleanup(move || c.dirty.set(false));
 }
 
 /// Recolhe/abre uma categoria da lista de canais (fica salvo no aparelho).

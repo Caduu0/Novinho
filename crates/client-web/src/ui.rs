@@ -135,7 +135,7 @@ pub fn Top(c: Ctx, title: String, #[prop(optional)] sub: Option<String>, back: S
     let root = matches!(back, Screen::Home | Screen::Chat);
     view! {
         <div class="top" class:root=root>
-            <button class="ib back" on:click=move |_| if root { close_win(c) } else { c.screen.set(back) } aria-label="Voltar"><I n="arrow-left" /></button>
+            <button class="ib back" on:click=move |_| if root { close_win(c) } else { crate::state::guard(c, move || c.screen.set(back)) } aria-label="Voltar"><I n="arrow-left" /></button>
             <h2>{title}{sub.map(|s| view! { <small>{s}</small> })}</h2>
             {root.then(|| view! { <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button> })}
         </div>
@@ -260,6 +260,13 @@ pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoV
     let area_move = move |e: &leptos::ev::PointerEvent, cap: bool| { let (x, y) = rel_pos(e, cap); hsv.update(|c| { c.1 = x; c.2 = 1.0 - y }); hex.set(live()); };
     let hue_move = move |e: &leptos::ev::PointerEvent, cap: bool| { let (x, _) = rel_pos(e, cap); hsv.update(|c| c.0 = (x * 360.0).min(359.9)); hex.set(live()); };
     let release = move |_| { if drag.get_untracked() != 0 { drag.set(0); v.set(live()) } };
+    // clicar fora fecha a janelinha sem "gastar" o clique (o botão clicado, como Salvar, funciona de primeira)
+    let outside = window_event_listener(leptos::ev::pointerdown, move |e| {
+        if !open.get_untracked() { return }
+        let inside = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|el| el.closest(".cpop, .cnow").ok().flatten().is_some());
+        if !inside { open.set(false) }
+    });
+    on_cleanup(move || outside.remove());
     view! {
         <div class="field cpick">
             <span>{label}</span>
@@ -282,7 +289,6 @@ pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoV
                 } aria-label="Escolher outra cor" title="Escolher outra cor"></button>
                 <input maxlength="7" prop:value=move || hex.get() placeholder="#f5a623" on:input=move |e| set_hex(event_target_value(&e)) />
                 <Show when=move || open.get()>
-                    <div class="cshade" on:click=move |_| open.set(false)></div>
                     <div class="cpop" style=move || { let (x, y) = at.get(); format!("left:{x:.0}px;top:{y:.0}px") }>
                         <div class="sv" style=move || format!("--h:{}", hsv.get().0)
                             on:pointerdown=move |e| { drag.set(1); area_move(&e, true) }

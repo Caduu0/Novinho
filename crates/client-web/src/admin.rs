@@ -19,6 +19,9 @@ const TABS: [(&str, &str, &str); 7] = [
     ("Melhorias", "admin_tab_improve", "bulb"),
 ];
 
+#[derive(Clone, Copy)]
+struct Retab(RwSignal<u32>);
+
 #[component]
 pub fn AdminServer(c: Ctx) -> impl IntoView {
     let allowed = move |i: usize| c.perm("admin_panel") && c.perm(TABS[i].1);
@@ -26,13 +29,16 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
     let tab = RwSignal::new(first);
     // só refaz a aba quando ela muda ou o acesso muda de verdade: recarregar permissões não fecha janelas abertas
     let cur = Memo::new(move |_| { let t = tab.get(); (t, allowed(t)) });
+    // clicar na aba já aberta volta para o começo dela (ex.: do cargo em edição para a lista de cargos)
+    let retab = RwSignal::new(0u32);
+    provide_context(Retab(retab));
     view! {
         <div class="screen admin">
             <Top c=c title="Administração".to_string() back=Screen::Home />
             <nav class="atabs">
                 {(0..TABS.len()).map(|i| view! {
                     <Show when=move || allowed(i)>
-                        <button class:on=move || tab.get() == i on:click=move |_| tab.set(i)><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
+                        <button class:on=move || tab.get() == i on:click=move |_| guard(c, move || { tab.set(i); retab.update(|n| *n += 1) })><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
                     </Show>
                 }).collect_view()}
             </nav>
@@ -96,7 +102,7 @@ fn Overview(c: Ctx) -> impl IntoView {
 fn ServerTab(c: Ctx) -> impl IntoView {
     let sub = RwSignal::new(0u8);
     view! {
-        <div class="seg"><button class:on=move || sub.get() == 0 on:click=move |_| sub.set(0)>"Geral"</button><button class:on=move || sub.get() == 1 on:click=move |_| sub.set(1)>"Canais"</button></div>
+        <div class="seg"><button class:on=move || sub.get() == 0 on:click=move |_| guard(c, move || sub.set(0))>"Geral"</button><button class:on=move || sub.get() == 1 on:click=move |_| guard(c, move || sub.set(1))>"Canais"</button></div>
         {move || if sub.get() == 0 { view! { <General c=c /> }.into_any() } else { view! { <ChannelsTab c=c /> }.into_any() }}
     }
 }
@@ -104,6 +110,7 @@ fn ServerTab(c: Ctx) -> impl IntoView {
 #[component]
 fn General(c: Ctx) -> impl IntoView {
     let name = RwSignal::new(c.guild.get_untracked().map(|g| g.name).unwrap_or_default());
+    track_dirty(c, move || c.guild.get().is_some_and(|g| name.get().trim() != g.name));
     let change = move |_| {
         let Some(g) = c.guild.get_untracked() else { return };
         spawn_local(async move {
@@ -284,6 +291,14 @@ fn RolesTab(c: Ctx) -> impl IntoView {
     let base = RwSignal::new(String::new());
     // o cargo Dono: só o Dono supremo mexe nas permissões dele
     let locked = move || base.get() == "owner" && !c.crown.get().is_some_and(|k| c.user.get().is_some_and(|u| u.id == k.user_id));
+    // como o cargo estava ao abrir: serve para saber se há alteração não salva
+    let orig = RwSignal::new((String::new(), String::new(), false, false, Vec::<String>::new()));
+    let snap = move || { let mut p = perms.get(); p.sort(); (name.get(), color.get(), sep.get(), men.get(), p) };
+    track_dirty(c, move || open.get() != 0 && snap() != orig.get());
+    if let Some(Retab(n)) = use_context::<Retab>() {
+        let first = std::cell::Cell::new(true);
+        Effect::new(move |_| { n.track(); if !first.replace(false) { open.set(0) } });
+    }
     let edit = move |r: Option<RoleDef>| {
         confirm.set(false);
         rtab.set(0);
@@ -292,6 +307,7 @@ fn RolesTab(c: Ctx) -> impl IntoView {
             Some(r) => { open.set(r.id); name.set(r.name); color.set(r.color); sep.set(r.separate); men.set(r.mentionable); perms.set(r.perms) }
             None => { open.set(-1); name.set(String::new()); color.set("#5865f2".into()); sep.set(false); men.set(false); perms.set(vec!["admin_tab_overview".into()]) }
         }
+        orig.set(snap_now(name, color, sep, men, perms));
     };
     let save = move |_| {
         let id = open.get_untracked();
@@ -363,7 +379,7 @@ fn RolesTab(c: Ctx) -> impl IntoView {
             }}
             <button class="btn" on:click=save>"Salvar cargo"</button>
             <Show when=move || { let o = open.get(); o > 3 }><button class="btn danger" style="margin-top:8px" on:click=del>{move || if confirm.get() { "Toque de novo para apagar" } else { "Apagar cargo" }}</button></Show>
-            <button class="link" style="margin:14px auto;display:block" on:click=move |_| open.set(0)>"Voltar à lista"</button>
+            <button class="link" style="margin:14px auto;display:block" on:click=move |_| guard(c, move || open.set(0))>"Voltar à lista"</button>
         }>
             <div class="card">
                 <For each=move || { let mut r = c.roles.get(); r.sort_by_key(|x| (x.position, x.id)); r } key=|r| (r.id, r.name.clone(), r.color.clone(), r.members) children=move |r| {
@@ -501,9 +517,11 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let can_edit = c.perm("edit_users") && (is_self || manageable);
     let can_disable = c.perm("disable_users") && !is_self && manageable;
     let can_delete = c.perm("delete_users") && !is_self && manageable;
-    let can_roles = c.perm("manage_roles") && manageable && !is_self;
-    let can_reset = me_owner && !is_self && !target_owner;
     let me_id = me.as_ref().map(|m| m.id).unwrap_or(0);
+    // mesma regra do servidor: ninguém mexe nos próprios cargos, só o Dono supremo; e ninguém mexe nos dele
+    let supreme = c.crown.get_untracked().map(|k| k.user_id).unwrap_or(0);
+    let can_roles = c.perm("manage_roles") && if is_self { me_id == supreme } else { manageable && (u.user.id != supreme || me_id == supreme) };
+    let can_reset = me_owner && !is_self && !target_owner;
     let can_crown = move || is_self && crown.get().is_some_and(|k| k.user_id == me_id);
     let can_dms = (me_owner || c.perm("manage_dms")) && (is_self || manageable);
     let can_remote = me_owner;
@@ -523,7 +541,13 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let msg = RwSignal::new((true, String::new()));
     // confirmação: (título, texto, botão, ação)
     let ask = RwSignal::new(None::<(&'static str, String, &'static str, u8)>);
-    let close = move || open.set(String::new());
+    // fechar a janela com nome, e-mail ou descrição alterados pergunta antes
+    track_dirty(c, move || {
+        let o = cur.get();
+        f_user.get().trim() != o.user.username || f_nick.get().trim() != o.user.display_name
+            || f_email.get().trim() != o.email.clone().unwrap_or_default() || f_bio.get().trim() != o.bio
+    });
+    let close = move || guard(c, move || open.set(String::new()));
     let now = now() as i64;
     let when = move |t: i64| format!("{} às {} · {}", date(t as f64), hm(t as f64, true), ago(now - t));
     let uid = u.user.id;
@@ -572,7 +596,6 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
             });
         }
     };
-    let run2 = run.clone();
     let name_u = u.user.display_name.clone();
     let at = format!("{} (@{})", u.user.display_name, u.user.username);
     let (at1, at2, at3, at4) = (at.clone(), at.clone(), name_u.clone(), at.clone());
@@ -623,6 +646,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                     <Show when=move || tab.get() == 1>
                         <div class="utitle">"CARGOS"</div>
                         {move || { let r = roles(); r.is_empty().then(|| view! { <p class="hint">"Nenhum cargo disponível para você."</p> }) }}
+                        {(!can_roles).then(|| view! { <p class="hint">{if is_self { "Só o Dono supremo muda os próprios cargos." } else { "Você não pode mudar os cargos desta conta." }}</p> })}
                         <For each=roles key=|r| r.id children={let rn = rn.clone(); move |r| {
                             let rid = r.id;
                             let has = move || cur.get().roles.contains(&rid);
@@ -652,12 +676,12 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                             </div>
                             <p class="hint">"Sempre pede confirmação antes de executar."</p>
                         } })}
-                        {(can_disable || can_delete).then(|| { let (a3, a4) = (at3.clone(), at4.clone()); let run = run2.clone(); view! {
+                        {(can_disable || can_delete).then(|| { let (a3, a4) = (at3.clone(), at4.clone()); view! {
                             <div class="danger">
                                 <div class="dt">"ZONA DE PERIGO"</div>
                                 <div class="tiles">
-                                    {can_disable.then(|| { let a3 = a3.clone(); let run = run.clone(); view! {
-                                        <button class="tile2 red sm" on:click=move |_| if cur.get_untracked().disabled { run(3) } else { ask.set(Some(("Desativar conta", format!("Desativar a conta de {a3}? A pessoa é desconectada e não consegue entrar até ser reativada."), "Desativar", 3))) }>
+                                    {can_disable.then(|| { let a3 = a3.clone(); view! {
+                                        <button class="tile2 red sm" on:click=move |_| if cur.get_untracked().disabled { ask.set(Some(("Reativar conta", format!("Reativar a conta de {a3}? A pessoa volta a conseguir entrar."), "Reativar", 3))) } else { ask.set(Some(("Desativar conta", format!("Desativar a conta de {a3}? A pessoa é desconectada e não consegue entrar até ser reativada."), "Desativar", 3))) }>
                                             <I n="ban" /><b>{move || if cur.get().disabled { "Reativar conta" } else { "Desativar conta" }}</b></button>
                                     } })}
                                     {can_delete.then(|| { let a4 = a4.clone(); view! {
@@ -725,7 +749,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                     <div class="mshade in" on:click=move |e| { e.stop_propagation(); ask.set(None) }>
                         <div class="modal confirm" on:click=|e| e.stop_propagation()>
                             <h3>{t}</h3><p>{txt}</p>
-                            <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button><button class="btn red" on:click=move |_| run(a)>{b}</button></div>
+                            <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button><button class=if b == "Reativar" { "btn" } else { "btn red" } on:click=move |_| run(a)>{b}</button></div>
                         </div>
                     </div>
                 } })}
@@ -1000,4 +1024,10 @@ async fn admin_img(c: Ctx, username: String, what: &'static str) {
         "" => c.av_ver.update(|v| *v += 1),
         e => c.fail(e.to_string()),
     }
+}
+
+fn snap_now(name: RwSignal<String>, color: RwSignal<String>, sep: RwSignal<bool>, men: RwSignal<bool>, perms: RwSignal<Vec<String>>) -> (String, String, bool, bool, Vec<String>) {
+    let mut p = perms.get_untracked();
+    p.sort();
+    (name.get_untracked(), color.get_untracked(), sep.get_untracked(), men.get_untracked(), p)
 }

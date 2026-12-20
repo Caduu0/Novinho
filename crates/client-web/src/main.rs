@@ -116,6 +116,15 @@ fn Main(c: Ctx) -> impl IntoView {
             </div>
         </Show>
         {move || c.card.get().map(|id| view! { <profile::MemberCard c=c id=id /> })}
+        {move || c.leave.get().map(|go| view! {
+            <div class="mshade in top9" on:click=move |_| c.leave.set(None)>
+                <div class="modal confirm" on:click=|e| e.stop_propagation()>
+                    <h3>"Sair sem salvar?"</h3><p>"Você fez alterações que ainda não foram salvas. Se sair agora, elas se perdem."</p>
+                    <div class="ufoot"><button class="btn alt" on:click=move |_| c.leave.set(None)>"Cancelar"</button>
+                        <button class="btn red" on:click=move |_| { c.leave.set(None); c.dirty.set(false); go.run(()) }>"Sair sem salvar"</button></div>
+                </div>
+            </div>
+        })}
     }
 }
 

@@ -160,8 +160,15 @@
         i.click();
       });
     },
+    // imagens da área de transferência: o Chrome/Edge do Windows às vezes só entrega o print em "items"
+    _clipImgs(ev) {
+      const d = ev.clipboardData; if (!d) return [];
+      let fs = [...(d.files || [])].filter((f) => /^image\//.test(f.type));
+      if (!fs.length) fs = [...(d.items || [])].filter((i) => i.kind === 'file' && /^image\//.test(i.type)).map((i) => i.getAsFile()).filter(Boolean);
+      return fs;
+    },
     pastePending(ev) {
-      const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+      const fs = this._clipImgs(ev);
       if (!fs.length) return false;
       ev.preventDefault(); this._addPend(fs); return true;
     },
@@ -189,8 +196,15 @@
         i.click();
       });
     },
+    // separa o print na hora do Ctrl+V (depois do evento o navegador esvazia a área de transferência)
+    grabClip(ev) { const fs = this._clipImgs(ev); if (fs.length) ev.preventDefault(); this._grab = fs; return fs.length; },
+    async postGrabbed(url, token) {
+      const fs = this._grab || []; this._grab = [];
+      for (const f of fs) { try { const e = await this._post(url, token, f); if (e) return e; } catch (e) { return 'sem conexão'; } }
+      return '';
+    },
     async pasteAndPost(ev, url, token) {
-      const fs = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter((f) => /^image\//.test(f.type));
+      const fs = this._clipImgs(ev);
       if (!fs.length) return 'none';
       ev.preventDefault();
       for (const f of fs) { try { const e = await this._post(url, token, f); if (e) return e; } catch (e) { return 'sem conexão'; } }

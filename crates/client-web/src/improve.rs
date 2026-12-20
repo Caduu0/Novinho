@@ -24,8 +24,10 @@ extern "C" {
     async fn upload_pending(url: &str, token: &str) -> JsValue;
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pickAndPost)]
     async fn pick_and_post(url: &str, token: &str) -> JsValue;
-    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pasteAndPost)]
-    async fn paste_and_post(ev: &JsValue, url: &str, token: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = grabClip)]
+    fn grab_clip(ev: &JsValue) -> u32;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = postGrabbed)]
+    async fn post_grabbed(url: &str, token: &str) -> JsValue;
 }
 
 const KINDS: [(&str, &str); 3] = [("bug", "Bug"), ("melhoria", "Melhoria"), ("urgente", "Urgente")];
@@ -36,26 +38,6 @@ fn kind_label(k: &str) -> &'static str {
 /// Lista de prints ainda não enviados (id, endereço local da imagem).
 fn pend_vec(v: JsValue) -> Vec<(u32, String)> {
     serde_json::from_str(&v.as_string().unwrap_or_default()).unwrap_or_default()
-}
-
-/// O texto copiado para pedir as mudanças (mesmo modelo padrão do app de PC).
-fn lote_text(items: &[Improvement], batch: i32) -> String {
-    let mut out = format!(
-        "Aplique no Novinho (este projeto) o lote {batch} de melhorias que anotei na aba Melhorias do painel admin.\n\nOs textos completos estão abaixo. Se existirem prints, eles não foram gravados na pasta do projeto (confira o destino na aba Melhorias).\n\n{} pedido(s) no lote:\n\n",
-        items.len()
-    );
-    for (i, it) in items.iter().enumerate() {
-        let body = it.body.split_whitespace().collect::<Vec<_>>().join(" ");
-        let body = if body.is_empty() { "(só print)".to_string() } else { body };
-        let prints = match it.files.len() {
-            0 => String::new(),
-            1 => " (1 print)".to_string(),
-            n => format!(" ({n} prints)"),
-        };
-        out.push_str(&format!("{}. [{}] {}{}\n", i + 1, kind_label(&it.kind), body, prints));
-    }
-    out.push_str("\nComo trabalhar:\n- ANTES de começar qualquer coisa, rode `git pull` para garantir que o código local está igual ao do GitHub (se houver mudanças não salvas, use `git pull --rebase --autostash`).\n- Siga as convenções do projeto (migrations só aditivas, testes, versão).\n- Faça um pedido por vez. Se algum estiver ambíguo, escolha a opção mais simples e me avise.\n- No fim, diga por número o que foi feito e o que ficou de fora.");
-    out
 }
 
 /// Ctrl+B, Ctrl+I e Ctrl+U formatam o texto escolhido.
@@ -136,10 +118,12 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
         let ev = JsValue::from(e);
         let id = edit_id.get_untracked();
         if id != 0 {
-            spawn_local(async move {
-                let r = paste_and_post(&ev, &files_url(id), &c.tok()).await.as_string().unwrap_or_default();
-                match r.as_str() { "none" => {} "" => reload(), e => c.fail(e.to_string()) }
-            });
+            if grab_clip(&ev) > 0 {
+                spawn_local(async move {
+                    let r = post_grabbed(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
+                    if r.is_empty() { reload() } else { c.fail(r) }
+                });
+            }
         } else if paste_pending(&ev) {
             pend.set(pend_vec(pend_list()))
         }
@@ -185,13 +169,12 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
         spawn_local(async move {
             match a {
                 0 => match c.api().delete_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) },
-                _ => match c.api().close_improvements().await { Ok(r) => { c.fail(format!("Lote {} marcado como aplicado ({} pedido(s)).", r.batch, r.count)); reload() } Err(e) => c.fail(e) },
+                _ => {}
             }
         });
     };
     let items = move || data.get().map(|d| d.items).unwrap_or_default();
     let open_items = move || { let mut v: Vec<Improvement> = items().into_iter().filter(|i| i.batch.is_none()).collect(); v.sort_by_key(|i| (i.created_at, i.id)); v };
-    let next_batch = move || data.get().map(|d| d.next_batch).unwrap_or(1);
     let batches = move || {
         let mut out: Vec<(i32, Vec<Improvement>)> = vec![];
         for i in items().into_iter().filter(|i| i.batch.is_some()) {
@@ -221,10 +204,10 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
                             view! {
                                 <textarea id=fid.clone() class="iarea" rows="4" placeholder="Texto do pedido" prop:value=move || e_body.get() on:input=move |e| e_body.set(event_target_value(&e))
                                     on:keydown={ let f = fid.clone(); move |e| fmt_key(&e, &f) }
-                                    on:paste=move |e: leptos::ev::ClipboardEvent| { let ev = JsValue::from(e); spawn_local(async move {
-                                        let r = paste_and_post(&ev, &files_url(id), &c.tok()).await.as_string().unwrap_or_default();
-                                        match r.as_str() { "none" => {} "" => reload(), e => c.fail(e.to_string()) }
-                                    }) }></textarea>
+                                    on:paste=move |e: leptos::ev::ClipboardEvent| { if grab_clip(&JsValue::from(e)) > 0 { spawn_local(async move {
+                                        let r = post_grabbed(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
+                                        if r.is_empty() { reload() } else { c.fail(r) }
+                                    }) } }></textarea>
                                 <div class="irow"><Chips v=e_kind /><span class="grow"></span><FmtBar target=fid /></div>
                                 <input class="ifield" placeholder="Área (opcional)" prop:value=move || e_area.get() on:input=move |e| e_area.set(event_target_value(&e)) />
                                 {(!files.is_empty()).then(|| view! {
@@ -284,12 +267,7 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
         <div class="improve">
             <div class="ihead">
                 <h2><I n="bulb" class="acc" />"Melhorias Internas"</h2>
-                <p class="mute">"Anote o que melhorar no Novinho, com prints. Quando juntar o suficiente, copie o lote e peça tudo de uma vez."</p>
-                <div class="irow">
-                    <button class="ibtn pri" disabled=move || open_items().is_empty() on:click=move |_| { copy_text(&lote_text(&open_items(), next_batch())); c.fail("Lote copiado.".to_string()) }>
-                        <I n="copy" class="sm" />{move || format!("Copiar lote ({})", open_items().len())}</button>
-                </div>
-                <p class="hint">"Enviar direto para o projeto e escolher a pasta de destino ficam no app de PC."</p>
+                <p class="mute">"Anote o que melhorar no Novinho, com prints. Os pedidos são aplicados pelo app de PC."</p>
             </div>
             <div class="ifeed">
                 {move || batches().into_iter().map(|(b, its)| {
@@ -298,19 +276,15 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
                     view! {
                         <button class="ilote" on:click=move |_| expanded.update(|v| if let Some(i) = v.iter().position(|x| *x == b) { v.remove(i); } else { v.push(b) })>
                             <span class="okdot"><I n="check" class="xs" /></span>
-                            <b>{format!("Lote {b} aplicado · {n} pedido(s)")}</b>
+                            <b>{format!("Aplicados · {n} pedido(s)")}</b>
                             <I n=if open() { "angle-small-up" } else { "angle-small-down" } class="sm mute" />
                         </button>
                         {open().then(|| with_days(its.clone()))}
                     }
                 }).collect_view()}
-                {move || (!open_items().is_empty()).then(|| view! {
-                    <div class="ibar"><i></i><b>{format!("LOTE {}", next_batch())}</b>
-                        <button class="ibtn" disabled=move || busy.get() on:click=move |_| ask.set(Some(("Marcar como aplicado", format!("O lote {} fecha e os prints dele são apagados para liberar espaço. Os textos continuam guardados.", next_batch()), "Marcar como aplicado", 1, 0)))><I n="check" class="sm" />"Marcar como aplicado"</button><i></i></div>
-                })}
                 {move || with_days(open_items())}
                 {move || (open_items().is_empty() && data.get().is_some()).then(|| view! {
-                    <div class="iempty"><b>{format!("Nenhum pedido no lote {}", next_batch())}</b><span class="mute">"Escreva a primeira melhoria abaixo. Cole prints com Ctrl+V."</span></div>
+                    <div class="iempty"><b>"Nenhum pedido aberto"</b><span class="mute">"Escreva a primeira melhoria abaixo. Cole prints com Ctrl+V."</span></div>
                 })}
             </div>
             <div class="icomp">

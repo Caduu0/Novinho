@@ -319,7 +319,7 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool, #[prop(optional)] mo
             <div class="bub" on:touchstart=down on:touchend=cancel on:touchmove=cancel on:touchcancel=cancel
                 on:contextmenu=move |e| { e.prevent_default(); c.menu.set(Some(m2.clone())) }>
                 <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}><I n="dots" class="sm" /></button>
-                {(!mine && !is_dm && !cont).then(|| view! { <span class="nm" style=format!("color:{color}")><CName c=c id=author_id name=m.author.display_name.clone() /></span> })}
+                {(!mine && !is_dm && !cont).then(|| view! { <span class="nm click" style=format!("color:{color}") on:click=move |e| { e.stop_propagation(); c.card.set(Some(author_id)) }><CName c=c id=author_id name=m.author.display_name.clone() /></span> })}
                 {quote}
                 {m.pinned.then(|| view! { <span class="pinned"><I n="pin" class="xs" />"Fixada"</span> })}
                 {crate::rich::view(&m.content, &my_name)}
@@ -478,7 +478,8 @@ pub fn Chat(c: Ctx) -> impl IntoView {
                 Some(u) => view! { <button class="dmav" on:click=move |_| c.card.set(Some(u.id))><Av c=c id=u.id name=u.display_name.clone() size=30 status=true /></button> }.into_any(),
                 None => view! { <I n="hash" class="mute" /> }.into_any(),
             }}
-            <h2>{title}</h2>
+            // na conversa direta o nome também abre o perfil da pessoa
+            <h2 class:click=move || c.cur_dm.get().is_some() on:click=move |_| if let Some(u) = c.cur_dm.get_untracked() { c.card.set(Some(u.id)) }>{title}</h2>
             <span class="sp"></span>
             <Show when=move || c.cur_dm.get().is_none()>
                 <Show when=move || c.cur_dm.get().is_none()>
@@ -522,6 +523,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
                 <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("__") aria-label="Sublinhado"><u>"U"</u></button>
             </div>
             <div class="row-in">
+                <EmojiPick on_pick=Callback::new(move |e: String| { set_text.update(|t| t.push_str(&e)); focus_composer() }) />
                 <button type="button" class="ib" on:click=attach aria-label="Anexar" title="Anexar" disabled=move || c.editing.get().is_some()><I n="paperclip" /></button>
                 <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get().replacen("# ", "#", 1)) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| { let v = event_target_value(&e); if !v.is_empty() { send_typing(c) } set_text.set(v) } />
                 <button class="send" type="submit" aria-label="Enviar"><I n="send" class="sm" /></button>
@@ -616,4 +618,40 @@ fn send_typing(c: Ctx) {
     spawn_local(async move {
         let _ = c.api().typing(ch.id).await;
     });
+}
+
+/// Os mesmos 40 emojis do seletor do app de PC (mesmas imagens Noto Color Emoji), na mesma ordem.
+const EMOJIS: [&str; 40] = [
+    "😀", "😂", "🤣", "😊", "😍", "😘", "😎", "🤔", "😢", "😭", "😡", "😮", "🙄", "😴", "🥳", "😅", "👍", "👎", "👏", "🙏",
+    "🙌", "💪", "🔥", "❤️", "💔", "🎉", "💯", "✅", "❌", "⭐", "👀", "💀", "😆", "😉", "🤩", "😬", "🤝", "👋", "🎮", "🍕",
+];
+
+fn focus_composer() {
+    use wasm_bindgen::JsCast;
+    if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("composer")).and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
+        let _ = el.focus();
+    }
+}
+
+/// Botão de emoji ao lado do anexar: abre a grade de emojis em cima dele (como no app de PC).
+#[component]
+fn EmojiPick(on_pick: Callback<String>) -> impl IntoView {
+    use wasm_bindgen::JsCast;
+    let open = RwSignal::new(false);
+    let outside = window_event_listener(leptos::ev::pointerdown, move |e| {
+        if !open.get_untracked() { return }
+        let inside = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|el| el.closest(".epick, .ebtn").ok().flatten().is_some());
+        if !inside { open.set(false) }
+    });
+    on_cleanup(move || outside.remove());
+    view! {
+        <button type="button" class="ib ebtn" class:on=move || open.get() on:click=move |_| open.update(|o| *o = !*o) aria-label="Emoji" title="Emoji"><I n="smile" /></button>
+        <Show when=move || open.get()>
+            <div class="epick">
+                {EMOJIS.iter().enumerate().map(|(i, e)| view! {
+                    <button type="button" on:click=move |_| { on_pick.run(e.to_string()); open.set(false) } aria-label=*e title=*e><img src=format!("emoji/e{i:02}.png") alt=*e /></button>
+                }).collect_view()}
+            </div>
+        </Show>
+    }
 }
