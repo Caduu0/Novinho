@@ -121,7 +121,7 @@ pub fn Profile(c: Ctx) -> impl IntoView {
                         </div>
                         <div class="pbody">
                             <form class="pname" on:submit=move |e| { e.prevent_default(); save_name(); focus("bio") }>
-                                <input id="pname" maxlength="32" aria-label="Nome de exibição" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| save_name() />
+                                <input id="pname" maxlength="32" aria-label="Nome de exibição" size=move || name.get().chars().count().clamp(3, 32) prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| save_name() />
                                 <I n="pencil" class="sm mute" />
                             </form>
                             <div class="mute">"@"{u.username.clone()}</div>

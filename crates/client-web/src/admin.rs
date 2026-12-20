@@ -15,7 +15,7 @@ const TABS: [(&str, &str, &str); 10] = [
     ("Convites", "admin_tab_invites", "plus"),
     ("Cargos", "admin_tab_roles", "crown"),
     ("Logs", "admin_tab_logs", "file-text"),
-    ("Canais", "admin_tab_channels", "hash"),
+    ("Servidor", "admin_tab_channels", "folder-cog"),
     ("Melhorias", "admin_tab_improve", "bulb"),
     ("Galeria", "admin_tab_gallery", "image"),
     ("Lixeira", "admin_tab_trash", "trash"),
@@ -44,7 +44,7 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                     2 => view! { <InvitesTab c=c /> }.into_any(),
                     3 => view! { <RolesTab c=c /> }.into_any(),
                     4 => view! { <LogsTab c=c /> }.into_any(),
-                    5 => view! { <ChannelsTab c=c /> }.into_any(),
+                    5 => view! { <ServerTab c=c /> }.into_any(),
                     6 => view! { <ImproveTab c=c /> }.into_any(),
                     7 => view! { <MediaTab c=c trash=false /> }.into_any(),
                     8 => view! { <MediaTab c=c trash=true /> }.into_any(),
@@ -55,7 +55,7 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
     }
 }
 
-/// Visão geral: números do servidor + foto e nome do servidor.
+/// Visão geral: números do servidor.
 #[component]
 fn Overview(c: Ctx) -> impl IntoView {
     let o = RwSignal::new(None::<novinho_proto::Overview>);
@@ -76,8 +76,16 @@ fn Overview(c: Ctx) -> impl IntoView {
             {stat("message", "Mensagens", |v| v.messages)}
             {stat("plus", "Convites ativos", |v| v.invites)}
         </div>
-        <div class="label">"SERVIDOR"</div>
-        <General c=c />
+    }
+}
+
+/// Servidor: sub-abas Geral (nome e foto) e Canais.
+#[component]
+fn ServerTab(c: Ctx) -> impl IntoView {
+    let sub = RwSignal::new(0u8);
+    view! {
+        <div class="seg"><button class:on=move || sub.get() == 0 on:click=move |_| sub.set(0)>"Geral"</button><button class:on=move || sub.get() == 1 on:click=move |_| sub.set(1)>"Canais"</button></div>
+        {move || if sub.get() == 0 { view! { <General c=c /> }.into_any() } else { view! { <ChannelsTab c=c /> }.into_any() }}
     }
 }
 
@@ -330,24 +338,35 @@ fn MembersTab(c: Ctx) -> impl IntoView {
         <div class="card">
             <For each=list key=|u| (u.user.id, u.disabled, u.roles.clone(), u.two_factor, u.user.display_name.clone()) children=move |u| {
                 let name = u.user.username.clone();
-                let n2 = name.clone();
-                let is_open = move || open.get() == n2;
                 let owner = u.user.role == Role::Owner;
                 let uid = u.user.id;
-                let ud = u.clone();
                 view! {
-                    <button class="li" class:dim=u.disabled on:click={let n = name.clone(); move |_| open.update(|o| *o = if *o == n { String::new() } else { n.clone() })}>
+                    <button class="li" class:dim=u.disabled on:click=move |_| open.set(name.clone())>
                         <Av c=c id=uid name=u.user.display_name.clone() size=36 status=true />
                         <b>{u.user.display_name.clone()}<small>{format!("@{}{}{}", u.user.username, if owner { " · Dono" } else { "" }, if u.disabled { " · desativada" } else { "" })}</small></b>
-                        <I n="angle-small-down" class="sm go" />
+                        <I n="angle-right" class="sm go" />
                     </button>
-                    <Show when=is_open>{
-                        let u = ud.clone();
-                        view! { <UserDetail c=c u=u put=Callback::new(put) reload=Callback::new(move |_| reload()) open=open /> }
-                    }</Show>
                 }
             } />
         </div>
+        {move || {
+            let o = open.get();
+            users.get().into_iter().find(|u| !o.is_empty() && u.user.username == o).map(|u| {
+                let uid = u.user.id;
+                view! {
+                    <div class="mshade" on:click=move |_| open.set(String::new())>
+                        <div class="modal" on:click=|e| e.stop_propagation()>
+                            <div class="mhead">
+                                <Av c=c id=uid name=u.user.display_name.clone() size=44 status=true />
+                                <b>{u.user.display_name.clone()}<small>{format!("@{}{}", u.user.username, if u.user.role == Role::Owner { " · Dono" } else { "" })}</small></b>
+                                <button class="ib" on:click=move |_| open.set(String::new()) aria-label="Fechar"><I n="close" class="sm" /></button>
+                            </div>
+                            <UserDetail c=c u=u.clone() put=Callback::new(put) reload=Callback::new(move |_| reload()) open=open />
+                        </div>
+                    </div>
+                }
+            })
+        }}
     }
 }
 
@@ -395,7 +414,11 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
     let uses = RwSignal::new("5".to_string());
     let email = RwSignal::new(String::new());
     let days = RwSignal::new("7".to_string());
-    let single = RwSignal::new(false);
+    // 0 vários usos, 1 único por e-mail, 2 temporário (a conta some depois de algumas horas)
+    let mode = RwSignal::new(0u8);
+    let tuses = RwSignal::new("1".to_string());
+    let tdays = RwSignal::new("1".to_string());
+    let hours = RwSignal::new("2".to_string());
     let last = RwSignal::new(String::new());
     let reload = move || spawn_local(async move {
         match c.api().invites(closed.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
@@ -403,12 +426,18 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
     reload();
     let link = move |code: &str| format!("{}/app/convite/{code}", c.base_url());
     let create = move |_| {
-        let req = if single.get_untracked() {
-            let e = email.get_untracked().trim().to_string();
-            if !e.contains('@') { return c.fail("Escreva o e-mail de quem vai receber.") }
-            CreateInviteReq { uses: Some(1), email: Some(e), days: days.get_untracked().parse().ok(), send: false, account_hours: None }
-        } else {
-            CreateInviteReq { uses: uses.get_untracked().parse().ok(), email: None, days: None, send: false, account_hours: None }
+        let req = match mode.get_untracked() {
+            1 => {
+                let e = email.get_untracked().trim().to_string();
+                if !e.contains('@') { return c.fail("Escreva o e-mail de quem vai receber.") }
+                CreateInviteReq { uses: Some(1), email: Some(e), days: days.get_untracked().parse().ok(), send: false, account_hours: None }
+            }
+            2 => {
+                let h: i32 = hours.get_untracked().parse().unwrap_or(0);
+                if !(1..=24).contains(&h) { return c.fail("A conta temporária dura de 1 a 24 horas.") }
+                CreateInviteReq { uses: tuses.get_untracked().parse().ok(), email: None, days: tdays.get_untracked().parse().ok(), send: false, account_hours: Some(h) }
+            }
+            _ => CreateInviteReq { uses: uses.get_untracked().parse().ok(), email: None, days: None, send: false, account_hours: None },
         };
         spawn_local(async move {
             match c.api().create_invite(&req).await {
@@ -420,13 +449,26 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
     view! {
         <Show when=move || !closed.get()>
             <div class="card pad">
-                <div class="seg"><button class:on=move || !single.get() on:click=move |_| single.set(false)>"Vários usos"</button><button class:on=move || single.get() on:click=move |_| single.set(true)>"Único, por e-mail"</button></div>
-                <Show when=move || single.get() fallback=move || view! {
-                    <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || uses.get() on:input=move |e| uses.set(event_target_value(&e)) /></label>
-                }>
-                    <label class="field"><span>"E-mail de quem vai receber"</span><input type="email" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) /></label>
-                    <label class="field"><span>"Vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || days.get() on:input=move |e| days.set(event_target_value(&e)) /></label>
-                </Show>
+                <div class="seg">
+                    <button class:on=move || mode.get() == 0 on:click=move |_| mode.set(0)>"Vários usos"</button>
+                    <button class:on=move || mode.get() == 1 on:click=move |_| mode.set(1)>"Por e-mail"</button>
+                    <button class:on=move || mode.get() == 2 on:click=move |_| mode.set(2)>"Temporário"</button>
+                </div>
+                {move || match mode.get() {
+                    1 => view! {
+                        <label class="field"><span>"E-mail de quem vai receber"</span><input type="email" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) /></label>
+                        <label class="field"><span>"Vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || days.get() on:input=move |e| days.set(event_target_value(&e)) /></label>
+                    }.into_any(),
+                    2 => view! {
+                        <p class="hint">"Quem entrar por este convite ganha uma conta que é apagada sozinha quando o tempo acaba."</p>
+                        <label class="field"><span>"A conta dura quantas horas (1 a 24)"</span><input type="number" min="1" max="24" prop:value=move || hours.get() on:input=move |e| hours.set(event_target_value(&e)) /></label>
+                        <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || tuses.get() on:input=move |e| tuses.set(event_target_value(&e)) /></label>
+                        <label class="field"><span>"O convite vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || tdays.get() on:input=move |e| tdays.set(event_target_value(&e)) /></label>
+                    }.into_any(),
+                    _ => view! {
+                        <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || uses.get() on:input=move |e| uses.set(event_target_value(&e)) /></label>
+                    }.into_any(),
+                }}
                 <button class="btn" on:click=create><I n="plus" class="sm" />"Criar convite"</button>
                 <Show when=move || !last.get().is_empty()>
                     <div class="newlink"><small>"Convite criado. Envie este link:"</small><b>{move || link(&last.get())}</b>
@@ -441,7 +483,8 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
                 let code = i.code.clone();
                 let (c1, c2) = (code.clone(), code.clone());
                 let used: Vec<String> = i.used_by.iter().map(|u| u.name.clone()).collect();
-                let sub = format!("{}criado por {} em {}{}{}",
+                let sub = format!("{}{}criado por {} em {}{}{}",
+                    i.account_hours.map(|h| format!("Temporário · conta dura {h}h · ")).unwrap_or_default(),
                     i.email.as_ref().map(|e| format!("{e} · ")).unwrap_or_default(),
                     i.created_by_name, date(i.created_at as f64),
                     if i.max_uses > 0 { format!(" · {} de {} usos restantes", i.uses_left, i.max_uses) } else { format!(" · {} usos restantes", i.uses_left) },

@@ -149,6 +149,7 @@ fn Channels(c: Ctx) -> impl IntoView {
                     <button class="vc" on:click=move |_| c.screen.set(Screen::Call)><b>"Voz conectada"</b><small>{n}</small></button>
                     <button class="ib" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" class="sm" /></button>
                     <button class="ib red" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" class="sm" /></button>
+                    <CallPeople c=c />
                 </div>
             })}
             {move || c.user.get().map(|u| {
@@ -320,29 +321,42 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool) -> impl IntoView {
     }
 }
 
-/// Faixa da call na conversa (celular): quem está na call, mesmo com ela minimizada.
+/// Quem está na call em que eu estou (rostos pequenos + contagem).
 #[component]
-fn CallStrip(c: Ctx) -> impl IntoView {
-    let info = move || {
-        let id = c.voice.get()?;
-        let name = c.channels.get().into_iter().find(|x| x.id == id).map(|x| x.name).unwrap_or_default();
-        let people: Vec<VoiceState> = c.vstates.get().into_iter().filter(|s| s.channel_id == id).collect();
-        Some((name, people))
+fn CallPeople(c: Ctx) -> impl IntoView {
+    let people = move || {
+        let Some(id) = c.voice.get() else { return vec![] };
+        c.vstates.get().into_iter().filter(|s| s.channel_id == id).collect::<Vec<VoiceState>>()
     };
     view! {
-        {move || info().map(|(name, people)| {
-            let n = people.len();
-            view! {
-                <button class="callstrip" on:click=move |_| c.screen.set(Screen::Call)>
-                    <I n="signal" class="sm ok" /><b>{name}</b>
-                    <span class="avs">{people.into_iter().map(|s| {
-                        let sid = s.user.id.to_string();
-                        view! { <span class="sav" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=s.user.id name=s.user.display_name.clone() size=24 /></span> }
-                    }).collect_view()}</span>
-                    <span class="cnt">{format!("{n} na call")}</span>
-                    <span class="pillbtn">"Abrir"</span>
+        <button class="vpeople" on:click=move |_| c.screen.set(Screen::Call) aria-label="Abrir a call">
+            <span class="avs">{move || people().into_iter().take(8).map(|s| {
+                let sid = s.user.id.to_string();
+                view! { <span class="sav" class:talk=move || c.speaking.get().contains(&sid) title=s.user.display_name.clone()><Av c=c id=s.user.id name=s.user.display_name.clone() size=22 /></span> }
+            }).collect_view()}</span>
+            <span class="cnt">{move || { let n = people().len(); if n == 1 { "1 na call".to_string() } else { format!("{n} na call") } }}</span>
+        </button>
+    }
+}
+
+/// Faixa "Voz conectada" na conversa (celular): quem está na call e botões rápidos, com ela minimizada.
+#[component]
+fn CallStrip(c: Ctx) -> impl IntoView {
+    let name = move || {
+        let id = c.voice.get()?;
+        Some(c.channels.get().into_iter().find(|x| x.id == id).map(|x| x.name).unwrap_or_default())
+    };
+    view! {
+        {move || name().map(|n| view! {
+            <div class="callstrip">
+                <button class="cs-open" on:click=move |_| c.screen.set(Screen::Call) aria-label="Abrir a call">
+                    <I n="signal" class="sm ok" />
+                    <span class="cs-t"><b>"Voz conectada"</b><small>{n}</small></span>
                 </button>
-            }
+                <CallPeople c=c />
+                <button class="ib" class:red=move || c.mic_off.get() on:click=move |_| call::toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } class="sm" /> }}</button>
+                <button class="ib red" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" class="sm" /></button>
+            </div>
         })}
     }
 }
