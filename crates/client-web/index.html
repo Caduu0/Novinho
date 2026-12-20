@@ -8,10 +8,20 @@
   <link data-trunk rel="rust" data-wasm-opt="z" data-wasm-opt-params="--enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-reference-types --enable-mutable-globals --enable-multivalue" data-bin="novinho-web">
   <link data-trunk rel="copy-file" href="web/voice.js">
   <link data-trunk rel="copy-file" href="web/manifest.webmanifest">
+  <link data-trunk rel="copy-file" href="web/sw.js">
+  <link data-trunk rel="copy-file" href="web/icon-192.png">
+  <link data-trunk rel="copy-file" href="web/icon-512.png">
+  <link data-trunk rel="copy-file" href="web/icon-maskable-512.png">
+  <link data-trunk rel="copy-file" href="web/apple-touch-icon.png">
   <link data-trunk rel="copy-file" href="web/livekit-client.umd.js">
   <link data-trunk rel="css" href="web/style.css">
   <link rel="manifest" href="/app/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/app/icon-192.png">
+  <link rel="apple-touch-icon" href="/app/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Novinho">
   <script src="/app/voice.js"></script>
+  <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {}));</script>
 </head>
 <body><div id="audio-sink" hidden></div></body>
 </html>

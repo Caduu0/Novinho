@@ -17,7 +17,7 @@ pub fn router() -> Router<AppState> {
     }
     println!("Novinho no navegador em /app/ (arquivos de {dir})");
     // qualquer endereço desconhecido dentro de /app/ cai no index.html (o app decide a tela)
-    Router::new().nest_service("/app", ServeDir::new(&dir).fallback(ServeFile::new(index)))
+    Router::new().nest_service("/app", ServeDir::new(&dir).precompressed_br().precompressed_gzip().fallback(ServeFile::new(index)))
 }
 
 /// Link "Abrir no navegador" da página de convite (vazio se o site do navegador estiver desligado).
