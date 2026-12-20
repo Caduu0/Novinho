@@ -118,9 +118,8 @@ fn General(c: Ctx) -> impl IntoView {
     view! {
         <div class="card srvcard">
             <GuildIcon c=c size=72 />
-            <div class="grow"><b>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}</b><small class="mute">"Foto PNG ou JPG, até 2 MB"</small></div>
             <Show when=move || c.perm("manage_server_icon")>
-                <button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button>
+                <button class="btn alt sm auto" on:click=change title="PNG ou JPG, até 2 MB"><I n="camera" class="sm" />"Trocar foto"</button>
             </Show>
         </div>
         <Show when=move || c.perm("manage_server")>
@@ -351,57 +350,249 @@ fn MembersTab(c: Ctx) -> impl IntoView {
         </div>
         {move || {
             let o = open.get();
-            users.get().into_iter().find(|u| !o.is_empty() && u.user.username == o).map(|u| {
-                let uid = u.user.id;
-                view! {
-                    <div class="mshade" on:click=move |_| open.set(String::new())>
-                        <div class="modal" on:click=|e| e.stop_propagation()>
-                            <div class="mhead">
-                                <Av c=c id=uid name=u.user.display_name.clone() size=44 status=true />
-                                <b>{u.user.display_name.clone()}<small>{format!("@{}{}", u.user.username, if u.user.role == Role::Owner { " · Dono" } else { "" })}</small></b>
-                                <button class="ib" on:click=move |_| open.set(String::new()) aria-label="Fechar"><I n="close" class="sm" /></button>
-                            </div>
-                            <UserDetail c=c u=u.clone() put=Callback::new(put) reload=Callback::new(move |_| reload()) open=open />
-                        </div>
-                    </div>
-                }
+            users.get_untracked().into_iter().find(|u| !o.is_empty() && u.user.username == o).map(|u| view! {
+                <UserWin c=c u=u put=Callback::new(put) reload=Callback::new(move |_| reload()) open=open />
             })
         }}
     }
 }
 
+fn ago(ms: i64) -> String {
+    let plural = |n: i64, one: &str, many: &str| format!("há {n} {}", if n == 1 { one } else { many });
+    match ms / 60_000 {
+        m if m < 1 => "agora há pouco".into(),
+        m if m < 60 => plural(m, "minuto", "minutos"),
+        m if m < 1440 => plural(m / 60, "hora", "horas"),
+        m => plural(m / 1440, "dia", "dias"),
+    }
+}
+
+fn call_time(s: i64) -> String {
+    match (s / 3600, s % 3600 / 60) {
+        (0, 0) => "menos de 1 min".into(),
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m} min"),
+    }
+}
+
+fn thousands(n: i64) -> String {
+    let d = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in d.chars().enumerate() {
+        if i > 0 && (d.len() - i) % 3 == 0 { out.push('.') }
+        out.push(ch);
+    }
+    out
+}
+
+/// Janela da conta (Administração > Membros), igual à do app de PC:
+/// banner, foto, nome com "Ativa/Desativada" e as abas Perfil, Cargos, Ações e Atividade.
 #[component]
-fn UserDetail(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>, open: RwSignal<String>) -> impl IntoView {
-    let owner = u.user.role == Role::Owner;
-    let nm = u.user.username.clone();
+fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>, open: RwSignal<String>) -> impl IntoView {
+    let tab = RwSignal::new(0u8);
+    let cur = RwSignal::new(u.clone());
+    let act = RwSignal::new(None::<UserActivity>);
+    let uname = u.user.username.clone();
+    {
+        let n = uname.clone();
+        spawn_local(async move { if let Ok(a) = c.api().user_activity(&n).await { act.set(Some(a)) } });
+    }
+    let me = c.user.get_untracked();
+    let me_owner = me.as_ref().is_some_and(|m| m.role == Role::Owner);
+    let is_self = me.as_ref().is_some_and(|m| m.id == u.user.id);
+    let target_owner = u.user.role == Role::Owner;
+    let manageable = me_owner || !target_owner;
+    let can_edit = c.perm("edit_users") && (is_self || manageable);
+    let can_disable = c.perm("disable_users") && !is_self && manageable;
+    let can_delete = c.perm("delete_users") && !is_self && manageable;
+    let can_roles = c.perm("manage_roles") && manageable && !is_self;
+    let can_reset = me_owner && !is_self && !target_owner;
+    // campos do Perfil
+    let f_user = RwSignal::new(u.user.username.clone());
+    let f_nick = RwSignal::new(u.user.display_name.clone());
+    let f_email = RwSignal::new(u.email.clone().unwrap_or_default());
+    let f_bio = RwSignal::new(u.bio.clone());
+    let busy = RwSignal::new(false);
+    let msg = RwSignal::new((true, String::new()));
+    // confirmação: (título, texto, botão, ação)
+    let ask = RwSignal::new(None::<(&'static str, String, &'static str, u8)>);
+    let close = move || open.set(String::new());
+    let now = now() as i64;
+    let when = move |t: i64| format!("{} às {} · {}", date(t as f64), hm(t as f64, true), ago(now - t));
+    let uid = u.user.id;
+    let roles_txt = {
+        let names: Vec<String> = crate::profile::my_roles(c, uid).into_iter().map(|r| r.name).collect();
+        if names.is_empty() { if target_owner { "Dono".to_string() } else { "Sem cargo".to_string() } } else { names.join(", ") }
+    };
+    let online = move || c.members.get().iter().any(|m| m.user.id == uid && m.online);
+    let save = {
+        let n = uname.clone();
+        move |_| {
+            let o = cur.get_untracked();
+            let req = AdminUpdateUserReq {
+                username: Some(f_user.get_untracked().trim().to_string()).filter(|x| *x != o.user.username),
+                email: Some(f_email.get_untracked().trim().to_string()).filter(|x| Some(x) != o.email.as_ref()),
+                display_name: Some(f_nick.get_untracked().trim().to_string()).filter(|x| *x != o.user.display_name),
+                bio: Some(f_bio.get_untracked().trim().to_string()).filter(|x| *x != o.bio),
+            };
+            let n = n.clone();
+            busy.set(true);
+            spawn_local(async move {
+                match c.api().admin_update_profile(&n, &req).await {
+                    Ok(v) => { cur.set(v.clone()); put.run(v); msg.set((true, "Salvo.".into())); load_members(c).await; }
+                    Err(e) => msg.set((false, e)),
+                }
+                busy.set(false);
+            });
+        }
+    };
+    let run = {
+        let n = uname.clone();
+        move |a: u8| {
+            let n = n.clone();
+            ask.set(None);
+            spawn_local(async move {
+                let r: Result<(), String> = async {
+                    match a {
+                        1 => { c.api().reset_password(&n).await?; c.fail("Senha temporária enviada para o e-mail da pessoa."); }
+                        2 => { c.api().reset_2fa(&n).await?; c.fail("2FA resetado."); reload.run(()); }
+                        3 => { let v = c.api().set_disabled(&n, !cur.get_untracked().disabled).await?; cur.set(v.clone()); put.run(v); load_members(c).await; }
+                        _ => { c.api().delete_user(&n).await?; open.set(String::new()); reload.run(()); load_members(c).await; }
+                    }
+                    Ok(())
+                }.await;
+                if let Err(e) = r { c.fail(e) }
+            });
+        }
+    };
+    let run2 = run.clone();
+    let name_u = u.user.display_name.clone();
+    let at = format!("{} (@{})", u.user.display_name, u.user.username);
+    let (at1, at2, at3, at4) = (at.clone(), at.clone(), name_u.clone(), at.clone());
     let roles = move || { let mut r: Vec<RoleDef> = c.roles.get().into_iter().filter(|r| r.base.is_empty()).collect(); r.sort_by_key(|r| r.position); r };
-    let mine = u.roles.clone();
-    let dis = u.disabled;
-    let run = move |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>>>>| spawn_local(async move { if let Err(e) = f.await { c.fail(e) } });
-    let (n1, n2, n3, n4, n5) = (nm.clone(), nm.clone(), nm.clone(), nm.clone(), nm.clone());
-    let role_chips = roles().into_iter().map(|r| {
-        let on = mine.contains(&r.id);
-        let (rid, n) = (r.id, n1.clone());
-        view! { <button class="chip" class:on=on on:click=move |_| { let n = n.clone(); run(Box::pin(async move { let u = c.api().assign_role(&n, rid, !on).await?; put.run(u); load_members(c).await; Ok(()) })) }>
-            <i style=format!("background:{}", if r.color.is_empty() { "var(--mute)".to_string() } else { r.color.clone() })></i>{r.name.clone()}{on.then(|| view! { <I n="check" class="xs" /> })}</button> }
-    }).collect_view();
+    let rn = uname.clone();
     view! {
-        <div class="udet">
-            <div class="kv"><span>"E-mail"</span><b>{u.email.clone().unwrap_or_else(|| "—".into())}</b></div>
-            <div class="kv"><span>"Conta criada"</span><b>{when(u.created_at)}</b></div>
-            <div class="kv"><span>"Último acesso"</span><b>{u.last_seen.map(when).unwrap_or_else(|| "Nunca entrou".into())}</b></div>
-            <div class="kv"><span>"Aparelhos conectados"</span><b>{u.sessions}</b></div>
-            <div class="kv"><span>"Mensagens"</span><b>{u.messages}</b></div>
-            <div class="kv"><span>"Verificação em 2 etapas"</span><b>{if u.two_factor { "Ativada" } else { "Desativada" }}</b></div>
-            {(!owner && c.perm("manage_roles")).then(|| view! { <div class="label">"CARGOS"</div><div class="rolechips">{role_chips}</div> })}
-            {(!owner).then(|| view! {
-                <div class="acts">
-                    <Confirm label=if dis { "Reativar conta" } else { "Desativar conta" } on=Callback::new(move |_| { let n = n2.clone(); run(Box::pin(async move { let u = c.api().set_disabled(&n, !dis).await?; put.run(u); load_members(c).await; Ok(()) })) }) />
-                    <Confirm label="Resetar senha" on=Callback::new(move |_| { let n = n3.clone(); run(Box::pin(async move { c.api().reset_password(&n).await?; c.fail("Senha resetada. A pessoa recebe as instruções por e-mail."); Ok(()) })) }) />
-                    <Confirm label="Resetar 2FA" on=Callback::new(move |_| { let n = n4.clone(); run(Box::pin(async move { c.api().reset_2fa(&n).await?; c.fail("2FA resetado."); reload.run(()); Ok(()) })) }) />
-                    <Confirm label="Excluir conta" danger=true on=Callback::new(move |_| { let n = n5.clone(); run(Box::pin(async move { c.api().delete_user(&n).await?; open.set(String::new()); reload.run(()); load_members(c).await; Ok(()) })) }) />
+        <div class="mshade" on:click=move |_| close()>
+            <div class="modal ucard" on:click=|e| e.stop_propagation()>
+                <div class="ubanner"><crate::profile::Banner c=c id=uid /></div>
+                <button class="ib x" on:click=move |_| close() aria-label="Fechar"><I n="close" class="sm" /></button>
+                <div class="uhead">
+                    <div class="uav"><Av c=c id=uid name=u.user.display_name.clone() size=92 status=true /></div>
+                    <div class="unm">
+                        <div class="row"><b>{move || cur.get().user.display_name}</b>
+                            <span class="badge" class:off=move || cur.get().disabled>{move || if cur.get().disabled { "Desativada" } else { "Ativa" }}</span></div>
+                        <small>{move || {
+                            let a = act.get();
+                            let st = if online() { "  ·  online".to_string() } else { a.and_then(|a| a.last_online).map(|t| format!("  ·  visto {}", ago(now - t))).unwrap_or_default() };
+                            format!("@{}  ·  {}{}", cur.get().user.username, roles_txt, st)
+                        }}</small>
+                    </div>
                 </div>
-            })}
+                <nav class="utabs">
+                    {["Perfil", "Cargos", "Ações", "Atividade"].into_iter().enumerate().map(|(i, t)| view! {
+                        <button class:on=move || tab.get() == i as u8 on:click=move |_| tab.set(i as u8)>{t}</button>
+                    }).collect_view()}
+                </nav>
+                <div class="ubody">
+                    <Show when=move || tab.get() == 0>
+                        <div class="ugrid">
+                            <label class="field"><span>"Nome único (usado para entrar)"</span><input placeholder="usuario" prop:disabled=!can_edit prop:value=move || f_user.get() on:input=move |e| f_user.set(event_target_value(&e)) /></label>
+                            <label class="field"><span>"Apelido (nome mostrado)"</span><input placeholder="Apelido" prop:disabled=!can_edit prop:value=move || f_nick.get() on:input=move |e| f_nick.set(event_target_value(&e)) /></label>
+                        </div>
+                        <label class="field"><span>"E-mail"</span><input type="email" placeholder="pessoa@exemplo.com" prop:disabled=!can_edit prop:value=move || f_email.get() on:input=move |e| f_email.set(event_target_value(&e)) /></label>
+                        <label class="field"><span>"Descrição (até 190 letras)"</span><input maxlength="190" placeholder="Sem descrição" prop:disabled=!can_edit prop:value=move || f_bio.get() on:input=move |e| f_bio.set(event_target_value(&e)) /></label>
+                        {(!can_edit).then(|| view! { <p class="hint">"Você não pode editar esta conta."</p> })}
+                        <p class="hint">"A foto e o banner só a própria pessoa troca, no perfil dela."</p>
+                    </Show>
+                    <Show when=move || tab.get() == 1>
+                        <div class="utitle">"CARGOS"</div>
+                        {move || { let r = roles(); r.is_empty().then(|| view! { <p class="hint">"Nenhum cargo disponível para você."</p> }) }}
+                        <For each=roles key=|r| r.id children={let rn = rn.clone(); move |r| {
+                            let rid = r.id;
+                            let has = move || cur.get().roles.contains(&rid);
+                            let col = if r.color.is_empty() { "var(--text)".to_string() } else { r.color.clone() };
+                            let n = rn.clone();
+                            view! {
+                                <button class="urole" prop:disabled=!can_roles on:click=move |_| {
+                                    let n = n.clone();
+                                    let on = !has();
+                                    spawn_local(async move { match c.api().assign_role(&n, rid, on).await { Ok(v) => { cur.set(v.clone()); put.run(v); load_members(c).await } Err(e) => c.fail(e) } });
+                                }>
+                                    <i style=format!("background:{col}")></i><b style=format!("color:{col}")>{r.name.clone()}</b>
+                                    <span class="cbox" class:on=has>{move || has().then(|| view! { <I n="check" class="xs" /> })}</span>
+                                </button>
+                            }
+                        }} />
+                    </Show>
+                    <Show when=move || tab.get() == 2>
+                        {(!can_reset && !can_disable && !can_delete).then(|| view! { <p class="hint">"Nenhuma ação disponível para você nesta conta."</p> })}
+                        {can_reset.then(|| { let (a1, a2) = (at1.clone(), at2.clone()); view! {
+                            <div class="utitle">"AÇÕES NA CONTA"</div>
+                            <div class="tiles">
+                                <button class="tile2" on:click=move |_| ask.set(Some(("Resetar senha", format!("Resetar a senha de {a1}? Uma senha temporária é enviada para o e-mail da conta, a pessoa é desconectada de todos os aparelhos e precisa criar uma senha nova ao entrar."), "Resetar senha", 1)))>
+                                    <I n="key" /><b>"Resetar senha"</b><small>"Manda uma senha temporária por e-mail e desconecta a pessoa."</small></button>
+                                <button class="tile2" on:click=move |_| ask.set(Some(("Resetar 2FA", format!("Desligar a verificação em duas etapas de {a2}? Use quando a pessoa perdeu o celular. Ela é desconectada de todos os aparelhos; se o cargo exigir, ativa de novo ao entrar."), "Resetar 2FA", 2)))>
+                                    <I n="shield" /><b>"Resetar 2FA"</b><small>"Para quem perdeu o celular da verificação em duas etapas."</small></button>
+                            </div>
+                            <p class="hint">"Sempre pede confirmação antes de executar."</p>
+                        } })}
+                        {(can_disable || can_delete).then(|| { let (a3, a4) = (at3.clone(), at4.clone()); let run = run2.clone(); view! {
+                            <div class="danger">
+                                <div class="dt">"ZONA DE PERIGO"</div>
+                                <div class="tiles">
+                                    {can_disable.then(|| { let a3 = a3.clone(); let run = run.clone(); view! {
+                                        <button class="tile2 red sm" on:click=move |_| if cur.get_untracked().disabled { run(3) } else { ask.set(Some(("Desativar conta", format!("Desativar a conta de {a3}? A pessoa é desconectada e não consegue entrar até ser reativada."), "Desativar", 3))) }>
+                                            <I n="ban" /><b>{move || if cur.get().disabled { "Reativar conta" } else { "Desativar conta" }}</b></button>
+                                    } })}
+                                    {can_delete.then(|| { let a4 = a4.clone(); view! {
+                                        <button class="tile2 red sm" on:click=move |_| ask.set(Some(("Excluir conta", format!("Excluir a conta de {a4}? As mensagens dos canais ficam, com o autor \"removido\"; as conversas diretas e os arquivos da pessoa são apagados. Não tem como desfazer."), "Excluir", 4)))>
+                                            <I n="trash" /><b>"Excluir conta"</b></button>
+                                    } })}
+                                </div>
+                            </div>
+                        } })}
+                    </Show>
+                    <Show when=move || tab.get() == 3>
+                        {move || act.get().map(|a| {
+                            let created = cur.get_untracked().created_at;
+                            view! {
+                                <div class="utitle">"TEMPO"</div>
+                                <div class="kv"><span>"Conta criada no Novinho"</span><b>{if created > 0 { when(created) } else { "—".into() }}</b></div>
+                                <div class="kv"><span>"Última vez online"</span><b>{if a.online { "Online agora".to_string() } else { a.last_online.map(when).unwrap_or_else(|| "Nunca".into()) }}</b></div>
+                                <div class="utitle">"USO"</div>
+                                <div class="kv"><span>"Mensagens enviadas"</span><b>{thousands(a.messages)}</b></div>
+                                <div class="kv"><span>"Fotos e arquivos enviados"</span><b>{if a.files > 0 { format!("{} ({})", thousands(a.files), bytes(a.file_bytes)) } else { "0".into() }}</b></div>
+                                <div class="kv"><span>"Tempo em chamada"</span><b>{call_time(a.call_seconds)}</b></div>
+                                {a.can_invite.then(|| view! {
+                                    <div class="utitle">"CONVITES"</div>
+                                    <div class="kv"><span>"Pessoas que convidou"</span><b>{a.invited.len()}</b></div>
+                                    {a.invited.iter().map(|i| view! { <div class="kv sub"><span>{i.name.clone()}</span><small>{format!("entrou em {}", date(i.at as f64))}</small></div> }).collect_view()}
+                                    <div class="kv"><span>"Convidado por"</span><b>{a.invited_by.clone().unwrap_or_else(|| "Sem registro (conta antiga)".into())}</b></div>
+                                })}
+                                <div class="utitle">"SEGURANÇA"</div>
+                                <div class="kv"><span>"Aparelhos conectados agora"</span><b>{a.sessions}</b></div>
+                                <div class="kv"><span>"Verificação em duas etapas"</span><b class:ok=a.two_factor>{if a.two_factor { "Ativa" } else { "Desligada" }}</b></div>
+                                <p class="hint">"O histórico de quem fez o quê com esta conta está na aba Logs."</p>
+                            }
+                        })}
+                    </Show>
+                </div>
+                <Show when=move || !msg.get().1.is_empty()><p class="umsg" class:bad=move || !msg.get().0>{move || msg.get().1}</p></Show>
+                <Show when=move || tab.get() == 0>
+                    <div class="ufoot">
+                        <button class="btn alt" on:click=move |_| close()>"Fechar"</button>
+                        {can_edit.then(|| { let save = save.clone(); view! { <button class="btn" prop:disabled=move || busy.get() on:click=save>{move || if busy.get() { "Salvando…" } else { "Salvar" }}</button> } })}
+                    </div>
+                </Show>
+                {move || ask.get().map(|(t, txt, b, a)| { let run = run.clone(); view! {
+                    <div class="mshade in" on:click=move |e| { e.stop_propagation(); ask.set(None) }>
+                        <div class="modal confirm" on:click=|e| e.stop_propagation()>
+                            <h3>{t}</h3><p>{txt}</p>
+                            <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button><button class="btn red" on:click=move |_| run(a)>{b}</button></div>
+                        </div>
+                    </div>
+                } })}
+            </div>
         </div>
     }
 }

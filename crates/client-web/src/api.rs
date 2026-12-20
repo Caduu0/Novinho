@@ -149,6 +149,8 @@ impl Api {
     // ---- Administração (as mesmas rotas do app de PC) ----
     pub async fn overview(&self) -> R<Overview> { self.get("/admin/overview").await }
     pub async fn admin_users(&self) -> R<Vec<AdminUser>> { self.get("/admin/users").await }
+    pub async fn user_activity(&self, u: &str) -> R<UserActivity> { self.get(&format!("/admin/users/{u}/activity")).await }
+    pub async fn admin_update_profile(&self, u: &str, req: &AdminUpdateUserReq) -> R<AdminUser> { self.send("PATCH", &format!("/admin/users/{u}"), Some(req)).await }
     pub async fn set_disabled(&self, u: &str, disabled: bool) -> R<AdminUser> { self.send("PUT", &format!("/admin/users/{u}/disabled"), Some(&serde_json::json!({ "disabled": disabled }))).await }
     pub async fn assign_role(&self, u: &str, role: Id, add: bool) -> R<AdminUser> { self.send::<_, ()>(if add { "PUT" } else { "DELETE" }, &format!("/admin/users/{u}/roles/{role}"), None).await }
     pub async fn reset_password(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/users/{u}/reset-password"), None).await }

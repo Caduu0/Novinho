@@ -258,7 +258,7 @@ fn FileChip(c: Ctx, a: Attachment) -> impl IntoView {
 }
 
 #[component]
-fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool) -> impl IntoView {
+fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool, #[prop(optional)] more: bool) -> impl IntoView {
     let me = c.user.get_untracked();
     let my_id = me.as_ref().map(|u| u.id).unwrap_or(0);
     let my_name = me.map(|u| u.username).unwrap_or_default();
@@ -302,8 +302,8 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool) -> impl IntoView {
     let author_id = m.author.id;
     view! {
         <div class="brow" class:mine=mine class:cont=cont id=format!("m-{mid}")>
-            {(!mine && cont).then(|| view! { <span class="bav-sp"></span> })}
-            {(!mine && !cont).then(|| view! { <button class="bav" on:click=move |_| c.card.set(Some(author_id))><Av c=c id=author_id name=m.author.display_name.clone() size=32 /></button> })}
+            {(!mine && more).then(|| view! { <span class="bav-sp"></span> })}
+            {(!mine && !more).then(|| view! { <button class="bav" on:click=move |_| c.card.set(Some(author_id))><Av c=c id=author_id name=m.author.display_name.clone() size=32 /></button> })}
             <div class="bub" on:touchstart=down on:touchend=cancel on:touchmove=cancel on:touchcancel=cancel
                 on:contextmenu=move |e| { e.prevent_default(); c.menu.set(Some(m2.clone())) }>
                 <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}><I n="dots" class="sm" /></button>
@@ -450,12 +450,10 @@ pub fn Chat(c: Ctx) -> impl IntoView {
     // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir foto e nome
     let grouped = move || {
         let v = c.msgs.get();
-        let mut out = Vec::with_capacity(v.len());
-        for (k, m) in v.iter().enumerate() {
-            let cont = k > 0 && v[k - 1].author.id == m.author.id && m.created_at - v[k - 1].created_at < 300_000 && m.reply_to.is_none();
-            out.push((m.clone(), cont));
-        }
-        out
+        // junta com a anterior? (mesma pessoa, até 5 min, sem ser resposta)
+        let joins = |k: usize| k > 0 && k < v.len() && v[k - 1].author.id == v[k].author.id && v[k].created_at - v[k - 1].created_at < 300_000 && v[k].reply_to.is_none();
+        // o nome vai na primeira do grupo e a foto na última
+        (0..v.len()).map(|k| (v[k].clone(), joins(k), joins(k + 1))).collect::<Vec<_>>()
     };
     view! {
         <header class="chh">
@@ -473,7 +471,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
         <CallStrip c=c />
         <div id="msgs" class="msgs" class:flat=move || !c.th_bubbles.get()>
             <div class="msgs-top"></div>
-            <For each=grouped key=|(m, cont)| (m.id, *cont, m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |(m, cont)| view! { <Bubble c=c m=m cont=cont /> } />
+            <For each=grouped key=|(m, cont, more)| (m.id, *cont, *more, m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |(m, cont, more)| view! { <Bubble c=c m=m cont=cont more=more /> } />
         </div>
         {move || sugg().map(|(at, list)| view! {
             <div class="sugg">{list.into_iter().map(|(k, label)| {

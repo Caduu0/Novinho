@@ -8,7 +8,7 @@ use wasm_bindgen::prelude::*;
 use crate::state::*;
 use crate::ui::*;
 
-fn my_roles(c: Ctx, id: Id) -> Vec<RoleDef> {
+pub fn my_roles(c: Ctx, id: Id) -> Vec<RoleDef> {
     let roles = c.roles.get();
     let mine: Vec<Id> = c.members.get().iter().find(|m| m.user.id == id).map(|m| m.roles.clone()).unwrap_or_default();
     let mut v: Vec<RoleDef> = mine.iter().filter_map(|r| roles.iter().find(|x| x.id == *r).cloned()).collect();
@@ -43,7 +43,7 @@ async fn change_img(c: Ctx, what: &str) {
 
 /// Banner do perfil: a imagem da pessoa ou o degradê padrão.
 #[component]
-fn Banner(c: Ctx, id: Id, #[prop(optional)] edit: bool) -> impl IntoView {
+pub fn Banner(c: Ctx, id: Id, #[prop(optional)] edit: bool) -> impl IntoView {
     let url = RwSignal::new(String::new());
     Effect::new(move |_| {
         let ver = c.av_ver.get();
