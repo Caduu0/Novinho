@@ -91,6 +91,8 @@ pub struct Ctx {
     pub screen: RwSignal<Screen>,
     /// Tela de baixo (início ou conversa) enquanto uma janela está aberta por cima.
     pub under: RwSignal<Screen>,
+    /// tela de Configurações de onde a Administração foi aberta (o X volta para ela)
+    pub admin_from: RwSignal<Option<Screen>>,
     /// Coluna de membros à direita (só no PC).
     pub show_members: RwSignal<bool>,
     /// Categorias recolhidas na lista de canais.
@@ -179,6 +181,7 @@ impl Ctx {
             scr: RwSignal::new(false),
             screen: RwSignal::new(Screen::Home),
             under: RwSignal::new(Screen::Home),
+            admin_from: RwSignal::new(None),
             show_members: RwSignal::new(sget("show_members").is_none_or(|v| v == "1")),
             collapsed: RwSignal::new(sget("collapsed").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
             card: RwSignal::new(None),
@@ -653,7 +656,12 @@ pub fn back_to_server(c: Ctx) {
 
 /// Fecha a janela aberta e volta para a tela de baixo (início ou conversa).
 pub fn close_win(c: Ctx) {
-    guard(c, move || c.screen.set(c.under.get_untracked()));
+    guard(c, move || {
+        // a Administração aberta pelas Configurações volta para a tela de Configurações em que estava
+        let from = c.admin_from.get_untracked().filter(|_| c.screen.get_untracked() == Screen::AdminServer);
+        c.admin_from.set(None);
+        c.screen.set(from.unwrap_or_else(|| c.under.get_untracked()))
+    });
 }
 
 /// Faz `f` na hora, ou pergunta "Sair sem salvar?" antes, se houver alteração não salva.

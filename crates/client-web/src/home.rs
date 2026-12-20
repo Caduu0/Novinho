@@ -643,13 +643,15 @@ fn EmojiPick(on_pick: Callback<String>) -> impl IntoView {
         let inside = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|el| el.closest(".epick, .ebtn").ok().flatten().is_some());
         if !inside { open.set(false) }
     });
-    on_cleanup(move || outside.remove());
+    // Esc fecha a janelinha
+    let esc = window_event_listener(leptos::ev::keydown, move |e| { if open.get_untracked() && e.key() == "Escape" { open.set(false) } });
+    on_cleanup(move || { outside.remove(); esc.remove() });
     view! {
         <button type="button" class="ib ebtn" class:on=move || open.get() on:click=move |_| open.update(|o| *o = !*o) aria-label="Emoji" title="Emoji"><I n="smile" /></button>
         <Show when=move || open.get()>
             <div class="epick">
                 {EMOJIS.iter().enumerate().map(|(i, e)| view! {
-                    <button type="button" on:click=move |_| { on_pick.run(e.to_string()); open.set(false) } aria-label=*e title=*e><img src=format!("emoji/e{i:02}.png") alt=*e /></button>
+                    <button type="button" on:click=move |_| on_pick.run(e.to_string()) aria-label=*e title=*e><img src=format!("emoji/e{i:02}.png") alt=*e /></button>
                 }).collect_view()}
             </div>
         </Show>

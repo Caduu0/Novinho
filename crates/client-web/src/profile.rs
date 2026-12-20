@@ -165,6 +165,16 @@ pub fn EditProfile(c: Ctx) -> impl IntoView {
         }
     });
     const SW: [&str; 6] = ["#5865f2", "#8b5cf6", "#06b6d4", "#10b981", "#f43f5e", "#f59e0b"];
+    // cor da moldura fixa: o seletor de cor do Novinho grava direto ao escolher
+    let cur_col = move || { let (f, col, _) = mine(); match f { 1 => "#f0b232".to_string(), 2 => "#22d3ee".into(), 3 => "#ff5c9d".into(), 4 => "#23a559".into(), 6 => col, _ => String::new() } };
+    let fcol = RwSignal::new(SW[0].to_string());
+    Effect::new(move |_| { let cc = cur_col(); if !cc.is_empty() && !fcol.get_untracked().eq_ignore_ascii_case(&cc) { fcol.set(cc) } });
+    Effect::new(move |_| {
+        let v = fcol.get();
+        let (f, _, sq) = untrack(mine);
+        let cc = untrack(cur_col);
+        if f != 0 && f != 5 && valid_hex(&v) && !v.eq_ignore_ascii_case(&cc) { set_frame(6, v, sq) }
+    });
     view! {
         <div class="screen">
             <Top c=c title="Meu perfil".to_string() sub="Configurações".to_string() back=Screen::Settings />
@@ -216,9 +226,7 @@ pub fn EditProfile(c: Ctx) -> impl IntoView {
                         <button class:on=move || mine().0 == 5 disabled=move || !vip() on:click=move |_| { let (_, col, sq) = mine(); set_frame(5, col, sq) }>"RGB animado"</button>
                     </div>
                     <Show when=move || { let f = mine().0; f != 0 && f != 5 }>
-                        <div class="swatches">{SW.into_iter().map(|h| view! {
-                            <button style=format!("background:{h}") class:on=move || mine().1.eq_ignore_ascii_case(h) on:click=move |_| { let sq = mine().2; set_frame(6, h.to_string(), sq) } aria-label=h></button>
-                        }).collect_view()}</div>
+                        <ColorPick label="Cor da moldura" v=fcol />
                     </Show>
                     {move || (!vip()).then(|| view! { <p class="hint">"Formato e moldura são vantagens VIP: peça a um admin."</p> })}
                 </div>
@@ -269,7 +277,7 @@ pub fn SettingsWin(c: Ctx) -> impl IntoView {
                     </div>
                     <Show when=admin>
                         <div class="label">"ADMINISTRAÇÃO"</div>
-                        <div class="card"><Row icon="crown" title="Administração" on=go(Screen::AdminServer) /></div>
+                        <div class="card"><Row icon="crown" title="Administração" on=Callback::new(move |_| guard(c, move || { c.admin_from.set(Some(c.screen.get_untracked())); c.screen.set(Screen::AdminServer) })) /></div>
                     </Show>
                     <button class="li card danger-t" on:click=move |_| guard(c, move || logout(c))><I n="logout" /><b>"Sair da conta"</b></button>
                 </div>
@@ -291,7 +299,9 @@ pub fn SettingsWin(c: Ctx) -> impl IntoView {
 #[component]
 pub fn Appearance(c: Ctx) -> impl IntoView {
     let save = Callback::new(move |_| c.save_theme());
-    let accents = ["#f59e0b", "#5865f2", "#10b981", "#ec4899", "#06b6d4", "#8b5cf6"];
+    // a cor principal vem do seletor de cor do Novinho e é gravada ao escolher
+    let first = std::cell::Cell::new(true);
+    Effect::new(move |_| { c.th_accent.track(); if !first.replace(false) { c.save_theme() } });
     view! {
         <div class="screen">
             <Top c=c title="Aparência".to_string() sub="Configurações".to_string() back=Screen::Settings />
@@ -303,11 +313,7 @@ pub fn Appearance(c: Ctx) -> impl IntoView {
                     }).collect_view()}
                 </div>
                 <div class="label">"COR PRINCIPAL"</div>
-                <div class="swatches">
-                    {accents.into_iter().map(|a| view! {
-                        <button style=format!("background:{a}") class:on=move || c.th_accent.get() == a on:click=move |_| { c.th_accent.set(a.to_string()); c.save_theme() } aria-label=a></button>
-                    }).collect_view()}
-                </div>
+                <div class="card" style="padding:12px"><ColorPick label="Cor" v=c.th_accent /></div>
                 <div class="label">"TAMANHO DO TEXTO"</div>
                 <div class="card" style="padding:14px"><input type="range" min="0.85" max="1.3" step="0.05" prop:value=move || c.th_scale.get().to_string()
                     on:input=move |e| { c.th_scale.set(event_target_value(&e).parse().unwrap_or(1.0)); c.save_theme() } /></div>
@@ -580,3 +586,5 @@ pub fn VoiceSettings(c: Ctx) -> impl IntoView {
         </div>
     }
 }
+
+fn valid_hex(t: &str) -> bool { t.len() == 7 && t.starts_with('#') && t[1..].chars().all(|ch| ch.is_ascii_hexdigit()) }

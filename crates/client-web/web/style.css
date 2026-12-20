@@ -298,6 +298,10 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .setnav .top{background:var(--panel)}.setnav .card{background:var(--panel2)}
   .setwin .setnav,.setwin .setbody{display:flex!important}
   .setbody .top .back{display:none}
+  /* X das Configurações no canto superior direito da janela (como no app de PC) */
+  .setwin{position:relative}
+  .setnav .top .x{position:absolute;top:10px;right:12px;z-index:3}
+  .setbody .top{padding-right:56px}
   .li.sel{background:var(--active)}
   .sheet{border-radius:16px;margin:auto;max-height:80%;box-shadow:0 16px 48px rgba(0,0,0,.5)}
   .shade{align-items:center;padding:24px}

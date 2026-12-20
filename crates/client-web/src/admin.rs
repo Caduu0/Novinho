@@ -384,9 +384,10 @@ fn RolesTab(c: Ctx) -> impl IntoView {
             <div class="card">
                 <For each=move || { let mut r = c.roles.get(); r.sort_by_key(|x| (x.position, x.id)); r } key=|r| (r.id, r.name.clone(), r.color.clone(), r.members) children=move |r| {
                     let base = !r.base.is_empty();
-                    let r2 = r.clone();
+                    let rid = r.id;
+                    // pega o cargo como está agora (a linha não é refeita quando só as permissões mudam)
                     view! {
-                        <button class="li" on:click=move |_| edit(Some(r2.clone()))>
+                        <button class="li" on:click=move |_| edit(c.roles.get_untracked().into_iter().find(|x| x.id == rid))>
                             <span class="ic" style=format!("background:{}", r.color)></span>
                             <b>{r.name.clone()}<small>{format!("{} pessoa(s){}", r.members, if base { " · cargo base" } else { "" })}</small></b>
                             <I n="angle-right" class="sm go" />
