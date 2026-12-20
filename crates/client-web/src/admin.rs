@@ -3,24 +3,81 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use novinho_proto::*;
 
+use wasm_bindgen::prelude::*;
+
 use crate::state::*;
 use crate::ui::*;
 
+/// As 10 abas do app de PC, na mesma ordem; cada uma depende da permissão da aba.
+const TABS: [(&str, &str, &str); 10] = [
+    ("Visão geral", "admin_tab_overview", "eye"),
+    ("Membros", "admin_tab_members", "users"),
+    ("Convites", "admin_tab_invites", "plus"),
+    ("Cargos", "admin_tab_roles", "crown"),
+    ("Logs", "admin_tab_logs", "file-text"),
+    ("Canais", "admin_tab_channels", "hash"),
+    ("Melhorias", "admin_tab_improve", "bulb"),
+    ("Galeria", "admin_tab_gallery", "image"),
+    ("Lixeira", "admin_tab_trash", "trash"),
+    ("Saúde do Sistema", "admin_tab_health", "heart"),
+];
+
 #[component]
 pub fn AdminServer(c: Ctx) -> impl IntoView {
-    let tab = RwSignal::new(0u8);
+    let allowed = move |i: usize| c.perm("admin_panel") && c.perm(TABS[i].1);
+    let first = (0..TABS.len()).find(|i| allowed(*i)).unwrap_or(0);
+    let tab = RwSignal::new(first);
     view! {
-        <div class="screen">
+        <div class="screen admin">
             <Top c=c title="Administração".to_string() back=Screen::Home />
+            <nav class="atabs">
+                {(0..TABS.len()).map(|i| view! {
+                    <Show when=move || allowed(i)>
+                        <button class:on=move || tab.get() == i on:click=move |_| tab.set(i)><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
+                    </Show>
+                }).collect_view()}
+            </nav>
             <div class="scroll">
-                <div class="tabs">
-                    <button class:on=move || tab.get() == 0 on:click=move |_| tab.set(0)>"Geral"</button>
-                    <button class:on=move || tab.get() == 1 on:click=move |_| tab.set(1)>"Canais"</button>
-                    <Show when=move || c.perm("manage_roles")><button class:on=move || tab.get() == 2 on:click=move |_| tab.set(2)>"Cargos"</button></Show>
-                </div>
-                {move || match tab.get() { 0 => view! { <General c=c /> }.into_any(), 1 => view! { <ChannelsTab c=c /> }.into_any(), _ => view! { <RolesTab c=c /> }.into_any() }}
+                {move || if !allowed(tab.get()) { view! { <p class="mute center">"Você não tem acesso a esta aba."</p> }.into_any() } else { match tab.get() {
+                    0 => view! { <Overview c=c /> }.into_any(),
+                    1 => view! { <MembersTab c=c /> }.into_any(),
+                    2 => view! { <InvitesTab c=c /> }.into_any(),
+                    3 => view! { <RolesTab c=c /> }.into_any(),
+                    4 => view! { <LogsTab c=c /> }.into_any(),
+                    5 => view! { <ChannelsTab c=c /> }.into_any(),
+                    6 => view! { <ImproveTab c=c /> }.into_any(),
+                    7 => view! { <MediaTab c=c trash=false /> }.into_any(),
+                    8 => view! { <MediaTab c=c trash=true /> }.into_any(),
+                    _ => view! { <HealthTab c=c /> }.into_any(),
+                } }}
             </div>
         </div>
+    }
+}
+
+/// Visão geral: números do servidor + foto e nome do servidor.
+#[component]
+fn Overview(c: Ctx) -> impl IntoView {
+    let o = RwSignal::new(None::<novinho_proto::Overview>);
+    spawn_local(async move {
+        match c.api().overview().await {
+            Ok(v) => o.set(Some(v)),
+            Err(e) => c.fail(e),
+        }
+    });
+    let stat = move |icon: &'static str, label: &'static str, f: fn(&novinho_proto::Overview) -> i64| view! {
+        <div class="stat"><I n=icon class="sm" /><b>{move || o.get().map(|v| f(&v).to_string()).unwrap_or_else(|| "…".into())}</b><small>{label}</small></div>
+    };
+    view! {
+        <div class="stats">
+            {stat("users", "Pessoas", |v| v.users)}
+            {stat("signal", "Online agora", |v| v.online)}
+            {stat("hash", "Canais", |v| v.channels)}
+            {stat("message", "Mensagens", |v| v.messages)}
+            {stat("plus", "Convites ativos", |v| v.invites)}
+        </div>
+        <div class="label">"SERVIDOR"</div>
+        <General c=c />
     }
 }
 
@@ -51,16 +108,16 @@ fn General(c: Ctx) -> impl IntoView {
         });
     };
     view! {
-        <div class="card" style="padding:18px;text-align:center">
-            <div style="display:flex;justify-content:center;margin-bottom:8px"><GuildIcon c=c size=104 /></div>
-            <p class="mute small" style="margin-bottom:12px">"PNG ou JPG · até 2 MB"</p>
-            <Show when=move || c.perm("manage_server_icon") fallback=move || view! { <p class="mute small">"Você não tem permissão para trocar a foto."</p> }>
-                <button class="btn" on:click=change>"Trocar foto"</button>
+        <div class="card srvcard">
+            <GuildIcon c=c size=72 />
+            <div class="grow"><b>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}</b><small class="mute">"Foto PNG ou JPG, até 2 MB"</small></div>
+            <Show when=move || c.perm("manage_server_icon")>
+                <button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button>
             </Show>
         </div>
         <Show when=move || c.perm("manage_server")>
             <label class="field"><span>"Nome do servidor"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
-            <button class="btn" on:click=save>"Salvar"</button>
+            <button class="btn" on:click=save>"Salvar nome"</button>
         </Show>
     }
 }
@@ -216,7 +273,393 @@ fn RolesTab(c: Ctx) -> impl IntoView {
                     }
                 } />
             </div>
-            <button class="btn" on:click=move |_| edit(None)>"+ Novo cargo"</button>
+            <button class="btn" on:click=move |_| edit(None)><I n="plus" class="sm" />"Novo cargo"</button>
         </Show>
+    }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = blobUrl, catch)]
+    async fn blob_url4(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
+}
+
+/// Botão que pede um segundo toque para confirmar (ações que não dá para desfazer).
+#[component]
+fn Confirm(#[prop(into)] label: String, #[prop(optional)] danger: bool, on: Callback<()>) -> impl IntoView {
+    let armed = RwSignal::new(false);
+    let l2 = label.clone();
+    view! {
+        <button class="btn sm auto" class:alt=!danger class:danger=danger on:click=move |_| {
+            if armed.get_untracked() { armed.set(false); on.run(()) } else {
+                armed.set(true);
+                spawn_local(async move { gloo_timers::future::TimeoutFuture::new(4000).await; let _ = armed.try_set(false); });
+            }
+        }>{move || if armed.get() { "Toque de novo para confirmar".to_string() } else { l2.clone() }}</button>
+    }
+}
+
+fn when(ms: i64) -> String {
+    if ms <= 0 { "—".into() } else { format!("{} {}", date(ms as f64), hm(ms as f64, true)) }
+}
+
+fn bytes(n: i64) -> String {
+    let n = n as f64;
+    if n >= 1e9 { format!("{:.1} GB", n / 1e9) } else if n >= 1e6 { format!("{:.1} MB", n / 1e6) } else { format!("{:.0} KB", (n / 1e3).max(1.0)) }
+}
+
+/// Membros: lista de contas; tocar abre os detalhes com cargos e ações.
+#[component]
+fn MembersTab(c: Ctx) -> impl IntoView {
+    let users = RwSignal::new(Vec::<AdminUser>::new());
+    let open = RwSignal::new(String::new());
+    let (q, set_q) = signal(String::new());
+    let reload = move || spawn_local(async move {
+        match c.api().admin_users().await { Ok(v) => users.set(v), Err(e) => c.fail(e) }
+    });
+    reload();
+    let put = move |u: AdminUser| users.update(|v| if let Some(x) = v.iter_mut().find(|x| x.user.id == u.user.id) { *x = u });
+    let list = move || {
+        let q = q.get().to_lowercase();
+        let mut v: Vec<AdminUser> = users.get().into_iter().filter(|u| q.is_empty() || u.user.display_name.to_lowercase().contains(&q) || u.user.username.to_lowercase().contains(&q)).collect();
+        v.sort_by_key(|u| (u.disabled, u.user.role != Role::Owner, u.user.display_name.to_lowercase()));
+        v
+    };
+    view! {
+        <label class="search"><I n="search" class="sm" /><input placeholder="Buscar conta" on:input=move |e| set_q.set(event_target_value(&e)) /></label>
+        <div class="card">
+            <For each=list key=|u| (u.user.id, u.disabled, u.roles.clone(), u.two_factor, u.user.display_name.clone()) children=move |u| {
+                let name = u.user.username.clone();
+                let n2 = name.clone();
+                let is_open = move || open.get() == n2;
+                let owner = u.user.role == Role::Owner;
+                let uid = u.user.id;
+                let ud = u.clone();
+                view! {
+                    <button class="li" class:dim=u.disabled on:click={let n = name.clone(); move |_| open.update(|o| *o = if *o == n { String::new() } else { n.clone() })}>
+                        <Av c=c id=uid name=u.user.display_name.clone() size=36 status=true />
+                        <b>{u.user.display_name.clone()}<small>{format!("@{}{}{}", u.user.username, if owner { " · Dono" } else { "" }, if u.disabled { " · desativada" } else { "" })}</small></b>
+                        <I n="angle-small-down" class="sm go" />
+                    </button>
+                    <Show when=is_open>{
+                        let u = ud.clone();
+                        view! { <UserDetail c=c u=u put=Callback::new(put) reload=Callback::new(move |_| reload()) open=open /> }
+                    }</Show>
+                }
+            } />
+        </div>
+    }
+}
+
+#[component]
+fn UserDetail(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>, open: RwSignal<String>) -> impl IntoView {
+    let owner = u.user.role == Role::Owner;
+    let nm = u.user.username.clone();
+    let roles = move || { let mut r: Vec<RoleDef> = c.roles.get().into_iter().filter(|r| r.base.is_empty()).collect(); r.sort_by_key(|r| r.position); r };
+    let mine = u.roles.clone();
+    let dis = u.disabled;
+    let run = move |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>>>>| spawn_local(async move { if let Err(e) = f.await { c.fail(e) } });
+    let (n1, n2, n3, n4, n5) = (nm.clone(), nm.clone(), nm.clone(), nm.clone(), nm.clone());
+    let role_chips = roles().into_iter().map(|r| {
+        let on = mine.contains(&r.id);
+        let (rid, n) = (r.id, n1.clone());
+        view! { <button class="chip" class:on=on on:click=move |_| { let n = n.clone(); run(Box::pin(async move { let u = c.api().assign_role(&n, rid, !on).await?; put.run(u); load_members(c).await; Ok(()) })) }>
+            <i style=format!("background:{}", if r.color.is_empty() { "var(--mute)".to_string() } else { r.color.clone() })></i>{r.name.clone()}{on.then(|| view! { <I n="check" class="xs" /> })}</button> }
+    }).collect_view();
+    view! {
+        <div class="udet">
+            <div class="kv"><span>"E-mail"</span><b>{u.email.clone().unwrap_or_else(|| "—".into())}</b></div>
+            <div class="kv"><span>"Conta criada"</span><b>{when(u.created_at)}</b></div>
+            <div class="kv"><span>"Último acesso"</span><b>{u.last_seen.map(when).unwrap_or_else(|| "Nunca entrou".into())}</b></div>
+            <div class="kv"><span>"Aparelhos conectados"</span><b>{u.sessions}</b></div>
+            <div class="kv"><span>"Mensagens"</span><b>{u.messages}</b></div>
+            <div class="kv"><span>"Verificação em 2 etapas"</span><b>{if u.two_factor { "Ativada" } else { "Desativada" }}</b></div>
+            {(!owner && c.perm("manage_roles")).then(|| view! { <div class="label">"CARGOS"</div><div class="rolechips">{role_chips}</div> })}
+            {(!owner).then(|| view! {
+                <div class="acts">
+                    <Confirm label=if dis { "Reativar conta" } else { "Desativar conta" } on=Callback::new(move |_| { let n = n2.clone(); run(Box::pin(async move { let u = c.api().set_disabled(&n, !dis).await?; put.run(u); load_members(c).await; Ok(()) })) }) />
+                    <Confirm label="Resetar senha" on=Callback::new(move |_| { let n = n3.clone(); run(Box::pin(async move { c.api().reset_password(&n).await?; c.fail("Senha resetada. A pessoa recebe as instruções por e-mail."); Ok(()) })) }) />
+                    <Confirm label="Resetar 2FA" on=Callback::new(move |_| { let n = n4.clone(); run(Box::pin(async move { c.api().reset_2fa(&n).await?; c.fail("2FA resetado."); reload.run(()); Ok(()) })) }) />
+                    <Confirm label="Excluir conta" danger=true on=Callback::new(move |_| { let n = n5.clone(); run(Box::pin(async move { c.api().delete_user(&n).await?; open.set(String::new()); reload.run(()); load_members(c).await; Ok(()) })) }) />
+                </div>
+            })}
+        </div>
+    }
+}
+
+/// Convites: ativos e encerrados; criar (vários usos ou único por e-mail) e revogar.
+#[component]
+fn InvitesTab(c: Ctx) -> impl IntoView {
+    let closed = RwSignal::new(false);
+    let list = RwSignal::new(Vec::<AdminInvite>::new());
+    let uses = RwSignal::new("5".to_string());
+    let email = RwSignal::new(String::new());
+    let days = RwSignal::new("7".to_string());
+    let single = RwSignal::new(false);
+    let last = RwSignal::new(String::new());
+    let reload = move || spawn_local(async move {
+        match c.api().invites(closed.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
+    });
+    reload();
+    let link = move |code: &str| format!("{}/app/convite/{code}", c.base_url());
+    let create = move |_| {
+        let req = if single.get_untracked() {
+            let e = email.get_untracked().trim().to_string();
+            if !e.contains('@') { return c.fail("Escreva o e-mail de quem vai receber.") }
+            CreateInviteReq { uses: Some(1), email: Some(e), days: days.get_untracked().parse().ok(), send: false, account_hours: None }
+        } else {
+            CreateInviteReq { uses: uses.get_untracked().parse().ok(), email: None, days: None, send: false, account_hours: None }
+        };
+        spawn_local(async move {
+            match c.api().create_invite(&req).await {
+                Ok(r) => { last.set(r.code); email.set(String::new()); closed.set(false); reload() }
+                Err(e) => c.fail(e),
+            }
+        });
+    };
+    view! {
+        <Show when=move || !closed.get()>
+            <div class="card pad">
+                <div class="seg"><button class:on=move || !single.get() on:click=move |_| single.set(false)>"Vários usos"</button><button class:on=move || single.get() on:click=move |_| single.set(true)>"Único, por e-mail"</button></div>
+                <Show when=move || single.get() fallback=move || view! {
+                    <label class="field"><span>"Quantas pessoas podem usar"</span><input type="number" min="1" max="100" prop:value=move || uses.get() on:input=move |e| uses.set(event_target_value(&e)) /></label>
+                }>
+                    <label class="field"><span>"E-mail de quem vai receber"</span><input type="email" prop:value=move || email.get() on:input=move |e| email.set(event_target_value(&e)) /></label>
+                    <label class="field"><span>"Vale por quantos dias"</span><input type="number" min="1" max="365" prop:value=move || days.get() on:input=move |e| days.set(event_target_value(&e)) /></label>
+                </Show>
+                <button class="btn" on:click=create><I n="plus" class="sm" />"Criar convite"</button>
+                <Show when=move || !last.get().is_empty()>
+                    <div class="newlink"><small>"Convite criado. Envie este link:"</small><b>{move || link(&last.get())}</b>
+                        <button class="btn alt sm" on:click=move |_| copy_text(&link(&last.get_untracked()))><I n="copy" class="sm" />"Copiar link"</button></div>
+                </Show>
+            </div>
+        </Show>
+        <div class="seg"><button class:on=move || !closed.get() on:click=move |_| { closed.set(false); reload() }>"Ativos"</button><button class:on=move || closed.get() on:click=move |_| { closed.set(true); reload() }>"Encerrados"</button></div>
+        <div class="card">
+            <Show when=move || list.get().is_empty()><div class="li mute">{move || if closed.get() { "Nenhum convite encerrado." } else { "Nenhum convite ativo." }}</div></Show>
+            <For each=move || list.get() key=|i| (i.code.clone(), i.uses_left, i.revoked_at) children=move |i| {
+                let code = i.code.clone();
+                let (c1, c2) = (code.clone(), code.clone());
+                let used: Vec<String> = i.used_by.iter().map(|u| u.name.clone()).collect();
+                let sub = format!("{}criado por {} em {}{}{}",
+                    i.email.as_ref().map(|e| format!("{e} · ")).unwrap_or_default(),
+                    i.created_by_name, date(i.created_at as f64),
+                    if i.max_uses > 0 { format!(" · {} de {} usos restantes", i.uses_left, i.max_uses) } else { format!(" · {} usos restantes", i.uses_left) },
+                    i.expires_at.map(|e| format!(" · vence {}", date(e as f64))).unwrap_or_default());
+                let rev = i.revoked_by.clone();
+                view! {
+                    <div class="li inv">
+                        <I n="key" class="mute" />
+                        <b><span class="code">{code.clone()}</span><small>{sub}</small>
+                            {(!used.is_empty()).then(|| view! { <small>{format!("Usado por: {}", used.join(", "))}</small> })}
+                            {rev.map(|r| view! { <small>{format!("Encerrado por {r}")}</small> })}</b>
+                        <Show when=move || !closed.get()>
+                            <button class="ib" title="Copiar link" aria-label="Copiar link" on:click={let c1 = c1.clone(); move |_| copy_text(&link(&c1))}><I n="copy" class="sm" /></button>
+                            <Confirm label="Revogar" danger=true on=Callback::new({ let c2 = c2.clone(); move |_| { let k = c2.clone(); spawn_local(async move { match c.api().revoke_invite(&k).await { Ok(_) => reload(), Err(e) => c.fail(e) } }) } }) />
+                        </Show>
+                    </div>
+                }
+            } />
+        </div>
+    }
+}
+
+/// Logs: tudo, só administração ou só atividade; carrega de 50 em 50.
+#[component]
+fn LogsTab(c: Ctx) -> impl IntoView {
+    let cat = RwSignal::new(String::new());
+    let list = RwSignal::new(Vec::<AuditEntry>::new());
+    let more = RwSignal::new(true);
+    let load = move |reset: bool| spawn_local(async move {
+        let before = if reset { None } else { list.get_untracked().last().map(|e| e.id) };
+        match c.api().logs(&cat.get_untracked(), before).await {
+            Ok(v) => { more.set(v.len() >= 50); if reset { list.set(v) } else { list.update(|l| l.extend(v)) } }
+            Err(e) => c.fail(e),
+        }
+    });
+    load(true);
+    view! {
+        <div class="seg">
+            {[("", "Tudo"), ("admin", "Administração"), ("activity", "Atividade")].into_iter().map(|(k, l)| view! {
+                <button class:on=move || cat.get() == k on:click=move |_| { cat.set(k.to_string()); load(true) }>{l}</button>
+            }).collect_view()}
+        </div>
+        <div class="card">
+            <For each=move || list.get() key=|e| e.id children=move |e| {
+                let (title, det) = crate::logtext::describe_log(&e.action, &e.target, &e.detail);
+                view! {
+                    <div class="li log"><b><span>{title}</span><small>{format!("{} · {}{}", e.actor_name, when(e.ts), if det.is_empty() { String::new() } else { format!(" · {det}") })}</small></b></div>
+                }
+            } />
+        </div>
+        <Show when=move || more.get()><button class="btn alt" on:click=move |_| load(false)>"Carregar mais"</button></Show>
+    }
+}
+
+/// Melhorias: anotar pedidos (bug, melhoria, urgente), apagar e fechar o lote.
+#[component]
+fn ImproveTab(c: Ctx) -> impl IntoView {
+    let data = RwSignal::new(None::<ImprovementsList>);
+    let body = RwSignal::new(String::new());
+    let kind = RwSignal::new("melhoria".to_string());
+    let reload = move || spawn_local(async move {
+        match c.api().improvements().await { Ok(v) => data.set(Some(v)), Err(e) => c.fail(e) }
+    });
+    reload();
+    let add = move |_| {
+        let b = body.get_untracked().trim().to_string();
+        if b.is_empty() { return }
+        let req = ImprovementReq { body: b, kind: kind.get_untracked(), area: None };
+        spawn_local(async move { match c.api().add_improvement(&req).await { Ok(_) => { body.set(String::new()); reload() } Err(e) => c.fail(e) } });
+    };
+    let open_items = move || data.get().map(|d| d.items.into_iter().filter(|i| i.batch.is_none()).collect::<Vec<_>>()).unwrap_or_default();
+    let batches = move || {
+        let mut out: Vec<(i32, Vec<Improvement>)> = vec![];
+        for i in data.get().map(|d| d.items).unwrap_or_default().into_iter().filter(|i| i.batch.is_some()) {
+            let b = i.batch.unwrap_or(0);
+            match out.iter_mut().find(|x| x.0 == b) { Some(x) => x.1.push(i), None => out.push((b, vec![i])) }
+        }
+        out.sort_by_key(|x| -x.0);
+        out
+    };
+    let kind_label = |k: &str| match k { "bug" => "Bug", "urgente" => "Urgente", _ => "Melhoria" };
+    let row = move |i: Improvement, closed: bool| {
+        let id = i.id;
+        view! {
+            <div class="li imp">
+                <span class=format!("kind k-{}", i.kind)>{kind_label(&i.kind)}</span>
+                <b><span class="body">{i.body.clone()}</span><small>{format!("{} · {}{}", i.author, date(i.created_at as f64), if i.files.is_empty() { String::new() } else { format!(" · {} print(s)", i.files.len()) })}</small></b>
+                {if closed {
+                    view! { <button class="ib" title="Reabrir" aria-label="Reabrir" on:click=move |_| spawn_local(async move { match c.api().reopen_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })><I n="reply" class="sm" /></button> }.into_any()
+                } else {
+                    view! { <button class="ib" title="Apagar" aria-label="Apagar" on:click=move |_| spawn_local(async move { match c.api().delete_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })><I n="trash" class="sm" /></button> }.into_any()
+                }}
+            </div>
+        }
+    };
+    view! {
+        <div class="card pad">
+            <label class="field"><span>"Novo pedido"</span><textarea rows="3" placeholder="O que precisa mudar?" prop:value=move || body.get() on:input=move |e| body.set(event_target_value(&e))></textarea></label>
+            <div class="seg">{["bug", "melhoria", "urgente"].into_iter().map(|k| view! {
+                <button class:on=move || kind.get() == k on:click=move |_| kind.set(k.to_string())>{kind_label(k)}</button>
+            }).collect_view()}</div>
+            <button class="btn" on:click=add><I n="plus" class="sm" />"Anotar"</button>
+        </div>
+        <div class="label">{move || format!("LOTE {} (ABERTO) · {} PEDIDO(S)", data.get().map(|d| d.next_batch).unwrap_or(1), open_items().len())}</div>
+        <div class="card">
+            <Show when=move || open_items().is_empty()><div class="li mute">"Nenhum pedido aberto."</div></Show>
+            {move || open_items().into_iter().map(|i| row(i, false)).collect_view()}
+        </div>
+        <Show when=move || !open_items().is_empty()>
+            <Confirm label="Fechar o lote" on=Callback::new(move |_| spawn_local(async move { match c.api().close_improvements().await { Ok(r) => { c.fail(format!("Lote {} fechado com {} pedido(s).", r.batch, r.count)); reload() } Err(e) => c.fail(e) } })) />
+        </Show>
+        {move || batches().into_iter().map(|(b, items)| view! {
+            <div class="label">{format!("LOTE {b} · {} PEDIDO(S)", items.len())}</div>
+            <div class="card">{items.into_iter().map(|i| row(i, true)).collect_view()}</div>
+        }).collect_view()}
+    }
+}
+
+#[component]
+fn Thumb(c: Ctx, source: String, id: Id) -> impl IntoView {
+    let url = RwSignal::new(String::new());
+    let (tok, base) = (c.tok(), c.base_url());
+    spawn_local(async move {
+        if let Ok(v) = blob_url4(&format!("{base}/admin/media/{source}/{id}"), &tok, 0).await { let _ = url.try_set(v.as_string().unwrap_or_default()); }
+    });
+    view! { <Show when=move || !url.get().is_empty() fallback=|| view! { <span class="ph"><I n="image" /></span> }><img src=move || url.get() alt="" loading="lazy" /></Show> }
+}
+
+/// Galeria e Lixeira: imagens ou arquivos, por tipo, 24 por página.
+#[component]
+fn MediaTab(c: Ctx, trash: bool) -> impl IntoView {
+    let images = RwSignal::new(true);
+    let kind = RwSignal::new(String::new());
+    let page = RwSignal::new(0i32);
+    let list = RwSignal::new(Vec::<MediaItem>::new());
+    let pw = RwSignal::new(String::new());
+    let owner = move || c.user.get().is_some_and(|u| u.role == Role::Owner);
+    let reload = move || spawn_local(async move {
+        match c.api().media(trash, images.get_untracked(), page.get_untracked(), &kind.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
+    });
+    reload();
+    let act = move |f: std::pin::Pin<Box<dyn std::future::Future<Output = Result<serde_json::Value, String>>>>| spawn_local(async move { match f.await { Ok(_) => reload(), Err(e) => c.fail(e) } });
+    view! {
+        <div class="seg"><button class:on=move || images.get() on:click=move |_| { images.set(true); page.set(0); reload() }><I n="image" class="sm" />"Imagens"</button>
+            <button class:on=move || !images.get() on:click=move |_| { images.set(false); page.set(0); reload() }><I n="file" class="sm" />"Arquivos"</button></div>
+        <div class="fchips">{[("", "Todos"), ("chat", "Chat"), ("avatar", "Fotos de perfil"), ("banner", "Banners"), ("print", "Prints")].into_iter().map(|(k, l)| view! {
+            <button class="chip" class:on=move || kind.get() == k on:click=move |_| { kind.set(k.to_string()); page.set(0); reload() }>{l}</button>
+        }).collect_view()}</div>
+        <Show when=move || list.get().is_empty()><p class="mute center pad">{if trash { "A Lixeira está vazia." } else { "Nada por aqui." }}</p></Show>
+        <div class="mgrid" class:files=move || !images.get()>
+            <For each=move || list.get() key=|m| (m.source.clone(), m.id) children=move |m| {
+                let (src, id) = (m.source.clone(), m.id);
+                let src2 = src.clone();
+                let img = m.mime.starts_with("image/");
+                view! {
+                    <div class="mitem">
+                        {if img { view! { <div class="thumb"><Thumb c=c source=src.clone() id=id /></div> }.into_any() } else { view! { <div class="thumb ph"><I n="file" /></div> }.into_any() }}
+                        <div class="minfo"><b>{m.name.clone()}</b><small>{format!("@{} · {} · {}", m.owner, bytes(m.size), if m.at > 0 { date(m.at as f64) } else { "—".into() })}</small><small>{m.origin.clone()}</small></div>
+                        <div class="macts">{if trash { view! {
+                            <button class="btn alt sm" on:click=move |_| act(Box::pin(async move { c.api().media_restore(id).await }))><I n="reply" class="sm" />"Recuperar"</button>
+                            <Show when=owner><Confirm label="Apagar de vez" danger=true on=Callback::new(move |_| act(Box::pin(async move { c.api().media_purge(id).await }))) /></Show>
+                        }.into_any() } else { view! {
+                            <Confirm label="Mandar para a Lixeira" on=Callback::new(move |_| { let s = src2.clone(); act(Box::pin(async move { c.api().media_trash(&s, id).await })) }) />
+                        }.into_any() }}</div>
+                    </div>
+                }
+            } />
+        </div>
+        <div class="pager">
+            <button class="btn alt sm auto" disabled=move || page.get() == 0 on:click=move |_| { page.update(|p| *p -= 1); reload() }><I n="angle-left" class="sm" />"Anterior"</button>
+            <span class="mute small">{move || format!("Página {}", page.get() + 1)}</span>
+            <button class="btn alt sm auto" disabled=move || list.get().len() < 24 on:click=move |_| { page.update(|p| *p += 1); reload() }>"Próxima"<I n="angle-right" class="sm" /></button>
+        </div>
+        {(trash).then(|| view! {
+            <Show when=owner>
+                <div class="label">"ESVAZIAR A LIXEIRA"</div>
+                <div class="card pad">
+                    <p class="mute small">"Apaga tudo de vez. Não dá para desfazer. Digite a sua senha para confirmar."</p>
+                    <label class="field"><span>"Sua senha"</span><input type="password" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label>
+                    <Confirm label="Esvaziar a Lixeira" danger=true on=Callback::new(move |_| { let p = pw.get_untracked(); pw.set(String::new()); act(Box::pin(async move { c.api().empty_trash(&p).await })) }) />
+                </div>
+            </Show>
+        })}
+    }
+}
+
+/// Saúde do Sistema: versão, tempo ligado, backup, banco e rotinas.
+#[component]
+fn HealthTab(c: Ctx) -> impl IntoView {
+    let h = RwSignal::new(None::<SystemHealth>);
+    let notify = RwSignal::new(false);
+    spawn_local(async move {
+        match c.api().health().await { Ok(v) => { notify.set(v.notify_me); h.set(Some(v)) } Err(e) => c.fail(e) }
+    });
+    let up = |s: i64| { let d = s / 86400; let hh = s / 3600 % 24; let m = s / 60 % 60; if d > 0 { format!("{d}d {hh}h") } else { format!("{hh}h {m}min") } };
+    view! {
+        {move || h.get().map(|v| {
+            let smtp = v.smtp;
+            view! {
+                <div class="stats">
+                    <div class="stat"><I n="bolt" class="sm" /><b>{v.version.clone()}</b><small>"Versão do servidor"</small></div>
+                    <div class="stat"><I n="signal" class="sm" /><b>{up(v.uptime_s)}</b><small>"Ligado há"</small></div>
+                    <div class="stat"><I n="folder-cog" class="sm" /><b>{bytes(v.db_bytes)}</b><small>{format!("Banco · {} tabelas", v.db_tables)}</small></div>
+                </div>
+                <div class="label">"BACKUP"</div>
+                <div class="card"><div class="li"><I n=if v.backup_ok { "check" } else { "mic-alert" } class=if v.backup_ok { "ok" } else { "red" } /><b>{v.backup.clone()}</b></div></div>
+                <div class="label">"ROTINAS AUTOMÁTICAS"</div>
+                <div class="card">{v.routines.iter().map(|r| view! {
+                    <div class="li"><span class="hdot" class:on=r.ok></span><b>{r.name.clone()}<small>{format!("{} · {} · última vez: {}", r.desc, r.every, if r.last_ms > 0 { when(r.last_ms) } else { "ainda não rodou".into() })}</small>
+                        {(!r.detail.is_empty()).then(|| view! { <small>{r.detail.clone()}</small> })}</b></div>
+                }).collect_view()}</div>
+                <div class="label">"MAIORES TABELAS"</div>
+                <div class="card">{v.tables.iter().take(8).map(|t| view! {
+                    <div class="li"><b>{t.name.clone()}<small>{format!("{} linhas", t.rows)}</small></b><span class="mute small">{bytes(t.bytes)}</span></div>
+                }).collect_view()}</div>
+                <div class="card"><div class="li"><b>"Receber avisos do sistema por e-mail"<small>{if smtp { "Quando uma rotina falhar ou o banco cair." } else { "O servidor ainda não está configurado para mandar e-mail." }}</small></b>
+                    <Toggle on=notify after=Callback::new(move |_| { let on = notify.get_untracked(); spawn_local(async move { if let Err(e) = c.api().health_notify(on).await { notify.set(!on); c.fail(e) } }) }) /></div></div>
+            }
+        })}
     }
 }

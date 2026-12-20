@@ -5,6 +5,7 @@ mod auth;
 mod call;
 mod home;
 mod icons;
+mod logtext;
 mod profile;
 mod rich;
 mod state;
@@ -31,6 +32,15 @@ fn App() -> impl IntoView {
     if let Some(t) = sget("novinho_token") {
         c.token.set(Some(t.clone()));
         start_gateway(c, t);
+        // sessão salva que já não vale (banco recriado, saiu em outro aparelho): volta para o login
+        spawn_local(async move {
+            if let Err(e) = c.api().me().await {
+                if e == api::SESSION_GONE {
+                    logout(c);
+                    c.fail(e);
+                }
+            }
+        });
     }
     view! {
         <div class="app">
@@ -83,7 +93,7 @@ fn Main(c: Ctx) -> impl IntoView {
     on_cleanup(move || esc.remove());
     let kind = move || match c.screen.get() {
         Screen::Home | Screen::Chat => "",
-        Screen::Call => "xl",
+        Screen::Call | Screen::AdminServer => "xl",
         Screen::Profile => "sm",
         Screen::Members => "md",
         _ => "lg",

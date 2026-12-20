@@ -23,6 +23,9 @@ async fn call<T: DeserializeOwned>(method: &str, base: &str, path: &str, token: 
     let resp = req.send().await.map_err(|e| format!("sem conexão: {e}"))?;
     let status = resp.status();
     let text = resp.text().await.map_err(|e| e.to_string())?;
+    if status == 401 && token.is_some() {
+        return Err(SESSION_GONE.to_string());
+    }
     if !(200..300).contains(&status) {
         let msg = serde_json::from_str::<ErrorResp>(&text).map(|e| e.error).unwrap_or_else(|_| format!("erro {status}"));
         return Err(msg);
@@ -31,6 +34,9 @@ async fn call<T: DeserializeOwned>(method: &str, base: &str, path: &str, token: 
     let text = if text.trim().is_empty() { "null".to_string() } else { text };
     serde_json::from_str(&text).map_err(|e| format!("resposta inesperada: {e}"))
 }
+
+/// Resposta 401 com token: a sessão salva não vale mais (o app volta para o login).
+pub const SESSION_GONE: &str = "Sua sessão terminou. Entre de novo.";
 
 fn js<T: Serialize>(v: &T) -> Option<String> {
     serde_json::to_string(v).ok()
@@ -139,4 +145,34 @@ impl Api {
     }
     pub async fn rename_channel(&self, cid: Id, name: &str) -> R<Channel> { self.send("PATCH", &format!("/channels/{cid}"), Some(&UpdateChannelReq { name: name.into() })).await }
     pub async fn delete_channel(&self, cid: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/channels/{cid}"), None).await }
+
+    // ---- Administração (as mesmas rotas do app de PC) ----
+    pub async fn overview(&self) -> R<Overview> { self.get("/admin/overview").await }
+    pub async fn admin_users(&self) -> R<Vec<AdminUser>> { self.get("/admin/users").await }
+    pub async fn set_disabled(&self, u: &str, disabled: bool) -> R<AdminUser> { self.send("PUT", &format!("/admin/users/{u}/disabled"), Some(&serde_json::json!({ "disabled": disabled }))).await }
+    pub async fn assign_role(&self, u: &str, role: Id, add: bool) -> R<AdminUser> { self.send::<_, ()>(if add { "PUT" } else { "DELETE" }, &format!("/admin/users/{u}/roles/{role}"), None).await }
+    pub async fn reset_password(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/users/{u}/reset-password"), None).await }
+    pub async fn reset_2fa(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/users/{u}/reset-2fa"), None).await }
+    pub async fn delete_user(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/users/{u}"), None).await }
+    pub async fn invites(&self, closed: bool) -> R<Vec<AdminInvite>> { self.get(if closed { "/admin/invites?closed=true" } else { "/admin/invites" }).await }
+    pub async fn create_invite(&self, req: &CreateInviteReq) -> R<InviteResp> { self.send("POST", "/admin/invites", Some(req)).await }
+    pub async fn revoke_invite(&self, code: &str) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/invites/{code}"), None).await }
+    pub async fn logs(&self, category: &str, before: Option<Id>) -> R<Vec<AuditEntry>> {
+        let mut q = "/admin/logs?limit=50".to_string();
+        if !category.is_empty() { q.push_str(&format!("&category={category}")); }
+        if let Some(b) = before { q.push_str(&format!("&before={b}")); }
+        self.get(&q).await
+    }
+    pub async fn improvements(&self) -> R<ImprovementsList> { self.get("/admin/improvements").await }
+    pub async fn add_improvement(&self, req: &ImprovementReq) -> R<Improvement> { self.send("POST", "/admin/improvements", Some(req)).await }
+    pub async fn delete_improvement(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/improvements/{id}"), None).await }
+    pub async fn close_improvements(&self) -> R<CloseBatchResp> { self.send::<_, ()>("POST", "/admin/improvements/close", None).await }
+    pub async fn reopen_improvement(&self, id: Id) -> R<Improvement> { self.send::<_, ()>("POST", &format!("/admin/improvements/{id}/reopen"), None).await }
+    pub async fn media(&self, trash: bool, images: bool, page: i32, kind: &str) -> R<Vec<MediaItem>> { self.get(&format!("/admin/media?trash={trash}&images={images}&page={page}&kind={kind}")).await }
+    pub async fn media_trash(&self, source: &str, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/media/{source}/{id}/trash"), None).await }
+    pub async fn media_restore(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/trash/{id}/restore"), None).await }
+    pub async fn media_purge(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/trash/{id}"), None).await }
+    pub async fn empty_trash(&self, password: &str) -> R<serde_json::Value> { self.send("POST", "/admin/trash/empty", Some(&serde_json::json!({ "password": password }))).await }
+    pub async fn health(&self) -> R<SystemHealth> { self.get("/admin/health").await }
+    pub async fn health_notify(&self, on: bool) -> R<serde_json::Value> { self.send("PUT", "/admin/health/notify", Some(&serde_json::json!({ "on": on }))).await }
 }
