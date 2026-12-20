@@ -238,7 +238,14 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .ctrl button.end{background:var(--danger);color:#fff}
 @media (min-width:600px){.grid{grid-template-columns:repeat(3,1fr)}.tile{aspect-ratio:4/3}}
 /* administração */
-.atabs{display:flex;gap:4px;overflow-x:auto;padding:8px 10px;background:var(--panel2);border-bottom:1px solid var(--bg);scrollbar-width:none;flex:none}
+.atabw{position:relative;display:flex;align-items:center;gap:4px;background:var(--panel2);border-bottom:1px solid var(--bg);flex:none;padding-right:8px}
+.atabs{display:flex;gap:4px;overflow-x:auto;padding:8px 10px;scrollbar-width:none;flex:1;min-width:0}
+.atune{flex:none}.atune.on{background:var(--active);color:var(--head)}
+.tpop{position:absolute;right:8px;top:calc(100% + 6px);z-index:40;width:min(300px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 10px;box-shadow:0 12px 32px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:2px}
+.tpop>b{color:var(--head);font-size:.95em;padding:0 4px}.tpop>small{color:var(--mute);font-size:.8em;padding:0 4px 6px}
+.trow{display:flex;align-items:center;gap:10px;padding:4px;border-radius:10px;min-height:40px}.trow:hover{background:var(--hover)}
+.trow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.trow span.mute{color:var(--mute)}
+.trow .tmv{width:30px;height:30px;border-radius:15px;background:var(--hover)}.trow .tmv:disabled{background:none;opacity:.3}
 .atabs button{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:8px 12px;border-radius:8px;color:var(--mute);font-weight:600;font-size:.9em}
 .atabs button:hover{background:var(--hover);color:var(--text)}.atabs button.on{background:var(--active);color:var(--head)}
 .admin .scroll{width:100%;padding-left:max(16px,calc((100% - 868px) / 2));padding-right:max(16px,calc((100% - 868px) / 2))}
@@ -309,6 +316,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .banner{height:120px}.pav{top:70px}
   .stats{grid-template-columns:repeat(5,1fr)}.mgrid{grid-template-columns:repeat(4,1fr)}.mgrid.files{grid-template-columns:1fr}
   .atabs{padding:8px 16px;flex-wrap:wrap}
+  .atabw{padding-right:14px}
 }
 /* janela da conta (Administração > Membros), igual à do app de PC */
 .modal.ucard{position:relative;width:min(720px,100%);max-height:min(780px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;border:2px solid var(--active);border-radius:22px;padding:0}

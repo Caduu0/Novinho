@@ -25,8 +25,62 @@ struct Retab(RwSignal<u32>);
 #[component]
 pub fn AdminServer(c: Ctx) -> impl IntoView {
     let allowed = move |i: usize| c.perm("admin_panel") && c.perm(TABS[i].1);
-    let first = (0..TABS.len()).find(|i| allowed(*i)).unwrap_or(0);
+    // ordem e abas escondidas escolhidas pela pessoa (guardadas neste aparelho, como no app de PC)
+    let ids = |k: &str| sget(k).unwrap_or_default().split(',').filter_map(|x| x.trim().parse::<usize>().ok()).collect::<Vec<_>>();
+    let order = RwSignal::new(ids("admin_tab_order"));
+    let hidden = RwSignal::new(ids("admin_tab_hidden"));
+    // abas liberadas, na ordem da pessoa, com "aparece?" (se todas estiverem escondidas, mostra todas)
+    let prefs = Memo::new(move |_| {
+        let mut v: Vec<usize> = Vec::new();
+        for i in order.get().into_iter().chain(0..TABS.len()) {
+            if i < TABS.len() && !v.contains(&i) && allowed(i) { v.push(i) }
+        }
+        let h = hidden.get();
+        let all = v.iter().all(|i| h.contains(i));
+        v.into_iter().map(|i| (i, all || !h.contains(&i))).collect::<Vec<_>>()
+    });
+    let commit = move |list: Vec<(usize, bool)>| {
+        let o: Vec<usize> = list.iter().map(|x| x.0).collect();
+        let h: Vec<usize> = list.iter().filter(|x| !x.1).map(|x| x.0).collect();
+        let j = |v: &[usize]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",");
+        sset("admin_tab_order", &j(&o));
+        sset("admin_tab_hidden", &j(&h));
+        order.set(o);
+        hidden.set(h);
+    };
+    let first = prefs.get_untracked().into_iter().find(|x| x.1).map(|x| x.0).unwrap_or(0);
     let tab = RwSignal::new(first);
+    // se a aba aberta foi escondida, vai para a primeira que aparece
+    Effect::new(move |_| {
+        let p = prefs.get();
+        let t = tab.get_untracked();
+        if !p.iter().any(|x| x.0 == t && x.1) { if let Some(f) = p.iter().find(|x| x.1) { tab.set(f.0) } }
+    });
+    let shown = move || -> Vec<usize> { prefs.get().into_iter().filter(|x| x.1).map(|x| x.0).collect() };
+    let tune = RwSignal::new(false);
+    let outside = window_event_listener(leptos::ev::pointerdown, move |e| {
+        use wasm_bindgen::JsCast;
+        if !tune.get_untracked() { return }
+        let inside = e.target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()).is_some_and(|el| el.closest(".tpop, .atune").ok().flatten().is_some());
+        if !inside { tune.set(false) }
+    });
+    on_cleanup(move || outside.remove());
+    let mv = move |k: usize, d: i32| {
+        let mut l = prefs.get_untracked();
+        let j = k as i32 + d;
+        if j < 0 || j as usize >= l.len() { return }
+        let t = l.remove(k);
+        l.insert(j as usize, t);
+        commit(l);
+    };
+    let flip = move |k: usize| {
+        let mut l = prefs.get_untracked();
+        let others = l.iter().enumerate().filter(|(n, x)| *n != k && x.1).count();
+        let Some(x) = l.get_mut(k) else { return };
+        if x.1 && others == 0 { return } // sempre sobra pelo menos uma aba
+        x.1 = !x.1;
+        commit(l);
+    };
     // só refaz a aba quando ela muda ou o acesso muda de verdade: recarregar permissões não fecha janelas abertas
     let cur = Memo::new(move |_| { let t = tab.get(); (t, allowed(t)) });
     // clicar na aba já aberta volta para o começo dela (ex.: do cargo em edição para a lista de cargos)
@@ -35,13 +89,28 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
     view! {
         <div class="screen admin">
             <Top c=c title="Administração".to_string() back=Screen::Home />
-            <nav class="atabs">
-                {(0..TABS.len()).map(|i| view! {
-                    <Show when=move || allowed(i)>
+            <div class="atabw">
+                <nav class="atabs">
+                    <For each=shown key=|i| *i children=move |i| view! {
                         <button class:on=move || tab.get() == i on:click=move |_| guard(c, move || { tab.set(i); retab.update(|n| *n += 1) })><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
-                    </Show>
-                }).collect_view()}
-            </nav>
+                    } />
+                </nav>
+                <button class="ib atune" class:on=move || tune.get() on:click=move |_| tune.update(|t| *t = !*t) aria-label="Personalizar painel" title="Personalizar painel"><I n="sliders" class="sm" /></button>
+                <Show when=move || tune.get()>
+                    <div class="tpop">
+                        <b>"Personalizar painel"</b>
+                        <small>"Escolha a ordem das abas e quais aparecem."</small>
+                        {move || { let p = prefs.get(); let n = p.len(); p.into_iter().enumerate().map(|(k, (i, on))| view! {
+                            <div class="trow">
+                                <button class="toggle" class:on=on on:click=move |_| flip(k) aria-label=TABS[i].0></button>
+                                <span class:mute=!on>{TABS[i].0}</span>
+                                <button class="ib tmv" prop:disabled=k == 0 on:click=move |_| mv(k, -1) aria-label="Subir"><I n="angle-small-up" class="sm" /></button>
+                                <button class="ib tmv" prop:disabled=k + 1 == n on:click=move |_| mv(k, 1) aria-label="Descer"><I n="angle-small-down" class="sm" /></button>
+                            </div>
+                        }).collect_view() }}
+                    </div>
+                </Show>
+            </div>
             <div class="scroll">
                 {move || { let (t, ok) = cur.get(); if !ok { view! { <p class="mute center">"Você não tem acesso a esta aba."</p> }.into_any() } else { match t {
                     0 => view! { <Overview c=c /> }.into_any(),
@@ -114,7 +183,7 @@ fn General(c: Ctx) -> impl IntoView {
     let change = move |_| {
         let Some(g) = c.guild.get_untracked() else { return };
         spawn_local(async move {
-            let r = pick_and_put(&format!("{}/guilds/{}/icon", c.base_url(), g.id), &c.tok(), "image/png,image/jpeg").await.as_string().unwrap_or_default();
+            let r = pick_and_put(&format!("{}/guilds/{}/icon", c.base_url(), g.id), &c.tok(), "image/png,image/jpeg,image/svg+xml,.svg").await.as_string().unwrap_or_default();
             match r.as_str() {
                 "cancel" => {}
                 "" => {}
@@ -138,7 +207,7 @@ fn General(c: Ctx) -> impl IntoView {
         <div class="card srvcard">
             <GuildIcon c=c size=72 />
             <Show when=move || c.perm("manage_server_icon")>
-                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG ou JPG, até 2 MB"</small></div>
+                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG ou SVG, até 2 MB"</small></div>
             </Show>
         </div>
         <Show when=move || c.perm("manage_server")>

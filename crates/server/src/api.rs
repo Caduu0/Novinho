@@ -1581,20 +1581,26 @@ async fn create_default_guild(
 }
 
 /// Renomeia o servidor (dono ou admin do Novinho).
-/// Foto do servidor: PNG ou JPEG, até 2 MB.
+/// Foto do servidor: PNG, JPEG ou SVG (convertido para PNG), até 2 MB.
 const GUILD_ICON_MAX: usize = 2 * 1024 * 1024;
 
 /// Dono sempre pode; os demais precisam do cargo com "Trocar foto do servidor".
 async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>) -> AppResult<Json<Guild>> {
     require(st, u, Perm::ManageServerIcon).await?;
     require_member(st, gid, u.id).await?;
+    let mut data = data;
     if let Some(b) = &data {
-        let ok = b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xFF, 0xD8]);
-        if !ok {
-            return Err(AppError::BadRequest("formato inválido (use PNG ou JPEG)"));
-        }
         if b.len() > GUILD_ICON_MAX {
             return Err(AppError::BadRequest("imagem grande demais (até 2 MB)"));
+        }
+        if is_svg(b) {
+            // SVG vira PNG aqui no servidor: nada do arquivo (scripts, links, eventos) chega a quem vê,
+            // e o app de PC mostra igual ao site
+            let src = b.to_vec();
+            let png = tokio::task::spawn_blocking(move || svg_to_png(&src, 512)).await.ok().flatten();
+            data = Some(png.ok_or(AppError::BadRequest("não consegui ler esse SVG"))?.into());
+        } else if !(b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xFF, 0xD8])) {
+            return Err(AppError::BadRequest("formato inválido (use PNG, JPEG ou SVG)"));
         }
     }
     let had = data.is_some();
@@ -3176,4 +3182,29 @@ async fn category_label(st: &AppState, id: Option<Id>) -> String {
 async fn channel_summary(st: &AppState, kind: &str, category: Option<Id>) -> String {
     let tipo = if kind == "voice" { "voz" } else { "texto" };
     format!("Canal de {tipo} · categoria: {}", category_label(st, category).await)
+}
+
+/// Parece um arquivo SVG (texto começando com <?xml, <svg ou comentário/doctype que leva a um <svg).
+fn is_svg(b: &[u8]) -> bool {
+    let head = &b[..b.len().min(4096)];
+    let Ok(t) = std::str::from_utf8(head).or_else(|e| std::str::from_utf8(&head[..e.valid_up_to()])) else { return false };
+    let t = t.trim_start_matches('\u{feff}').trim_start();
+    (t.starts_with("<?xml") || t.starts_with("<svg") || t.starts_with("<!--") || t.starts_with("<!DOCTYPE")) && t.contains("<svg")
+}
+
+/// Desenha o SVG num PNG quadrado de até `max` px no lado maior. Não lê arquivos nem endereços
+/// externos (imagens embutidas por link são ignoradas); scripts e eventos não existem no PNG.
+pub(crate) fn svg_to_png(src: &[u8], max: u32) -> Option<Vec<u8>> {
+    use resvg::{tiny_skia, usvg};
+    static FONTS: std::sync::LazyLock<usvg::FontdbResolver> = std::sync::LazyLock::new(usvg::FontdbResolver::system);
+    let mut res = usvg::Resolvers { font: &*FONTS, ..Default::default() };
+    res.image_href.resolve_string = Box::new(|_, _, _| None);
+    let tree = usvg::Tree::from_data(src, &usvg::Options::default(), &res).ok()?;
+    let sz = tree.size();
+    let (w, h) = (sz.width().max(1.0), sz.height().max(1.0));
+    let k = max as f32 / w.max(h);
+    let (pw, ph) = (((w * k).round() as u32).max(1), ((h * k).round() as u32).max(1));
+    let mut pm = tiny_skia::Pixmap::new(pw, ph)?;
+    resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
+    pm.encode_png().ok()
 }
