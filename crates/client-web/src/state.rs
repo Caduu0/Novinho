@@ -27,7 +27,6 @@ pub enum Screen {
     Chat,
     Call,
     Profile,
-    EditProfile,
     Settings,
     Appearance,
     Security,
@@ -66,6 +65,8 @@ pub struct Ctx {
     pub perms: RwSignal<Vec<String>>,
     pub vstates: RwSignal<Vec<VoiceState>>,
     pub voice: RwSignal<Option<Id>>,
+    /// Nome do canal de voz aberto na tela da call.
+    pub vname: RwSignal<String>,
     pub voice_since: RwSignal<f64>,
     pub speaking: RwSignal<HashSet<String>>,
     pub mic_off: RwSignal<bool>,
@@ -73,6 +74,12 @@ pub struct Ctx {
     pub cam: RwSignal<bool>,
     pub scr: RwSignal<bool>,
     pub screen: RwSignal<Screen>,
+    /// Tela de baixo (início ou conversa) enquanto uma janela está aberta por cima.
+    pub under: RwSignal<Screen>,
+    /// Coluna de membros à direita (só no PC).
+    pub show_members: RwSignal<bool>,
+    /// Categorias recolhidas na lista de canais.
+    pub collapsed: RwSignal<HashSet<Id>>,
     pub card: RwSignal<Option<Id>>,
     pub sheet: RwSignal<bool>,
     pub toast: RwSignal<String>,
@@ -141,6 +148,7 @@ impl Ctx {
             perms: RwSignal::new(vec![]),
             vstates: RwSignal::new(vec![]),
             voice: RwSignal::new(None),
+            vname: RwSignal::new(String::new()),
             voice_since: RwSignal::new(0.0),
             speaking: RwSignal::new(HashSet::new()),
             mic_off: RwSignal::new(false),
@@ -148,6 +156,9 @@ impl Ctx {
             cam: RwSignal::new(false),
             scr: RwSignal::new(false),
             screen: RwSignal::new(Screen::Home),
+            under: RwSignal::new(Screen::Home),
+            show_members: RwSignal::new(sget("show_members").is_none_or(|v| v == "1")),
+            collapsed: RwSignal::new(sget("collapsed").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
             card: RwSignal::new(None),
             sheet: RwSignal::new(false),
             toast: n(""),
@@ -518,18 +529,35 @@ fn notify_msg(c: Ctx, m: &Message) {
     let me = c.user.get_untracked().map(|u| u.username.to_lowercase()).unwrap_or_default();
     let t = m.content.to_lowercase();
     let mention = t.contains(&format!("@{me}")) || t.contains("@everyone");
-    let body = if m.content.trim().is_empty() { "📎 anexo".to_string() } else { m.content.clone() };
+    let body = if m.content.trim().is_empty() { "Anexo".to_string() } else { m.content.clone() };
     crate::ui::notify(&m.author.display_name, &body, mention);
 }
 
 /// Volta da DM para o servidor: no celular mostra a lista de canais; no PC reabre o último canal.
 pub fn back_to_server(c: Ctx) {
     c.cur_dm.set(None);
-    let wide = web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0;
+    let wide = crate::ui::wide();
     let last = c.last_chan.get_untracked().filter(|l| c.channels.get_untracked().iter().any(|x| x.id == l.id));
     let first = c.channels.get_untracked().into_iter().find(|x| x.kind == ChannelKind::Text && !x.name.starts_with("dm-"));
     match last.or(first) {
         Some(ch) if wide => { let t = format!("# {}", ch.name); open_channel(c, ch, t, None) }
         _ => { c.cur.set(None); c.msgs.set(vec![]); c.screen.set(Screen::Home) }
+    }
+}
+
+/// Fecha a janela aberta e volta para a tela de baixo (início ou conversa).
+pub fn close_win(c: Ctx) {
+    c.screen.set(c.under.get_untracked());
+}
+
+/// Recolhe/abre uma categoria da lista de canais (fica salvo no aparelho).
+pub fn toggle_cat(c: Ctx, id: Id) {
+    c.collapsed.update(|s| {
+        if !s.remove(&id) {
+            s.insert(id);
+        }
+    });
+    if let Ok(v) = serde_json::to_string(&c.collapsed.get_untracked()) {
+        sset("collapsed", &v);
     }
 }

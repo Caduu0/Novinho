@@ -6,6 +6,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::api;
 use crate::state::{signed_in, Ctx};
+use crate::ui::I;
 
 #[wasm_bindgen]
 extern "C" {
@@ -117,7 +118,7 @@ pub fn Login(c: Ctx) -> impl IntoView {
                 <button class="btn" type="submit">"Entrar"</button>
             </form>
             <p class="sep">"ou"</p>
-            <button class="btn ghost" on:click=bio>"🔑 Entrar com digital / Face ID"</button>
+            <button class="btn ghost" on:click=bio><I n="key" class="sm" />"Entrar com digital / Face ID"</button>
             <div class="spacer"></div>
             <p class="center mute" style="margin:28px 0 8px">"Não tem conta? "
                 <button class="link" on:click=move |_| { c.err.set(String::new()); c.signup.set(true) }>"Criar conta"</button></p>
@@ -155,7 +156,7 @@ pub fn Verify(c: Ctx) -> impl IntoView {
                 <button class="btn" type="submit">"Verificar"</button>
             </form>
             <p class="sep">"ou"</p>
-            <button class="btn ghost" on:click=passkey>"🔑 Entrar com digital / Face ID / PIN"</button>
+            <button class="btn ghost" on:click=passkey><I n="key" class="sm" />"Entrar com digital / Face ID / PIN"</button>
             <div class="spacer"></div>
             <button class="link" style="margin:20px" on:click=move |_| { c.ticket.set(None); c.err.set(String::new()) }>"Voltar"</button>
         </div></div>
@@ -205,7 +206,7 @@ pub fn Signup(c: Ctx) -> impl IntoView {
     view! {
         <div class="screen auth">
             <div class="top" style="background:none;border:0">
-                <button class="ib" on:click=back aria-label="Voltar">"←"</button><h2>"Criar conta"</h2>
+                <button class="ib" on:click=back aria-label="Voltar"><I n="arrow-left" /></button><h2>"Criar conta"</h2>
             </div>
             <div class="scroll">
                 <div class="steps"><i class="on"></i><i class:on=on_step2></i></div>
@@ -216,12 +217,12 @@ pub fn Signup(c: Ctx) -> impl IntoView {
                     <form on:submit=step1>
                         <label class="field code" class:bad=move || !c.err.get().is_empty()><span>"Código de convite"</span>
                             <input autocapitalize="none" autocomplete="off" prop:value=move || code.get() on:input=move |e| set_code.set(event_target_value(&e)) /></label>
-                        <Show when=move || !c.err.get().is_empty()><p class="msg-err">"⚠ "{move || c.err.get()}</p></Show>
+                        <Show when=move || !c.err.get().is_empty()><p class="msg-err">{move || c.err.get()}</p></Show>
                         <button class="btn" type="submit">"Continuar"</button>
                     </form>
                 }>
-                    <Show when=move || c.invite_link.get() fallback=move || view! { <p class="msg-ok">"✓ Código "{move || c.invite_code.get()}" aceito"</p> }>
-                        <p class="msg-info">"✉ Aberto pelo link de convite · código já aplicado"</p>
+                    <Show when=move || c.invite_link.get() fallback=move || view! { <p class="msg-ok"><I n="check" class="xs" />"Código "{move || c.invite_code.get()}" aceito"</p> }>
+                        <p class="msg-info">"Aberto pelo link de convite · código já aplicado"</p>
                     </Show>
                     <h1>"Crie sua conta"</h1>
                     <p class="mute" style="margin:8px 0 22px">

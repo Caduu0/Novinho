@@ -26,7 +26,7 @@ extern "C" {
 
 /// Tocou num canal de voz: abre a tela da call (entra se ainda não estiver nela).
 pub fn enter(c: Ctx, id: Id, name: String) {
-    c.cur_title.set(name);
+    c.vname.set(name);
     c.screen.set(Screen::Call);
     if c.voice.get_untracked() == Some(id) {
         return;
@@ -37,25 +37,27 @@ pub fn enter(c: Ctx, id: Id, name: String) {
         }
         let a = c.api();
         match a.voice_token(id).await {
-            Ok(v) => match join(&v.url, &v.token, true).await {
+            Ok(v) => match join(&v.url, &v.token, !c.mic_off.get_untracked()).await {
                 Ok(_) => {
                     let _ = a.voice_state(Some(id)).await;
-                    c.mic_off.set(false);
-                    c.deaf.set(false);
                     c.cam.set(false);
                     c.scr.set(false);
                     c.voice_since.set(now());
                     c.voice.set(Some(id));
+                    if c.deaf.get_untracked() {
+                        deaf(true);
+                    }
+                    send_status(c);
                     poll(c, id);
                 }
                 Err(e) => {
                     c.fail(format!("Não consegui entrar na call: {}", e.as_string().unwrap_or_default()));
-                    c.screen.set(Screen::Home);
+                    close_win(c);
                 }
             },
             Err(e) => {
                 c.fail(e);
-                c.screen.set(Screen::Home);
+                close_win(c);
             }
         }
     });
@@ -73,12 +75,71 @@ fn poll(c: Ctx, id: Id) {
     });
 }
 
+/// Conta para o servidor como estou (mudo, sem som, transmitindo) para os outros verem os ícones.
+fn send_status(c: Ctx) {
+    let Some(id) = c.voice.get_untracked() else { return };
+    let st = VoiceStatus { self_mute: c.mic_off.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), ..Default::default() };
+    spawn_local(async move {
+        let _ = c.api().voice_status(id, st).await;
+    });
+}
+
+/// Liga/desliga o microfone (vale também fora da call: já entra mudo).
+pub fn toggle_mic(c: Ctx) {
+    let v = !c.mic_off.get_untracked();
+    c.mic_off.set(v);
+    if c.voice.get_untracked().is_some() {
+        spawn_local(async move {
+            let _ = mute(v).await;
+        });
+        send_status(c);
+    }
+}
+
+/// Liga/desliga o som (fone).
+pub fn toggle_deaf(c: Ctx) {
+    let v = !c.deaf.get_untracked();
+    c.deaf.set(v);
+    if c.voice.get_untracked().is_some() {
+        deaf(v);
+        send_status(c);
+    }
+}
+
+pub fn toggle_cam(c: Ctx) {
+    let v = !c.cam.get_untracked();
+    c.cam.set(v);
+    spawn_local(async move {
+        if camera(v).await.is_err() {
+            c.cam.set(false);
+            c.fail("Não consegui abrir a câmera.")
+        }
+    });
+}
+
+pub fn toggle_screen(c: Ctx) {
+    let v = !c.scr.get_untracked();
+    c.scr.set(v);
+    spawn_local(async move {
+        if screen(v).await.is_err() {
+            c.scr.set(false);
+            c.fail("Este aparelho não consegue transmitir a tela.")
+        } else {
+            send_status(c);
+        }
+    });
+}
+
 pub fn hangup(c: Ctx) {
     spawn_local(async move {
         let _ = leave().await;
         let _ = c.api().voice_state(None).await;
         c.voice.set(None);
-        c.screen.set(Screen::Home);
+        c.cam.set(false);
+        c.scr.set(false);
+        if c.screen.get_untracked() == Screen::Call {
+            close_win(c);
+        }
     });
 }
 
@@ -105,12 +166,13 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
     };
     view! {
         <div class="screen call">
-            <div class="top" style="background:none;border:0">
-                <button class="ib" on:click=move |_| c.screen.set(Screen::Home) aria-label="Minimizar">"⌄"</button>
-                <h2>"🔊 "{move || c.cur_title.get()}<small style="color:var(--ok)">{move || if c.voice.get().is_some() { format!("● conectado · {}", clock()) } else { "conectando…".to_string() }}</small></h2>
+            <div class="top">
+                <button class="ib" on:click=move |_| close_win(c) aria-label="Minimizar"><I n="shrink" /></button>
+                <I n="volume" class="mute" />
+                <h2>{move || c.vname.get()}<small class="ok">{move || if c.voice.get().is_some() { format!("Voz conectada · {}", clock()) } else { "Conectando…".to_string() }}</small></h2>
             </div>
             <div class="grid">
-                <For each=people key=|s| (s.user.id, s.status.self_mute) children=move |s| {
+                <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing) children=move |s| {
                     let id = s.user.id;
                     let sid = id.to_string();
                     let sid2 = sid.clone();
@@ -119,17 +181,21 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                         <div class="tile" class:talk=move || c.speaking.get().contains(&sid)>
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=72 />
-                            <span class="nm">{name}{if s.status.self_mute { " 🔇" } else { "" }}</span>
+                            <span class="nm">{name}
+                                {s.status.self_mute.then(|| view! { <I n="mic-off" class="sm" /> })}
+                                {s.status.self_deaf.then(|| view! { <I n="headphones-off" class="sm" /> })}
+                                {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
+                            </span>
                         </div>
                     }
                 } />
             </div>
             <div class="ctrl">
-                <button class:off=move || c.mic_off.get() on:click=move |_| { let v = !c.mic_off.get_untracked(); c.mic_off.set(v); spawn_local(async move { let _ = mute(v).await; }); } aria-label="Microfone">{move || if c.mic_off.get() { "🔇" } else { "🎤" }}</button>
-                <button class:off=move || c.deaf.get() on:click=move |_| { let v = !c.deaf.get_untracked(); c.deaf.set(v); deaf(v); } aria-label="Fone">{move || if c.deaf.get() { "🔕" } else { "🎧" }}</button>
-                <button class:on=move || c.cam.get() on:click=move |_| { let v = !c.cam.get_untracked(); c.cam.set(v); spawn_local(async move { if camera(v).await.is_err() { c.cam.set(false); c.fail("Não consegui abrir a câmera.") } }); } aria-label="Câmera">"📷"</button>
-                <button class:on=move || c.scr.get() on:click=move |_| { let v = !c.scr.get_untracked(); c.scr.set(v); spawn_local(async move { if screen(v).await.is_err() { c.scr.set(false); c.fail("Este aparelho não consegue transmitir a tela.") } }); } aria-label="Transmitir tela">"🖥️"</button>
-                <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call">"📞"</button>
+                <button class:off=move || c.mic_off.get() on:click=move |_| toggle_mic(c) aria-label="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
+                <button class:off=move || c.deaf.get() on:click=move |_| toggle_deaf(c) aria-label="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
+                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera"><I n="camera" /></button>
+                <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela"><I n="screen" /></button>
+                <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call"><I n="hangup" /></button>
             </div>
         </div>
     }

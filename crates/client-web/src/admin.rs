@@ -11,7 +11,7 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
     let tab = RwSignal::new(0u8);
     view! {
         <div class="screen">
-            <Top c=c title="Servidor".to_string() sub="Configurações › Administração".to_string() back=Screen::Settings />
+            <Top c=c title="Administração".to_string() back=Screen::Home />
             <div class="scroll">
                 <div class="tabs">
                     <button class:on=move || tab.get() == 0 on:click=move |_| tab.set(0)>"Geral"</button>
@@ -103,18 +103,18 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
                             on:dragstart=move |_| dragging.set(id)
                             on:dragover=move |e| e.prevent_default()
                             on:drop=move |e| { e.prevent_default(); let d = dragging.get_untracked(); if d != 0 { dragging.set(0); reorder(d, id) } }>
-                            <span class="drag" title="Arraste para reordenar">"⠿"</span>
-                            <span>{if kind == ChannelKind::Text { "#" } else { "🔊" }}</span>
+                            <span class="drag" title="Arraste para reordenar"><I n="grip-dots-vertical" class="sm" /></span>
+                            <I n=if kind == ChannelKind::Text { "hash" } else { "volume" } class="sm mute" />
                             <input prop:value=move || val.get() on:input=move |e| val.set(event_target_value(&e))
                                 on:change=move |_| { spawn_local(async move { if let Err(e) = c.api().rename_channel(id, val.get_untracked().trim()).await { c.fail(e) } }) } />
-                            <button class="ib" aria-label="Subir" on:click=move |_| { if let Some(t) = neighbour(-1) { reorder(id, t) } }>"▲"</button>
-                            <button class="ib" aria-label="Descer" on:click=move |_| { if let Some(t) = neighbour(1) { reorder(id, t) } }>"▼"</button>
+                            <button class="ib" aria-label="Subir" on:click=move |_| { if let Some(t) = neighbour(-1) { reorder(id, t) } }><I n="angle-small-up" /></button>
+                            <button class="ib" aria-label="Descer" on:click=move |_| { if let Some(t) = neighbour(1) { reorder(id, t) } }><I n="angle-small-down" /></button>
                             <button class="ib" on:click=move |_| {
                                 if confirm.get_untracked() == id {
                                     confirm.set(0);
                                     spawn_local(async move { if let Err(e) = c.api().delete_channel(id).await { c.fail(e) } });
                                 } else { confirm.set(id) }
-                            } aria-label="Apagar">{move || if confirm.get() == id { "❓" } else { "🗑" }}</button>
+                            } aria-label="Apagar">{move || if confirm.get() == id { view! { <I n="check" class="red" /> } } else { view! { <I n="trash" /> } }}</button>
                         </div>
                     }
                 } />
@@ -141,8 +141,8 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
             {move || { let mut k = c.cats.get(); k.sort_by_key(|x| (x.position, x.id)); k.into_iter().map(|k| section(Some(k.id), k.name.to_uppercase())).collect_view() }}
             <div class="card" style="padding:12px">
                 <label class="field"><span>"Novo canal"</span><input placeholder="nome-do-canal" prop:value=move || new_name.get() on:input=move |e| new_name.set(event_target_value(&e)) /></label>
-                <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)>"# Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)>"🔊 Voz"</button></div>
-                <button class="btn" on:click=create>"+ Novo canal"</button>
+                <div class="seg"><button class:on=move || !new_voice.get() on:click=move |_| new_voice.set(false)><I n="hash" class="sm" />"Texto"</button><button class:on=move || new_voice.get() on:click=move |_| new_voice.set(true)><I n="volume" class="sm" />"Voz"</button></div>
+                <button class="btn" on:click=create><I n="plus" class="sm" />"Novo canal"</button>
             </div>
         </Show>
     }
@@ -211,7 +211,7 @@ fn RolesTab(c: Ctx) -> impl IntoView {
                         <button class="li" disabled=base on:click=move |_| edit(Some(r2.clone()))>
                             <span class="ic" style=format!("background:{}", r.color)></span>
                             <b>{r.name.clone()}<small>{format!("{} pessoa(s){}", r.members, if base { " · cargo do sistema" } else { "" })}</small></b>
-                            {(!base).then(|| view! { <span class="go">"›"</span> })}
+                            {(!base).then(|| view! { <I n="angle-right" class="sm go" /> })}
                         </button>
                     }
                 } />

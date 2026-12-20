@@ -1,10 +1,12 @@
-//! Início (fotos + canais), conversa em balões e a lista "Nova conversa".
+//! Tela principal: barra do servidor + DMs, coluna de canais (sempre aberta), conversa em balões
+//! e membros. A base é a do celular; no PC as mesmas peças ficam lado a lado (só CSS).
+use gloo_timers::future::TimeoutFuture;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use novinho_proto::*;
-use gloo_timers::future::TimeoutFuture;
 use wasm_bindgen::prelude::*;
 
+use crate::call;
 use crate::state::*;
 use crate::ui::*;
 
@@ -17,42 +19,70 @@ extern "C" {
 #[component]
 pub fn HomeShell(c: Ctx) -> impl IntoView {
     view! {
-        <div class="screen wide" style="max-width:none">
-            <div class="home" class:in-chat=move || c.screen.get() == Screen::Chat>
-                <Rail c=c />
-                <Channels c=c />
-                <div class="pane">
-                    <Show when=move || c.cur.get().is_some() fallback=move || view! { <div class="empty" style="display:grid">"Escolha uma conversa"</div> }>
-                        <Chat c=c />
-                    </Show>
-                </div>
-            </div>
+        <div class="home" class:in-chat=move || c.under.get() == Screen::Chat class:nomem=move || !c.show_members.get() || c.cur.get().is_none()>
+            <Rail c=c />
+            <Channels c=c />
+            <main class="chat">
+                <Show when=move || c.cur.get().is_some() fallback=move || view! { <div class="empty">"Escolha um canal ou uma conversa"</div> }>
+                    <Chat c=c />
+                </Show>
+            </main>
+            <aside class="members"><MemberList c=c /></aside>
             <Show when=move || c.sheet.get()><NewChat c=c /></Show>
         </div>
     }
 }
 
-/// Faixa da esquerda: foto do servidor no topo (sem texto), depois as DMs (mais recente primeiro) e o "+".
+/// Barra da esquerda: o servidor (foto, ou o nome quando não tem foto) e, embaixo, as DMs.
 #[component]
 fn Rail(c: Ctx) -> impl IntoView {
     view! {
         <nav class="rail">
-            <button class="item" class:sel=move || c.cur_dm.get().is_none() on:click=move |_| back_to_server(c) aria-label="Servidor"><GuildIcon c=c size=48 /></button>
+            <button class="item" class:sel=move || c.cur_dm.get().is_none() on:click=move |_| back_to_server(c) aria-label="Servidor">
+                <span class="pill"></span><GuildIcon c=c size=48 />
+            </button>
+            <div class="sep"></div>
+            <div class="rl">"DMs"</div>
             <For each=move || c.dms.get().items key=|d| (d.user.id, d.pinned, d.channel_id) children=move |d| {
                 let u = d.user.clone();
                 let u2 = u.clone();
-                let pinned = d.pinned;
                 let id = u.id;
                 view! {
-                    <button class="item" class:sel=move || c.cur_dm.get().is_some_and(|x| x.id == id) on:click=move |_| open_dm_with(c, u2.clone()) aria-label=u.display_name.clone()>
-                        <Av c=c id=u.id name=u.display_name.clone() size=48 status=true />
-                        {pinned.then(|| view! { <span class="pin">"📌"</span> })}
-                        <Show when=move || d.channel_id.is_some_and(|cid| c.unread.get().contains(&cid))><span class="dot" style="position:absolute;right:-2px;top:-2px"></span></Show>
+                    <button class="item" class:sel=move || c.cur_dm.get().is_some_and(|x| x.id == id) on:click=move |_| open_dm_with(c, u2.clone()) title=u.display_name.clone() aria-label=u.display_name.clone()>
+                        <span class="pill"></span>
+                        <Av c=c id=u.id name=u.display_name.clone() size=44 status=true />
+                        {d.pinned.then(|| view! { <span class="pin"><I n="pin" class="xs" /></span> })}
+                        <Show when=move || d.channel_id.is_some_and(|cid| c.unread.get().contains(&cid))><span class="unr"></span></Show>
                     </button>
                 }
             } />
-            <button class="plus" on:click=move |_| c.sheet.set(true) aria-label="Nova conversa">"+"</button>
+            <button class="add" on:click=move |_| c.sheet.set(true) aria-label="Nova conversa" title="Nova conversa"><I n="plus" /></button>
         </nav>
+    }
+}
+
+/// Quem está no canal de voz, logo abaixo dele (como no app de PC). Aparece com a call minimizada.
+fn voice_people(c: Ctx, id: Id) -> impl IntoView {
+    move || {
+        c.vstates
+            .get()
+            .into_iter()
+            .filter(|s| s.channel_id == id)
+            .map(|s| {
+                let uid = s.user.id;
+                let col = member_name_color(c, uid);
+                let sid = uid.to_string();
+                view! {
+                    <button class="vp" on:click=move |_| c.card.set(Some(uid))>
+                        <span class="vpa" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=uid name=s.user.display_name.clone() size=22 /></span>
+                        <span class="vpn" style=format!("color:{col}")>{s.user.display_name.clone()}</span>
+                        {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
+                        {s.status.self_mute.then(|| view! { <I n="mic-off" class="sm mute" /> })}
+                        {s.status.self_deaf.then(|| view! { <I n="headphones-off" class="sm mute" /> })}
+                    </button>
+                }
+            })
+            .collect_view()
     }
 }
 
@@ -62,20 +92,25 @@ fn chan_row(c: Ctx, ch: Channel) -> impl IntoView {
     let open = ch.clone();
     let name = ch.name.clone();
     view! {
-        <button class="ch" class:sel=move || c.cur.get().is_some_and(|x| x.id == id) on:click=move |_| {
-            if voice { crate::call::enter(c, id, open.name.clone()) } else { open_channel(c, open.clone(), format!("# {}", open.name), None) }
+        <button class="ch" class:sel=move || c.cur.get().is_some_and(|x| x.id == id) || c.voice.get() == Some(id) class:unread=move || c.unread.get().contains(&id) on:click=move |_| {
+            if voice { call::enter(c, id, open.name.clone()) } else { open_channel(c, open.clone(), format!("# {}", open.name), None) }
         }>
-            <span>{if voice { "🔊" } else { "#" }}</span><b>{name}</b>
-            {ch.restricted.then(|| view! { <span class="mute">"🔒"</span> })}
-            {(!voice).then(|| view! { <Show when=move || c.unread.get().contains(&id)><span class="badge">"•"</span></Show> })}
-            {voice.then(|| move || { let n = c.vstates.get().iter().filter(|s| s.channel_id == id).count(); (n > 0).then(|| view! { <span class="live">"● "{n}</span> }) })}
+            <I n=if voice { "volume" } else { "hash" } class="sm" />
+            <b>{name}</b>
+            {ch.restricted.then(|| view! { <I n="lock" class="xs mute" /> })}
+            <span class="udot"></span>
         </button>
+        {voice.then(|| voice_people(c, id))}
     }
 }
 
 #[component]
 fn Channels(c: Ctx) -> impl IntoView {
-    let loose = move |kind: ChannelKind| c.channels.get().into_iter().filter(|x| x.kind == kind && x.category_id.is_none() && !x.name.starts_with("dm-")).collect::<Vec<_>>();
+    let loose = move || {
+        let mut v: Vec<Channel> = c.channels.get().into_iter().filter(|x| x.category_id.is_none() && !x.name.starts_with("dm-")).collect();
+        v.sort_by_key(|x| (x.kind == ChannelKind::Voice, x.position, x.id));
+        v
+    };
     let cats = move || {
         let mut k = c.cats.get();
         k.sort_by_key(|x| (x.position, x.id));
@@ -84,35 +119,109 @@ fn Channels(c: Ctx) -> impl IntoView {
                 let list = c.channels.get().into_iter().filter(|x| x.category_id == Some(k.id) && !x.name.starts_with("dm-")).collect::<Vec<_>>();
                 (k, list)
             })
-            .filter(|(_, l)| !l.is_empty())
             .collect::<Vec<_>>()
     };
-    let me = move || c.user.get();
+    let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels") || c.perm("manage_roles");
+    let vname = move || {
+        let id = c.voice.get()?;
+        c.channels.get().into_iter().find(|x| x.id == id).map(|x| x.name)
+    };
     view! {
         <section class="chans">
-            <header>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}" ▾"</header>
+            <header class="srvh">
+                <b>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}</b>
+                <Show when=admin><button class="ib" on:click=move |_| c.screen.set(Screen::AdminServer) aria-label="Administração" title="Administração"><I n="pencil" class="sm" /></button></Show>
+            </header>
             <div class="list">
-                <Show when=move || !loose(ChannelKind::Text).is_empty()><div class="sec">"TEXTO"</div></Show>
-                <For each=move || loose(ChannelKind::Text) key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
-                <Show when=move || !loose(ChannelKind::Voice).is_empty()><div class="sec">"VOZ"</div></Show>
-                <For each=move || loose(ChannelKind::Voice) key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
-                <For each=cats key=|(k, l)| (k.id, k.name.clone(), l.iter().map(|x| (x.id, x.name.clone())).collect::<Vec<_>>()) children=move |(k, l)| view! {
-                    <div class="sec">{k.name.to_uppercase()}</div>
-                    {l.into_iter().map(|ch| chan_row(c, ch)).collect_view()}
+                <For each=loose key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
+                <For each=cats key=|(k, l)| (k.id, k.name.clone(), l.iter().map(|x| (x.id, x.name.clone(), x.restricted)).collect::<Vec<_>>()) children=move |(k, l)| {
+                    let kid = k.id;
+                    let shut = move || c.collapsed.get().contains(&kid);
+                    view! {
+                        <button class="cat" class:shut=shut on:click=move |_| toggle_cat(c, kid)><I n="angle-small-down" class="xs" />{k.name.to_uppercase()}</button>
+                        <Show when=move || !shut()>{l.clone().into_iter().map(|ch| chan_row(c, ch)).collect_view()}</Show>
+                    }
                 } />
             </div>
-            {move || me().map(|u| {
+            {move || vname().map(|n| view! {
+                <div class="vconn">
+                    <I n="signal" class="sm ok" />
+                    <button class="vc" on:click=move |_| c.screen.set(Screen::Call)><b>"Voz conectada"</b><small>{n}</small></button>
+                    <button class="ib" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" class="sm" /></button>
+                    <button class="ib red" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" class="sm" /></button>
+                </div>
+            })}
+            {move || c.user.get().map(|u| {
                 let uid = u.id;
                 let nm = u.display_name.clone();
                 view! {
-                    <div class="me">
-                        <button on:click=move |_| c.screen.set(Screen::Profile) aria-label="Meu perfil"><Av c=c id=uid name=nm.clone() size=40 status=true /></button>
-                        <button class="who" on:click=move |_| c.screen.set(Screen::Profile)><b>{nm.clone()}</b><small>"online"</small></button>
-                        <button class="ib" on:click=move |_| c.screen.set(Screen::Settings) aria-label="Configurações">"⚙️"</button>
-                    </div>
+                    <footer class="ubar">
+                        <button class="who" on:click=move |_| c.screen.set(Screen::Profile) aria-label="Meu perfil">
+                            <Av c=c id=uid name=nm.clone() size=36 status=true />
+                            <span><b>{nm.clone()}</b><small>"online"</small></span>
+                        </button>
+                        <button class="ib" class:red=move || c.mic_off.get() on:click=move |_| call::toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
+                        <button class="ib" class:red=move || c.deaf.get() on:click=move |_| call::toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
+                        <button class="ib" on:click=move |_| c.screen.set(Screen::Settings) aria-label="Configurações" title="Configurações"><I n="gear" /></button>
+                    </footer>
                 }
             })}
         </section>
+    }
+}
+
+/// Membros agrupados por cargo (online primeiro), usados na coluna do PC e na tela do celular.
+pub fn member_groups(c: Ctx, q: &str) -> Vec<(String, Vec<MemberInfo>)> {
+    let q = q.to_lowercase();
+    let mut out: Vec<(i32, String, Vec<MemberInfo>)> = vec![];
+    let mut offline = vec![];
+    let mut plain = vec![];
+    let online_set = c.online.get();
+    for m in c.members.get().into_iter().filter(|m| !m.disabled && (q.is_empty() || m.user.display_name.to_lowercase().contains(&q) || m.user.username.to_lowercase().contains(&q))) {
+        if !(m.online || online_set.contains(&m.user.id)) {
+            offline.push(m);
+            continue;
+        }
+        match top_role(c, &m).filter(|r| (r.separate && r.base != "member") || r.base == "owner") {
+            Some(r) => match out.iter_mut().find(|g| g.0 == r.position) {
+                Some(g) => g.2.push(m),
+                None => out.push((r.position, r.name.to_uppercase(), vec![m])),
+            },
+            None => plain.push(m),
+        }
+    }
+    out.sort_by_key(|g| g.0);
+    let mut v: Vec<(String, Vec<MemberInfo>)> = out.into_iter().map(|g| (g.1, g.2)).collect();
+    if !plain.is_empty() {
+        v.push(("MEMBROS".into(), plain));
+    }
+    if !offline.is_empty() {
+        v.push(("OFFLINE".into(), offline));
+    }
+    v
+}
+
+#[component]
+pub fn MemberList(c: Ctx, #[prop(optional)] q: Option<ReadSignal<String>>) -> impl IntoView {
+    let groups = move || member_groups(c, &q.map(|q| q.get()).unwrap_or_default());
+    view! {
+        <For each=groups key=|g| (g.0.clone(), g.1.iter().map(|m| m.user.id).collect::<Vec<_>>()) children=move |g| {
+            let title = format!("{} — {}", g.0, g.1.len());
+            let off = g.0 == "OFFLINE";
+            view! {
+                <div class="mg">{title}</div>
+                {g.1.into_iter().map(|m| {
+                    let id = m.user.id;
+                    let col = member_name_color(c, id);
+                    view! {
+                        <button class="mem" class:off=off on:click=move |_| c.card.set(Some(id))>
+                            <Av c=c id=id name=m.user.display_name.clone() size=32 status=true />
+                            <span style=format!("color:{col}")>{m.user.display_name.clone()}</span>
+                        </button>
+                    }
+                }).collect_view()}
+            }
+        } />
     }
 }
 
@@ -123,9 +232,18 @@ fn AttImg(c: Ctx, id: Id) -> impl IntoView {
     spawn_local(async move {
         if let Ok(v) = blob_url2(&format!("{base}/attachments/{id}"), &tok, 0).await {
             url.set(v.as_string().unwrap_or_default());
+            bottom_if_near("msgs");
         }
     });
-    view! { <Show when=move || !url.get().is_empty()><img src=move || url.get() style="max-width:100%;border-radius:10px;margin-top:4px;display:block" alt="" /></Show> }
+    view! { <Show when=move || !url.get().is_empty()><img class="att-img" src=move || url.get() alt="" /></Show> }
+}
+
+/// Depois de uma imagem carregar, mantém a conversa no fim se a pessoa já estava lá.
+fn bottom_if_near(id: &str) {
+    let Some(e) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id)) else { return };
+    if e.scroll_height() - e.scroll_top() - e.client_height() < 400 {
+        e.set_scroll_top(e.scroll_height());
+    }
 }
 
 #[component]
@@ -134,12 +252,12 @@ fn FileChip(c: Ctx, a: Attachment) -> impl IntoView {
     let size = if a.size > 1_000_000 { format!("{:.1} MB", a.size as f64 / 1e6) } else { format!("{} KB", (a.size / 1000).max(1)) };
     view! {
         <button class="file" on:click=move |_| { let (u, t, n) = (format!("{}/attachments/{id}", c.base_url()), c.tok(), name.clone()); spawn_local(async move { let _ = download(&u, &t, &n).await; }) }>
-            <span>"📎"</span><b>{a.name.clone()}</b><small>{size}</small></button>
+            <I n="file" class="sm" /><b>{a.name.clone()}</b><small>{size}</small></button>
     }
 }
 
 #[component]
-fn Bubble(c: Ctx, m: Message) -> impl IntoView {
+fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool) -> impl IntoView {
     let me = c.user.get_untracked();
     let my_id = me.as_ref().map(|u| u.id).unwrap_or(0);
     let my_name = me.map(|u| u.username).unwrap_or_default();
@@ -150,7 +268,7 @@ fn Bubble(c: Ctx, m: Message) -> impl IntoView {
     let atts: Vec<Attachment> = if m.attachments.is_empty() { m.attachment.clone().into_iter().collect() } else { m.attachments.clone() };
     let (cid, mid) = (m.channel_id, m.id);
     let rx: Vec<(String, usize, bool)> = m.reactions.iter().map(|r| (r.emoji.clone(), r.users.len(), r.users.contains(&my_id))).collect();
-    // toque longo (celular), botão direito e "⋯" (computador) abrem o menu
+    // toque longo (celular), botão direito e o botão de ações (computador) abrem o menu
     let gen = RwSignal::new(0u32);
     let (m1, m2) = (m.clone(), m.clone());
     let down = move |_| {
@@ -164,25 +282,68 @@ fn Bubble(c: Ctx, m: Message) -> impl IntoView {
             }
         });
     };
-    let cancel = move |_| { gen.try_update(|g| *g += 1); };
-    let quote = m.reply_to.clone().map(|r| view! { <div class="quote"><b>{r.author_name.clone()}</b><span>{r.snippet.replace("**", "").replace("__", "").replace('*', "")}</span></div> });
+    let cancel = move |_| {
+        gen.try_update(|g| *g += 1);
+    };
+    // citação: se a mensagem original foi apagada, diz isso em vez de mostrar uma barra vazia
+    let quote = m.reply_to.clone().map(|r| {
+        let snip = r.snippet.replace("**", "").replace("__", "").replace('*', "");
+        let gone = snip.trim().is_empty() && r.author_name.trim().is_empty();
+        view! {
+            <div class="quote" class:gone=gone>
+                <I n="reply" class="xs" />
+                {if gone { view! { <span>"Mensagem apagada"</span> }.into_any() } else {
+                    view! { <b>{r.author_name.clone()}</b><span>{if snip.trim().is_empty() { "Anexo".to_string() } else { snip }}</span> }.into_any()
+                }}
+            </div>
+        }
+    });
+    let author_id = m.author.id;
     view! {
-        <div class="row" class:mine=mine id=format!("m-{mid}")>
-            {(!mine).then(|| view! { <Av c=c id=m.author.id name=m.author.display_name.clone() size=32 /> })}
+        <div class="brow" class:mine=mine class:cont=cont id=format!("m-{mid}")>
+            {(!mine && cont).then(|| view! { <span class="bav-sp"></span> })}
+            {(!mine && !cont).then(|| view! { <button class="bav" on:click=move |_| c.card.set(Some(author_id))><Av c=c id=author_id name=m.author.display_name.clone() size=32 /></button> })}
             <div class="bub" on:touchstart=down on:touchend=cancel on:touchmove=cancel on:touchcancel=cancel
                 on:contextmenu=move |e| { e.prevent_default(); c.menu.set(Some(m2.clone())) }>
-                <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}>"⋯"</button>
-                {(!mine && !is_dm).then(|| view! { <span class="nm" style=format!("color:{color}")>{m.author.display_name.clone()}</span> })}
+                <button class="more" aria-label="Ações" on:click={let m3 = m.clone(); move |_| c.menu.set(Some(m3.clone()))}><I n="dots" class="sm" /></button>
+                {(!mine && !is_dm && !cont).then(|| view! { <span class="nm" style=format!("color:{color}")>{m.author.display_name.clone()}</span> })}
                 {quote}
-                {m.pinned.then(|| view! { <span class="pin">"📌 "</span> })}
+                {m.pinned.then(|| view! { <span class="pinned"><I n="pin" class="xs" />"Fixada"</span> })}
                 {crate::rich::view(&m.content, &my_name)}
                 {atts.into_iter().filter(|a| !a.removed).map(|a| if a.image { view! { <AttImg c=c id=a.id /> }.into_any() } else { view! { <FileChip c=c a=a /> }.into_any() }).collect_view()}
-                <span class="tm">{hm(m.created_at as f64, h24)}{if m.edited { " · editada" } else { "" }}</span>
-                <div>{rx.into_iter().map(|(e, n, on)| { let e2 = e.clone(); view! {
+                <span class="tm">{if m.edited { "editada · " } else { "" }}{hm(m.created_at as f64, h24)}</span>
+                {(!rx.is_empty()).then(|| view! { <div class="rxs">{rx.into_iter().map(|(e, n, on)| { let e2 = e.clone(); view! {
                     <button class="rx" class:on=on on:click=move |_| { let e = e2.clone(); spawn_local(async move { if let Err(x) = c.api().react(cid, mid, &e).await { c.fail(x) } }) }>{e}" "{n}</button>
-                } }).collect_view()}</div>
+                } }).collect_view()}</div> })}
             </div>
         </div>
+    }
+}
+
+/// Faixa da call na conversa (celular): quem está na call, mesmo com ela minimizada.
+#[component]
+fn CallStrip(c: Ctx) -> impl IntoView {
+    let info = move || {
+        let id = c.voice.get()?;
+        let name = c.channels.get().into_iter().find(|x| x.id == id).map(|x| x.name).unwrap_or_default();
+        let people: Vec<VoiceState> = c.vstates.get().into_iter().filter(|s| s.channel_id == id).collect();
+        Some((name, people))
+    };
+    view! {
+        {move || info().map(|(name, people)| {
+            let n = people.len();
+            view! {
+                <button class="callstrip" on:click=move |_| c.screen.set(Screen::Call)>
+                    <I n="signal" class="sm ok" /><b>{name}</b>
+                    <span class="avs">{people.into_iter().map(|s| {
+                        let sid = s.user.id.to_string();
+                        view! { <span class="sav" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=s.user.id name=s.user.display_name.clone() size=24 /></span> }
+                    }).collect_view()}</span>
+                    <span class="cnt">{format!("{n} na call")}</span>
+                    <span class="pillbtn">"Abrir"</span>
+                </button>
+            }
+        })}
     }
 }
 
@@ -232,10 +393,6 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             }
         });
     };
-    let sub = move || match c.cur_dm.get() {
-        Some(u) => if c.online.get().contains(&u.id) { "online".to_string() } else { "offline".to_string() },
-        None => format!("{} online", c.online.get().len()),
-    };
     // sugestões de @menção: pessoas, cargos que aceitam menção e @everyone
     let sugg = move || {
         let t = text.get();
@@ -266,15 +423,43 @@ pub fn Chat(c: Ctx) -> impl IntoView {
         (!out.is_empty()).then_some((at, out))
     };
     let fmt = move |mark: &'static str| move |_: leptos::ev::MouseEvent| wrap_sel("composer", mark);
+    let members_btn = move |_| {
+        if wide() {
+            let v = !c.show_members.get_untracked();
+            c.show_members.set(v);
+            sset("show_members", if v { "1" } else { "0" });
+        } else {
+            c.screen.set(Screen::Members)
+        }
+    };
+    let title = move || c.cur_title.get().trim_start_matches("# ").to_string();
+    // mensagens seguidas da mesma pessoa (até 5 min) ficam juntas, sem repetir foto e nome
+    let grouped = move || {
+        let v = c.msgs.get();
+        let mut out = Vec::with_capacity(v.len());
+        for (k, m) in v.iter().enumerate() {
+            let cont = k > 0 && v[k - 1].author.id == m.author.id && m.created_at - v[k - 1].created_at < 300_000 && m.reply_to.is_none();
+            out.push((m.clone(), cont));
+        }
+        out
+    };
     view! {
-        <div class="top">
-            <button class="ib back" on:click=move |_| if c.cur_dm.get_untracked().is_some() { back_to_server(c) } else { c.screen.set(Screen::Home) } aria-label="Voltar">"←"</button>
-            {move || c.cur_dm.get().map(|u| view! { <button on:click=move |_| c.card.set(Some(u.id))><Av c=c id=u.id name=u.display_name.clone() size=36 status=true /></button> })}
-            <h2>{move || c.cur_title.get()}<small>{sub}</small></h2>
-            <button class="ib" on:click=move |_| c.screen.set(Screen::Members) aria-label="Membros">"👥"</button>
-        </div>
+        <header class="chh">
+            <button class="ib back" on:click=move |_| if c.cur_dm.get_untracked().is_some() { back_to_server(c) } else { c.screen.set(Screen::Home) } aria-label="Voltar"><I n="arrow-left" /></button>
+            {move || match c.cur_dm.get() {
+                Some(u) => view! { <button class="dmav" on:click=move |_| c.card.set(Some(u.id))><Av c=c id=u.id name=u.display_name.clone() size=30 status=true /></button> }.into_any(),
+                None => view! { <I n="hash" class="mute" /> }.into_any(),
+            }}
+            <h2>{title}</h2>
+            <span class="sp"></span>
+            <Show when=move || c.cur_dm.get().is_none()>
+                <button class="ib" class:on=move || c.show_members.get() on:click=members_btn aria-label="Membros" title="Membros"><I n="users" /></button>
+            </Show>
+        </header>
+        <CallStrip c=c />
         <div id="msgs" class="msgs" class:flat=move || !c.th_bubbles.get()>
-            <For each=move || c.msgs.get() key=|m| (m.id, m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |m| view! { <Bubble c=c m=m /> } />
+            <div class="msgs-top"></div>
+            <For each=grouped key=|(m, cont)| (m.id, *cont, m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |(m, cont)| view! { <Bubble c=c m=m cont=cont /> } />
         </div>
         {move || sugg().map(|(at, list)| view! {
             <div class="sugg">{list.into_iter().map(|(k, label)| {
@@ -284,23 +469,23 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             }).collect_view()}</div>
         })}
         {move || c.reply.get().map(|m| view! {
-            <div class="ctx-bar"><span>"↩ Respondendo a "<b>{m.author.display_name.clone()}</b></span>
-                <button class="ib" on:click=move |_| c.reply.set(None) aria-label="Cancelar">"✕"</button></div>
+            <div class="ctx-bar"><I n="reply" class="sm" /><span>"Respondendo a "<b>{m.author.display_name.clone()}</b></span>
+                <button class="ib" on:click=move |_| c.reply.set(None) aria-label="Cancelar"><I n="close" class="sm" /></button></div>
         })}
         {move || c.editing.get().map(|_| view! {
-            <div class="ctx-bar"><span>"✏️ Editando mensagem"</span>
-                <button class="ib" on:click=move |_| { c.editing.set(None); set_text.set(String::new()) } aria-label="Cancelar">"✕"</button></div>
+            <div class="ctx-bar"><I n="pencil" class="sm" /><span>"Editando mensagem"</span>
+                <button class="ib" on:click=move |_| { c.editing.set(None); set_text.set(String::new()) } aria-label="Cancelar"><I n="close" class="sm" /></button></div>
         })}
-        <form class="compose" on:submit=send>
+        <form class="comp" on:submit=send>
             <div class="fmt">
                 <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("**") aria-label="Negrito"><b>"B"</b></button>
                 <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("*") aria-label="Itálico"><i>"I"</i></button>
                 <button type="button" on:pointerdown=|e| e.prevent_default() on:click=fmt("__") aria-label="Sublinhado"><u>"U"</u></button>
             </div>
             <div class="row-in">
-                <button type="button" class="ib att" on:click=attach aria-label="Anexar" disabled=move || c.editing.get().is_some()>"📎"</button>
-                <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get()) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| set_text.set(event_target_value(&e)) />
-                <button class="send" type="submit" aria-label="Enviar">"➤"</button>
+                <button type="button" class="ib" on:click=attach aria-label="Anexar" title="Anexar" disabled=move || c.editing.get().is_some()><I n="paperclip" /></button>
+                <input id="composer" placeholder=move || format!("Mensagem em {}", c.cur_title.get().replacen("# ", "#", 1)) autocomplete="off" enterkeyhint="send" prop:value=move || text.get() on:input=move |e| set_text.set(event_target_value(&e)) />
+                <button class="send" type="submit" aria-label="Enviar"><I n="send" class="sm" /></button>
             </div>
         </form>
         <MsgMenu c=c />
@@ -308,6 +493,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
 }
 
 /// Menu da mensagem: reagir, responder, editar, fixar, copiar, apagar.
+/// No celular sobe de baixo; no PC abre no meio da tela.
 #[component]
 fn MsgMenu(c: Ctx) -> impl IntoView {
     view! {
@@ -331,11 +517,13 @@ fn MsgMenu(c: Ctx) -> impl IntoView {
                         <div class="emojis">{["👍", "❤️", "😂", "😮", "😢", "🙏"].into_iter().map(|e| view! {
                             <button on:click=move |_| run(Box::pin(async move { c.api().react(cid, mid, e).await }))>{e}</button>
                         }).collect_view()}</div>
-                        <button class="li" on:click=move |_| { c.editing.set(None); c.reply.set(Some(m_reply.clone())); c.menu.set(None); focus("composer") }><span class="ic">"↩"</span><b>"Responder"</b></button>
-                        {mine.then(|| view! { <button class="li" on:click=move |_| { c.reply.set(None); c.editing.set(Some(m_edit.clone())); c.menu.set(None) }><span class="ic">"✏️"</span><b>"Editar"</b></button> })}
-                        {can_pin.then(|| view! { <button class="li" on:click=move |_| run(Box::pin(async move { c.api().pin(cid, mid, !pinned).await }))><span class="ic">"📌"</span><b>{if pinned { "Desafixar" } else { "Fixar" }}</b></button> })}
-                        <button class="li" on:click=move |_| { copy_text(&m_copy); c.menu.set(None) }><span class="ic">"📋"</span><b>"Copiar texto"</b></button>
-                        {can_del.then(|| view! { <button class="li danger-t" on:click=move |_| run(Box::pin(async move { c.api().delete_msg(cid, mid).await }))><span class="ic">"🗑"</span><b>"Apagar"</b></button> })}
+                        <div class="card">
+                            <button class="li" on:click=move |_| { c.editing.set(None); c.reply.set(Some(m_reply.clone())); c.menu.set(None); focus("composer") }><I n="reply" /><b>"Responder"</b></button>
+                            {mine.then(|| view! { <button class="li" on:click=move |_| { c.reply.set(None); c.editing.set(Some(m_edit.clone())); c.menu.set(None) }><I n="pencil" /><b>"Editar"</b></button> })}
+                            {can_pin.then(|| view! { <button class="li" on:click=move |_| run(Box::pin(async move { c.api().pin(cid, mid, !pinned).await }))><I n="pin" /><b>{if pinned { "Desafixar" } else { "Fixar" }}</b></button> })}
+                            <button class="li" on:click=move |_| { copy_text(&m_copy); c.menu.set(None) }><I n="copy" /><b>"Copiar texto"</b></button>
+                            {can_del.then(|| view! { <button class="li danger-t" on:click=move |_| run(Box::pin(async move { c.api().delete_msg(cid, mid).await }))><I n="trash" /><b>"Apagar"</b></button> })}
+                        </div>
                     </div>
                 </div>
             }
@@ -355,8 +543,8 @@ fn NewChat(c: Ctx) -> impl IntoView {
         <div class="shade" on:click=move |_| c.sheet.set(false)>
             <div class="sheet" on:click=move |e| e.stop_propagation()>
                 <div class="grab"></div>
-                <div style="display:flex;align-items:center"><h2 style="flex:1">"Nova conversa"</h2><button class="ib" on:click=move |_| c.sheet.set(false) aria-label="Fechar">"✕"</button></div>
-                <input class="search" placeholder="🔍 Buscar pessoa…" on:input=move |e| set_q.set(event_target_value(&e)) />
+                <div class="sheet-h"><h2>"Nova conversa"</h2><button class="ib" on:click=move |_| c.sheet.set(false) aria-label="Fechar"><I n="close" class="sm" /></button></div>
+                <label class="search"><I n="search" class="sm" /><input placeholder="Buscar pessoa" on:input=move |e| set_q.set(event_target_value(&e)) /></label>
                 <div class="label">{move || format!("PESSOAS COM CHAT LIBERADO · {}", c.people.get().len())}</div>
                 <div class="list">
                     <For each=list key=|p| p.user.id children=move |p| {
@@ -364,9 +552,9 @@ fn NewChat(c: Ctx) -> impl IntoView {
                         let id = u.id;
                         view! {
                             <button class="li" on:click=move |_| open_dm_with(c, u.clone())>
-                                <Av c=c id=id name=p.user.display_name.clone() size=44 status=true />
+                                <Av c=c id=id name=p.user.display_name.clone() size=40 status=true />
                                 <b>{p.user.display_name.clone()}<small>{move || if c.online.get().contains(&id) { "online" } else { "offline" }}</small></b>
-                                <span>"💬"</span>
+                                <I n="message" class="mute" />
                             </button>
                         }
                     } />

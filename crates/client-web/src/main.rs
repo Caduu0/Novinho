@@ -4,6 +4,7 @@ mod api;
 mod auth;
 mod call;
 mod home;
+mod icons;
 mod profile;
 mod rich;
 mod state;
@@ -55,23 +56,54 @@ fn Entry(c: Ctx) -> impl IntoView {
     }
 }
 
-/// Telas depois do login.
+/// Telas depois do login: a tela principal fica sempre embaixo; o resto abre por cima
+/// (no celular ocupa a tela toda; no PC vira uma janela no meio da tela — só CSS).
 #[component]
 fn Main(c: Ctx) -> impl IntoView {
+    Effect::new(move |_| {
+        let s = c.screen.get();
+        if matches!(s, Screen::Home | Screen::Chat) {
+            c.under.set(s);
+        }
+    });
+    // Esc fecha a janela/menu aberto (como no app de PC)
+    let esc = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.key() == "Escape" {
+            if c.menu.get_untracked().is_some() {
+                c.menu.set(None)
+            } else if c.card.get_untracked().is_some() {
+                c.card.set(None)
+            } else if c.sheet.get_untracked() {
+                c.sheet.set(false)
+            } else if !matches!(c.screen.get_untracked(), Screen::Home | Screen::Chat) {
+                close_win(c)
+            }
+        }
+    });
+    on_cleanup(move || esc.remove());
+    let kind = move || match c.screen.get() {
+        Screen::Home | Screen::Chat => "",
+        Screen::Call => "xl",
+        Screen::Profile => "sm",
+        Screen::Members => "md",
+        _ => "lg",
+    };
     view! {
-        {move || match c.screen.get() {
-            Screen::Home | Screen::Chat => view! { <home::HomeShell c=c /> }.into_any(),
-            Screen::Call => view! { <call::CallScreen c=c /> }.into_any(),
-            Screen::Profile => view! { <profile::Profile c=c /> }.into_any(),
-            Screen::EditProfile => view! { <profile::EditProfile c=c /> }.into_any(),
-            Screen::Settings => view! { <profile::Settings c=c /> }.into_any(),
-            Screen::Appearance => view! { <profile::Appearance c=c /> }.into_any(),
-            Screen::Security | Screen::Devices => view! { <profile::Security c=c /> }.into_any(),
-            Screen::Notifications => view! { <profile::Notifications c=c /> }.into_any(),
-            Screen::Voice => view! { <profile::VoiceSettings c=c /> }.into_any(),
-            Screen::Members => view! { <profile::Members c=c /> }.into_any(),
-            Screen::AdminServer => view! { <admin::AdminServer c=c /> }.into_any(),
-        }}
+        <home::HomeShell c=c />
+        <Show when=move || !kind().is_empty()>
+            <div class="win-shade" on:click=move |_| close_win(c)>
+                <div class=move || format!("win {}", kind()) on:click=|e| e.stop_propagation()>
+                    {move || match c.screen.get() {
+                        Screen::Call => view! { <call::CallScreen c=c /> }.into_any(),
+                        Screen::Profile => view! { <profile::Profile c=c /> }.into_any(),
+                        Screen::Members => view! { <profile::Members c=c /> }.into_any(),
+                        Screen::AdminServer => view! { <admin::AdminServer c=c /> }.into_any(),
+                        Screen::Settings | Screen::Appearance | Screen::Security | Screen::Devices | Screen::Notifications | Screen::Voice => view! { <profile::SettingsWin c=c /> }.into_any(),
+                        _ => ().into_any(),
+                    }}
+                </div>
+            </div>
+        </Show>
         {move || c.card.get().map(|id| view! { <profile::MemberCard c=c id=id /> })}
     }
 }

@@ -119,6 +119,9 @@ impl Api {
     pub async fn voice_state(&self, cid: Option<Id>) -> R<serde_json::Value> {
         self.send("PUT", "/voice/state", Some(&VoiceStateReq { channel_id: cid, status: None })).await
     }
+    pub async fn voice_status(&self, cid: Id, status: VoiceStatus) -> R<serde_json::Value> {
+        self.send("PUT", "/voice/state", Some(&VoiceStateReq { channel_id: Some(cid), status: Some(status) })).await
+    }
     pub async fn bio(&self, uid: Id) -> R<serde_json::Value> { self.get(&format!("/users/{uid}/bio")).await }
     pub async fn put_bio(&self, bio: &str) -> R<serde_json::Value> { self.send("PUT", "/me/bio", Some(&serde_json::json!({ "bio": bio }))).await }
     pub async fn update_me(&self, name: &str) -> R<User> { self.send("PATCH", "/me", Some(&UpdateMeReq { display_name: name.into() })).await }

@@ -3,6 +3,8 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use novinho_proto::*;
 
+use wasm_bindgen::prelude::*;
+
 use crate::state::*;
 use crate::ui::*;
 
@@ -19,13 +21,19 @@ fn chips(roles: Vec<RoleDef>) -> impl IntoView {
         .into_iter()
         .map(|r| {
             let col = if r.color.is_empty() { "var(--mute)".to_string() } else { r.color.clone() };
-            view! { <span class="chip" style=format!("color:{col};border-color:{col}")>{r.name}</span> }
+            view! { <span class="chip"><i style=format!("background:{col}")></i>{r.name}</span> }
         })
         .collect_view()
 }
 
-async fn change_photo(c: Ctx) {
-    let r = pick_and_put(&format!("{}/me/avatar", c.base_url()), &c.tok(), "image/png,image/jpeg,image/gif").await.as_string().unwrap_or_default();
+#[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = blobUrl, catch)]
+    async fn blob_url3(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
+}
+
+async fn change_img(c: Ctx, what: &str) {
+    let r = pick_and_put(&format!("{}/me/{what}", c.base_url()), &c.tok(), "image/png,image/jpeg,image/gif,image/webp").await.as_string().unwrap_or_default();
     match r.as_str() {
         "cancel" => {}
         "" => c.av_ver.update(|v| *v += 1),
@@ -33,122 +41,155 @@ async fn change_photo(c: Ctx) {
     }
 }
 
+/// Banner do perfil: a imagem da pessoa ou o degradê padrão.
+#[component]
+fn Banner(c: Ctx, id: Id, #[prop(optional)] edit: bool) -> impl IntoView {
+    let url = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        let ver = c.av_ver.get();
+        let (tok, base) = (c.tok(), c.base_url());
+        spawn_local(async move {
+            if let Ok(v) = blob_url3(&format!("{base}/users/{id}/banner"), &tok, ver).await {
+                url.set(v.as_string().unwrap_or_default());
+            }
+        });
+    });
+    view! {
+        <div class="banner" style=move || if url.get().is_empty() { String::new() } else { format!("background-image:url({})", url.get()) }>
+            {edit.then(|| view! { <button class="cam" on:click=move |_| spawn_local(change_img(c, "banner")) aria-label="Trocar banner" title="Trocar banner"><I n="camera" class="sm" /></button> })}
+        </div>
+    }
+}
+
+fn joined(c: Ctx, id: Id) -> String {
+    c.members.get().into_iter().find(|m| m.user.id == id).filter(|m| m.joined_at > 0).map(|m| format!("No Novinho desde {}", date(m.joined_at as f64))).unwrap_or_default()
+}
+
+/// Meu perfil: só o perfil. Nome e "Sobre mim" se editam ali mesmo; câmera na foto e no banner.
 #[component]
 pub fn Profile(c: Ctx) -> impl IntoView {
     let bio = RwSignal::new(String::new());
-    if let Some(u) = c.user.get_untracked() {
-        spawn_local(async move {
-            if let Ok(v) = c.api().bio(u.id).await {
-                bio.set(v["bio"].as_str().unwrap_or_default().to_string());
-            }
-        });
-    }
-    view! {
-        <div class="screen">
-            <Top c=c title="Meu perfil".to_string() back=Screen::Home />
-            <div class="scroll">
-                {move || c.user.get().map(|u| {
-                    let uid = u.id;
-                    view! {
-                        <div class="pcard">
-                            <div class="banner"></div>
-                            <div class="head">
-                                <button on:click=move |_| { spawn_local(change_photo(c)) } aria-label="Trocar foto"><Av c=c id=uid name=u.display_name.clone() size=84 status=true /></button>
-                                <h3>{u.display_name.clone()}</h3>
-                                <p class="mute small">"@"{u.username.clone()}</p>
-                                <div>{move || chips(my_roles(c, uid))}</div>
-                            </div>
-                        </div>
-                    }
-                })}
-                <div class="label">"SOBRE MIM"</div>
-                <div class="box" style="margin-top:0">{move || if bio.get().is_empty() { "Conte algo sobre você.".to_string() } else { bio.get() }}</div>
-                <div style="display:flex;gap:10px;margin-top:14px">
-                    <button class="btn" on:click=move |_| c.screen.set(Screen::EditProfile)>"Editar perfil"</button>
-                    <button class="btn alt" on:click=move |_| c.screen.set(Screen::Settings)>"⚙️ Configurações"</button>
-                </div>
-            </div>
-        </div>
-    }
-}
-
-#[component]
-pub fn EditProfile(c: Ctx) -> impl IntoView {
+    let bio_saved = RwSignal::new(String::new());
     let name = RwSignal::new(c.user.get_untracked().map(|u| u.display_name).unwrap_or_default());
-    let bio = RwSignal::new(String::new());
     if let Some(u) = c.user.get_untracked() {
         spawn_local(async move {
             if let Ok(v) = c.api().bio(u.id).await {
-                bio.set(v["bio"].as_str().unwrap_or_default().to_string());
+                let b = v["bio"].as_str().unwrap_or_default().to_string();
+                bio.set(b.clone());
+                bio_saved.set(b);
             }
         });
     }
-    let save = move |_| {
+    let save_name = move || {
+        let n = name.get_untracked().trim().to_string();
+        if n.is_empty() || c.user.get_untracked().is_some_and(|u| u.display_name == n) {
+            return;
+        }
         spawn_local(async move {
-            let a = c.api();
-            match a.update_me(name.get_untracked().trim()).await {
-                Ok(u) => c.user.set(Some(u)),
-                Err(e) => return c.fail(e),
+            match c.api().update_me(&n).await {
+                Ok(u) => {
+                    c.user.set(Some(u));
+                    load_members(c).await;
+                }
+                Err(e) => c.fail(e),
             }
-            if let Err(e) = a.put_bio(bio.get_untracked().trim()).await {
-                return c.fail(e);
+        });
+    };
+    let save_bio = move || {
+        let b = bio.get_untracked().trim().to_string();
+        if b == bio_saved.get_untracked() {
+            return;
+        }
+        spawn_local(async move {
+            match c.api().put_bio(&b).await {
+                Ok(_) => bio_saved.set(b),
+                Err(e) => c.fail(e),
             }
-            load_members(c).await;
-            c.screen.set(Screen::Profile);
         });
     };
     view! {
-        <div class="screen">
-            <Top c=c title="Editar perfil".to_string() back=Screen::Profile />
-            <div class="scroll">
-                <button class="btn alt" style="margin-bottom:14px" on:click=move |_| { spawn_local(change_photo(c)) }>"📷 Trocar foto"</button>
-                <label class="field"><span>"Nome de exibição"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
-                <label class="field"><span>"Sobre mim (até 190 letras)"</span><textarea rows="4" maxlength="190" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e))></textarea></label>
-                <button class="btn" on:click=save>"Salvar"</button>
-            </div>
+        <div class="profile">
+            {move || c.user.get().map(|u| {
+                let uid = u.id;
+                view! {
+                    <div class="pcard">
+                        <Banner c=c id=uid edit=true />
+                        <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button>
+                        <div class="pav">
+                            <Av c=c id=uid name=u.display_name.clone() size=88 />
+                            <button class="cam small" on:click=move |_| spawn_local(change_img(c, "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="camera" class="sm" /></button>
+                        </div>
+                        <div class="pbody">
+                            <form class="pname" on:submit=move |e| { e.prevent_default(); save_name(); focus("bio") }>
+                                <input id="pname" maxlength="32" aria-label="Nome de exibição" prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) on:blur=move |_| save_name() />
+                                <I n="pencil" class="sm mute" />
+                            </form>
+                            <div class="mute">"@"{u.username.clone()}</div>
+                            <div class="chips">{move || chips(my_roles(c, uid))}</div>
+                            <div class="bio">
+                                <div class="sec2">"SOBRE MIM"<I n="pencil" class="xs mute" /></div>
+                                <textarea id="bio" rows="3" maxlength="190" placeholder="Conte algo sobre você" prop:value=move || bio.get() on:input=move |e| bio.set(event_target_value(&e)) on:blur=move |_| save_bio()></textarea>
+                            </div>
+                            <div class="mute small">{move || joined(c, uid)}</div>
+                        </div>
+                    </div>
+                }
+            })}
         </div>
     }
 }
 
 #[component]
-fn Row(icon: &'static str, title: &'static str, #[prop(optional)] sub: Option<String>, on: Callback<()>) -> impl IntoView {
-    view! { <button class="li" on:click=move |_| on.run(())><span class="ic">{icon}</span><b>{title}{sub.map(|s| view! { <small>{s}</small> })}</b><span class="go">"›"</span></button> }
+fn Row(icon: &'static str, title: &'static str, #[prop(optional)] sub: Option<String>, on: Callback<()>, #[prop(optional)] sel: Option<Signal<bool>>) -> impl IntoView {
+    view! { <button class="li" class:sel=move || sel.is_some_and(|s| s.get()) on:click=move |_| on.run(())><I n=icon /><b>{title}{sub.map(|s| view! { <small>{s}</small> })}</b><I n="angle-right" class="sm go" /></button> }
 }
 
+/// Configurações: no celular, a lista e depois cada tela; no PC, uma janela com a lista à esquerda.
 #[component]
-pub fn Settings(c: Ctx) -> impl IntoView {
+pub fn SettingsWin(c: Ctx) -> impl IntoView {
     let go = move |s: Screen| Callback::new(move |_| c.screen.set(s));
-    let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels");
+    let at = move |s: &'static [Screen]| Signal::derive(move || s.contains(&c.screen.get()));
+    let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels") || c.perm("manage_roles");
     view! {
-        <div class="screen">
-            <Top c=c title="Configurações".to_string() back=Screen::Home />
-            <div class="scroll">
-                {move || c.user.get().map(|u| {
-                    let id = u.id;
-                    view! {
-                        <button class="li card" style="border-radius:var(--r)" on:click=move |_| c.screen.set(Screen::Profile)>
-                            <Av c=c id=id name=u.display_name.clone() size=48 status=true />
-                            <b>{u.display_name.clone()}<small>"Ver meu perfil"</small></b><span class="go">"›"</span>
-                        </button>
-                    }
-                })}
-                <div class="label">"CONTA"</div>
-                <div class="card">
-                    <Row icon="👤" title="Minha conta" on=go(Screen::EditProfile) />
-                    <Row icon="🔐" title="Segurança e 2FA" on=go(Screen::Security) />
-                    <Row icon="📱" title="Dispositivos conectados" on=go(Screen::Devices) />
+        <div class="setwin" class:sub=move || c.screen.get() != Screen::Settings>
+            <nav class="setnav">
+                <Top c=c title="Configurações".to_string() back=Screen::Home />
+                <div class="scroll">
+                    {move || c.user.get().map(|u| {
+                        let id = u.id;
+                        view! {
+                            <button class="li card me-row" on:click=move |_| c.screen.set(Screen::Profile)>
+                                <Av c=c id=id name=u.display_name.clone() size=40 status=true />
+                                <b>{u.display_name.clone()}<small>"Ver meu perfil"</small></b><I n="angle-right" class="sm go" />
+                            </button>
+                        }
+                    })}
+                    <div class="label">"CONTA"</div>
+                    <div class="card">
+                        <Row icon="shield" title="Segurança e 2FA" on=go(Screen::Security) sel=at(&[Screen::Security, Screen::Settings]) />
+                        <Row icon="laptop" title="Dispositivos conectados" on=go(Screen::Devices) sel=at(&[Screen::Devices]) />
+                    </div>
+                    <div class="label">"APP"</div>
+                    <div class="card">
+                        <Row icon="palette" title="Aparência" on=go(Screen::Appearance) sel=at(&[Screen::Appearance]) />
+                        <Row icon="bell" title="Notificações" on=go(Screen::Notifications) sel=at(&[Screen::Notifications]) />
+                        <Row icon="mic" title="Voz e vídeo" on=go(Screen::Voice) sel=at(&[Screen::Voice]) />
+                    </div>
+                    <Show when=admin>
+                        <div class="label">"ADMINISTRAÇÃO"</div>
+                        <div class="card"><Row icon="crown" title="Administração" on=go(Screen::AdminServer) /></div>
+                    </Show>
+                    <button class="li card danger-t" on:click=move |_| logout(c)><I n="logout" /><b>"Sair da conta"</b></button>
                 </div>
-                <div class="label">"APP"</div>
-                <div class="card">
-                    <Row icon="🎨" title="Aparência" on=go(Screen::Appearance) />
-                    <Row icon="🔔" title="Notificações" on=go(Screen::Notifications) />
-                    <Row icon="🎙️" title="Voz e vídeo" on=go(Screen::Voice) />
-                </div>
-                <Show when=admin>
-                    <div class="label">"ADMINISTRAÇÃO"</div>
-                    <div class="card"><Row icon="🛡️" title="Servidor" on=go(Screen::AdminServer) /></div>
-                </Show>
-                <button class="btn danger" style="margin-top:10px" on:click=move |_| logout(c)>"Sair da conta"</button>
+            </nav>
+            <div class="setbody">
+                {move || match c.screen.get() {
+                    Screen::Appearance => view! { <Appearance c=c /> }.into_any(),
+                    Screen::Notifications => view! { <Notifications c=c /> }.into_any(),
+                    Screen::Voice => view! { <VoiceSettings c=c /> }.into_any(),
+                    Screen::Devices => view! { <Security c=c devices=true /> }.into_any(),
+                    _ => view! { <Security c=c /> }.into_any(),
+                }}
             </div>
         </div>
     }
@@ -188,71 +229,80 @@ pub fn Appearance(c: Ctx) -> impl IntoView {
     }
 }
 
-/// Segurança e dispositivos conectados (mesma tela, como no desenho).
+/// Segurança (2FA e chaves de acesso) ou, com `devices`, os dispositivos conectados.
 #[component]
-pub fn Security(c: Ctx) -> impl IntoView {
+pub fn Security(c: Ctx, #[prop(optional)] devices: bool) -> impl IntoView {
     let sessions = RwSignal::new(Vec::<SessionInfo>::new());
     let keys = RwSignal::new(Vec::<PasskeyInfo>::new());
     let kerr = RwSignal::new(String::new());
     let reload = move || {
         spawn_local(async move {
             let a = c.api();
-            if let Ok(s) = a.sessions().await {
-                sessions.set(s);
-            }
-            if let Ok(k) = a.passkeys().await {
+            if devices {
+                if let Ok(s) = a.sessions().await {
+                    sessions.set(s);
+                }
+            } else if let Ok(k) = a.passkeys().await {
                 keys.set(k);
             }
         });
     };
     reload();
     let fmt = move |s: &SessionInfo| match s.last_seen {
-        Some(t) if !s.current => format!("visto {}", date(t as f64)),
-        _ if s.current => "Agora".to_string(),
+        Some(t) if !s.current => format!("Visto em {}", date(t as f64)),
+        _ if s.current => "Este aparelho · agora".to_string(),
         _ => date(s.created_at as f64),
     };
+    let title = if devices { "Dispositivos conectados" } else { "Segurança e 2FA" };
     view! {
         <div class="screen">
-            <Top c=c title="Segurança".to_string() sub="Configurações".to_string() back=Screen::Settings />
+            <Top c=c title=title.to_string() sub="Configurações".to_string() back=Screen::Settings />
             <div class="scroll">
-                <div class="label">"VERIFICAÇÃO EM 2 ETAPAS"</div>
-                <div class="card">
-                    <div class="li"><b>"Código no aplicativo (2FA)"<small style="color:var(--ok)">{move || if c.me.get().is_some_and(|m| m.two_factor_enabled) { "Ativado" } else { "Desativado" }}</small></b></div>
-                    <div class="li"><b>"Chave de acesso (digital / Face ID / PIN)"<small>{move || format!("{} chave(s) cadastrada(s)", keys.get().len())}</small></b></div>
-                </div>
-                <div class="card">
-                    <For each=move || keys.get() key=|k| k.id children=move |k| {
-                        let id = k.id;
-                        view! { <div class="li"><span class="ic">"🔑"</span><b>{k.name.clone()}</b>
-                            <button class="link" on:click=move |_| { spawn_local(async move { let _ = c.api().passkey_remove(id).await; reload() }) }>"Remover"</button></div> }
-                    } />
-                </div>
-                <Show when=move || !kerr.get().is_empty()><p class="msg-err">{move || kerr.get()}</p></Show>
-                <button class="btn ghost" on:click=move |_| {
-                    kerr.set(String::new());
-                    spawn_local(async move {
-                        match crate::auth::passkey_register(c).await {
-                            Ok(()) => reload(),
-                            Err(e) => kerr.set(e),
-                        }
-                    });
-                }>"＋ Adicionar chave neste aparelho"</button>
-                <div class="label">"DISPOSITIVOS CONECTADOS"</div>
-                <div class="card">
-                    <For each=move || sessions.get() key=|s| (s.id, s.current) children=move |s| {
-                        let id = s.id;
-                        let label = if s.device.is_empty() { "Dispositivo".to_string() } else { s.device.clone() };
-                        let sub = fmt(&s);
-                        let current = s.current;
-                        view! {
-                            <div class="li"><span class="ic">{if label.to_lowercase().contains("novinho") { "💻" } else { "📱" }}</span>
-                                <b>{label}<small style=if current { "color:var(--ok)" } else { "" }>{sub}</small></b>
-                                {(!current).then(|| view! { <button class="link" on:click=move |_| { spawn_local(async move { let _ = c.api().end_session(id).await; reload() }) }>"Sair"</button> })}
-                            </div>
-                        }
-                    } />
-                </div>
-                <button class="btn danger" on:click=move |_| { spawn_local(async move { let _ = c.api().end_others().await; reload() }) }>"Sair de todos os outros dispositivos"</button>
+                {(!devices).then(|| view! {
+                    <div class="label">"VERIFICAÇÃO EM 2 ETAPAS"</div>
+                    <div class="card">
+                        <div class="li"><I n="lock" /><b>"Código no aplicativo (2FA)"<small class=move || if c.me.get().is_some_and(|m| m.two_factor_enabled) { "ok" } else { "" }>{move || if c.me.get().is_some_and(|m| m.two_factor_enabled) { "Ativado" } else { "Desativado" }}</small></b></div>
+                        <div class="li"><I n="key" /><b>"Chave de acesso (digital, Face ID ou PIN)"<small>{move || format!("{} chave(s) cadastrada(s)", keys.get().len())}</small></b></div>
+                    </div>
+                    <Show when=move || !keys.get().is_empty()>
+                        <div class="label">"CHAVES CADASTRADAS"</div>
+                        <div class="card">
+                            <For each=move || keys.get() key=|k| k.id children=move |k| {
+                                let id = k.id;
+                                view! { <div class="li"><I n="key" class="mute" /><b>{k.name.clone()}</b>
+                                    <button class="link" on:click=move |_| { spawn_local(async move { let _ = c.api().passkey_remove(id).await; reload() }) }>"Remover"</button></div> }
+                            } />
+                        </div>
+                    </Show>
+                    <Show when=move || !kerr.get().is_empty()><p class="msg-err">{move || kerr.get()}</p></Show>
+                    <button class="btn alt" on:click=move |_| {
+                        kerr.set(String::new());
+                        spawn_local(async move {
+                            match crate::auth::passkey_register(c).await {
+                                Ok(()) => reload(),
+                                Err(e) => kerr.set(e),
+                            }
+                        });
+                    }><I n="plus" class="sm" />"Adicionar chave neste aparelho"</button>
+                })}
+                {devices.then(|| view! {
+                    <div class="card">
+                        <For each=move || sessions.get() key=|s| (s.id, s.current) children=move |s| {
+                            let id = s.id;
+                            let label = if s.device.is_empty() { "Dispositivo".to_string() } else { s.device.clone() };
+                            let sub = fmt(&s);
+                            let current = s.current;
+                            let pc = label.to_lowercase().contains("windows") || label.to_lowercase().contains("novinho");
+                            view! {
+                                <div class="li"><I n=if pc { "laptop" } else { "id" } class="mute" />
+                                    <b>{label}<small class=if current { "ok" } else { "" }>{sub}</small></b>
+                                    {(!current).then(|| view! { <button class="link" on:click=move |_| { spawn_local(async move { let _ = c.api().end_session(id).await; reload() }) }>"Desconectar"</button> })}
+                                </div>
+                            }
+                        } />
+                    </div>
+                    <button class="btn danger" on:click=move |_| { spawn_local(async move { let _ = c.api().end_others().await; reload() }) }><I n="logout" class="sm" />"Desconectar todos os outros"</button>
+                })}
             </div>
         </div>
     }
@@ -261,61 +311,12 @@ pub fn Security(c: Ctx) -> impl IntoView {
 #[component]
 pub fn Members(c: Ctx) -> impl IntoView {
     let (q, set_q) = signal(String::new());
-    let groups = move || {
-        let q = q.get().to_lowercase();
-        let roles = c.roles.get();
-        let mut out: Vec<(i32, String, Vec<MemberInfo>)> = vec![];
-        let mut offline = vec![];
-        let mut plain = vec![];
-        for m in c.members.get().into_iter().filter(|m| !m.disabled && (q.is_empty() || m.user.display_name.to_lowercase().contains(&q))) {
-            let online = m.online || c.online.get().contains(&m.user.id);
-            if !online {
-                offline.push(m);
-                continue;
-            }
-            match top_role(c, &m).filter(|r| (r.separate && r.base != "member") || r.base == "owner") {
-                Some(r) => match out.iter_mut().find(|g| g.0 == r.position) {
-                    Some(g) => g.2.push(m),
-                    None => out.push((r.position, r.name.to_uppercase(), vec![m])),
-                },
-                None => plain.push(m),
-            }
-        }
-        let _ = roles;
-        out.sort_by_key(|g| g.0);
-        let mut v: Vec<(String, Vec<MemberInfo>)> = out.into_iter().map(|g| (g.1, g.2)).collect();
-        if !plain.is_empty() {
-            v.push(("MEMBROS".into(), plain));
-        }
-        if !offline.is_empty() {
-            v.push(("OFFLINE".into(), offline));
-        }
-        v
-    };
     view! {
         <div class="screen">
-            <div class="top">
-                <button class="ib" on:click=move |_| c.screen.set(Screen::Chat) aria-label="Voltar">"←"</button>
-                <h2>{move || format!("Membros · {}", c.members.get().iter().filter(|m| !m.disabled).count())}</h2>
-            </div>
-            <div class="scroll" style="padding-top:0">
-                <input class="search" placeholder="🔍 Buscar membro…" on:input=move |e| set_q.set(event_target_value(&e)) />
-                <For each=groups key=|g| (g.0.clone(), g.1.len()) children=move |g| {
-                    let title = format!("{} — {}", g.0, g.1.len());
-                    view! {
-                        <div class="sec">{title}</div>
-                        {g.1.into_iter().map(|m| {
-                            let id = m.user.id;
-                            let col = member_name_color(c, id);
-                            view! {
-                                <button class="li" style="border:0" on:click=move |_| c.card.set(Some(id))>
-                                    <Av c=c id=id name=m.user.display_name.clone() size=44 status=true />
-                                    <b style=format!("color:{col}")>{m.user.display_name.clone()}<small>{move || if c.online.get().contains(&id) { "online" } else { "offline" }}</small></b>
-                                </button>
-                            }
-                        }).collect_view()}
-                    }
-                } />
+            <Top c=c title=format!("Membros · {}", c.members.get_untracked().iter().filter(|m| !m.disabled).count()) back=Screen::Chat />
+            <div class="scroll members-s">
+                <label class="search"><I n="search" class="sm" /><input placeholder="Buscar membro" on:input=move |e| set_q.set(event_target_value(&e)) /></label>
+                <crate::home::MemberList c=c q=q />
             </div>
         </div>
     }
@@ -331,24 +332,24 @@ pub fn MemberCard(c: Ctx, id: Id) -> impl IntoView {
         }
     });
     let info = move || c.members.get().into_iter().find(|m| m.user.id == id);
-    let user = move || info().map(|m| m.user).or_else(|| c.cur_dm.get().filter(|u| u.id == id));
+    let user = move || info().map(|m| m.user).or_else(|| c.cur_dm.get().filter(|u| u.id == id)).or_else(|| c.vstates.get().into_iter().find(|s| s.user.id == id).map(|s| s.user));
     let can_dm = move || c.user.get().is_some_and(|me| me.id != id) && c.people.get().iter().any(|p| p.user.id == id);
     view! {
         <div class="shade mid" on:click=move |_| c.card.set(None)>
-            <div class="mcard" on:click=move |e| e.stop_propagation()>
+            <div class="mcard pcard" on:click=move |e| e.stop_propagation()>
+                <Banner c=c id=id />
+                <button class="ib x" on:click=move |_| c.card.set(None) aria-label="Fechar"><I n="close" class="sm" /></button>
                 {move || user().map(|u| view! {
-                    <div class="avt"><div style="border:6px solid var(--panel2);border-radius:50%;background:var(--panel2)"><Av c=c id=u.id name=u.display_name.clone() size=92 status=true /></div></div>
-                    <h2 class="center" style="margin-top:6px">{u.display_name.clone()}</h2>
-                    <p class="center mute small">"@"{u.username.clone()}</p>
-                    <div class="chips">{chips(my_roles(c, id))}</div>
-                    <div class="box">
-                        <Show when=move || !bio.get().is_empty()><small>"SOBRE"</small><div>{move || bio.get()}</div></Show>
-                        <small>"NO NOVINHO DESDE"</small>
-                        <div>{move || info().map(|m| if m.joined_at > 0 { date(m.joined_at as f64) } else { "—".into() }).unwrap_or_else(|| "—".into())}</div>
+                    <div class="pav"><Av c=c id=u.id name=u.display_name.clone() size=88 status=true /></div>
+                    <div class="pbody">
+                        <div class="pname"><span>{u.display_name.clone()}</span></div>
+                        <div class="mute">"@"{u.username.clone()}</div>
+                        <div class="chips">{chips(my_roles(c, id))}</div>
+                        <Show when=move || !bio.get().is_empty()><div class="bio"><div class="sec2">"SOBRE MIM"</div>{move || bio.get()}</div></Show>
+                        <div class="mute small">{move || joined(c, id)}</div>
+                        <Show when=can_dm><button class="btn" style="margin-top:14px" on:click=move |_| { if let Some(u) = user() { open_dm_with(c, u) } }><I n="message" class="sm" />"Enviar mensagem"</button></Show>
                     </div>
-                    <Show when=can_dm><button class="btn" on:click=move |_| { if let Some(u) = user() { open_dm_with(c, u) } }>"💬 Enviar mensagem"</button></Show>
                 })}
-                <p class="center mute small" style="margin-top:12px">"Toque fora para fechar"</p>
             </div>
         </div>
     }
@@ -386,31 +387,104 @@ pub fn Notifications(c: Ctx) -> impl IntoView {
     }
 }
 
+/// Voz e vídeo: controles do próprio Novinho (aparelhos, volume, teste do microfone, câmera).
 #[component]
 pub fn VoiceSettings(c: Ctx) -> impl IntoView {
     let list = RwSignal::new(Vec::<(String, String, String)>::new());
     let mic = RwSignal::new(pref("mic", ""));
     let out = RwSignal::new(pref("out", ""));
+    let cam = RwSignal::new(pref("cam", ""));
+    let vol = RwSignal::new(pref("outvol", "100").parse::<f64>().unwrap_or(100.0));
+    let echo = pref_toggle("echo", true);
+    let noise = pref_toggle("noise", true);
+    let agc = pref_toggle("agc", true);
+    let testing = RwSignal::new(false);
+    let level = RwSignal::new(0.0f64);
+    let preview = RwSignal::new(false);
     spawn_local(async move {
         let s = devices().await.as_string().unwrap_or_default();
         let v: Vec<serde_json::Value> = serde_json::from_str(&s).unwrap_or_default();
         list.set(v.iter().map(|d| (d["k"].as_str().unwrap_or("").to_string(), d["id"].as_str().unwrap_or("").to_string(), d["l"].as_str().unwrap_or("").to_string())).collect());
     });
-    let select = move |kind: &'static str, key: &'static str, sig: RwSignal<String>| view! {
-        <select on:change=move |e| { let v = event_target_value(&e); set_pref(key, &v); sig.set(v) } prop:value=move || sig.get()>
-            <option value="">"Padrão do aparelho"</option>
-            {move || list.get().into_iter().filter(|d| d.0 == kind).map(|d| view! { <option value=d.1.clone()>{d.2.clone()}</option> }).collect_view()}
-        </select>
+    // ao sair da tela, desliga o teste e a prévia
+    on_cleanup(move || {
+        spawn_local(async move {
+            let _ = mic_test(false).await;
+            let _ = cam_preview("campv", false).await;
+        });
+    });
+    let run_test = move |_| {
+        let on = !testing.get_untracked();
+        spawn_local(async move {
+            let ok = mic_test(on).await.as_bool().unwrap_or(false);
+            if on && !ok {
+                return c.fail("Não consegui abrir o microfone. Libere o acesso no navegador.");
+            }
+            testing.set(on);
+            while on && testing.try_get_untracked() == Some(true) {
+                level.set(mic_level());
+                gloo_timers::future::TimeoutFuture::new(80).await;
+            }
+            let _ = level.try_set(0.0);
+        });
     };
+    let run_preview = move |_| {
+        let on = !preview.get_untracked();
+        spawn_local(async move {
+            let ok = cam_preview("campv", on).await.as_bool().unwrap_or(false);
+            if on && !ok {
+                return c.fail("Não consegui abrir a câmera. Libere o acesso no navegador.");
+            }
+            preview.set(on);
+        });
+    };
+    let select = move |kind: &'static str, key: &'static str, sig: RwSignal<String>, live: &'static str| view! {
+        <label class="dsel">
+            <select on:change=move |e| {
+                let v = event_target_value(&e);
+                set_pref(key, &v);
+                sig.set(v.clone());
+                if !live.is_empty() { spawn_local(async move { switch_device(live, &v).await }) }
+                if kind == "audioinput" && testing.get_untracked() { spawn_local(async move { let _ = mic_test(true).await; }) }
+                if kind == "videoinput" && preview.get_untracked() { spawn_local(async move { let _ = cam_preview("campv", true).await; }) }
+            } prop:value=move || sig.get()>
+                <option value="">"Padrão do aparelho"</option>
+                {move || list.get().into_iter().filter(|d| d.0 == kind).map(|d| view! { <option value=d.1.clone() selected=sig.get_untracked() == d.1>{d.2.clone()}</option> }).collect_view()}
+            </select>
+            <I n="angle-small-down" class="sm" />
+        </label>
+    };
+    let has_out = move || list.get().iter().any(|d| d.0 == "audiooutput");
     view! {
         <div class="screen">
             <Top c=c title="Voz e vídeo".to_string() sub="Configurações".to_string() back=Screen::Settings />
             <div class="scroll">
-                <div class="label">"MICROFONE"</div>
-                <div class="card" style="padding:12px">{select("audioinput", "mic", mic)}</div>
-                <div class="label">"SAÍDA DE SOM"</div>
-                <div class="card" style="padding:12px">{select("audiooutput", "out", out)}</div>
-                <p class="mute small" style="padding:0 4px">"A mudança vale na próxima vez que você entrar numa call. Alguns navegadores (como o Safari) não deixam escolher a saída de som."</p>
+                <div class="ctl">
+                    <div class="ctlh"><I n="mic" class="sm" /><b>"Microfone"</b></div>
+                    {select("audioinput", "mic", mic, "audioinput")}
+                    <div class="meter"><i style=move || format!("width:{:.0}%", level.get() * 100.0)></i></div>
+                    <button class="btn alt sm" on:click=run_test>{move || if testing.get() { "Parar teste" } else { "Testar microfone" }}</button>
+                    <div class="li"><b>"Cancelamento de eco"</b><Toggle on=echo /></div>
+                    <div class="li"><b>"Redução de ruído"</b><Toggle on=noise /></div>
+                    <div class="li"><b>"Volume automático do microfone"</b><Toggle on=agc /></div>
+                </div>
+                <div class="ctl">
+                    <div class="ctlh"><I n="headphones" class="sm" /><b>"Fone / saída de som"</b></div>
+                    <Show when=has_out fallback=|| view! { <p class="mute small">"Este navegador não deixa escolher a saída de som; usa a do aparelho."</p> }>
+                        {select("audiooutput", "out", out, "audiooutput")}
+                    </Show>
+                    <div class="volrow"><I n="volume-low" class="sm mute" />
+                        <input type="range" min="0" max="100" step="1" prop:value=move || vol.get().to_string()
+                            on:input=move |e| { let v: f64 = event_target_value(&e).parse().unwrap_or(100.0); vol.set(v); set_pref("outvol", &v.to_string()); set_volume(v / 100.0) } />
+                        <span class="mute small">{move || format!("{:.0}%", vol.get())}</span></div>
+                </div>
+                <div class="ctl">
+                    <div class="ctlh"><I n="camera" class="sm" /><b>"Câmera"</b></div>
+                    {select("videoinput", "cam", cam, "videoinput")}
+                    <div id="campv" class="campv" class:on=move || preview.get()></div>
+                    <button class="btn alt sm" on:click=run_preview>{move || if preview.get() { "Desligar prévia" } else { "Ver prévia da câmera" }}</button>
+                </div>
+                <p class="mute small" style="padding:0 4px">"Os aparelhos escolhidos valem na hora, inclusive durante uma call. Eco, ruído e volume automático valem na próxima vez que o microfone ligar."</p>
             </div>
         </div>
     }

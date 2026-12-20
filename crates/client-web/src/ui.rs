@@ -4,7 +4,7 @@ use leptos::task::spawn_local;
 use novinho_proto::*;
 use wasm_bindgen::prelude::*;
 
-use crate::state::{Ctx, Screen};
+use crate::state::{close_win, Ctx, Screen};
 
 #[wasm_bindgen]
 extern "C" {
@@ -40,6 +40,23 @@ extern "C" {
     pub fn focus(id: &str);
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = wrapSel)]
     pub fn wrap_sel(id: &str, mark: &str);
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = micTest)]
+    pub async fn mic_test(on: bool) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = micLevel)]
+    pub fn mic_level() -> f64;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = camPreview)]
+    pub async fn cam_preview(id: &str, on: bool) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = switchDevice)]
+    pub async fn switch_device(kind: &str, id: &str);
+    #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = setVolume)]
+    pub fn set_volume(v: f64);
+}
+
+pub use crate::icons::I;
+
+/// Tela larga (computador): a partir daqui as telas viram janelas no meio.
+pub fn wide() -> bool {
+    web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0
 }
 
 const PALETTE: [&str; 8] = ["#e0a82e", "#e24d3f", "#1fb58a", "#9b59b6", "#3b9ae1", "#17b4cf", "#ec4899", "#6366f1"];
@@ -111,12 +128,15 @@ pub fn GuildIcon(c: Ctx, #[prop(default = 48)] size: u32) -> impl IntoView {
     }
 }
 
+/// Barra de topo das telas/janelas. `back` = Home volta para onde estava (no PC vira o X da janela).
 #[component]
 pub fn Top(c: Ctx, title: String, #[prop(optional)] sub: Option<String>, back: Screen) -> impl IntoView {
+    let root = matches!(back, Screen::Home | Screen::Chat);
     view! {
-        <div class="top">
-            <button class="ib" on:click=move |_| c.screen.set(back) aria-label="Voltar">"←"</button>
+        <div class="top" class:root=root>
+            <button class="ib back" on:click=move |_| if root { close_win(c) } else { c.screen.set(back) } aria-label="Voltar"><I n="arrow-left" /></button>
             <h2>{title}{sub.map(|s| view! { <small>{s}</small> })}</h2>
+            {root.then(|| view! { <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button> })}
         </div>
     }
 }

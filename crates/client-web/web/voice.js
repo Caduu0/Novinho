@@ -25,17 +25,28 @@
       room = new L.Room({ adaptiveStream: true, dynacast: true });
       room.on(L.RoomEvent.TrackSubscribed, (track) => {
         const self = window.NovinhoVoice;
-        if (track.kind === 'audio') { const a = track.attach(); a.muted = !!self._deaf; sink().appendChild(a); }
+        if (track.kind === 'audio') { const a = track.attach(); a.muted = !!self._deaf; a.volume = self._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; sink().appendChild(a); }
       });
       room.on(L.RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((e) => e.remove()));
       await room.connect(url, token);
-      const P = window.NovinhoUI.pref, mic = P('mic', ''), out = P('out', '');
+      const P = window.NovinhoUI.pref, out = P('out', '');
       if (out) { try { await room.switchActiveDevice('audiooutput', out); } catch (e) {} }
-      if (withMic) await room.localParticipant.setMicrophoneEnabled(true, mic ? { deviceId: mic } : undefined);
+      if (withMic) await room.localParticipant.setMicrophoneEnabled(true, this.micOpts());
     },
-    async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m); },
+    // opções do microfone escolhidas em Configurações > Voz e vídeo
+    micOpts() {
+      const P = window.NovinhoUI.pref, mic = P('mic', '');
+      const o = { echoCancellation: P('echo', '1') === '1', noiseSuppression: P('noise', '1') === '1', autoGainControl: P('agc', '1') === '1' };
+      if (mic) o.deviceId = mic;
+      return o;
+    },
+    // troca o aparelho na hora, se estiver numa call
+    async switchDevice(kind, id) { if (room && id) { try { await room.switchActiveDevice(kind, id); } catch (e) {} } },
+    setVolume(v) { this._vol = v; sink().querySelectorAll('audio').forEach((a) => { a.volume = v; }); },
+    inCall() { return !!room; },
+    async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
     deaf(d) { this._deaf = d; sink().querySelectorAll('audio').forEach((a) => { a.muted = d; }); },
-    async camera(on) { if (room) await room.localParticipant.setCameraEnabled(on); },
+    async camera(on) { const c = window.NovinhoUI.pref('cam', ''); if (room) await room.localParticipant.setCameraEnabled(on, on && c ? { deviceId: c } : undefined); },
     async screen(on) { if (room) await room.localParticipant.setScreenShareEnabled(on); },
     // quem está falando agora (ids separados por vírgula); também encaixa os vídeos nos quadrinhos da grade
     speaking() {
@@ -156,13 +167,49 @@
           const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop());
           l = await navigator.mediaDevices.enumerateDevices();
         }
-        return JSON.stringify(l.filter((d) => d.kind === 'audioinput' || d.kind === 'audiooutput').map((d) => ({ k: d.kind, id: d.deviceId, l: d.label || d.kind })));
+        if (l.some((d) => d.kind === 'videoinput' && !d.label)) {
+          try { const st = await navigator.mediaDevices.getUserMedia({ video: true }); st.getTracks().forEach((t) => t.stop()); } catch (e) {}
+          l = await navigator.mediaDevices.enumerateDevices();
+        }
+        return JSON.stringify(l.filter((d) => d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications').map((d) => ({ k: d.kind, id: d.deviceId, l: d.label || d.kind })));
       } catch (e) { return '[]'; }
+    },
+    // teste do microfone: nível de 0 a 1 enquanto a tela de Voz e vídeo estiver aberta
+    async micTest(on) {
+      const t = this._test;
+      if (t) { t.st.getTracks().forEach((x) => x.stop()); t.ctx.close(); this._test = null; }
+      if (!on) return true;
+      try {
+        const o = window.NovinhoVoice.micOpts();
+        const st = await navigator.mediaDevices.getUserMedia({ audio: o.deviceId ? { ...o, deviceId: { exact: o.deviceId } } : o });
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const an = ctx.createAnalyser(); an.fftSize = 512; ctx.createMediaStreamSource(st).connect(an);
+        this._test = { st, ctx, an, buf: new Uint8Array(an.fftSize) };
+        return true;
+      } catch (e) { return false; }
+    },
+    micLevel() {
+      const t = this._test; if (!t) return 0;
+      t.an.getByteTimeDomainData(t.buf);
+      let m = 0; for (const v of t.buf) m = Math.max(m, Math.abs(v - 128));
+      return Math.min(1, m / 64);
+    },
+    // prévia da câmera num elemento (id); off = desliga
+    async camPreview(id, on) {
+      if (this._cam) { this._cam.getTracks().forEach((x) => x.stop()); this._cam = null; }
+      const el = document.getElementById(id); if (el) el.innerHTML = '';
+      if (!on || !el) return true;
+      try {
+        const d = this.pref('cam', '');
+        const st = await navigator.mediaDevices.getUserMedia({ video: d ? { deviceId: { exact: d } } : true });
+        this._cam = st; const v = document.createElement('video'); v.autoplay = true; v.muted = true; v.playsInline = true; v.srcObject = st; el.appendChild(v);
+        return true;
+      } catch (e) { return false; }
     },
     now() { return Date.now(); },
     hm(ms, h24) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: !h24 }); },
     date(ms) { return new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }); },
-    bottom(id) { const e = document.getElementById(id); if (e) e.scrollTop = e.scrollHeight; },
+    bottom(id) { const go = () => { const e = document.getElementById(id); if (e) e.scrollTop = e.scrollHeight; }; go(); requestAnimationFrame(go); setTimeout(go, 120); setTimeout(go, 500); },
     copy(t) { return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false); },
     theme(mode, accent, scale, round) {
       const d = document.documentElement;
