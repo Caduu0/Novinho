@@ -19,7 +19,7 @@ extern "C" {
 #[component]
 pub fn HomeShell(c: Ctx) -> impl IntoView {
     view! {
-        <div class="home" class:in-chat=move || c.under.get() == Screen::Chat class:nomem=move || !c.show_members.get() || c.cur.get().is_none()>
+        <div class="home" class:in-chat=move || c.under.get() == Screen::Chat class:indm=move || c.cur_dm.get().is_some() class:nomem=move || !c.show_members.get() || c.cur.get().is_none() || c.cur_dm.get().is_some()>
             <Rail c=c />
             <Channels c=c />
             <main class="chat">
@@ -57,6 +57,18 @@ fn Rail(c: Ctx) -> impl IntoView {
                 }
             } />
             <button class="add" on:click=move |_| c.sheet.set(true) aria-label="Nova conversa" title="Nova conversa"><I n="plus" /></button>
+            // na DM (PC) a coluna de canais some: microfone, fone, call e configurações ficam aqui embaixo
+            <div class="rail-me">
+                <Show when=move || c.voice.get().is_some()>
+                    <button class="ib red" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" /></button>
+                </Show>
+                <button class="ib" class:red=move || c.mic_off.get() on:click=move |_| call::toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
+                <button class="ib" class:red=move || c.deaf.get() on:click=move |_| call::toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
+                <button class="ib" on:click=move |_| c.screen.set(Screen::Settings) aria-label="Configurações" title="Configurações"><I n="gear" /></button>
+                {move || c.user.get().map(|u| view! {
+                    <button class="me" on:click=move |_| c.screen.set(Screen::Profile) aria-label="Meu perfil" title="Meu perfil"><Av c=c id=u.id name=u.display_name.clone() size=40 status=true /></button>
+                })}
+            </div>
         </nav>
     }
 }
@@ -121,7 +133,6 @@ fn Channels(c: Ctx) -> impl IntoView {
             })
             .collect::<Vec<_>>()
     };
-    let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels") || c.perm("manage_roles");
     let vname = move || {
         let id = c.voice.get()?;
         c.channels.get().into_iter().find(|x| x.id == id).map(|x| x.name)
@@ -130,7 +141,6 @@ fn Channels(c: Ctx) -> impl IntoView {
         <section class="chans">
             <header class="srvh">
                 <b>{move || c.guild.get().map(|g| g.name).unwrap_or_default()}</b>
-                <Show when=admin><button class="ib" on:click=move |_| c.screen.set(Screen::AdminServer) aria-label="Administração" title="Administração"><I n="pencil" class="sm" /></button></Show>
             </header>
             <div class="list">
                 <For each=loose key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
@@ -465,7 +475,9 @@ pub fn Chat(c: Ctx) -> impl IntoView {
             <h2>{title}</h2>
             <span class="sp"></span>
             <Show when=move || c.cur_dm.get().is_none()>
-                <button class="ib" class:on=move || c.show_members.get() on:click=members_btn aria-label="Membros" title="Membros"><I n="users" /></button>
+                <Show when=move || c.cur_dm.get().is_none()>
+                    <button class="ib" class:on=move || c.show_members.get() on:click=members_btn aria-label="Membros" title="Membros"><I n="users" /></button>
+                </Show>
             </Show>
         </header>
         <CallStrip c=c />

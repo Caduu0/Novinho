@@ -135,38 +135,54 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
     let new_voice = RwSignal::new(false);
     let confirm = RwSignal::new(0 as Id);
     let dragging = RwSignal::new(0 as Id);
-    // move o canal `id` para o lugar do canal `target` (mesma categoria, mesmo tipo)
+    // põe o canal `id` na categoria `cat`, na posição `pos` (pode ser outra categoria)
+    let move_to = move |id: Id, cat: Option<Id>, pos: i32| {
+        spawn_local(async move { if let Err(e) = c.api().move_channel(id, cat, pos).await { c.fail(e) } });
+    };
+    // move o canal `id` para o lugar do canal `target`, na categoria do `target`
     let reorder = move |id: Id, target: Id| {
-        let all = c.channels.get_untracked();
-        let Some(me) = all.iter().find(|x| x.id == id).cloned() else { return };
-        let mut sibs: Vec<&Channel> = all.iter().filter(|x| x.category_id == me.category_id && !x.name.starts_with("dm-")).collect();
-        sibs.sort_by_key(|x| (x.position, x.id));
-        let Some(pos) = sibs.iter().position(|x| x.id == target) else { return };
         if id == target {
             return;
         }
-        spawn_local(async move { if let Err(e) = c.api().move_channel(id, me.category_id, pos as i32).await { c.fail(e) } });
+        let all = c.channels.get_untracked();
+        let Some(t) = all.iter().find(|x| x.id == target).cloned() else { return };
+        // o servidor tira o canal da lista e o insere nesta posição: descer = depois do alvo, subir ou vir de outra categoria = antes
+        let mut sibs: Vec<&Channel> = all.iter().filter(|x| x.category_id == t.category_id && !x.name.starts_with("dm-")).collect();
+        sibs.sort_by_key(|x| (x.position, x.id));
+        let Some(pos) = sibs.iter().position(|x| x.id == target) else { return };
+        move_to(id, t.category_id, pos as i32);
     };
     let section = move |cat: Option<Id>, title: String| {
-        let list = move || c.channels.get().into_iter().filter(|x| x.category_id == cat && !x.name.starts_with("dm-")).collect::<Vec<_>>();
+        let list = move || { let mut v = c.channels.get().into_iter().filter(|x| x.category_id == cat && !x.name.starts_with("dm-")).collect::<Vec<_>>(); v.sort_by_key(|x| (x.position, x.id)); v };
+        let over = RwSignal::new(false);
         view! {
+            <div class="dropzone" class:over=move || over.get()
+                on:dragover=move |e| { e.prevent_default(); over.set(true) }
+                on:dragleave=move |_| over.set(false)
+                on:drop=move |e| {
+                    e.prevent_default();
+                    over.set(false);
+                    let d = dragging.get_untracked();
+                    if d != 0 { dragging.set(0); let n = untrack(list).iter().filter(|x| x.id != d).count(); move_to(d, cat, n as i32) }
+                }>
             <div class="label">{title}</div>
             <div class="card">
-                <For each=list key=|ch| (ch.id, ch.name.clone()) children=move |ch| {
+                <For each=list key=|ch| (ch.id, ch.name.clone(), ch.category_id, ch.position) children=move |ch| {
                     let id = ch.id;
                     let val = RwSignal::new(ch.name.clone());
                     let kind = ch.kind;
                     // vizinho anterior/seguinte na mesma categoria
                     let neighbour = move |dir: i32| -> Option<Id> {
-                        let list: Vec<Channel> = c.channels.get().into_iter().filter(|x| x.category_id == cat && !x.name.starts_with("dm-")).collect();
+                        let list: Vec<Channel> = list();
                         let i = list.iter().position(|x| x.id == id)? as i32 + dir;
                         list.get(usize::try_from(i).ok()?).map(|x| x.id)
                     };
                     view! {
                         <div class="ro" draggable="true"
-                            on:dragstart=move |_| dragging.set(id)
+                            on:dragstart=move |e| { dragging.set(id); if let Some(dt) = e.data_transfer() { let _ = dt.set_data("text/plain", &id.to_string()); dt.set_effect_allowed("move") } }
+                            on:dragend=move |_| dragging.set(0)
                             on:dragover=move |e| e.prevent_default()
-                            on:drop=move |e| { e.prevent_default(); let d = dragging.get_untracked(); if d != 0 { dragging.set(0); reorder(d, id) } }>
+                            on:drop=move |e| { e.prevent_default(); e.stop_propagation(); let d = dragging.get_untracked(); if d != 0 { dragging.set(0); reorder(d, id) } }>
                             <span class="drag" title="Arraste para reordenar"><I n="grip-dots-vertical" class="sm" /></span>
                             <I n=if kind == ChannelKind::Text { "hash" } else { "volume" } class="sm mute" />
                             <input prop:value=move || val.get() on:input=move |e| val.set(event_target_value(&e))
@@ -182,6 +198,7 @@ fn ChannelsTab(c: Ctx) -> impl IntoView {
                         </div>
                     }
                 } />
+            </div>
             </div>
         }
     };
@@ -391,6 +408,9 @@ fn thousands(n: i64) -> String {
 fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>, open: RwSignal<String>) -> impl IntoView {
     let tab = RwSignal::new(0u8);
     let cur = RwSignal::new(u.clone());
+    // Dono supremo (a primeira conta) e a coroa dele
+    let crown = RwSignal::new(None::<CrownDto>);
+    spawn_local(async move { if let Ok(k) = c.api().crown().await { crown.set(Some(k)) } });
     let act = RwSignal::new(None::<UserActivity>);
     let uname = u.user.username.clone();
     {
@@ -407,6 +427,17 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let can_delete = c.perm("delete_users") && !is_self && manageable;
     let can_roles = c.perm("manage_roles") && manageable && !is_self;
     let can_reset = me_owner && !is_self && !target_owner;
+    let me_id = me.as_ref().map(|m| m.id).unwrap_or(0);
+    let can_crown = move || is_self && crown.get().is_some_and(|k| k.user_id == me_id);
+    let can_dms = (me_owner || c.perm("manage_dms")) && (is_self || manageable);
+    let can_remote = me_owner;
+    // abas como no app de PC: Coroa só no perfil do Dono supremo (para ele); Liberações para quem cuida das DMs
+    let tabs = move || {
+        let mut t = vec![(0u8, "Perfil"), (1, "Cargos"), (2, "Ações"), (3, "Atividade")];
+        if can_crown() { t.push((4, "Coroa")) }
+        if can_dms { t.push((5, "Liberações")) }
+        t
+    };
     // campos do Perfil
     let f_user = RwSignal::new(u.user.username.clone());
     let f_nick = RwSignal::new(u.user.display_name.clone());
@@ -471,6 +502,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let (at1, at2, at3, at4) = (at.clone(), at.clone(), name_u.clone(), at.clone());
     let roles = move || { let mut r: Vec<RoleDef> = c.roles.get().into_iter().filter(|r| r.base.is_empty()).collect(); r.sort_by_key(|r| r.position); r };
     let rn = uname.clone();
+    let (dm_u, dm_n) = (uname.clone(), u.user.display_name.clone());
     view! {
         <div class="mshade" on:click=move |_| close()>
             <div class="modal ucard" on:click=|e| e.stop_propagation()>
@@ -489,8 +521,8 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                     </div>
                 </div>
                 <nav class="utabs">
-                    {["Perfil", "Cargos", "Ações", "Atividade"].into_iter().enumerate().map(|(i, t)| view! {
-                        <button class:on=move || tab.get() == i as u8 on:click=move |_| tab.set(i as u8)>{t}</button>
+                    {move || tabs().into_iter().map(|(i, t)| view! {
+                        <button class:on=move || tab.get() == i on:click=move |_| tab.set(i)>{t}</button>
                     }).collect_view()}
                 </nav>
                 <div class="ubody">
@@ -552,6 +584,12 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                             </div>
                         } })}
                     </Show>
+                    <Show when=move || tab.get() == 4>
+                        <CrownTab c=c crown=crown />
+                    </Show>
+                    <Show when=move || tab.get() == 5>
+                        <DmTab c=c uname=dm_u.clone() name=dm_n.clone() can_remote=can_remote act=act />
+                    </Show>
                     <Show when=move || tab.get() == 3>
                         {move || act.get().map(|a| {
                             let created = cur.get_untracked().created_at;
@@ -594,6 +632,119 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                 } })}
             </div>
         </div>
+    }
+}
+
+/// Coroa do Dono supremo: onde aparece e qual ícone (igual ao app de PC).
+#[component]
+fn CrownTab(c: Ctx, crown: RwSignal<Option<CrownDto>>) -> impl IntoView {
+    let save = move |icon: String, pos: String| spawn_local(async move {
+        match c.api().set_crown(&icon, &pos).await { Ok(k) => crown.set(Some(k)), Err(e) => c.fail(e) }
+    });
+    let icon = move || crown.get().map(|k| k.icon).unwrap_or_default();
+    let pos = move || crown.get().map(|k| k.pos).unwrap_or_default();
+    view! {
+        <div class="utitle">"COROA DO DONO (AS PESSOAS VEEM SÓ \"DONO\")"</div>
+        <p class="hint">"Onde ela aparece, em todo o app:"</p>
+        <div class="cpos">
+            {[("after", "Depois do nome"), ("before", "Antes do nome"), ("photo", "Na foto")].into_iter().map(|(k, l)| view! {
+                <button class:on=move || pos() == k on:click=move |_| save(icon(), k.to_string())>{l}</button>
+            }).collect_view()}
+        </div>
+        <p class="hint">"Ícone:"</p>
+        <div class="cicons">
+            {["crown", "star", "diamond", "bolt", "heart"].into_iter().map(|k| view! {
+                <button class:on=move || icon() == k on:click=move |_| save(k.to_string(), pos()) aria-label=k><I n=k /></button>
+            }).collect_view()}
+            <button class="hide" class:on=move || icon().is_empty() on:click=move |_| save(String::new(), pos())>"Ocultar"</button>
+        </div>
+        <p class="hint">"Vale na hora para todo mundo. Só você vê e muda isto."</p>
+    }
+}
+
+/// Liberações: acesso remoto e mensagens diretas da conta (as mensagens nunca aparecem aqui).
+#[component]
+fn DmTab(c: Ctx, uname: String, name: String, can_remote: bool, act: RwSignal<Option<UserActivity>>) -> impl IntoView {
+    let access = RwSignal::new(None::<DmAccess>);
+    let rows = RwSignal::new(Vec::<DmAdminRow>::new());
+    let ask = RwSignal::new(None::<(String, String)>);
+    let load = {
+        let u = uname.clone();
+        move || {
+            let u = u.clone();
+            spawn_local(async move {
+                match c.api().member_dm_access(&u).await { Ok(a) => access.set(Some(a)), Err(e) => c.fail(e) }
+                if let Ok(r) = c.api().member_dms(&u).await { rows.set(r) }
+            });
+        }
+    };
+    load();
+    let remote = RwSignal::new(act.get_untracked().is_some_and(|a| a.remote_allowed));
+    Effect::new(move |_| if let Some(a) = act.get() { remote.set(a.remote_allowed) });
+    let u1 = uname.clone();
+    let set_remote = Callback::new(move |_| {
+        let (u, on) = (u1.clone(), remote.get_untracked());
+        spawn_local(async move { if let Err(e) = c.api().set_remote_access(&u, on).await { c.fail(e); remote.set(!on) } });
+    });
+    let dm_on = RwSignal::new(false);
+    Effect::new(move |_| if let Some(a) = access.get() { dm_on.set(a.allowed) });
+    let (u2, l2) = (uname.clone(), load.clone());
+    let set_dm = Callback::new(move |_| {
+        let (u, on, l) = (u2.clone(), dm_on.get_untracked(), l2.clone());
+        spawn_local(async move { match c.api().set_member_dm_access(&u, if on { 1 } else { 2 }).await { Ok(_) => l(), Err(e) => c.fail(e) } });
+    });
+    let (u3, l3) = (uname.clone(), load.clone());
+    let (u4, l4) = (uname.clone(), load.clone());
+    view! {
+        {can_remote.then(|| view! {
+            {move || if act.get().is_some_and(|a| a.remote_locked) {
+                view! { <p class="okt">"Donos sempre podem pedir."</p> }.into_any()
+            } else {
+                view! {
+                    <div class="swrow"><b>"Acesso remoto"</b><Toggle on=remote after=set_remote /></div>
+                    <p class="hint">"Desligado, a pessoa não vê \"Acesso remoto\", mas pode aceitar pedidos dos outros."</p>
+                }.into_any()
+            }}
+        })}
+        {move || access.get().map(|a| view! {
+            <div class="swrow"><b>"Mensagens diretas"</b>{(!a.locked).then(|| view! { <Toggle on=dm_on after=set_dm /> })}</div>
+            {a.locked.then(|| view! { <p class="hint">{if a.allowed { "Sempre liberado para esta pessoa." } else { "Sem permissão pelo cargo." }}</p> })}
+        })}
+        <Show when=move || access.get().is_some_and(|a| a.allowed)>
+            <p class="hint">"Conversas: bloqueios e fixado. As mensagens não aparecem aqui."</p>
+            <Show when=move || rows.get().is_empty()><p class="hint">"Ninguém mais pode usar mensagens diretas."</p></Show>
+            <For each=move || rows.get() key=|r| (r.user.id, r.pinned, r.blocked, r.disabled) children={let (u3, l3) = (u3.clone(), l3.clone()); move |r| {
+                let status = if r.disabled { "Conta desativada" } else if r.blocked { "Bloqueado por este membro" } else if r.blocked_by_other { "Bloqueou este membro" } else if r.pinned { "Fixado no topo" } else { "Normal" };
+                let other = r.user.username.clone();
+                let set = { let (u, o, l) = (u3.clone(), other.clone(), l3.clone()); move |what: &'static str, on: bool| { let (u, o, l) = (u.clone(), o.clone(), l.clone()); spawn_local(async move { match c.api().member_dm_set(&u, &o, what, on).await { Ok(_) => l(), Err(e) => c.fail(e) } }) } };
+                let set2 = set.clone();
+                let (pinned, blocked) = (r.pinned, r.blocked);
+                let oname = r.user.display_name.clone();
+                view! {
+                    <div class="dmrow" class:dim=r.disabled>
+                        <Av c=c id=r.user.id name=r.user.display_name.clone() size=32 />
+                        <b>{r.user.display_name.clone()}<small>{status}</small></b>
+                        <div class="dmacts">
+                            {(!r.disabled).then(|| view! {
+                                <button class="btn alt sm auto" on:click=move |_| set("pin", !pinned)>{if pinned { "Desafixar" } else { "Fixar" }}</button>
+                                <button class="btn alt sm auto" on:click=move |_| set2("block", !blocked)>{if blocked { "Desbloquear" } else { "Bloquear" }}</button>
+                            })}
+                            <button class="btn danger sm auto" on:click={let o = other.clone(); move |_| ask.set(Some((oname.clone(), o.clone())))}>"Resetar"</button>
+                        </div>
+                    </div>
+                }
+            }} />
+        </Show>
+        {move || ask.get().map(|(oname, other)| { let (u, l) = (u4.clone(), l4.clone()); let me = name.clone(); view! {
+            <div class="mshade in" on:click=move |e| { e.stop_propagation(); ask.set(None) }>
+                <div class="modal confirm" on:click=|e| e.stop_propagation()>
+                    <h3>{format!("Zerar a DM entre {me} e {oname}?")}</h3>
+                    <p>"Apaga de vez mensagens, fotos e anexos dos dois, inclusive da Galeria e da Lixeira. Tira o fixado. As outras conversas ficam iguais. Não dá para desfazer."</p>
+                    <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button>
+                        <button class="btn red" on:click=move |_| { let (u, o, l) = (u.clone(), other.clone(), l.clone()); ask.set(None); spawn_local(async move { match c.api().member_dm_reset(&u, &o).await { Ok(_) => { c.fail("DM zerada."); l() } Err(e) => c.fail(e) } }) }>"Apagar tudo"</button></div>
+                </div>
+            </div>
+        } })}
     }
 }
 
@@ -854,7 +1005,7 @@ fn MediaTab(c: Ctx, trash: bool) -> impl IntoView {
                 <div class="label">"ESVAZIAR A LIXEIRA"</div>
                 <div class="card pad">
                     <p class="mute small">"Apaga tudo de vez. Não dá para desfazer. Digite a sua senha para confirmar."</p>
-                    <label class="field"><span>"Sua senha"</span><input type="password" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label>
+                    <label class="field"><span>"Sua senha"</span><input type="password" placeholder="Digite a sua senha" autocomplete="current-password" prop:value=move || pw.get() on:input=move |e| pw.set(event_target_value(&e)) /></label>
                     <Confirm label="Esvaziar a Lixeira" danger=true on=Callback::new(move |_| { let p = pw.get_untracked(); pw.set(String::new()); act(Box::pin(async move { c.api().empty_trash(&p).await })) }) />
                 </div>
             </Show>

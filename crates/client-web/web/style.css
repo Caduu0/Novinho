@@ -338,3 +338,16 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .btn.red{background:var(--danger)!important;color:#fff!important}
 @media (max-width:560px){.ugrid{grid-template-columns:1fr}.ubanner{height:84px}.uav{top:-40px}.uav .av{width:72px!important;height:72px!important}.uhead{padding-left:112px}.tiles{flex-direction:column}}
 .srvpic{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.srvpic small{font-size:.8em}
+.dropzone{border-radius:14px;outline:2px dashed transparent;outline-offset:2px}.dropzone.over{outline-color:var(--accent)}
+.cpos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.cpos button{height:36px;border-radius:18px;background:var(--panel);color:var(--head);font-weight:600;font-size:.88em;border:2px solid transparent}
+.cpos button:hover,.cicons button:hover{background:var(--active)}.cpos button.on,.cicons button.on{background:color-mix(in srgb,var(--accent) 25%,transparent);border-color:var(--accent)}
+.cicons{display:flex;flex-wrap:wrap;gap:8px}.cicons button{width:44px;height:40px;border-radius:12px;background:var(--panel);display:grid;place-items:center;color:var(--accent);border:2px solid transparent}.cicons button.hide{width:96px;color:var(--head);font-weight:600;font-size:.88em}
+.swrow{display:flex;align-items:center;gap:10px}.swrow b{flex:1;color:var(--head);font-weight:600}.okt{color:var(--ok);font-size:.9em}
+.dmrow{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px;border-radius:12px;background:var(--panel)}.dmrow>b{flex:1;min-width:120px;color:var(--head)}.dmrow small{display:block;color:var(--mute);font-weight:400;font-size:.82em}
+.dmrow.dim .avw{opacity:.4}.dmacts{display:flex;gap:6px;flex-wrap:wrap}.dmacts .btn{min-height:32px}
+.rail-me{display:none}
+@media (min-width:900px){
+  .home.indm .chans{display:none!important}
+  .home.indm .rail-me{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:auto;padding-top:8px;border-top:2px solid var(--active);width:48px}
+  .rail-me .me{line-height:0;margin-top:4px}.rail-me .me .st{border-color:var(--bg)}
+}

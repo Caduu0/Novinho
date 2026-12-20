@@ -85,23 +85,34 @@ fn send_status(c: Ctx) {
 }
 
 /// Liga/desliga o microfone (vale também fora da call: já entra mudo).
+/// Mic: igual ao app de PC. Mutar sozinho não mexe no fone; desmutar com o fone mutado desfaz os dois.
 pub fn toggle_mic(c: Ctx) {
-    let v = !c.mic_off.get_untracked();
-    c.mic_off.set(v);
-    if c.voice.get_untracked().is_some() {
-        spawn_local(async move {
-            let _ = mute(v).await;
-        });
-        send_status(c);
+    if c.deaf.get_untracked() {
+        set_voice(c, false, false);
+    } else {
+        set_voice(c, !c.mic_off.get_untracked(), false);
     }
 }
 
-/// Liga/desliga o som (fone).
+/// Fone: igual ao app de PC. Mutar o fone muta o mic junto; desmutar o fone desmuta os dois.
 pub fn toggle_deaf(c: Ctx) {
-    let v = !c.deaf.get_untracked();
-    c.deaf.set(v);
+    let d = !c.deaf.get_untracked();
+    set_voice(c, d, d);
+}
+
+fn set_voice(c: Ctx, mic_off: bool, deafened: bool) {
+    let (m0, d0) = (c.mic_off.get_untracked(), c.deaf.get_untracked());
+    c.mic_off.set(mic_off);
+    c.deaf.set(deafened);
     if c.voice.get_untracked().is_some() {
-        deaf(v);
+        if m0 != mic_off {
+            spawn_local(async move {
+                let _ = mute(mic_off).await;
+            });
+        }
+        if d0 != deafened {
+            deaf(deafened);
+        }
         send_status(c);
     }
 }

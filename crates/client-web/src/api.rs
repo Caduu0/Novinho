@@ -149,6 +149,14 @@ impl Api {
     // ---- Administração (as mesmas rotas do app de PC) ----
     pub async fn overview(&self) -> R<Overview> { self.get("/admin/overview").await }
     pub async fn admin_users(&self) -> R<Vec<AdminUser>> { self.get("/admin/users").await }
+    pub async fn crown(&self) -> R<CrownDto> { self.get("/crown").await }
+    pub async fn set_crown(&self, icon: &str, pos: &str) -> R<CrownDto> { self.send("PUT", "/crown", Some(&CrownDto { user_id: 0, icon: icon.into(), pos: pos.into() })).await }
+    pub async fn set_remote_access(&self, u: &str, allowed: bool) -> R<serde_json::Value> { self.send("PUT", &format!("/admin/users/{u}/remote"), Some(&RemoteAccess { allowed })).await }
+    pub async fn member_dms(&self, u: &str) -> R<Vec<DmAdminRow>> { self.get(&format!("/admin/users/{u}/dms")).await }
+    pub async fn member_dm_access(&self, u: &str) -> R<DmAccess> { self.get(&format!("/admin/users/{u}/dm-access")).await }
+    pub async fn set_member_dm_access(&self, u: &str, mode: i16) -> R<serde_json::Value> { self.send("PUT", &format!("/admin/users/{u}/dm-access"), Some(&DmAccessReq { mode })).await }
+    pub async fn member_dm_set(&self, u: &str, other: &str, what: &str, on: bool) -> R<serde_json::Value> { self.send::<_, ()>(if on { "PUT" } else { "DELETE" }, &format!("/admin/users/{u}/dms/{other}/{what}"), None).await }
+    pub async fn member_dm_reset(&self, u: &str, other: &str) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/users/{u}/dms/{other}"), None).await }
     pub async fn user_activity(&self, u: &str) -> R<UserActivity> { self.get(&format!("/admin/users/{u}/activity")).await }
     pub async fn admin_update_profile(&self, u: &str, req: &AdminUpdateUserReq) -> R<AdminUser> { self.send("PATCH", &format!("/admin/users/{u}"), Some(req)).await }
     pub async fn set_disabled(&self, u: &str, disabled: bool) -> R<AdminUser> { self.send("PUT", &format!("/admin/users/{u}/disabled"), Some(&serde_json::json!({ "disabled": disabled }))).await }
