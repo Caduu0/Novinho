@@ -47,6 +47,8 @@ pub struct Ctx {
     pub guild: RwSignal<Option<Guild>>,
     pub channels: RwSignal<Vec<Channel>>,
     pub cats: RwSignal<Vec<Category>>,
+    /// Último canal do servidor aberto (para voltar a ele depois de uma DM).
+    pub last_chan: RwSignal<Option<Channel>>,
     pub cur: RwSignal<Option<Channel>>,
     pub cur_title: RwSignal<String>,
     /// Se a conversa aberta é uma DM: o outro usuário.
@@ -132,6 +134,7 @@ impl Ctx {
             dms: RwSignal::new(DmHome::default()),
             people: RwSignal::new(vec![]),
             cats: RwSignal::new(vec![]),
+            last_chan: RwSignal::new(None),
             menu: RwSignal::new(None),
             reply: RwSignal::new(None),
             editing: RwSignal::new(None),
@@ -455,6 +458,9 @@ async fn on_event(c: Ctx, ev: Event) {
 
 /// Abre uma conversa de texto (canal ou DM).
 pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
+    if dm.is_none() {
+        c.last_chan.set(Some(ch.clone()));
+    }
     c.cur_title.set(title);
     c.cur_dm.set(dm);
     c.cur.set(Some(ch.clone()));
@@ -514,4 +520,16 @@ fn notify_msg(c: Ctx, m: &Message) {
     let mention = t.contains(&format!("@{me}")) || t.contains("@everyone");
     let body = if m.content.trim().is_empty() { "📎 anexo".to_string() } else { m.content.clone() };
     crate::ui::notify(&m.author.display_name, &body, mention);
+}
+
+/// Volta da DM para o servidor: no celular mostra a lista de canais; no PC reabre o último canal.
+pub fn back_to_server(c: Ctx) {
+    c.cur_dm.set(None);
+    let wide = web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0;
+    let last = c.last_chan.get_untracked().filter(|l| c.channels.get_untracked().iter().any(|x| x.id == l.id));
+    let first = c.channels.get_untracked().into_iter().find(|x| x.kind == ChannelKind::Text && !x.name.starts_with("dm-"));
+    match last.or(first) {
+        Some(ch) if wide => { let t = format!("# {}", ch.name); open_channel(c, ch, t, None) }
+        _ => { c.cur.set(None); c.msgs.set(vec![]); c.screen.set(Screen::Home) }
+    }
 }

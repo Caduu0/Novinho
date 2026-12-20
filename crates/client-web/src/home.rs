@@ -37,7 +37,7 @@ pub fn HomeShell(c: Ctx) -> impl IntoView {
 fn Rail(c: Ctx) -> impl IntoView {
     view! {
         <nav class="rail">
-            <div class="item sel"><GuildIcon c=c size=48 /></div>
+            <button class="item" class:sel=move || c.cur_dm.get().is_none() on:click=move |_| back_to_server(c) aria-label="Servidor"><GuildIcon c=c size=48 /></button>
             <For each=move || c.dms.get().items key=|d| (d.user.id, d.pinned, d.channel_id) children=move |d| {
                 let u = d.user.clone();
                 let u2 = u.clone();
@@ -268,7 +268,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
     let fmt = move |mark: &'static str| move |_: leptos::ev::MouseEvent| wrap_sel("composer", mark);
     view! {
         <div class="top">
-            <button class="ib back" on:click=move |_| c.screen.set(Screen::Home) aria-label="Voltar">"←"</button>
+            <button class="ib back" on:click=move |_| if c.cur_dm.get_untracked().is_some() { back_to_server(c) } else { c.screen.set(Screen::Home) } aria-label="Voltar">"←"</button>
             {move || c.cur_dm.get().map(|u| view! { <button on:click=move |_| c.card.set(Some(u.id))><Av c=c id=u.id name=u.display_name.clone() size=36 status=true /></button> })}
             <h2>{move || c.cur_title.get()}<small>{sub}</small></h2>
             <button class="ib" on:click=move |_| c.screen.set(Screen::Members) aria-label="Membros">"👥"</button>
