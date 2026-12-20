@@ -103,6 +103,9 @@ impl Presence {
     pub fn set_status(&self, user_id: Id, mut status: VoiceStatus) -> bool {
         // veio do cliente: o nome não pode crescer sem limite
         status.watching = status.watching.chars().take(64).collect();
+        if !matches!(status.platform.as_str(), "" | "mobile" | "pc" | "web") {
+            status.platform = "web".into();
+        }
         let mut g = self.inner.lock().unwrap();
         let old = g.status.insert(user_id, status.clone()).unwrap_or_default();
         old != status

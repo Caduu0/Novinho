@@ -2507,6 +2507,8 @@ fn main() -> Result<(), slint::PlatformError> {
                     no_speaker: s.no_speaker,
                     watching,
                     sharing: w.global::<Share>().get_sharing(),
+                    // app de PC: fica vazio (sem ícone de plataforma)
+                    platform: String::new(),
                 };
                 if s.voice_channel == 0 || s.my_status == status {
                     return;

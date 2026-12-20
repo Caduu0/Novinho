@@ -515,6 +515,9 @@ pub struct VoiceStatus {
     pub watching: String,
     /// Está transmitindo a tela (o "AO VIVO" para quem está fora da chamada).
     pub sharing: bool,
+    /// De onde a pessoa está na call: vazio = app de PC, "mobile" = site no celular,
+    /// "pc" = site no computador, "web" = navegador que não deu para identificar.
+    pub platform: String,
 }
 
 /// Cores escolhidas para a foto e o banner sem imagem ("#rrggbb"; vazio = automática).
