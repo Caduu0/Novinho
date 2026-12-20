@@ -308,7 +308,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 }
 /* janela da conta (Administração > Membros), igual à do app de PC */
 .modal.ucard{position:relative;width:min(720px,100%);max-height:min(780px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;border:2px solid var(--active);border-radius:22px;padding:0}
-.ubanner{height:130px;flex:none;overflow:hidden}.ubanner>*{height:100%!important;border-radius:0!important}
+.ubanner{height:130px;flex:none;overflow:hidden;position:relative}.ubanner>.banner{height:100%!important;border-radius:0!important}
 .ucard>.x{position:absolute;right:12px;top:12px;z-index:3;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.56);color:#fff;display:grid;place-items:center}
 .uhead{position:relative;height:56px;flex:none;padding-left:130px;display:flex;align-items:center}
 .uav{position:absolute;left:24px;top:-46px;border-radius:50%;border:5px solid var(--panel2);background:var(--panel2);line-height:0}
@@ -445,3 +445,7 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 .ibtn.red:hover,.ibtn.red:hover .i{color:#fff!important}.ith{padding:0;border:0;background:none}
 @media(max-width:560px){.admin .seg button{font-size:.78em;padding:0 4px;min-width:0}}
 @media(max-width:560px){.icomp{position:static}.icomp .hint{display:none}}
+
+.bub .att-gone{display:flex;gap:8px;align-items:center;margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(127,127,127,.2);font-style:italic;opacity:.8;font-size:13px}
+.uav .cam.small{right:-4px;bottom:-4px}
+.kv b.kvi{display:inline-flex;align-items:center;gap:6px}.kv.inv-p{gap:8px;align-items:center}.kv.inv-p>span{flex:1}

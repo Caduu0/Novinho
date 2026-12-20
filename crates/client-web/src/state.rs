@@ -342,11 +342,14 @@ pub async fn load_members(c: Ctx) {
     if let Ok(m) = a.members(g.id).await {
         c.members.set(m);
     }
-    if let Ok(r) = a.roles().await {
-        c.roles.set(r);
-    }
     if let Ok(p) = a.perms().await {
         c.perms.set(p.perms);
+    }
+    // quem gerencia cargos recebe a lista com as permissões (a pública vem sem elas)
+    let full = if c.perms.get_untracked().iter().any(|p| p == "manage_roles") { a.admin_roles().await.ok() } else { None };
+    let r = match full { Some(r) => Some(r), None => a.roles().await.ok() };
+    if let Some(r) = r {
+        c.roles.set(r);
     }
     if let Ok(k) = a.crown().await {
         c.crown.set(Some(k));

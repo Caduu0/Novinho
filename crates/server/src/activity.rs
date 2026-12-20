@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     Json,
 };
-use novinho_proto::{Id, InviteUse, Perm, Role, User, UserActivity};
+use novinho_proto::{Id, InviteUse, Perm, Role, User, UserActivity, WEB_DEVICE, WEB_DEVICE_MOBILE, WEB_DEVICE_PC};
 
 use crate::{
     api::perms_of,
@@ -72,6 +72,20 @@ pub async fn user_activity(State(st): State<AppState>, Auth(u): Auth, Path(usern
         .bind(now_ms())
         .fetch_one(&st.db)
         .await?;
+    // por onde entrou por último: pelo aparelho da sessão usada mais recentemente (o nome em si não sai daqui)
+    let last_dev: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT device FROM sessions WHERE user_id = $1 ORDER BY COALESCE(last_seen, created_at) DESC LIMIT 1")
+            .bind(id)
+            .fetch_optional(&st.db)
+            .await?;
+    let last_platform = match last_dev.and_then(|d| d.0).as_deref() {
+        None | Some("") => "",
+        Some(WEB_DEVICE_MOBILE) => "mobile",
+        Some(WEB_DEVICE_PC) => "pc",
+        Some(WEB_DEVICE) => "web",
+        Some(_) => "app",
+    }
+    .to_string();
     let can_invite = perms_of(&st, &target).await?.contains(&Perm::CreateInvites);
     let invited: Vec<(String, Option<String>, i64)> = sqlx::query_as(
         "SELECT iu.username, p.display_name, iu.used_at FROM invite_uses iu JOIN invites i ON i.code = iu.code \
@@ -114,5 +128,6 @@ pub async fn user_activity(State(st): State<AppState>, Auth(u): Auth, Path(usern
         two_factor,
         remote_allowed: crate::remote::allowed(&st, &target).await?,
         remote_locked: target.role == Role::Owner,
+        last_platform,
     }))
 }

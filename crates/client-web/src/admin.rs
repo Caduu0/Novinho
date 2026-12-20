@@ -576,16 +576,24 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let name_u = u.user.display_name.clone();
     let at = format!("{} (@{})", u.user.display_name, u.user.username);
     let (at1, at2, at3, at4) = (at.clone(), at.clone(), name_u.clone(), at.clone());
-    let roles = move || { let mut r: Vec<RoleDef> = c.roles.get().into_iter().filter(|r| r.base.is_empty()).collect(); r.sort_by_key(|r| r.position); r };
+    // como no app de PC: todos os cargos (Dono, Admin e Membro inclusive); quem não é Dono só vê os que não dão mais do que ele tem
+    let roles = move || {
+        let mine = c.perms.get();
+        let mut r: Vec<RoleDef> = c.roles.get().into_iter().filter(|r| me_owner || r.perms.iter().all(|p| mine.contains(p))).collect();
+        r.sort_by_key(|r| (r.position, r.id));
+        r
+    };
     let rn = uname.clone();
     let (dm_u, dm_n) = (uname.clone(), u.user.display_name.clone());
     view! {
         <div class="mshade" on:click=move |_| close()>
             <div class="modal ucard" on:click=|e| e.stop_propagation()>
-                <div class="ubanner"><crate::profile::Banner c=c id=uid /></div>
+                <div class="ubanner"><crate::profile::Banner c=c id=uid />
+                    {can_edit.then(|| { let n = uname.clone(); view! { <button class="cam" on:click=move |_| spawn_local(admin_img(c, n.clone(), "banner")) aria-label="Trocar banner" title="Trocar banner"><I n="photo-camera" class="sm" /></button> } })}</div>
                 <button class="ib x" on:click=move |_| close() aria-label="Fechar"><I n="close" class="sm" /></button>
                 <div class="uhead">
-                    <div class="uav"><Av c=c id=uid name=u.user.display_name.clone() size=92 status=true /></div>
+                    <div class="uav"><Av c=c id=uid name=u.user.display_name.clone() size=92 status=true />
+                        {can_edit.then(|| { let n = uname.clone(); view! { <button class="cam small" on:click=move |_| spawn_local(admin_img(c, n.clone(), "avatar")) aria-label="Trocar foto" title="Trocar foto"><I n="photo-camera" class="sm" /></button> } })}</div>
                     <div class="unm">
                         <div class="row"><b>{move || view! { <CName c=c id=uid name=cur.get().user.display_name /> }}</b>
                             <span class="badge" class:off=move || cur.get().disabled>{move || if cur.get().disabled { "Desativada" } else { "Ativa" }}</span></div>
@@ -610,7 +618,7 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                         <label class="field"><span>"E-mail"</span><input type="email" placeholder="pessoa@exemplo.com" prop:disabled=!can_edit prop:value=move || f_email.get() on:input=move |e| f_email.set(event_target_value(&e)) /></label>
                         <label class="field"><span>"Descrição (até 190 letras)"</span><input maxlength="190" placeholder="Sem descrição" prop:disabled=!can_edit prop:value=move || f_bio.get() on:input=move |e| f_bio.set(event_target_value(&e)) /></label>
                         {(!can_edit).then(|| view! { <p class="hint">"Você não pode editar esta conta."</p> })}
-                        <p class="hint">"A foto e o banner só a própria pessoa troca, no perfil dela."</p>
+                        {can_edit.then(|| view! { <p class="hint">"Para trocar a foto ou o banner, toque na câmera em cima deles."</p> })}
                     </Show>
                     <Show when=move || tab.get() == 1>
                         <div class="utitle">"CARGOS"</div>
@@ -673,6 +681,17 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                                 <div class="utitle">"TEMPO"</div>
                                 <div class="kv"><span>"Conta criada no Novinho"</span><b>{if created > 0 { when(created) } else { "—".into() }}</b></div>
                                 <div class="kv"><span>"Última vez online"</span><b>{if a.online { "Online agora".to_string() } else { a.last_online.map(when).unwrap_or_else(|| "Nunca".into()) }}</b></div>
+                                {
+                                    // só no site: por onde a pessoa entrou por último
+                                    let (ic, t) = match a.last_platform.as_str() {
+                                        "mobile" => (Some("mobile"), "Site no celular"),
+                                        "pc" => (Some("laptop"), "Site no computador"),
+                                        "web" => (Some("laptop"), "Site (navegador)"),
+                                        "app" => (Some("screen"), "App de PC"),
+                                        _ => (None, "Sem registro"),
+                                    };
+                                    view! { <div class="kv"><span>"Último acesso por"</span><b class="kvi">{ic.map(|n| view! { <I n=n class="xs" /> })}{t}</b></div> }
+                                }
                                 <div class="utitle">"USO"</div>
                                 <div class="kv"><span>"Mensagens enviadas"</span><b>{thousands(a.messages)}</b></div>
                                 <div class="kv"><span>"Fotos e arquivos enviados"</span><b>{if a.files > 0 { format!("{} ({})", thousands(a.files), bytes(a.file_bytes)) } else { "0".into() }}</b></div>
@@ -680,7 +699,11 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                                 {a.can_invite.then(|| view! {
                                     <div class="utitle">"CONVITES"</div>
                                     <div class="kv"><span>"Pessoas que convidou"</span><b>{a.invited.len()}</b></div>
-                                    {a.invited.iter().map(|i| view! { <div class="kv sub"><span>{i.name.clone()}</span><small>{format!("entrou em {}", date(i.at as f64))}</small></div> }).collect_view()}
+                                    {a.invited.iter().map(|i| {
+                                        // com a foto de quem entrou, como no app de PC
+                                        let id = c.members.get_untracked().iter().find(|m| m.user.username.eq_ignore_ascii_case(&i.username)).map(|m| m.user.id);
+                                        view! { <div class="kv sub inv-p">{id.map(|id| view! { <Av c=c id=id name=i.name.clone() size=26 /> })}<span>{i.name.clone()}</span><small>{format!("entrou em {}", date(i.at as f64))}</small></div> }
+                                    }).collect_view()}
                                     <div class="kv"><span>"Convidado por"</span><b>{a.invited_by.clone().unwrap_or_else(|| "Sem registro (conta antiga)".into())}</b></div>
                                 })}
                                 <div class="utitle">"SEGURANÇA"</div>
@@ -866,8 +889,7 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
         });
     };
     view! {
-        <Show when=move || !closed.get()>
-            <div class="card pad">
+        <div class="card pad">
                 <div class="seg">
                     <button class:on=move || mode.get() == 0 on:click=move |_| mode.set(0)>"Vários usos"</button>
                     <button class:on=move || mode.get() == 1 on:click=move |_| mode.set(1)>"Por e-mail"</button>
@@ -894,7 +916,6 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
                         <button class="btn alt sm" on:click=move |_| copy_text(&link(&last.get_untracked()))><I n="copy" class="sm" />"Copiar link"</button></div>
                 </Show>
             </div>
-        </Show>
         <div class="seg"><button class:on=move || !closed.get() on:click=move |_| { closed.set(false); reload() }>"Ativos"</button><button class:on=move || closed.get() on:click=move |_| { closed.set(true); reload() }>"Encerrados"</button></div>
         <div class="card">
             <Show when=move || list.get().is_empty()><div class="li mute">{move || if closed.get() { "Nenhum convite encerrado." } else { "Nenhum convite ativo." }}</div></Show>
@@ -968,5 +989,15 @@ fn perm_group(p: Perm) -> u8 {
         Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
         Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds => 3,
         _ => 2,
+    }
+}
+
+/// Troca a foto ou o banner de outra conta (painel de administração).
+async fn admin_img(c: Ctx, username: String, what: &'static str) {
+    let r = pick_and_put(&format!("{}/admin/users/{username}/{what}", c.base_url()), &c.tok(), "image/png,image/jpeg,image/gif,image/webp").await.as_string().unwrap_or_default();
+    match r.as_str() {
+        "cancel" => {}
+        "" => c.av_ver.update(|v| *v += 1),
+        e => c.fail(e.to_string()),
     }
 }

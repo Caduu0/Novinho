@@ -16,6 +16,8 @@ async fn call<T: DeserializeOwned>(method: &str, base: &str, path: &str, token: 
     if let Some(t) = token {
         b = b.header("Authorization", &format!("Bearer {t}"));
     }
+    // o servidor guarda por onde a sessão entra (aparece em Dispositivos conectados e na Atividade do painel)
+    b = b.header(DEVICE_HEADER, match crate::call::platform().as_str() { "mobile" => WEB_DEVICE_MOBILE, "pc" => WEB_DEVICE_PC, _ => WEB_DEVICE });
     let req = match body {
         Some(s) => b.header("Content-Type", "application/json").body(s).map_err(|e| e.to_string())?,
         None => b.build().map_err(|e| e.to_string())?,
@@ -89,6 +91,7 @@ impl Api {
     pub async fn me(&self) -> R<MeResp> { self.get("/me").await }
     pub async fn perms(&self) -> R<MyPerms> { self.get("/me/permissions").await }
     pub async fn roles(&self) -> R<Vec<RoleDef>> { self.get("/roles/all").await }
+    pub async fn admin_roles(&self) -> R<Vec<RoleDef>> { self.get("/admin/roles").await }
     pub async fn guilds(&self) -> R<Vec<Guild>> { self.get("/guilds").await }
     pub async fn channels(&self, gid: Id) -> R<Vec<Channel>> { self.get(&format!("/guilds/{gid}/channels")).await }
     pub async fn categories(&self, gid: Id) -> R<Vec<Category>> { self.get(&format!("/guilds/{gid}/categories")).await }

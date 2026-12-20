@@ -1104,7 +1104,16 @@ pub struct UserActivity {
     /// Acesso remoto: liberado, e se não dá para mudar (a conta é de um dono).
     pub remote_allowed: bool,
     pub remote_locked: bool,
+    /// Por onde entrou por último: "mobile" (site no celular), "pc" (site no computador),
+    /// "web" (navegador sem identificar), "app" (app de PC) ou "" (sem registro).
+    #[serde(default)]
+    pub last_platform: String,
 }
+
+/// Nome de aparelho que o site manda no cabeçalho `DEVICE_HEADER`.
+pub const WEB_DEVICE_MOBILE: &str = "Navegador no celular";
+pub const WEB_DEVICE_PC: &str = "Navegador no computador";
+pub const WEB_DEVICE: &str = "Navegador";
 
 /// Conta como o painel admin vê (inclui e-mail).
 #[derive(Debug, Clone, Serialize, Deserialize)]

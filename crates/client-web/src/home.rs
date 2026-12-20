@@ -323,7 +323,11 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool, #[prop(optional)] mo
                 {quote}
                 {m.pinned.then(|| view! { <span class="pinned"><I n="pin" class="xs" />"Fixada"</span> })}
                 {crate::rich::view(&m.content, &my_name)}
-                {atts.into_iter().filter(|a| !a.removed).map(|a| if a.image { view! { <AttImg c=c id=a.id /> }.into_any() } else { view! { <FileChip c=c a=a /> }.into_any() }).collect_view()}
+                {atts.into_iter().map(|a| if a.removed {
+                    // a imagem (ou o arquivo) foi para a Lixeira: o balão avisa em vez de ficar vazio
+                    let t = if a.image { "Imagem apagada" } else { "Arquivo apagado" };
+                    view! { <div class="att-gone"><I n=if a.image { "image" } else { "file" } class="sm" /><span>{t}</span></div> }.into_any()
+                } else if a.image { view! { <AttImg c=c id=a.id /> }.into_any() } else { view! { <FileChip c=c a=a /> }.into_any() }).collect_view()}
                 <span class="tm">{if m.edited { "editada · " } else { "" }}{hm(m.created_at as f64, h24)}</span>
                 {(!rx.is_empty()).then(|| view! { <div class="rxs">{rx.into_iter().map(|(e, n, on)| { let e2 = e.clone(); view! {
                     <button class="rx" class:on=on on:click=move |_| { let e = e2.clone(); spawn_local(async move { if let Err(x) = c.api().react(cid, mid, &e).await { c.fail(x) } }) }>{e}" "{n}</button>

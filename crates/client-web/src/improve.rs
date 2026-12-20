@@ -130,6 +130,21 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
     });
     reload();
     let files_url = move |id: Id| format!("{}/admin/improvements/{id}/files", c.base_url());
+    // Ctrl+V com imagem em qualquer ponto da janela: vai para o pedido em edição ou para o novo pedido
+    let paste = window_event_listener(leptos::ev::paste, move |e| {
+        if e.default_prevented() { return } // o campo de texto já tratou
+        let ev = JsValue::from(e);
+        let id = edit_id.get_untracked();
+        if id != 0 {
+            spawn_local(async move {
+                let r = paste_and_post(&ev, &files_url(id), &c.tok()).await.as_string().unwrap_or_default();
+                match r.as_str() { "none" => {} "" => reload(), e => c.fail(e.to_string()) }
+            });
+        } else if paste_pending(&ev) {
+            pend.set(pend_vec(pend_list()))
+        }
+    });
+    on_cleanup(move || paste.remove());
     let send = move || {
         let b = body.get_untracked().trim().to_string();
         if (b.is_empty() && pend.get_untracked().is_empty()) || busy.get_untracked() { return }

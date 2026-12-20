@@ -25,6 +25,9 @@ pub fn router() -> Router<AppState> {
         .route("/channels/{id}/viewers", get(channel_viewers_get))
         .route("/me/avatar", put(put_avatar).delete(del_avatar).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
         .route("/me/banner", put(put_banner).delete(del_banner).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
+        // painel de administração: trocar ou tirar a foto e o banner de outra conta
+        .route("/admin/users/{username}/avatar", put(admin_put_avatar).delete(admin_del_avatar).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
+        .route("/admin/users/{username}/banner", put(admin_put_banner).delete(admin_del_banner).layer(axum::extract::DefaultBodyLimit::max(novinho_proto::ATTACH_MAX_UNLIMITED + 4096)))
         .route("/me/bio", put(put_bio))
         .route("/users/{id}/bio", get(get_bio))
         .route("/me/colors", put(put_colors))
@@ -413,6 +416,11 @@ fn image_type(b: &[u8]) -> Option<&'static str> {
 }
 
 async fn save_image(st: &AppState, u: &User, avatar: bool, data: Option<Bytes>, max: usize) -> AppResult<StatusCode> {
+    save_image_for(st, u, u.id, avatar, data, max).await
+}
+
+/// Grava a foto ou o banner da conta `target` (os limites seguem as permissões de quem envia).
+async fn save_image_for(st: &AppState, u: &User, target: Id, avatar: bool, data: Option<Bytes>, max: usize) -> AppResult<StatusCode> {
     if let Some(b) = &data {
         // quem tem "Ignorar limites" não tem teto de 2 MB (vale o teto geral de anexos)
         let unlimited = perms_of(st, u).await?.contains(&Perm::IgnoreLimits);
@@ -430,12 +438,38 @@ async fn save_image(st: &AppState, u: &User, avatar: bool, data: Option<Bytes>, 
     }
     let bytes: Option<Vec<u8>> = data.map(|b| b.to_vec());
     let q = if avatar { "UPDATE users SET avatar_img = $2 WHERE id = $1" } else { "UPDATE users SET banner_img = $2 WHERE id = $1" };
-    sqlx::query(q).bind(u.id).bind(bytes).execute(&st.db).await?;
-    let guilds: Vec<(i64,)> = sqlx::query_as("SELECT guild_id FROM guild_members WHERE user_id = $1").bind(u.id).fetch_all(&st.db).await?;
+    sqlx::query(q).bind(target).bind(bytes).execute(&st.db).await?;
+    let guilds: Vec<(i64,)> = sqlx::query_as("SELECT guild_id FROM guild_members WHERE user_id = $1").bind(target).fetch_all(&st.db).await?;
     for (g,) in guilds {
-        st.publish(g, None, &Event::ProfileUpdate { user_id: u.id });
+        st.publish(g, None, &Event::ProfileUpdate { user_id: target });
     }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Mesma regra de editar a conta no painel: "Editar usuários" e só em quem está abaixo (ou em si).
+async fn admin_image(st: &AppState, u: &User, username: &str, avatar: bool, data: Option<Bytes>) -> AppResult<StatusCode> {
+    require(st, u, Perm::EditUsers).await?;
+    let target = crate::api::find_user(st, username).await?;
+    if target.id != u.id && !crate::api::can_act_on(st, u, &target).await? {
+        return Err(AppError::Forbidden);
+    }
+    let removed = data.is_none();
+    let r = save_image_for(st, u, target.id, avatar, data, if avatar { AVATAR_MAX } else { BANNER_MAX }).await?;
+    let what = match (avatar, removed) { (true, false) => "trocou a foto", (true, true) => "tirou a foto", (false, false) => "trocou o banner", (false, true) => "tirou o banner" };
+    audit::record(st, Some(u), "user_update", &target.username, &format!("{what} de @{}", target.username)).await;
+    Ok(r)
+}
+async fn admin_put_avatar(State(st): State<AppState>, Auth(u): Auth, Path(n): Path<String>, body: Bytes) -> AppResult<StatusCode> {
+    admin_image(&st, &u, &n, true, Some(body)).await
+}
+async fn admin_del_avatar(State(st): State<AppState>, Auth(u): Auth, Path(n): Path<String>) -> AppResult<StatusCode> {
+    admin_image(&st, &u, &n, true, None).await
+}
+async fn admin_put_banner(State(st): State<AppState>, Auth(u): Auth, Path(n): Path<String>, body: Bytes) -> AppResult<StatusCode> {
+    admin_image(&st, &u, &n, false, Some(body)).await
+}
+async fn admin_del_banner(State(st): State<AppState>, Auth(u): Auth, Path(n): Path<String>) -> AppResult<StatusCode> {
+    admin_image(&st, &u, &n, false, None).await
 }
 
 async fn put_avatar(State(st): State<AppState>, Auth(u): Auth, body: Bytes) -> AppResult<StatusCode> {
