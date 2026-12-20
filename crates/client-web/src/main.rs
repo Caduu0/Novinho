@@ -3,6 +3,7 @@ mod admin;
 mod api;
 mod auth;
 mod call;
+mod crop;
 mod home;
 mod icons;
 mod improve;
@@ -116,6 +117,7 @@ fn Main(c: Ctx) -> impl IntoView {
             </div>
         </Show>
         {move || c.card.get().map(|id| view! { <profile::MemberCard c=c id=id /> })}
+        {move || c.crop.get().map(|r| view! { <crop::CropWin c=c req=r /> })}
         {move || c.leave.get().map(|go| view! {
             <div class="mshade in top9" on:click=move |_| c.leave.set(None)>
                 <div class="modal confirm" on:click=|e| e.stop_propagation()>

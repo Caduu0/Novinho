@@ -98,6 +98,8 @@ pub struct Ctx {
     /// Categorias recolhidas na lista de canais.
     pub collapsed: RwSignal<HashSet<Id>>,
     pub card: RwSignal<Option<Id>>,
+    /// janela de recorte de imagem aberta
+    pub crop: RwSignal<Option<crate::crop::CropReq>>,
     pub sheet: RwSignal<bool>,
     pub toast: RwSignal<String>,
     pub av_ver: RwSignal<u32>,
@@ -185,6 +187,7 @@ impl Ctx {
             show_members: RwSignal::new(sget("show_members").is_none_or(|v| v == "1")),
             collapsed: RwSignal::new(sget("collapsed").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
             card: RwSignal::new(None),
+            crop: RwSignal::new(None),
             sheet: RwSignal::new(false),
             toast: n(""),
             av_ver: RwSignal::new(0),

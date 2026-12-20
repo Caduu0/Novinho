@@ -213,12 +213,7 @@ fn General(c: Ctx) -> impl IntoView {
     let change = move |_| {
         let Some(g) = c.guild.get_untracked() else { return };
         spawn_local(async move {
-            let r = pick_and_put(&format!("{}/guilds/{}/icon", c.base_url(), g.id), &c.tok(), "image/png,image/jpeg,image/svg+xml,.svg").await.as_string().unwrap_or_default();
-            match r.as_str() {
-                "cancel" => {}
-                "" => {}
-                e => c.fail(e.to_string()),
-            }
+            crate::crop::pick_crop(c, format!("{}/guilds/{}/icon", c.base_url(), g.id), crate::crop::Shape::Server, Callback::new(|_| {})).await;
         });
     };
     let save = move |_| {
@@ -1119,12 +1114,8 @@ fn perm_group(p: Perm) -> u8 {
 
 /// Troca a foto ou o banner de outra conta (painel de administração).
 async fn admin_img(c: Ctx, username: String, what: &'static str) {
-    let r = pick_and_put(&format!("{}/admin/users/{username}/{what}", c.base_url()), &c.tok(), "image/png,image/jpeg,image/gif,image/webp").await.as_string().unwrap_or_default();
-    match r.as_str() {
-        "cancel" => {}
-        "" => c.av_ver.update(|v| *v += 1),
-        e => c.fail(e.to_string()),
-    }
+    let shape = if what == "banner" { crate::crop::Shape::Banner } else { crate::crop::Shape::Avatar };
+    crate::crop::pick_crop(c, format!("{}/admin/users/{username}/{what}", c.base_url()), shape, Callback::new(move |_| c.av_ver.update(|v| *v += 1))).await;
 }
 
 fn snap_now(name: RwSignal<String>, color: RwSignal<String>, sep: RwSignal<bool>, men: RwSignal<bool>, perms: RwSignal<Vec<String>>) -> (String, String, bool, bool, Vec<String>) {

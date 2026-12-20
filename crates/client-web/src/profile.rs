@@ -33,12 +33,8 @@ extern "C" {
 }
 
 async fn change_img(c: Ctx, what: &str) {
-    let r = pick_and_put(&format!("{}/me/{what}", c.base_url()), &c.tok(), "image/png,image/jpeg,image/gif,image/webp").await.as_string().unwrap_or_default();
-    match r.as_str() {
-        "cancel" => {}
-        "" => c.av_ver.update(|v| *v += 1),
-        e => c.fail(e.to_string()),
-    }
+    let shape = if what == "banner" { crate::crop::Shape::Banner } else { crate::crop::Shape::Avatar };
+    crate::crop::pick_crop(c, format!("{}/me/{what}", c.base_url()), shape, Callback::new(move |_| c.av_ver.update(|v| *v += 1))).await;
 }
 
 /// Banner do perfil: a imagem da pessoa ou o degradê padrão.

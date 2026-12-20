@@ -105,6 +105,69 @@
         i.click();
       });
     },
+    // escolhe uma imagem para recortar: "cancel" | "gif" (vai sem recorte) | "ok|w|h|src" | "err|mensagem"
+    pickForCrop(accept) {
+      return new Promise((ok) => {
+        const i = document.createElement('input');
+        i.type = 'file'; i.accept = accept;
+        i.onchange = () => {
+          const f = i.files && i.files[0];
+          if (!f) return ok('cancel');
+          this._cropFile = f;
+          if (f.type === 'image/gif') return ok('gif');
+          const isSvg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name);
+          const load = (blob) => {
+          const src = URL.createObjectURL(blob);
+          const im = new Image();
+          im.onload = () => { this._cropImg = im; ok('ok|' + (im.naturalWidth || 512) + '|' + (im.naturalHeight || 512) + '|' + src); };
+          im.onerror = () => ok('err|Não consegui abrir essa imagem.');
+          im.src = src;
+          };
+          if (!isSvg) return load(f);
+          // SVG: tira scripts, eventos, links e foreignObject antes de desenhar (senão o navegador bloqueia o recorte)
+          f.text().then((t) => {
+            const d = new DOMParser().parseFromString(t, 'image/svg+xml');
+            if (d.querySelector('parsererror')) return ok('err|Não consegui ler esse SVG.');
+            d.querySelectorAll('script,foreignObject,image,use,iframe,a').forEach((n) => n.remove());
+            d.querySelectorAll('*').forEach((n) => [...n.attributes].forEach((at) => { if (/^on/i.test(at.name) || /href$/i.test(at.name)) n.removeAttribute(at.name); }));
+            const svg = d.documentElement;
+            if (!svg.getAttribute('width') && svg.getAttribute('viewBox')) { const v = svg.getAttribute('viewBox').split(/[\s,]+/); svg.setAttribute('width', v[2]); svg.setAttribute('height', v[3]); }
+            load(new Blob([new XMLSerializer().serializeToString(d)], { type: 'image/svg+xml' }));
+          }).catch(() => ok('err|Não consegui ler esse SVG.'));
+        };
+        i.oncancel = () => ok('cancel');
+        i.click();
+      });
+    },
+    // envia o arquivo escolhido sem recorte (GIF animado); "" ok ou erro
+    async putPicked(url, token) {
+      try {
+        const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: this._cropFile });
+        if (r.ok) return '';
+        let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {}
+        return m;
+      } catch (e) { return 'sem conexão'; }
+    },
+    // recorta (sx,sy,sw,sh da imagem original) para ow x oh e envia; "" ok ou erro
+    async cropPut(url, token, sx, sy, sw, sh, ow, oh, jpeg) {
+      const im = this._cropImg;
+      if (!im) return 'imagem não carregada';
+      const cv = document.createElement('canvas');
+      cv.width = ow; cv.height = oh;
+      const g = cv.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(im, sx, sy, sw, sh, 0, 0, ow, oh);
+      let blob = null;
+      try { blob = await new Promise((r) => cv.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', 0.9)); } catch (e) { return 'não consegui preparar a imagem'; }
+      if (!blob) return 'não consegui preparar a imagem';
+      try {
+        const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: blob });
+        if (r.ok) return '';
+        let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {}
+        return m;
+      } catch (e) { return 'sem conexão'; }
+    },
+    cropDone() { if (this._cropImg) { URL.revokeObjectURL(this._cropImg.src); } this._cropImg = null; this._cropFile = null; },
     // escolhe um arquivo (câmera/galeria/arquivos) e envia como anexo da conversa; "" ok, "cancel" ou erro
     pickAndSend(base, cid, token, content) {
       return new Promise((ok) => {
