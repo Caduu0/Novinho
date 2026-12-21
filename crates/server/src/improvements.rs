@@ -27,7 +27,7 @@ pub fn router() -> Router<AppState> {
 
 // ---------- melhorias (caderno de pedidos do painel admin, em lotes) ----------
 
-const IMP_KINDS: [&str; 3] = ["bug", "melhoria", "urgente"];
+const IMP_KINDS: [&str; 5] = ["bug", "melhoria", "urgente", "bug_urgente", "melhoria_urgente"];
 const IMP_FILE_MAX: usize = 6 * 1024 * 1024;
 const IMP_FILES_PER_ITEM: i64 = 12;
 

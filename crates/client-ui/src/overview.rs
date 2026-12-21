@@ -14,8 +14,11 @@ const MIN_SPAN: i32 = 3;
 /// Altura máxima de um bloco, em passos da grade (cada nível de finura multiplica por 4).
 const BASE_ROWS: i32 = 4;
 
-/// 0 Usuários, 1 Canais (grandes em cima); 2 Mensagens, 3 Online, 4 Convites (embaixo).
-const DEFAULT: [Block; 5] = [(0, 6, 2), (1, 6, 2), (2, 4, 2), (3, 4, 2), (4, 4, 2)];
+/// 0 Membros, 2 Mensagens, 3 Em call agora, 4 Convites ativos, lado a lado (como na imagem aprovada).
+/// 1 Canais saiu do padrão, mas um painel salvo que o tenha continua valendo.
+const DEFAULT: [Block; 4] = [(0, 3, 2), (2, 3, 2), (3, 3, 2), (4, 3, 2)];
+/// O padrão antigo (dois grandes em cima, três embaixo): quem nunca mexeu passa para o novo.
+const OLD_DEFAULT: [Block; 5] = [(0, 6, 2), (1, 6, 2), (2, 4, 2), (3, 4, 2), (4, 4, 2)];
 
 /// O padrão na finura `g`: as alturas são contadas em passos menores, o desenho é o mesmo.
 fn default_for(g: u8) -> Vec<Block> {
@@ -30,7 +33,9 @@ fn grid_of(saved: u8) -> u8 {
 fn clean(saved: &[Block], g: u8) -> Vec<Block> {
     let mut kinds: Vec<u8> = saved.iter().map(|b| b.0).collect();
     kinds.sort_unstable();
-    let ok = kinds == [0, 1, 2, 3, 4]
+    let old = saved.len() == 5 && saved.iter().zip(OLD_DEFAULT.iter()).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == b.2 * g);
+    let ok = !old
+        && (kinds == [0, 1, 2, 3, 4] || kinds == [0, 2, 3, 4])
         && saved.iter().all(|b| (MIN_SPAN..=COLS as i32).contains(&(b.1 as i32)) && (1..=BASE_ROWS * g as i32).contains(&(b.2 as i32)));
     if ok { saved.to_vec() } else { default_for(g) }
 }
@@ -178,13 +183,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn padrao_e_dois_em_cima_e_tres_embaixo() {
+    fn padrao_e_quatro_lado_a_lado() {
         let (p, total) = place(&DEFAULT);
-        assert_eq!(total, 4);
-        assert_eq!(p[0], [0.0, 0.0, 0.5, 0.5]);
-        assert_eq!(p[1], [0.5, 0.0, 0.5, 0.5]);
-        assert_eq!(p[2][1], 0.5);
-        assert_eq!(p[4][0] + p[4][2], 1.0);
+        assert_eq!(total, 2);
+        assert_eq!(p[0], [0.0, 0.0, 0.25, 1.0]);
+        assert_eq!(p[3], [0.75, 0.0, 0.25, 1.0]);
+    }
+
+    #[test]
+    fn padrao_antigo_vira_o_novo() {
+        assert_eq!(clean(&OLD_DEFAULT, 1), default_for(1));
     }
 
     #[test]
@@ -205,19 +213,21 @@ mod tests {
     #[test]
     fn acha_o_bloco_debaixo_do_mouse() {
         let p = place(&DEFAULT).0;
-        assert_eq!(at(&p, 0.75, 0.2), 1);
-        assert_eq!(at(&p, 0.1, 0.9), 2);
+        assert_eq!(at(&p, 0.3, 0.2), 1);
+        assert_eq!(at(&p, 0.9, 0.9), 3);
         assert_eq!(at(&p, 1.5, 0.2), -1);
     }
 
     #[test]
     fn trocar_leva_o_numero_e_deixa_o_desenho() {
         let mut b = DEFAULT.to_vec();
-        swap(&mut b, 0, 4);
-        assert_eq!(b[0], (4, 6, 2));
-        assert_eq!(b[4], (0, 4, 2));
+        let b0 = b[0];
+        let b3 = b[3];
+        swap(&mut b, 0, 3);
+        assert_eq!(b[0], (b3.0, b0.1, b0.2));
+        assert_eq!(b[3], (b0.0, b3.1, b3.2));
         swap(&mut b, 0, 9);
-        assert_eq!(b[0], (4, 6, 2));
+        assert_eq!(b[0], (b3.0, b0.1, b0.2));
     }
 
     #[test]
@@ -245,7 +255,7 @@ mod tests {
     fn grade_fina_mantem_o_desenho() {
         let (a, _) = place(&DEFAULT);
         let (b, total) = place(&default_for(3));
-        assert_eq!(total, 12);
+        assert_eq!(total, 6);
         assert_eq!(a, b);
     }
 }

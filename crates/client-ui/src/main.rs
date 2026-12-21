@@ -2250,6 +2250,21 @@ fn main() -> Result<(), slint::PlatformError> {
                             };
                             c.voice().send(VoiceCmd::SetDevices { mic, speaker });
                             c.voice().send(VoiceCmd::Join { url: t.url, token: t.token });
+                            // garantia: 20 s depois ainda "Conectando" (o motor de voz travou), sai sozinho e avisa
+                            let wd = c.clone();
+                            thread::spawn(move || {
+                                thread::sleep(std::time::Duration::from_secs(20));
+                                if JOIN_SEQ.load(Ordering::SeqCst) != seq {
+                                    return;
+                                }
+                                let wd2 = wd.clone();
+                                let _ = wd.ui.upgrade_in_event_loop(move |w| {
+                                    if w.get_voice_connecting() && JOIN_SEQ.load(Ordering::SeqCst) == seq {
+                                        wd2.abandon_voice();
+                                        w.set_status("Não foi possível conectar à call. Tente de novo.".into());
+                                    }
+                                });
+                            });
                             let status = c.st.lock().unwrap().my_status.clone();
                             if let Err(e) = api.set_voice_state(Some(id), Some(status)) {
                                 c.set_status(e);

@@ -252,7 +252,7 @@ export component MainWindow inherits Window {
     out property <bool> esc-armed:
         Security.login-code || Security.wizard != 0 || root.register-mode || root.forgot-mode
         || Update.popup || Profile.open || Menus.kind != 0 || MsgUi.picker-open || MsgUi.pins-open
-        || Access.open || Gallery.empty-open || Admin.confirm != 0 || Admin.log-open
+        || Access.open || Dm.picker-open || Gallery.empty-open || Admin.confirm != 0 || Admin.log-open
         || Admin.role-members-id != "" || Admin.role-edit != "" || Admin.edit-user != ""
         || UserCard.username != "" || root.modal != 0 || Files.view-open || Settings.open
         || Share.open || Share.fullscreen || Compose.suggestions.length > 0
@@ -288,6 +288,7 @@ export component MainWindow inherits Window {
         if Menus.kind != 0 { Menus.kind = 0; return true; }
         if MsgUi.picker-open { MsgUi.picker-open = false; return true; }
         if Access.open { Access.open = false; return true; }
+        if Dm.picker-open { Dm.picker-open = false; return true; }
         if Gallery.empty-open { Gallery.empty-open = false; return true; }
         if Admin.confirm != 0 { Admin.confirm = 0; return true; }
         if Admin.log-open { Admin.log-open = false; return true; }
@@ -321,7 +322,8 @@ export component MainWindow inherits Window {
             if Improve.prompt-open { Improve.prompt-open = false; return true; }
             if Improve.dest-open { Improve.dest-open = false; return true; }
             if Improve.edit-id != "" { Improve.edit-id = ""; return true; }
-            Settings.open = false; Settings.msg = "";
+            if Settings.leave-kind != 0 { Settings.leave-kind = 0; return true; }
+            Settings.leave(1, "");
             return true;
         }
         if Style.nick-user != "" { Style.nick-user = ""; return true; }
@@ -454,7 +456,7 @@ export component MainWindow inherits Window {
     property <string> hov-channel: root.current-channel;
     changed hov-channel => { root.hov-id = ""; }
     // alguma janela/menu (fora a busca rápida e a lista de atalhos) está aberta
-    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
+    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Dm.picker-open || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
     property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open || Remote.modal-open || Remote.viewing;
     // fechou uma janela: o foco volta para o app, senão os atalhos ficam mudos até o próximo clique
     changed shortcuts-blocked => {
@@ -723,17 +725,17 @@ export component MainWindow inherits Window {
                         }
                         TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { if !d.disabled { Dm.open(d.username); } } }
                     }
-                    // todas as conversas diretas (lista na coluna)
+                    // "+": nova conversa (janela com quem tem o chat liberado)
                     if Dm.available : Rectangle {
                         height: (46px * Theme.ui-scale);
                         Rectangle {
                             x: (parent.width - self.width) / 2;
                             width: (46px * Theme.ui-scale); height: self.width;
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
-                            border-width: (1.5px * Theme.ui-scale); border-color: rdm-ta.has-hover ? Theme.accent : Theme.bg-active;
-                            background: Dm.tab-open && Dm.current == "" ? Theme.bg-hover : transparent;
-                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 46; tint: rdm-ta.has-hover ? Theme.accent : Theme.text-muted; }
-                            rdm-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.show(true); } }
+                            border-width: (1.5px * Theme.ui-scale); border-color: rdm-ta.has-hover || Dm.picker-open ? Theme.accent : Theme.bg-active;
+                            background: Dm.picker-open ? Theme.bg-hover : transparent;
+                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 4; tint: rdm-ta.has-hover || Dm.picker-open ? Theme.accent : Theme.text-muted; }
+                            rdm-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.search-people(""); Dm.picker-open = true; } }
                         }
                     }
                 }
@@ -910,9 +912,10 @@ export component MainWindow inherits Window {
                             dock := VerticalLayout {
                                 if root.in-voice : Rectangle {
                                     height: MicTest.active ? (70px * Theme.ui-scale) : (56px * Theme.ui-scale);
-                                    background: @linear-gradient(90deg, Theme.green.with-alpha(0.09) 0%, Theme.green.with-alpha(0) 100%);
-                                    Rectangle { x: (14px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.green; drop-shadow-blur: (6px * Theme.ui-scale); drop-shadow-color: Theme.green.with-alpha(0.6); }
-                                    Text { x: (30px * Theme.ui-scale); y: (11px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; }
+                                    property <color> vc: root.voice-connecting ? Theme.accent : Theme.green;
+                                    background: @linear-gradient(90deg, self.vc.with-alpha(0.09) 0%, self.vc.with-alpha(0) 100%);
+                                    Rectangle { x: (14px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: parent.vc; drop-shadow-blur: (6px * Theme.ui-scale); drop-shadow-color: parent.vc.with-alpha(0.6); }
+                                    Text { x: (30px * Theme.ui-scale); y: (11px * Theme.ui-scale); text: root.voice-connecting ? "Conectando…" : "Voz conectada"; color: parent.vc; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; }
                                     Text {
                                         x: (30px * Theme.ui-scale); y: (29px * Theme.ui-scale); width: parent.width - (30px * Theme.ui-scale) - (134px * Theme.ui-scale);
                                         text: MicTest.active ? "Teste: só você se ouve" : root.voice-channel-name;
@@ -1922,6 +1925,28 @@ export component MainWindow inherits Window {
         }
     }
 
+    // "+" da barra esquerda: nova conversa com quem tem o chat liberado (igual ao site)
+    if Dm.picker-open : Modal {
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
+        card-max: (480px * Theme.ui-scale);
+        title: "Nova conversa";
+        dismiss => { Dm.picker-open = false; }
+        TextField { text: ""; placeholder: "Buscar pessoa"; edited => { Dm.search-people(self.text); } }
+        Text { text: "PESSOAS COM CHAT LIBERADO · " + Dm.people-total; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; font-weight: 700; }
+        if Dm.people.length == 0 : Text { text: Dm.people-total == 0 ? "Ninguém com o chat liberado ainda." : "Ninguém encontrado."; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; }
+        for m in Dm.people : Rectangle {
+            height: (52px * Theme.ui-scale);
+            border-radius: (12px * Theme.ui-scale * Theme.corner);
+            background: prow.has-hover ? Theme.bg-hover : transparent;
+            prow := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.picker-open = false; Dm.open(m.username); } }
+            Avatar { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: true; online: m.online; ring: Theme.bg-primary; }
+            CrownName { x: (56px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (20px * Theme.ui-scale); username: m.username; text: m.name; name-color: m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+            Text { x: (56px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: m.online ? "Online" : "Offline"; color: m.online ? Theme.green : Theme.text-muted; font-size: (12px) * Theme.font-scale; overflow: elide; }
+            Icon { x: parent.width - (36px * Theme.ui-scale); y: (16px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: (20px * Theme.ui-scale); kind: 46; tint: prow.has-hover ? Theme.accent : Theme.text-muted; }
+        }
+        Text { text: "Só aparecem contas ativas e com o chat liberado pelo dono."; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; wrap: word-wrap; }
+    }
+
     // "Ver mais" de uma linha dos logs: o que foi feito, por quem, quando e como era antes
     if Admin.log-open : Modal {
         x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
@@ -2404,8 +2429,11 @@ export component MainWindow inherits Window {
                         spacing: (6px * Theme.ui-scale);
                         padding-top: (6px * Theme.ui-scale);
                         padding-bottom: (10px * Theme.ui-scale);
-                        Icon { y: (2px * Theme.ui-scale); width: (13px * Theme.ui-scale); height: self.width; kind: 41; tint: Theme.text-muted; }
-                        Text { text: "No Novinho desde " + Profile.since; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; }
+                        Rectangle {
+                            width: (14px * Theme.ui-scale);
+                            Icon { x: 0px; y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 41; tint: Theme.text-muted; }
+                        }
+                        Text { text: "No Novinho desde " + Profile.since; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; vertical-alignment: center; }
                     }
                     if Profile.can-dm && !Profile.me : Rectangle {
                         height: (46px * Theme.ui-scale);

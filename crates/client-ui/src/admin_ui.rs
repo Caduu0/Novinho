@@ -316,6 +316,26 @@ impl Ctx {
     }
 
     /// Itens do bloco "Precisa da sua atenção": só o que o cargo pode ver; falha num item não derruba os outros.
+    /// Últimas ações de atividade (para o bloco "Atividade recente"): (id, nome, frase, quando).
+    fn recent_activity(&self, api: &Api, now: i64) -> Vec<(Option<Id>, String, String, String)> {
+        if !self.tab_allowed(4) {
+            return Vec::new();
+        }
+        let Ok(page) = api.logs(None, None, None, Some("activity")) else { return Vec::new() };
+        let s = self.st.lock().unwrap();
+        page.iter()
+            .take(4)
+            .map(|l| {
+                let (phrase, _) = describe_log(&l.action, &l.target, &l.detail);
+                let mut c = phrase.chars();
+                let phrase = c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default();
+                let id = s.members.iter().find(|m| m.user.display_name == l.actor_name || m.user.username == l.actor_name).map(|m| m.user.id);
+                let when = ago(now, l.ts).replace("há ", "").replace("agora há pouco", "agora");
+                (id, l.actor_name.clone(), phrase, when)
+            })
+            .collect()
+    }
+
     fn attention_items(&self, api: &Api) -> Vec<AttnItem> {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
         let day = 24 * 3600 * 1000;
@@ -339,7 +359,7 @@ impl Ctx {
             if let Ok(l) = api.improvements() {
                 let open: Vec<_> = l.items.iter().filter(|i| i.batch.is_none()).collect();
                 if !open.is_empty() {
-                    let bugs = open.iter().filter(|i| i.kind == "bug").count();
+                    let bugs = open.iter().filter(|i| i.kind.starts_with("bug")).count();
                     let bold = if open.len() == 1 { "1 pedido aberto".to_string() } else { format!("{} pedidos abertos", open.len()) };
                     let rest = match bugs {
                         0 => "em Melhorias".to_string(),
@@ -372,14 +392,31 @@ impl Ctx {
         let r: Result<(), String> = (|| {
             match tab {
                 0 => {
+                    let t0 = std::time::Instant::now();
                     let o = api.overview()?;
+                    let ping = t0.elapsed().as_millis();
                     let n_inv = o.invites;
+                    // quem está em call agora e em qual sala
+                    let (n_voice, room) = {
+                        let s = self.st.lock().unwrap();
+                        let mut rooms: Vec<Id> = s.voice_states.iter().map(|v| v.channel_id).collect();
+                        rooms.sort_unstable();
+                        rooms.dedup();
+                        let room = match rooms.len() {
+                            0 => "Ninguém em call".to_string(),
+                            1 => s.channels.iter().find(|c| c.id == rooms[0]).map(|c| c.name.clone()).unwrap_or_default(),
+                            n => format!("em {n} salas"),
+                        };
+                        (s.voice_states.len(), room)
+                    };
                     // o bloco de atenção faz 3 consultas: renova no máximo a cada 30 s (a visão geral atualiza a cada 3 s)
                     static ATTN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
                     let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
                     let attn = if now_ms - ATTN_AT.load(std::sync::atomic::Ordering::Relaxed) >= 30_000 {
                         ATTN_AT.store(now_ms, std::sync::atomic::Ordering::Relaxed);
-                        Some(self.attention_items(api))
+                        let recent = self.recent_activity(api, now_ms);
+                        let health = if self.tab_allowed(9) { api.system_health().ok() } else { None };
+                        Some((self.attention_items(api), recent, health))
                     } else {
                         None
                     };
@@ -390,8 +427,35 @@ impl Ctx {
                         a.set_n_messages(o.messages.to_string().into());
                         a.set_n_online(o.online.to_string().into());
                         a.set_n_invites(n_inv.to_string().into());
-                        if let Some(attn) = attn {
+                        a.set_n_voice(n_voice.to_string().into());
+                        a.set_voice_room(room.into());
+                        a.set_ping(format!("{ping} ms").into());
+                        if let Some((attn, recent, health)) = attn {
                             a.set_attention(model(attn));
+                            let recent: Vec<RecentItem> = recent
+                                .into_iter()
+                                .map(|(id, name, rest, when)| {
+                                    let (photo, has_photo) = id.map(extras::photo_of).unwrap_or_default();
+                                    RecentItem {
+                                        initials: initials(&name).into(),
+                                        tint: tint_of(id.unwrap_or(0)),
+                                        photo,
+                                        has_photo,
+                                        bold: name.into(),
+                                        rest: rest.into(),
+                                        when: when.into(),
+                                    }
+                                })
+                                .collect();
+                            a.set_recent(model(recent));
+                            a.set_ov_health(health.is_some());
+                            if let Some(h) = health {
+                                a.set_health_db(human_bytes(h.db_bytes).into());
+                                a.set_health_tables_count(h.db_tables.to_string().into());
+                                a.set_health_uptime(uptime_text(h.uptime_s).into());
+                                a.set_health_backup(h.backup.into());
+                                a.set_health_backup_ok(h.backup_ok);
+                            }
                         }
                     });
                 }
@@ -584,8 +648,10 @@ impl Ctx {
     pub(super) fn admin_load_logs(&self, api: &Api, action: &str, actor: &str, more: bool) -> Result<(), String> {
         let before = if more { self.st.lock().unwrap().admin_logs.last().map(|l| l.id) } else { None };
         let category = LOG_CATEGORY.load(Ordering::SeqCst);
+        // a ação é procurada pelo nome que aparece na tela (vira a lista de códigos)
+        let action_q = novinho_client_core::view::log_action_query(action);
         let page = api.logs(
-            Some(action).filter(|s| !s.trim().is_empty()),
+            Some(action_q.as_str()).filter(|s| !s.trim().is_empty()),
             Some(actor).filter(|s| !s.trim().is_empty()),
             before,
             match category {
@@ -1002,6 +1068,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#f5b324".into()).into());
             a.set_role_tab(1);
+            a.set_role_dirty(false);
             a.set_role_edit(id);
         });
     }
@@ -1041,9 +1108,14 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 match r {
                     Ok(_) => {
                         // cargo novo: fecha o editor; cargo existente: continua aberto ao lado da lista
-                        if id == "new" {
-                            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
-                        }
+                        let new = id == "new";
+                        let _ = c.ui.upgrade_in_event_loop(move |w| {
+                            let a = w.global::<Admin>();
+                            a.set_role_dirty(false);
+                            if new {
+                                a.set_role_edit("".into());
+                            }
+                        });
                         c.load_base_roles(&api);
                         c.admin_load(&api, 3);
                         c.admin_load(&api, 1);
