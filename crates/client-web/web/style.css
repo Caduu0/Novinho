@@ -1,14 +1,14 @@
 /* Novinho no navegador: CSS próprio, enxuto, mobile first. Sem framework. */
-:root{--accent:#f59e0b;--accent2:#f97362;--scale:1;--r:12px;--bg:#1e1f22;--panel:#2b2d31;--panel2:#313338;--hover:#35373c;--active:#404249;--footer:#232428;--pop:#25272d;--field:#1e1f22;--text:#dbdee1;--head:#f2f3f5;--mute:#949ba4;--line:#3f4147;--bubble:#383a40;--danger:#f23f43;--ok:#23a559;--vvh:100dvh;--ink:#1e1f22}
+:root{--accent:#f59e0b;--accent2:#f97362;--scale:1;--r:12px;--bg:#1e1f22;--panel:#2b2d31;--panel2:#313338;--hover:#35373c;--active:#404249;--footer:#232428;--pop:#25272d;--field:#1e1f22;--text:#dbdee1;--head:#f2f3f5;--mute:#949ba4;--line:#3f4147;--bubble:#383a40;--danger:#f23f43;--ok:#23a559;--vvh:100dvh;--vvt:0px;--ink:#1e1f22}
 [data-theme=light]{--bg:#e3e5e8;--panel:#f2f3f5;--panel2:#ffffff;--hover:#ebedef;--active:#e0e1e5;--footer:#ebedef;--pop:#ffffff;--field:#e3e5e8;--text:#313338;--head:#060607;--mute:#5c5e66;--line:#d4d7dc;--bubble:#ebedef}
 [data-round="0"]{--r:4px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:calc(15px*var(--scale))/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
-body{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+/* o app ocupa só a parte visível: no iPhone o teclado encolhe a tela e ainda a empurra (--vvt) */
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
 h1,h2,h3,p{margin:0}
-.app{height:var(--vvh);display:flex;flex-direction:column;overflow:hidden;position:relative}
+.app{position:fixed;top:calc(var(--vvt) + env(safe-area-inset-top));left:env(safe-area-inset-left);right:env(safe-area-inset-right);height:calc(var(--vvh) - env(safe-area-inset-top));display:flex;flex-direction:column;overflow:hidden}
 .screen{flex:1;display:flex;flex-direction:column;min-height:0;max-width:760px;width:100%;margin:0 auto}
 .scroll{flex:1;overflow-y:auto;padding:12px 16px calc(16px + env(safe-area-inset-bottom));min-height:0}
 .top{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:56px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -176,7 +176,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .search input{flex:1;min-width:0;border:0;outline:0;background:none;padding:11px 0;font-size:16px;color:var(--text)}
 .box{background:var(--bg);border-radius:var(--r);padding:10px 14px;margin:10px 0}
 .box small{display:block;font-size:.65em;letter-spacing:.08em;color:var(--mute);font-weight:700;margin-top:6px}.box small:first-child{margin-top:0}
-.ntw{position:fixed;z-index:300;display:flex;flex-direction:column;gap:8px;pointer-events:none;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);align-items:center}
+.ntw{position:fixed;z-index:300;display:flex;flex-direction:column;gap:8px;pointer-events:none;top:calc(10px + var(--vvt) + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);align-items:center}
 .nt{pointer-events:auto;position:relative;display:flex;align-items:center;gap:10px;background:var(--pop);border:2px solid;border-radius:18px;padding:9px 8px 9px 11px;box-shadow:0 5px 18px #00000070;overflow:hidden;font-weight:600;font-size:.93em;line-height:1.3;animation:ntin .18s ease-out}
 .nt:before{content:"";position:absolute;inset:0;background:currentColor;opacity:.10;pointer-events:none}
 .nt .i{width:22px;height:22px;flex:none;position:relative;display:grid;place-items:center}.nt .i svg{width:22px;height:22px}
@@ -271,8 +271,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .li.dim{opacity:.55}
 .udet{padding:4px 16px 14px;background:var(--panel2)}
 .hint{color:var(--mute);font-size:.85em;margin:4px 0 8px;line-height:1.4}
-.mshade{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:16px}
-.modal{width:min(460px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--panel2);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.mshade{position:fixed;top:var(--vvt);left:0;right:0;height:var(--vvh);z-index:30;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:16px}
+.modal{width:min(460px,100%);max-height:calc(var(--vvh) - 32px);overflow:auto;background:var(--panel2);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .mhead{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:14px 12px 12px 16px;background:var(--panel2);border-bottom:1px solid var(--panel)}
 .mhead b{flex:1;min-width:0;color:var(--head)}.mhead small{display:block;color:var(--mute);font-weight:400}
 .modal .udet{padding-top:8px}
@@ -331,7 +331,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   .atabw{padding-right:14px}
 }
 /* janela da conta (Administração > Membros), igual à do app de PC */
-.modal.ucard{position:relative;width:min(720px,100%);max-height:min(780px,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;border:2px solid var(--active);border-radius:22px;padding:0}
+.modal.ucard{position:relative;width:min(720px,100%);max-height:min(780px,calc(var(--vvh) - 24px));display:flex;flex-direction:column;overflow:hidden;border:2px solid var(--active);border-radius:22px;padding:0}
 .ubanner{height:130px;flex:none;overflow:hidden;position:relative}.ubanner>.banner{height:100%!important;border-radius:0!important}
 .ucard>.x{position:absolute;right:12px;top:12px;z-index:3;width:30px;height:30px;border-radius:50%;background:rgba(0,0,0,.56);color:#fff;display:grid;place-items:center}
 .uhead{position:relative;height:56px;flex:none;padding-left:130px;display:flex;align-items:center}
@@ -509,7 +509,7 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 .ucard>.ib.x{z-index:3}
 /* janela de recorte de imagem */
 .modal.crop{width:min(740px,calc(100vw - 24px));max-width:none;padding:0;overflow:hidden;background:var(--panel2)}
-.modal.crop.sheet{position:fixed;left:0;right:0;bottom:0;width:100%;max-height:96vh;overflow:auto;border-radius:18px 18px 0 0}
+.modal.crop.sheet{position:absolute;left:0;right:0;bottom:0;width:100%;max-height:96%;overflow:auto;border-radius:18px 18px 0 0}
 .crh{display:flex;align-items:flex-start;padding:16px 18px 6px}.crh h3{flex:1;margin:0;font-size:1.1em;color:var(--head)}.crh small{display:block;color:var(--mute);font-size:.8em;font-weight:400;margin-top:2px}
 .crb{display:flex;gap:20px;padding:10px 18px 0}.crop.sheet .crb{display:block}
 .crs{position:relative;overflow:hidden;background:#0c0c0e;border-radius:12px;touch-action:none;cursor:grab;user-select:none}.crs:active{cursor:grabbing}
@@ -529,3 +529,5 @@ input[type=range]::-moz-range-progress{height:6px;border-radius:999px;background
 
 /* PC: avisos no canto de baixo à direita, acima da caixa de mensagem (igual ao app) */
 @media (min-width:900px){.ntw{top:auto;left:auto;transform:none;right:20px;bottom:92px;width:340px;align-items:stretch}}
+/* letra menor que 16px faz o iPhone dar zoom sozinho ao tocar no campo */
+@media (pointer:coarse){.bio textarea,.pe-f input,.pe-f textarea,.ifield,.iarea,.dsel select,.cathead input,.nr-in input,.crow input,.chex input{font-size:16px}}

@@ -1464,9 +1464,11 @@ async fn create_account_invite(
                     esc(&email)
                 ),
             );
-            match m.send_html(&email, &format!("{quem} convidou você para o {server}"), text, html).await {
-                Ok(()) => resp.emailed = true,
-                Err(e) => eprintln!("falha ao enviar convite por e-mail: {e}"),
+            let subject = format!("{quem} convidou você para o {server}");
+            match tokio::time::timeout(crate::mfa::MAIL_TIMEOUT, m.send_html(&email, &subject, text, html)).await {
+                Ok(Ok(())) => resp.emailed = true,
+                Ok(Err(e)) => eprintln!("falha ao enviar convite por e-mail: {e}"),
+                Err(_) => eprintln!("falha ao enviar convite por e-mail: o servidor de e-mail não respondeu a tempo"),
             }
         }
     }

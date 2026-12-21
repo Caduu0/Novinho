@@ -1264,7 +1264,13 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 c.admin_msg(false, "Validade: de 1 a 365 dias.");
                 return;
             }
-            c.admin_task(move |c, api| match api.create_single_invite(&email, days, send) {
+            c.admin_task(move |c, api| {
+                // a tela pode ainda não saber que o servidor envia e-mail: pergunta de novo antes de só gerar o link
+                let send = send || match api.auth_config() {
+                    Ok(cfg) => cfg.smtp,
+                    Err(e) => return c.admin_msg(false, e),
+                };
+                match api.create_single_invite(&email, days, send) {
                 Ok(i) => {
                     let link = invite_link(&api.base, &i.code);
                     if !(send && i.emailed) {
@@ -1282,9 +1288,12 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                         c.admin_msg(true, format!("Convite enviado para {email}."));
                     } else if send {
                         c.admin_msg(false, "Não consegui enviar o e-mail. O link foi copiado: mande você mesmo.");
+                    } else {
+                        c.admin_msg(false, "Este servidor não envia e-mail. O link foi copiado: mande você mesmo.");
                     }
                 }
                 Err(e) => c.admin_msg(false, e),
+                }
             });
         });
     }

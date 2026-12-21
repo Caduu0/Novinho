@@ -259,36 +259,101 @@ pub(crate) fn fetch_into_cache(api: &Api, kind: char, id: Id) {
     }
 }
 
-/// Redimensiona e codifica a imagem escolhida: foto quadrada 256x256, banner 680x272.
-fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, gif_max: usize, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
-    use image::{imageops::FilterType, DynamicImage, ImageFormat};
-    // GIF animado: vai como está (na foto e no banner, só com a permissão)
-    if let Ok(raw) = std::fs::read(path) {
-        if raw.starts_with(b"GIF8") {
-            if !can_gif {
-                return Err("Você não tem a permissão \"GIF animado\". Peça a um admin.".into());
-            }
-            if raw.len() > gif_max {
-                return Err(format!("GIF grande demais: o máximo é {} MB.", gif_max / (1024 * 1024)));
-            }
-            return Ok(raw);
-        }
+fn is_svg(raw: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&raw[..raw.len().min(4096)]).to_lowercase();
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    head.starts_with('<') && head.contains("<svg")
+}
+
+/// Abre PNG, JPEG, WebP, GIF (1º quadro) ou SVG. O SVG é desenhado grande, para o zoom não borrar;
+/// arquivos e endereços citados dentro dele são ignorados.
+pub(crate) fn open_picture(raw: &[u8]) -> Result<image::DynamicImage, String> {
+    const SVG_SIDE: f32 = 2048.0;
+    if !is_svg(raw) {
+        return image::load_from_memory(raw).map_err(|_| "Não consegui abrir essa imagem (use PNG, JPEG, GIF ou SVG).".to_string());
     }
-    let img = image::open(path).map_err(|_| "Não consegui abrir essa imagem (use PNG ou JPEG).".to_string())?;
-    let (w, h) = (img.width(), img.height());
-    let (tw, th) = if avatar { (256u32, 256u32) } else { (680, 272) };
-    // corta do centro na proporção do destino
+    let draw = || {
+        use resvg::{tiny_skia, usvg};
+        let mut o = usvg::Options::default();
+        o.fontdb_mut().load_system_fonts();
+        o.image_href_resolver.resolve_string = Box::new(|_, _| None);
+        let tree = usvg::Tree::from_data(raw, &o).ok()?;
+        let (w, h) = (tree.size().width(), tree.size().height());
+        let k = SVG_SIDE / w.max(h);
+        let (pw, ph) = (((w * k).round() as u32).max(1), ((h * k).round() as u32).max(1));
+        let mut pm = tiny_skia::Pixmap::new(pw, ph)?;
+        resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
+        let px = pm.pixels().iter().flat_map(|p| { let c = p.demultiply(); [c.red(), c.green(), c.blue(), c.alpha()] }).collect();
+        image::RgbaImage::from_raw(pw, ph, px).map(image::DynamicImage::ImageRgba8)
+    };
+    draw().ok_or_else(|| "Não consegui ler esse SVG.".to_string())
+}
+
+/// Tem alguma parte transparente? (o JPEG a deixaria preta)
+pub(crate) fn see_through(img: &image::DynamicImage) -> bool {
+    img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p[3] < 255)
+}
+
+/// Imagem pronta para a janela de ajuste (no GIF, o primeiro quadro).
+pub(crate) fn crop_preview(raw: &[u8]) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, String> {
+    let img = open_picture(raw)?;
+    let img = if img.width() > 1100 || img.height() > 1100 { img.thumbnail(1100, 1100) } else { img };
+    let rgba = img.to_rgba8();
+    Ok(slint::SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+}
+
+/// Parte da imagem (x, y, largura, altura) na proporção `tw`x`th`. `crop`: (zoom, centro x, centro y)
+/// escolhidos na janela de ajuste; sem isso, corta do centro.
+pub(crate) fn crop_rect(w: u32, h: u32, tw: u32, th: u32, crop: Option<(f32, f32, f32)>) -> (u32, u32, u32, u32) {
     let (cw, ch) = if (w as u64) * (th as u64) > (h as u64) * (tw as u64) {
         (((h as u64) * (tw as u64) / th as u64) as u32, h)
     } else {
         (w, ((w as u64) * (th as u64) / tw as u64) as u32)
     };
-    let (cw, ch) = (cw.max(1), ch.max(1));
-    // (zoom, centro x, centro y) escolhidos na tela de ajuste; sem isso, corta do centro
+    let (cw, ch) = (cw.clamp(1, w), ch.clamp(1, h));
     let (zoom, ccx, ccy) = crop.map(|(z, x, y)| (z.clamp(1.0, 8.0), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))).unwrap_or((1.0, 0.5, 0.5));
     let (rw, rh) = (((cw as f32 / zoom) as u32).clamp(1, cw), ((ch as f32 / zoom) as u32).clamp(1, ch));
     let x0 = ((ccx * w as f32 - rw as f32 / 2.0).max(0.0) as u32).min(w - rw);
     let y0 = ((ccy * h as f32 - rh as f32 / 2.0).max(0.0) as u32).min(h - rh);
+    (x0, y0, rw, rh)
+}
+
+/// Recorta o GIF sem perder a animação. `sizes`: tamanhos de saída, do maior para o menor.
+pub(crate) fn crop_gif(raw: &[u8], sizes: &[(u32, u32)], max: usize, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
+    let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(raw), image::ImageFormat::Gif)
+        .into_dimensions()
+        .map_err(|_| "Não consegui abrir esse GIF.".to_string())?;
+    if w == 0 || h == 0 {
+        return Err("Não consegui abrir esse GIF.".into());
+    }
+    let (x, y, rw, rh) = crop_rect(w, h, sizes[0].0, sizes[0].1, crop);
+    let area = novinho_gifcrop::Area { x: x as f64, y: y as f64, w: rw as f64, h: rh as f64 };
+    novinho_gifcrop::crop(raw, area, sizes, max)
+}
+
+/// (pode usar GIF na foto e no banner?, tamanho máximo). "Ignorar limites" vale também aqui.
+fn gif_rules(c: &Ctx) -> (bool, usize) {
+    let s = c.st.lock().unwrap();
+    (s.perms.contains("animated_banner"), if s.perms.contains("ignore_limits") { novinho_proto::ATTACH_MAX_UNLIMITED } else { 2 * 1024 * 1024 })
+}
+
+const NO_GIF: &str = "Você não tem a permissão \"GIF animado\". Peça a um admin.";
+
+/// Recorta, redimensiona e codifica a imagem escolhida: foto quadrada 256x256, banner 680x272.
+/// O GIF continua animado (só com a permissão).
+fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, gif_max: usize, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
+    use image::{imageops::FilterType, DynamicImage, ImageFormat};
+    let raw = std::fs::read(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
+    if raw.starts_with(b"GIF8") {
+        if !can_gif {
+            return Err(NO_GIF.into());
+        }
+        let sizes: &[(u32, u32)] = if avatar { &[(256, 256), (192, 192), (128, 128)] } else { &[(680, 272), (510, 204), (400, 160)] };
+        return crop_gif(&raw, sizes, gif_max, crop);
+    }
+    let img = open_picture(&raw)?;
+    let (tw, th) = if avatar { (256u32, 256u32) } else { (680, 272) };
+    let (x0, y0, rw, rh) = crop_rect(img.width(), img.height(), tw, th, crop);
     let img = img.crop_imm(x0, y0, rw, rh).resize_exact(tw, th, FilterType::Lanczos3);
     let jpeg = |img: &DynamicImage, q: u8| -> Result<Vec<u8>, String> {
         let mut out = Vec::new();
@@ -306,7 +371,37 @@ fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, gif_max: usize, 
         }
         return jpeg(&img, 88);
     }
+    if see_through(&img) {
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+        return Ok(png.into_inner());
+    }
     jpeg(&img, 85)
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn svg_vira_imagem_grande_e_ignora_arquivos_de_fora() {
+        let svg = br##"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="20" height="20" fill="#ff0000"/><image href="C:/Windows/Web/Screen/img100.jpg" x="20" width="20" height="20"/></svg>"##;
+        let img = open_picture(svg).unwrap();
+        assert_eq!((img.width(), img.height()), (2048, 1024));
+        let px = img.to_rgba8();
+        assert_eq!(px.get_pixel(300, 500).0, [255, 0, 0, 255]);
+        assert_eq!(px.get_pixel(1700, 500).0[3], 0);
+        assert!(see_through(&img));
+        assert!(open_picture(b"<svg quebrado").is_err());
+        assert!(open_picture(b"qualquer coisa").is_err());
+    }
+
+    #[test]
+    fn recorte_segue_o_zoom_e_a_posicao() {
+        assert_eq!(crop_rect(1600, 1000, 100, 100, None), (300, 0, 1000, 1000));
+        assert_eq!(crop_rect(1600, 1000, 100, 100, Some((2.0, 0.0, 1.0))), (0, 500, 500, 500));
+        assert_eq!(crop_rect(3, 1, 300, 100, Some((8.0, 1.0, 1.0))), (2, 0, 1, 1));
+    }
 }
 
 /// Imagem escolhida e ainda não enviada (caminho, "avatar" | "banner").
@@ -335,7 +430,7 @@ fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
 
 /// Janela do Windows "Abrir arquivo" (bloqueia: chamar fora da thread da interface).
 pub(crate) fn pick_file() -> Option<std::path::PathBuf> {
-    open_dialog("Imagens (PNG, JPG, GIF, WebP)\0*.png;*.jpg;*.jpeg;*.gif;*.webp\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
+    open_dialog("Imagens (PNG, JPG, GIF, WebP, SVG)\0*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
 }
 
 pub(crate) fn pick_sound() -> Option<std::path::PathBuf> {
@@ -679,28 +774,18 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
                     let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
                 };
                 let Some(path) = pick_file() else { return done(&c) };
-                let avatar = what == "avatar";
-                let is_gif = std::fs::read(&path).map(|r| r.starts_with(b"GIF8")).unwrap_or(false);
-                if is_gif {
-                    // GIF animado vai como está, sem tela de corte
-                    let (can_gif, gif_max) = {
-                        let s = c.st.lock().unwrap();
-                        // "Ignorar limites" vale também para foto e banner
-                        (s.perms.contains("animated_banner"), if s.perms.contains("ignore_limits") { novinho_proto::ATTACH_MAX_UNLIMITED } else { 2 * 1024 * 1024 })
-                    };
-                    match prepare(&path, avatar, can_gif, gif_max, None) {
-                        Ok(bytes) => upload_image(&c, &what, &bytes),
-                        Err(e) => c.toast(false, e),
-                    }
+                let raw = std::fs::read(&path).unwrap_or_default();
+                if raw.starts_with(b"GIF8") && !gif_rules(&c).0 {
+                    c.toast(false, NO_GIF);
                     return done(&c);
                 }
-                let Ok(img) = image::open(&path) else {
-                    c.toast(false, "Não consegui abrir essa imagem (use PNG ou JPEG).");
-                    return done(&c);
+                let buf = match crop_preview(&raw) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        c.toast(false, e);
+                        return done(&c);
+                    }
                 };
-                let img = if img.width() > 1100 || img.height() > 1100 { img.thumbnail(1100, 1100) } else { img };
-                let rgba = img.to_rgba8();
-                let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
                 *crop_src().lock().unwrap() = Some((path, what.clone()));
                 let _ = c.ui.upgrade_in_event_loop(move |w| {
                     let s = w.global::<Settings>();
@@ -716,13 +801,18 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
             let Some((path, what)) = crop_src().lock().unwrap().clone() else { return };
             if what.starts_with("guild-") {
                 let c = c.clone();
-                thread::spawn(move || guildimg::upload(&c, what == "guild-banner", &path, Some((zoom, cx, cy))));
+                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
+                thread::spawn(move || {
+                    guildimg::upload(&c, what == "guild-banner", &path, Some((zoom, cx, cy)));
+                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
+                });
                 return;
             }
             let c = c.clone();
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {
-                match prepare(&path, what == "avatar", false, 0, Some((zoom, cx, cy))) {
+                let (can_gif, gif_max) = gif_rules(&c);
+                match prepare(&path, what == "avatar", can_gif, gif_max, Some((zoom, cx, cy))) {
                     Ok(bytes) => upload_image(&c, &what, &bytes),
                     Err(e) => c.settings_result(false, e),
                 }

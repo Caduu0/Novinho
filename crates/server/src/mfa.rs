@@ -43,7 +43,7 @@ const RECOVERY_LEN: usize = 10;
 const RECOVERY_CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
 const TICKET_MS: i64 = 10 * 60 * 1000;
 /// Menor que o prazo de resposta do app (15 s).
-const MAIL_TIMEOUT: Duration = Duration::from_secs(12);
+pub(crate) const MAIL_TIMEOUT: Duration = Duration::from_secs(12);
 
 fn hotp(secret: &[u8], counter: u64, digits: u32) -> u32 {
     let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("HMAC aceita chave de qualquer tamanho");

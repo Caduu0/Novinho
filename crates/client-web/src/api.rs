@@ -58,6 +58,10 @@ pub async fn login(base: &str, username: &str, password: &str, remember: bool) -
     let r = LoginReq { username: username.into(), password: password.into(), remember, two_factor: true };
     call("POST", base, "/auth/login", None, js(&r)).await
 }
+/// O servidor envia e-mail?
+pub async fn auth_config(base: &str) -> R<AuthConfig> {
+    call("GET", base, "/auth/config", None, None).await
+}
 pub async fn mfa_verify(base: &str, ticket: &str, code: &str) -> R<AuthResp> {
     call("POST", base, "/auth/mfa/verify", None, js(&MfaCodeReq { ticket: ticket.into(), code: code.into() })).await
 }

@@ -105,7 +105,7 @@
         i.click();
       });
     },
-    // escolhe uma imagem para recortar: "cancel" | "gif" (vai sem recorte) | "ok|w|h|src" | "err|mensagem"
+    // escolhe uma imagem para recortar: "cancel" | "ok|w|h|src" | "gif|w|h|src" (o recorte é feito quadro a quadro) | "err|mensagem"
     pickForCrop(accept) {
       return new Promise((ok) => {
         const i = document.createElement('input');
@@ -114,12 +114,12 @@
           const f = i.files && i.files[0];
           if (!f) return ok('cancel');
           this._cropFile = f;
-          if (f.type === 'image/gif') return ok('gif');
+          const kind = f.type === 'image/gif' ? 'gif|' : 'ok|';
           const isSvg = f.type === 'image/svg+xml' || /\.svg$/i.test(f.name);
           const load = (blob) => {
           const src = URL.createObjectURL(blob);
           const im = new Image();
-          im.onload = () => { this._cropImg = im; ok('ok|' + (im.naturalWidth || 512) + '|' + (im.naturalHeight || 512) + '|' + src); };
+          im.onload = () => { this._cropImg = im; ok(kind + (im.naturalWidth || 512) + '|' + (im.naturalHeight || 512) + '|' + src); };
           im.onerror = () => ok('err|Não consegui abrir essa imagem.');
           im.src = src;
           };
@@ -139,11 +139,12 @@
         i.click();
       });
     },
-    // envia o arquivo escolhido sem recorte (GIF animado); "" ok ou erro
-    async putPicked(url, token) {
-      if (url.includes('/guilds/') && this._cropFile && this._cropFile.size > 4 * 1024 * 1024) return 'GIF grande demais (até 4 MB)';
+    // conteúdo do arquivo escolhido (GIF)
+    async pickedBytes() { return new Uint8Array(this._cropFile ? await this._cropFile.arrayBuffer() : 0); },
+    // envia uma imagem já pronta; "" ok ou erro
+    async putBytes(url, token, bytes) {
       try {
-        const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: this._cropFile });
+        const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: bytes });
         if (r.ok) return '';
         let m = 'erro ' + r.status; try { m = (await r.json()).error || m; } catch (e) {}
         return m;
@@ -159,6 +160,8 @@
       g.imageSmoothingQuality = 'high';
       g.drawImage(im, sx, sy, sw, sh, 0, 0, ow, oh);
       let blob = null;
+      // com partes transparentes, o JPEG deixaria o fundo preto
+      if (jpeg) { const d = g.getImageData(0, 0, ow, oh).data; for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { jpeg = false; break; } }
       try { blob = await new Promise((r) => cv.toBlob(r, jpeg ? 'image/jpeg' : 'image/png', 0.9)); } catch (e) { return 'não consegui preparar a imagem'; }
       if (!blob) return 'não consegui preparar a imagem';
       try {
@@ -350,9 +353,32 @@
       d.dataset.round = round ? '1' : '0';
     },
   };
-  // altura real da tela com o teclado aberto (o app encolhe e o campo de mensagem sobe junto)
+  // Parte visível da tela com o teclado aberto. O iPhone encolhe a área visível e também a desliza
+  // para baixo (offsetTop): o app acompanha os dois, senão a tela sobe e sobra um vão até o teclado.
   const vv = window.visualViewport;
-  const setVV = () => document.documentElement.style.setProperty('--vvh', (vv ? vv.height : window.innerHeight) + 'px');
+  let keys = false;
+  const setVV = () => {
+    const d = document.documentElement;
+    if (vv && vv.scale > 1.01) return; // zoom com os dedos: não mexe no tamanho
+    const h = vv ? vv.height : window.innerHeight;
+    const open = !!vv && d.clientHeight - h > 60;
+    d.style.setProperty('--vvh', h + 'px');
+    // sem teclado o deslocamento é zero (há iPhone que esquece um resto ao fechar)
+    d.style.setProperty('--vvt', (open ? vv.offsetTop : 0) + 'px');
+    if (open && !keys) showField();
+    keys = open;
+  };
+  // deixa o campo em uso inteiro à vista dentro da área que rola
+  const showField = () => requestAnimationFrame(() => {
+    const e = document.activeElement;
+    if (!e || !e.matches('input,textarea')) return;
+    const box = e.closest('.scroll,.modal');
+    if (!box) return;
+    const f = (e.closest('.field') || e).getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (f.top < b.top + 8) box.scrollTop -= b.top + 8 - f.top;
+    else if (f.bottom > b.bottom - 8) box.scrollTop += Math.min(f.bottom - b.bottom + 8, f.top - b.top - 8);
+  });
+  document.addEventListener('focusin', () => { if (keys) showField(); });
   setVV();
   if (vv) { vv.addEventListener('resize', setVV); vv.addEventListener('scroll', setVV); }
   window.addEventListener('resize', setVV);

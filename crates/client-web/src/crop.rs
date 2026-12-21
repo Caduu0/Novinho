@@ -11,8 +11,10 @@ use crate::ui::{wide, I};
 extern "C" {
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pickForCrop)]
     async fn pick_for_crop(accept: &str) -> JsValue;
-    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = putPicked)]
-    async fn put_picked(url: &str, token: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = pickedBytes)]
+    async fn picked_bytes() -> JsValue;
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = putBytes)]
+    async fn put_bytes(url: &str, token: &str, bytes: js_sys::Uint8Array) -> JsValue;
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = cropPut)]
     #[allow(clippy::too_many_arguments)]
     async fn crop_put(url: &str, token: &str, sx: f64, sy: f64, sw: f64, sh: f64, ow: f64, oh: f64, jpeg: bool) -> JsValue;
@@ -34,26 +36,39 @@ pub struct CropReq {
     pub w: f64,
     pub h: f64,
     pub shape: Shape,
+    pub gif: bool,
     pub done: Callback<()>,
 }
 
-/// Escolhe a imagem e abre a janela de recorte (GIF animado vai direto, sem recorte, para não perder a animação).
+/// Escolhe a imagem e abre a janela de recorte (o GIF é recortado quadro a quadro e continua animado).
 pub async fn pick_crop(c: Ctx, url: String, shape: Shape, done: Callback<()>) {
     let accept = match shape {
         Shape::Server => "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg",
-        _ => "image/png,image/jpeg,image/gif,image/webp",
+        _ => "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg",
     };
     let r = pick_for_crop(accept).await.as_string().unwrap_or_default();
     if r == "cancel" || r.is_empty() { return }
     if let Some(e) = r.strip_prefix("err|") { return c.fail(e.to_string()) }
-    if r == "gif" {
-        let e = put_picked(&url, &c.tok()).await.as_string().unwrap_or_default();
-        crop_done();
-        return if e.is_empty() { done.run(()) } else { c.fail(e) };
-    }
+    let gif = r.starts_with("gif|");
     let mut it = r.splitn(4, '|').skip(1);
     let (Some(w), Some(h), Some(src)) = (it.next().and_then(|x| x.parse::<f64>().ok()), it.next().and_then(|x| x.parse::<f64>().ok()), it.next().map(str::to_string)) else { return };
-    c.crop.set(Some(CropReq { url, src, w, h, shape, done }));
+    c.crop.set(Some(CropReq { url, src, w, h, shape, gif, done }));
+}
+
+/// Recorta o GIF escolhido e envia; "" ok ou erro.
+async fn gif_put(url: &str, token: &str, shape: Shape, area: novinho_gifcrop::Area) -> String {
+    let raw = js_sys::Uint8Array::new(&picked_bytes().await).to_vec();
+    let guild = url.contains("/guilds/");
+    let sizes: &[(u32, u32)] = match (shape, guild) {
+        (Shape::Banner, true) => &[(960, 320), (720, 240), (540, 180), (420, 140)],
+        (Shape::Banner, false) => &[(680, 227), (510, 170), (400, 133)],
+        (_, true) => &[(320, 320), (256, 256), (192, 192), (128, 128)],
+        _ => &[(256, 256), (192, 192), (128, 128)],
+    };
+    match novinho_gifcrop::crop(&raw, area, sizes, if guild { 4 } else { 2 } * 1024 * 1024) {
+        Ok(v) => put_bytes(url, token, js_sys::Uint8Array::from(&v[..])).await.as_string().unwrap_or_default(),
+        Err(e) => e,
+    }
 }
 
 #[component]
@@ -99,7 +114,7 @@ pub fn CropWin(c: Ctx, req: CropReq) -> impl IntoView {
     let busy = RwSignal::new(false);
     let close = move || { crop_done(); c.crop.set(None) };
     let done = req.done;
-    let url = req.url.clone();
+    let (url, gif) = (req.url.clone(), req.gif);
     let apply = move |_| {
         if busy.get_untracked() { return }
         busy.set(true);
@@ -109,7 +124,13 @@ pub fn CropWin(c: Ctx, req: CropReq) -> impl IntoView {
         let (ow, oh): (f64, f64) = match shape { Shape::Banner => (960.0, 320.0), _ => (512.0, 512.0) };
         let url = url.clone();
         spawn_local(async move {
-            let e = crop_put(&url, &c.tok(), sx, sy, sw, sh, ow, oh, shape == Shape::Banner).await.as_string().unwrap_or_default();
+            let e = if gif {
+                // deixa a tela mostrar "Aplicando…" antes de começar
+                gloo_timers::future::TimeoutFuture::new(40).await;
+                gif_put(&url, &c.tok(), shape, novinho_gifcrop::Area { x: sx, y: sy, w: sw, h: sh }).await
+            } else {
+                crop_put(&url, &c.tok(), sx, sy, sw, sh, ow, oh, shape == Shape::Banner).await.as_string().unwrap_or_default()
+            };
             busy.set(false);
             if e.is_empty() { close(); done.run(()) } else { c.fail(e) }
         });

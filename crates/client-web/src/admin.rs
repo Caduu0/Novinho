@@ -1009,6 +1009,9 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
     let tdays = RwSignal::new("1".to_string());
     let hours = RwSignal::new("2".to_string());
     let last = RwSignal::new(String::new());
+    // como terminou o envio por e-mail: (deu certo?, texto)
+    let mailed = RwSignal::new((true, String::new()));
+    let busy = RwSignal::new(false);
     let reload = move || spawn_local(async move {
         match c.api().invites(closed.get_untracked()).await { Ok(v) => list.set(v), Err(e) => c.fail(e) }
     });
@@ -1016,7 +1019,8 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
     on_tick(c, reload);
     let link = move |code: &str| format!("{}/app/convite/{code}", c.base_url());
     let create = move |_| {
-        let req = match mode.get_untracked() {
+        if busy.get_untracked() { return }
+        let mut req = match mode.get_untracked() {
             1 => {
                 let e = email.get_untracked().trim().to_string();
                 if !e.contains('@') { return c.fail("Escreva o e-mail de quem vai receber.") }
@@ -1029,11 +1033,30 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
             }
             _ => CreateInviteReq { uses: uses.get_untracked().parse().ok(), email: None, days: None, send: false, account_hours: None },
         };
+        busy.set(true);
+        mailed.set((true, String::new()));
+        last.set(String::new());
         spawn_local(async move {
+            let to = req.email.clone();
+            if to.is_some() {
+                match crate::api::auth_config(&c.base_url()).await {
+                    Ok(cfg) => req.send = cfg.smtp,
+                    Err(e) => { busy.set(false); return c.fail(e) }
+                }
+            }
             match c.api().create_invite(&req).await {
-                Ok(r) => { last.set(r.code); email.set(String::new()); closed.set(false); reload() }
+                Ok(r) => {
+                    mailed.set(match to {
+                        None => (true, String::new()),
+                        Some(to) if r.emailed => (true, format!("Convite enviado para {to}.")),
+                        Some(_) if req.send => (false, "Não consegui enviar o e-mail. Copie o link abaixo e mande você mesmo.".into()),
+                        Some(_) => (false, "Este servidor não envia e-mail. Copie o link abaixo e mande você mesmo.".into()),
+                    });
+                    last.set(r.code); email.set(String::new()); closed.set(false); reload()
+                }
                 Err(e) => c.fail(e),
             }
+            busy.set(false);
         });
     };
     view! {
@@ -1058,9 +1081,10 @@ fn InvitesTab(c: Ctx) -> impl IntoView {
                         <Stepper label="Quantas pessoas podem usar" v=uses min=1 max=100 />
                     }.into_any(),
                 }}
-                <button class="btn" on:click=create><I n="plus" class="sm" />"Criar convite"</button>
+                <button class="btn" disabled=move || busy.get() on:click=create><I n="plus" class="sm" />{move || match (busy.get(), mode.get()) { (true, 1) => "Enviando…", (true, _) => "Criando…", (_, 1) => "Enviar convite", _ => "Criar convite" }}</button>
+                <Show when=move || !mailed.get().1.is_empty()><p style="margin-top:12px" class:msg-ok=move || mailed.get().0 class:msg-err=move || !mailed.get().0>{move || mailed.get().1}</p></Show>
                 <Show when=move || !last.get().is_empty()>
-                    <div class="newlink"><small>"Convite criado. Envie este link:"</small><b>{move || link(&last.get())}</b>
+                    <div class="newlink"><small>{move || if mailed.get().0 && !mailed.get().1.is_empty() { "Se precisar, o link é este:" } else { "Convite criado. Envie este link:" }}</small><b>{move || link(&last.get())}</b>
                         <button class="btn alt sm" on:click=move |_| copy_text(&link(&last.get_untracked()))><I n="copy" class="sm" />"Copiar link"</button></div>
                 </Show>
             </div>

@@ -1,0 +1,9 @@
+[package]
+name = "novinho-gifcrop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Recorta GIF sem perder a animação. Usado pelo app de PC e pelo site (WebAssembly)."
+
+[dependencies]
+gif = "0.14"

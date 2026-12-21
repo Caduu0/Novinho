@@ -1,6 +1,6 @@
 [package]
 name = "novinho-web"
-version = "0.9.3"
+version = "0.9.4"
 edition = "2021"
 publish = false
 description = "Novinho no navegador (Rust -> WebAssembly). Fica fora do workspace do app de PC de propósito."
@@ -10,6 +10,8 @@ description = "Novinho no navegador (Rust -> WebAssembly). Fica fora do workspac
 
 [dependencies]
 novinho-proto = { path = "../proto" }
+novinho-gifcrop = { path = "../gifcrop" }
+js-sys = "0.3"
 leptos = { version = "0.8", default-features = false, features = ["csr"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
@@ -29,3 +31,13 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# recorte do GIF: aqui a velocidade vale mais que o tamanho
+[profile.release.package.novinho-gifcrop]
+opt-level = 3
+[profile.release.package.gif]
+opt-level = 3
+[profile.release.package.color_quant]
+opt-level = 3
+[profile.release.package.weezl]
+opt-level = 3

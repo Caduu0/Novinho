@@ -15,6 +15,9 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 novinho-client-core = { path = "../client-core" }
 novinho-client-voice = { path = "../client-voice" }
 novinho-proto = { path = "../proto" }
+novinho-gifcrop = { path = "../gifcrop" }
+# mesma versão que o Slint já usa: desenha o SVG para a janela de ajuste
+resvg = { version = "0.49", default-features = false, features = ["system-fonts"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = "1"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
