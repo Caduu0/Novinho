@@ -1089,6 +1089,7 @@ impl Ctx {
                     online: false,
                     photo: Default::default(),
                     has_photo: false,
+                    plat: 0,
                 });
                 for m in g.members {
                     items.push(MemberItem {
@@ -1102,6 +1103,8 @@ impl Ctx {
                         online: m.online,
                         photo: extras::photo_of(m.user.id).0,
                         has_photo: extras::photo_of(m.user.id).1,
+                        // ícone de onde está (celular / computador pelo site; app de PC sem ícone)
+                        plat: if m.online { plat_icon(&m.platform) } else { 0 },
                     });
                 }
             }
@@ -1776,12 +1779,13 @@ impl Ctx {
                     self.push_channels();
                 }
             }
-            Event::PresenceUpdate { user_id, online } => {
+            Event::PresenceUpdate { user_id, online, platform } => {
                 let changed = {
                     let mut s = self.st.lock().unwrap();
                     match s.members.iter_mut().find(|m| m.user.id == user_id) {
-                        Some(m) if m.online != online => {
+                        Some(m) if m.online != online || m.platform != platform => {
                             m.online = online;
+                            m.platform = platform;
                             true
                         }
                         _ => false,
@@ -1867,6 +1871,9 @@ fn main() -> Result<(), slint::PlatformError> {
         .select()?;
 
     let window = MainWindow::new()?;
+    // seletor de cor próprio: texto "#rrggbb" <-> cor (código incompleto vira transparente / "")
+    window.global::<ColorUtil>().on_parse(|s| parse_hex(&s).unwrap_or(slint::Color::from_argb_u8(0, 0, 0, 0)));
+    window.global::<ColorUtil>().on_hex(|c| if c.alpha() == 0 { SharedString::new() } else { color_hex(c).into() });
     overlay::init();
     overlay::keep_on_top();
     window.set_app_version(format!("v{}", novinho_client_core::update::CURRENT_VERSION).into());

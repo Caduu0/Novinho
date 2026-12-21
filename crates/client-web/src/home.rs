@@ -229,7 +229,8 @@ pub fn MemberList(c: Ctx, #[prop(optional)] q: Option<ReadSignal<String>>) -> im
                     view! {
                         <button class="mem" class:off=off on:click=move |_| c.card.set(Some(id))>
                             <Av c=c id=id name=m.user.display_name.clone() size=32 status=true />
-                            <span style=format!("color:{col}")><CName c=c id=m.user.id name=m.user.display_name.clone() /></span>
+                            <span class="mn" style=format!("color:{col}")><CName c=c id=m.user.id name=m.user.display_name.clone() /></span>
+                            {(!off).then(|| crate::ui::plat_icon(&m.platform, "xs"))}
                         </button>
                     }
                 }).collect_view()}

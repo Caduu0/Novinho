@@ -35,6 +35,9 @@ use crate::auth::{token_hash, user_from_token};
 #[derive(Deserialize)]
 pub struct GwQuery {
     token: String,
+    /// O site diz de onde está ("mobile" / "pc" / "web"); o app de PC não manda nada.
+    #[serde(default)]
+    p: Option<String>,
 }
 
 /// GET /gateway?token=... (upgrade WebSocket; frames binários MessagePack).
@@ -50,10 +53,11 @@ pub async fn gateway(
     let user = user_from_token(&st, &q.token).await?;
     let session = token_hash(&q.token);
     let ip = crate::api::client_ip(&headers, peer);
-    Ok(ws.on_upgrade(move |sock| run(st, user, session, ip, sock)))
+    let plat = q.p.filter(|p| matches!(p.as_str(), "mobile" | "pc" | "web"));
+    Ok(ws.on_upgrade(move |sock| run(st, user, session, ip, plat, sock)))
 }
 
-async fn run(st: AppState, user: User, session: Vec<u8>, ip: String, sock: WebSocket) {
+async fn run(st: AppState, user: User, session: Vec<u8>, ip: String, plat: Option<String>, sock: WebSocket) {
     let became_online = st.presence.connect(user.id);
     // com o app aberto e parado, o aparelho continua "ativo" na lista de dispositivos
     let alive = {
@@ -65,7 +69,7 @@ async fn run(st: AppState, user: User, session: Vec<u8>, ip: String, sock: WebSo
             }
         })
     };
-    run_inner(&st, &user, &session, sock, became_online).await;
+    run_inner(&st, &user, &session, plat, sock, became_online).await;
     alive.abort();
     on_close(&st, &user).await;
 }
@@ -88,7 +92,7 @@ async fn on_close(st: &AppState, user: &User) {
     crate::remote::drop_user(st, user.id);
     let guilds = guild_ids_of(st, user.id).await;
     for g in guilds {
-        st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false });
+        st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false, platform: String::new() });
     }
     // A voz (LiveKit) é outra conexão: uma queda rápida do gateway não pode tirar a pessoa da
     // lista da call. Espera um pouco; se ela reconectou, o cliente reafirma onde está.
@@ -113,7 +117,7 @@ async fn on_close(st: &AppState, user: &User) {
     });
 }
 
-async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSocket, became_online: bool) {
+async fn run_inner(st: &AppState, user: &User, session: &[u8], plat: Option<String>, mut sock: WebSocket, became_online: bool) {
     // Assina o barramento ANTES de ler as guilds, para não perder MemberJoin no meio.
     let mut rx = st.bus.subscribe();
 
@@ -131,9 +135,19 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], mut sock: WebSock
         .collect();
     let mut subscribed: HashSet<i64> = guilds.iter().map(|g| g.id).collect();
 
-    if became_online {
+    // por onde entrou (o site manda o aparelho no login; o app de PC fica sem ícone)
+    let device: Option<(Option<String>,)> = sqlx::query_as("SELECT device FROM sessions WHERE token_hash = $1")
+        .bind(session)
+        .fetch_optional(&st.db)
+        .await
+        .ok()
+        .flatten();
+    let platform = plat.unwrap_or_else(|| crate::activity::platform_of_device(device.and_then(|d| d.0).as_deref()));
+    let platform = if platform == "app" { String::new() } else { platform };
+    let plat_changed = st.presence.set_platform(user.id, &platform);
+    if became_online || plat_changed {
         for g in &guilds {
-            st.publish(g.id, None, &Event::PresenceUpdate { user_id: user.id, online: true });
+            st.publish(g.id, None, &Event::PresenceUpdate { user_id: user.id, online: true, platform: platform.clone() });
         }
     }
     let gids: Vec<i64> = guilds.iter().map(|g| g.id).collect();

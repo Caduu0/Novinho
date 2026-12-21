@@ -78,14 +78,7 @@ pub async fn user_activity(State(st): State<AppState>, Auth(u): Auth, Path(usern
             .bind(id)
             .fetch_optional(&st.db)
             .await?;
-    let last_platform = match last_dev.and_then(|d| d.0).as_deref() {
-        None | Some("") => "",
-        Some(WEB_DEVICE_MOBILE) => "mobile",
-        Some(WEB_DEVICE_PC) => "pc",
-        Some(WEB_DEVICE) => "web",
-        Some(_) => "app",
-    }
-    .to_string();
+    let last_platform = platform_of_device(last_dev.and_then(|d| d.0).as_deref());
     let can_invite = perms_of(&st, &target).await?.contains(&Perm::CreateInvites);
     let invited: Vec<(String, Option<String>, i64)> = sqlx::query_as(
         "SELECT iu.username, p.display_name, iu.used_at FROM invite_uses iu JOIN invites i ON i.code = iu.code \
@@ -130,4 +123,16 @@ pub async fn user_activity(State(st): State<AppState>, Auth(u): Auth, Path(usern
         remote_locked: target.role == Role::Owner,
         last_platform,
     }))
+}
+
+/// Nome do aparelho da sessão -> "mobile" / "pc" / "web" (site), "app" (app de PC) ou "" (sem registro).
+pub fn platform_of_device(device: Option<&str>) -> String {
+    match device {
+        None | Some("") => "",
+        Some(WEB_DEVICE_MOBILE) => "mobile",
+        Some(WEB_DEVICE_PC) => "pc",
+        Some(WEB_DEVICE) => "web",
+        Some(_) => "app",
+    }
+    .to_string()
 }

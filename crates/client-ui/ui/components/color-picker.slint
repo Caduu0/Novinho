@@ -1,0 +1,173 @@
+import { Theme } from "../theme.slint";
+import { TextField } from "text-field.slint";
+import { Button } from "button.slint";
+
+// Conversões feitas no Rust (texto "#rrggbb" <-> cor).
+export global ColorUtil {
+    pure callback parse(string) -> color;
+    pure callback hex(color) -> string;
+}
+
+// Seletor de cor próprio do Novinho (igual ao do site): paleta pronta, quadrado da cor atual
+// com o código, e ao clicar no quadrado a janelinha com a área de cor (bolinha) e a faixa de tons.
+// A cor só é gravada (picked) ao soltar a bolinha, ao clicar numa cor pronta ou ao digitar o código.
+export component ColorPicker inherits VerticalLayout {
+    in property <string> current;
+    in property <bool> auto-button: false;
+    callback picked(string);
+
+    property <[string]> cols: [
+        "#f04747", "#e8590c", "#f5a623", "#f5c542", "#a3d65c", "#43b581", "#1abc9c", "#20c5c5", "#3ba1e6", "#5865f2",
+        "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
+    ];
+    property <length> gap: (6px * Theme.ui-scale);
+    property <length> cell: min((30px * Theme.ui-scale), (self.width - 9 * self.gap) / 10);
+    // cor enquanto arrasta (matiz em graus, saturação e brilho de 0 a 1)
+    property <float> hue;
+    property <float> sat;
+    property <float> val;
+    property <bool> dragging: false;
+    property <color> live: hsv(root.hue, root.sat, root.val);
+    property <string> live-hex: ColorUtil.hex(root.live);
+    property <color> now: root.dragging ? root.live : ColorUtil.parse(root.current);
+
+    function load() {
+        root.hue = ColorUtil.parse(root.current).to-hsv().hue;
+        root.sat = ColorUtil.parse(root.current).to-hsv().saturation;
+        root.val = ColorUtil.parse(root.current).to-hsv().value;
+    }
+
+    spacing: (8px * Theme.ui-scale);
+
+    // paleta pronta (2 linhas de 10)
+    Rectangle {
+        height: 2 * root.cell + root.gap;
+        for c[i] in root.cols : Rectangle {
+            x: mod(i, 10) * (root.cell + root.gap);
+            y: floor(i / 10) * (root.cell + root.gap);
+            width: root.cell; height: root.cell;
+            border-radius: (7px * Theme.ui-scale * Theme.corner);
+            background: ColorUtil.parse(c);
+            border-width: ColorUtil.hex(ColorUtil.parse(root.current)) == c ? (3px * Theme.ui-scale) : (sw-ta.has-hover ? (2px * Theme.ui-scale) : 0px);
+            border-color: Theme.text-header;
+            sw-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(c); } }
+        }
+    }
+
+    // quadrado da cor atual + código
+    HorizontalLayout {
+        spacing: (8px * Theme.ui-scale);
+        alignment: start;
+        now-sq := Rectangle {
+            width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+            border-radius: (9px * Theme.ui-scale * Theme.corner);
+            background: root.now;
+            border-width: (2px * Theme.ui-scale);
+            border-color: now-ta.has-hover ? Theme.text-header : Theme.bg-active;
+            now-ta := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.load(); pop.show(); }
+            }
+        }
+        code := TextField {
+            width: (130px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+            text: root.current; placeholder: "#f5a623";
+            accepted => { root.picked(self.text); }
+            // código completo e válido: já aplica (o Rust devolve "" para código incompleto)
+            edited => { if ColorUtil.hex(ColorUtil.parse(self.text)) != "" { root.picked(ColorUtil.hex(ColorUtil.parse(self.text))); } }
+        }
+        if root.auto-button : Button { text: "Automática"; kind: 1; width: (120px * Theme.ui-scale); height: (36px * Theme.ui-scale); clicked => { root.picked(""); } }
+    }
+
+    pop := PopupWindow {
+        x: now-sq.x;
+        y: now-sq.y + now-sq.height + (8px * Theme.ui-scale);
+        width: (272px * Theme.ui-scale);
+        height: (268px * Theme.ui-scale);
+        close-policy: close-on-click-outside;
+        Rectangle {
+            border-radius: (14px * Theme.ui-scale * Theme.corner);
+            background: Theme.bg-popup;
+            border-width: (1px * Theme.ui-scale);
+            border-color: Theme.bg-active;
+            drop-shadow-blur: (18px * Theme.ui-scale); drop-shadow-color: #00000070; drop-shadow-offset-y: (5px * Theme.ui-scale);
+            TouchArea { }
+            // área de cor: saturação (esquerda -> direita) e brilho (cima -> baixo)
+            sv := Rectangle {
+                x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale);
+                width: parent.width - (24px * Theme.ui-scale); height: (160px * Theme.ui-scale);
+                border-radius: (10px * Theme.ui-scale * Theme.corner);
+                clip: true;
+                background: hsv(root.hue, 1, 1);
+                Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+                Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+                sv-ta := TouchArea {
+                    mouse-cursor: MouseCursor.crosshair;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            root.dragging = true;
+                            root.sat = max(0, min(1, self.mouse-x / self.width));
+                            root.val = 1 - max(0, min(1, self.mouse-y / self.height));
+                        }
+                        if e.kind == PointerEventKind.up && root.dragging { root.dragging = false; root.picked(root.live-hex); }
+                    }
+                    moved => {
+                        if self.pressed {
+                            root.sat = max(0, min(1, self.mouse-x / self.width));
+                            root.val = 1 - max(0, min(1, self.mouse-y / self.height));
+                        }
+                    }
+                }
+            }
+            // bolinha
+            Rectangle {
+                width: (16px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
+                x: sv.x + root.sat * sv.width - self.width / 2;
+                y: sv.y + (1 - root.val) * sv.height - self.height / 2;
+                background: root.live;
+                border-width: (3px * Theme.ui-scale); border-color: #ffffff;
+                drop-shadow-blur: (4px * Theme.ui-scale); drop-shadow-color: #00000080;
+            }
+            // faixa de tons
+            hb := Rectangle {
+                x: sv.x; y: sv.y + sv.height + (14px * Theme.ui-scale);
+                width: sv.width; height: (12px * Theme.ui-scale);
+                border-radius: self.height / 2;
+                background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.66%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.66%, #ff00ff 83.33%, #ff0000 100%);
+                hue-ta := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            root.dragging = true;
+                            root.hue = max(0, min(359.9, self.mouse-x / self.width * 360));
+                        }
+                        if e.kind == PointerEventKind.up && root.dragging { root.dragging = false; root.picked(root.live-hex); }
+                    }
+                    moved => { if self.pressed { root.hue = max(0, min(359.9, self.mouse-x / self.width * 360)); } }
+                }
+            }
+            Rectangle {
+                width: (18px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
+                x: hb.x + root.hue / 360 * hb.width - self.width / 2;
+                y: hb.y + (hb.height - self.height) / 2;
+                background: hsv(root.hue, 1, 1);
+                border-width: (3px * Theme.ui-scale); border-color: #ffffff;
+                drop-shadow-blur: (4px * Theme.ui-scale); drop-shadow-color: #00000080;
+            }
+            // cor + código
+            Rectangle {
+                x: sv.x; y: hb.y + hb.height + (14px * Theme.ui-scale);
+                width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+                border-radius: (9px * Theme.ui-scale * Theme.corner);
+                background: root.live;
+            }
+            Rectangle {
+                x: sv.x + (44px * Theme.ui-scale); y: hb.y + hb.height + (14px * Theme.ui-scale);
+                width: sv.width - (44px * Theme.ui-scale); height: (36px * Theme.ui-scale);
+                border-radius: (9px * Theme.ui-scale * Theme.corner);
+                background: Theme.bg-darkest;
+                Text { x: (12px * Theme.ui-scale); text: root.live-hex; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; height: 100%; }
+            }
+        }
+    }
+}

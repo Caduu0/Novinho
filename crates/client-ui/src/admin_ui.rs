@@ -198,6 +198,13 @@ impl Ctx {
             (Some(_), None) => "Nunca".to_string(),
             (None, None) => "—".to_string(),
         };
+        // por onde entrou por último (o site avisa se é celular ou computador)
+        let platform = match act.as_ref().map(|a| a.last_platform.as_str()).unwrap_or("") {
+            "mobile" => "Celular",
+            "pc" | "web" => "Navegador",
+            "app" => "App de PC",
+            _ => "Sem registro",
+        };
         let seen_ago = seen.map(|t| invites::ago(now - t)).unwrap_or_default();
         // fotos de quem essa pessoa convidou
         let invited: Vec<(Option<Id>, String, String, String)> = {
@@ -230,6 +237,7 @@ impl Ctx {
             k.set_role_key(u.role.as_str().into());
             k.set_joined(joined.into());
             k.set_last_seen(last.into());
+            k.set_last_platform(platform.into());
             k.set_seen_ago(seen_ago.into());
             k.set_sessions(au.sessions.to_string().into());
             k.set_messages(invites::thousands(au.messages).into());

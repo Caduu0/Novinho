@@ -423,7 +423,8 @@ async fn boot(c: Ctx) {
 // ---- WebSocket ----
 fn ws_url(base: &str, token: &str) -> String {
     let b = base.replacen("https://", "wss://", 1).replacen("http://", "ws://", 1);
-    format!("{b}/gateway?token={token}")
+    // o servidor mostra para os outros de onde estou (celular / computador)
+    format!("{b}/gateway?token={token}&p={}", crate::call::platform())
 }
 
 pub fn start_gateway(c: Ctx, token: String) {
@@ -462,13 +463,19 @@ async fn on_event(c: Ctx, ev: Event) {
             crate::call::resend_status(c);
             c.admin_tick.update(|t| *t += 1);
         }
-        Event::PresenceUpdate { user_id, online } => c.online.update(|s| {
-            if online {
-                s.insert(user_id);
-            } else {
-                s.remove(&user_id);
+        Event::PresenceUpdate { user_id, online, platform } => {
+            // por onde a pessoa está (ícone de celular / computador na lista de membros)
+            if c.members.with_untracked(|v| v.iter().any(|m| m.user.id == user_id && m.platform != platform)) {
+                c.members.update(|v| if let Some(m) = v.iter_mut().find(|m| m.user.id == user_id) { m.platform = platform.clone() });
             }
-        }),
+            c.online.update(|s| {
+                if online {
+                    s.insert(user_id);
+                } else {
+                    s.remove(&user_id);
+                }
+            })
+        }
         Event::Typing { channel_id, user } => {
             if c.user.get_untracked().is_some_and(|u| u.id == user.id) {
                 return;

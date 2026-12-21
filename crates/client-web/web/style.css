@@ -135,7 +135,7 @@ h1,h2,h3,p{margin:0}
 .members{width:240px;flex:none;flex-direction:column;background:var(--panel);padding:8px 8px;overflow-y:auto}
 .mg{font-size:.75em;font-weight:700;color:var(--mute);padding:16px 8px 6px;letter-spacing:.02em}
 .mem{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 8px;border-radius:8px;text-align:left}.mem:hover{background:var(--hover)}
-.mem span:last-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mem.off{opacity:.45}.mem .st{border-color:var(--panel)}
+.mem .mn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mem.off{opacity:.45}.mem .st{border-color:var(--panel)}
 .members-s .mem .st{border-color:var(--panel2)}
 /* avatar */
 .av{border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;overflow:hidden;position:relative;flex:none;user-select:none}

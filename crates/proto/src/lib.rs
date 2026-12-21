@@ -499,6 +499,10 @@ pub struct MemberInfo {
     /// Quando a conta foi criada (ms; 0 = servidor antigo). Alimenta o "No Novinho desde".
     #[serde(default)]
     pub joined_at: i64,
+    /// Por onde está online agora: vazio = app de PC (ou offline), "mobile" = site no celular,
+    /// "pc" = site no computador, "web" = navegador sem identificar.
+    #[serde(default)]
+    pub platform: String,
 }
 
 /// O que o app da própria pessoa informa sobre ela na call. O servidor repassa a todos, para os
@@ -1251,7 +1255,13 @@ pub enum Event {
     /// O dono liberou ou bloqueou o meu acesso remoto.
     RemoteAccessChanged,
     CategoryCreate(Category),
-    PresenceUpdate { user_id: Id, online: bool },
+    /// `platform` igual ao de `MemberInfo` (clientes antigos ignoram o campo).
+    PresenceUpdate {
+        user_id: Id,
+        online: bool,
+        #[serde(default)]
+        platform: String,
+    },
     /// `channel_id: None` = saiu da voz.
     VoiceUpdate {
         guild_id: Id,

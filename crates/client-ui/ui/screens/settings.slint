@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { ColorPicker } from "../components/color-picker.slint";
 import { MenuItem } from "../components/menu-item.slint";
 import { Settings, Admin, Perms, MicTest, Update, Security, Shortcuts, Improve, Style, Frames, SoundRow } from "../state.slint";
 import { SecurityPage, DisableWindow, EndDeviceWindow } from "security.slint";
@@ -84,26 +85,7 @@ component Swatches inherits VerticalLayout {
     in property <string> current;
     in property <bool> auto-button: false;
     callback picked(string);
-    spacing: (10px * Theme.ui-scale);
-    HorizontalLayout {
-        spacing: (8px * Theme.ui-scale);
-        alignment: start;
-        for c in [
-            { hex: "#5865f2", c: #5865f2 }, { hex: "#8b5cf6", c: #8b5cf6 }, { hex: "#06b6d4", c: #06b6d4 },
-            { hex: "#10b981", c: #10b981 }, { hex: "#f43f5e", c: #f43f5e }, { hex: "#f59e0b", c: #f59e0b },
-        ] : Rectangle {
-            width: (36px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: c.c;
-            border-width: root.current == c.hex ? (3px * Theme.ui-scale) : 0px; border-color: Theme.text-header;
-            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(c.hex); } }
-        }
-    }
-    HorizontalLayout {
-        spacing: (8px * Theme.ui-scale);
-        alignment: start;
-        field := TextField { text: root.current; placeholder: "#rrggbb"; width: (130px * Theme.ui-scale); accepted => { root.picked(self.text); } }
-        Button { text: "Aplicar"; kind: 1; width: (90px * Theme.ui-scale); clicked => { root.picked(field.text); } }
-        if root.auto-button : Button { text: "Automática"; kind: 1; width: (120px * Theme.ui-scale); clicked => { root.picked(""); } }
-    }
+    ColorPicker { current: root.current; auto-button: root.auto-button; picked(h) => { root.picked(h); } }
 }
 
 // Um som: nome, qual arquivo usa, escolher / ouvir / padrão e ligar ou desligar.
@@ -208,25 +190,7 @@ component ColorPick inherits VerticalLayout {
     in property <string> current;
     spacing: (8px * Theme.ui-scale);
     Text { text: "COR SEM IMAGEM"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    HorizontalLayout {
-        alignment: start;
-        spacing: (8px * Theme.ui-scale);
-        for c in [
-            { hex: "#ef4444", c: #ef4444 }, { hex: "#f97316", c: #f97316 }, { hex: "#f59e0b", c: #f59e0b }, { hex: "#10b981", c: #10b981 },
-            { hex: "#06b6d4", c: #06b6d4 }, { hex: "#3b82f6", c: #3b82f6 }, { hex: "#8b5cf6", c: #8b5cf6 }, { hex: "#ec4899", c: #ec4899 },
-            { hex: "#64748b", c: #64748b },
-        ] : Rectangle {
-            width: (28px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: c.c;
-            border-width: root.current == c.hex ? (3px * Theme.ui-scale) : 0px; border-color: #ffffff;
-            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.set-color(root.kind, c.hex); } }
-        }
-    }
-    HorizontalLayout {
-        spacing: (8px * Theme.ui-scale);
-        hex := TextField { text: root.current; placeholder: "#rrggbb"; accepted => { Settings.set-color(root.kind, self.text); } }
-        Button { text: "Aplicar"; kind: 1; width: (90px * Theme.ui-scale); clicked => { Settings.set-color(root.kind, hex.text); } }
-        Button { text: "Automática"; kind: 1; width: (120px * Theme.ui-scale); clicked => { Settings.set-color(root.kind, ""); } }
-    }
+    ColorPicker { current: root.current; auto-button: true; picked(h) => { Settings.set-color(root.kind, h); } }
 }
 
 // Botãozinho redondo com um lápis (editar).

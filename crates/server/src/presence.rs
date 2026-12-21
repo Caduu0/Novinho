@@ -23,6 +23,8 @@ struct Inner {
     forced: HashMap<Id, (bool, bool)>,
     /// user_id -> o que o app da pessoa informou (mudo, sem microfone, a quem assiste).
     status: HashMap<Id, VoiceStatus>,
+    /// user_id -> por onde entrou na conexão mais recente (vazio = app de PC).
+    platform: HashMap<Id, String>,
 }
 
 #[derive(Default)]
@@ -53,6 +55,18 @@ impl Presence {
             }
             None => false,
         }
+    }
+
+    /// Guarda por onde a pessoa entrou (conexão mais recente). `true` se mudou.
+    pub fn set_platform(&self, user_id: Id, p: &str) -> bool {
+        let mut g = self.inner.lock().unwrap();
+        g.platform.insert(user_id, p.to_string()).as_deref() != Some(p)
+    }
+
+    /// Por onde a pessoa está online (vazio = app de PC ou offline).
+    pub fn platform_of(&self, user_id: Id) -> String {
+        let g = self.inner.lock().unwrap();
+        if g.conns.contains_key(&user_id) { g.platform.get(&user_id).cloned().unwrap_or_default() } else { String::new() }
     }
 
     pub fn online_ids(&self) -> HashSet<Id> {

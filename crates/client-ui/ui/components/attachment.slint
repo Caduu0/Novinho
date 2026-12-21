@@ -42,8 +42,9 @@ export component AttachmentView inherits Rectangle {
             padding-left: (12px * Theme.ui-scale);
             spacing: (8px * Theme.ui-scale);
             alignment: start;
-            Icon { y: (parent.height - self.height) / 2; kind: 14; tint: Theme.text-muted; }
-            Text { text: root.a.image ? "Imagem removida" : "Arquivo removido"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+            // a imagem (ou o arquivo) foi para a Lixeira: o balão avisa em vez de ficar vazio
+            Icon { y: (parent.height - self.height) / 2; kind: root.a.image ? 16 : 28; tint: Theme.text-muted; }
+            Text { text: root.a.image ? "Imagem apagada" : "Arquivo apagado"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
         }
         if root.picture && root.a.has-thumb : Image { width: 100%; height: 100%; source: root.a.thumb; image-fit: contain; }
         if root.picture && !root.a.has-thumb : Text { width: 100%; height: 100%; text: "Carregando imagem…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
@@ -95,7 +96,8 @@ export component PhotoAlbum inherits Rectangle {
         clip: true;
         if !p.removed && p.has-thumb : Image { width: 100%; height: 100%; source: p.thumb; image-fit: cover; }
         if !p.removed && !p.has-thumb : Text { width: 100%; height: 100%; text: "Carregando…"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-        if p.removed : Text { width: 100%; height: 100%; text: "Imagem removida"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
+        if p.removed : Icon { x: (parent.width - self.width) / 2; y: parent.height / 2 - self.height - (4px * Theme.ui-scale); kind: 16; tint: Theme.text-muted; }
+        if p.removed : Text { y: parent.height / 2 + (2px * Theme.ui-scale); width: 100%; height: self.preferred-height; text: "Imagem apagada"; color: Theme.text-muted; font-italic: true; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; }
         if !p.removed && p.gif : GifTag { }
         if i == 3 && root.count > 4 : Rectangle {
             background: #000000a0;

@@ -272,6 +272,7 @@ mod tests {
             disabled: false,
             roles: vec![base_role_id(role)],
             joined_at: 0,
+            platform: String::new(),
         }
     }
 

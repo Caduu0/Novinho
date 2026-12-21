@@ -1832,6 +1832,7 @@ async fn list_members(
                 roles.sort_unstable();
                 roles.dedup();
                 MemberInfo {
+                    platform: if online.contains(&id) { st.presence.platform_of(id) } else { String::new() },
                     online: online.contains(&id),
                     user: User { id, username, display_name, role: Role::parse(&role), avatar: None },
                     roles,
