@@ -942,7 +942,7 @@ export global Improve {
     // "2 de 5" (vazio quando é um print só)
     in property <string> zoom-place;
     callback zoom-step(int);
-    // janela "Prompt enviado ao Claude"
+    // janela "Prompt enviado ao assistente"
     in-out property <bool> prompt-open: false;
     in-out property <string> prompt-prefix;
     in-out property <string> prompt-place;
@@ -964,7 +964,7 @@ export global Improve {
     callback reopen(string);
     callback copy(string);
     callback toggle-batch(int);
-    // 0 Claude Code na pasta, 2 só gravar e copiar
+    // 0 assistente de código na pasta, 2 só gravar e copiar
     callback ask(int);
     callback ask-close();
     callback open-zoom(string, string);

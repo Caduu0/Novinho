@@ -14,5 +14,5 @@ O espectador medido só recebe e converte para RGBA; o desenho dentro da janela 
 
 Conclusão: todas as combinações são baratas; 1080p60 custa ~7 % de CPU a quem transmite. Falta medir com um
 jogo pesado rodando ao fundo (competição por CPU/GPU) e o custo de desenho no app do espectador.
-Limitação conhecida: janelas de apps Electron/Chromium (ex.: Claude) podem não gerar quadros na captura
+Limitação conhecida: janelas de apps Electron/Chromium (ex.: outros apps) podem não gerar quadros na captura
 por janela; captura de monitor funciona.
