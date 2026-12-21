@@ -2505,6 +2505,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     extras::start_banner_animation(&window, &ctx);
+    guildimg::start_animation(&window);
     extras::wire_compose(&window, &ctx);
     typing::wire(&window, &ctx);
     richedit::wire(&window);
