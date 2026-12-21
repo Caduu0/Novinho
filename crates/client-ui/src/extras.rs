@@ -89,6 +89,18 @@ fn decode_gif(bytes: &[u8], target_w: u32) -> Option<Decoded> {
     Some(Decoded { w, h, rgba: frames[0].clone(), frames, delays })
 }
 
+/// Quadros de um GIF animado (largura, altura, RGBA de cada quadro, tempo de cada um em ms); `None` se não for animado.
+pub(crate) fn gif_anim(bytes: &[u8], max_w: u32) -> Option<(u32, u32, Vec<Vec<u8>>, Vec<u32>)> {
+    if !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let d = decode_gif(bytes, max_w)?;
+    if d.frames.len() < 2 {
+        return None;
+    }
+    Some((d.w, d.h, d.frames, d.delays))
+}
+
 thread_local! {
     /// Imagens do Slint já montadas (só vivem na thread da interface): (kind, id) -> (ponteiro, imagem).
     static IMGS: std::cell::RefCell<HashMap<(char, Id), (usize, slint::Image)>> = Default::default();

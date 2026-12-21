@@ -11,6 +11,72 @@ use super::*;
 /// (servidor, icon_at, banner_at) da última imagem posta na tela.
 static SHOWN: Mutex<(Id, i64, i64)> = Mutex::new((0, -1, -1));
 
+type Buf = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+/// Primeiro quadro + (se for GIF animado) todos os quadros com o tempo de cada um.
+struct Loaded {
+    first: Buf,
+    anim: Option<(Vec<Buf>, Vec<u32>)>,
+}
+
+thread_local! {
+    /// [foto, capa]: quadros do GIF animado já montados para o Slint e o tempo de cada um.
+    static ANIM: std::cell::RefCell<[Option<(Vec<slint::Image>, Vec<u32>)>; 2]> = Default::default();
+    static ANIM_START: std::time::Instant = std::time::Instant::now();
+}
+
+fn load(bytes: &[u8], max_w: u32) -> Option<Loaded> {
+    let first = to_image(bytes, max_w)?;
+    let anim = extras::gif_anim(bytes, max_w).map(|(w, h, frames, delays)| {
+        let bufs = frames
+            .iter()
+            .map(|f| {
+                let mut b = Buf::new(w, h);
+                b.make_mut_bytes().copy_from_slice(f);
+                b
+            })
+            .collect();
+        (bufs, delays)
+    });
+    Some(Loaded { first, anim })
+}
+
+fn set_anim(slot: usize, a: Option<(Vec<Buf>, Vec<u32>)>) {
+    let v = a.map(|(bufs, d)| (bufs.into_iter().map(slint::Image::from_rgba8).collect::<Vec<_>>(), d));
+    ANIM.with(|m| m.borrow_mut()[slot] = v);
+}
+
+/// Anda os quadros da foto e da capa do servidor quando são GIF animado.
+pub(crate) fn start_animation(window: &MainWindow) {
+    let weak = window.as_weak();
+    let timer = Box::leak(Box::new(slint::Timer::default()));
+    let last = std::cell::Cell::new([usize::MAX; 2]);
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(70), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let ms = ANIM_START.with(|t| t.elapsed().as_millis() as u32);
+        for slot in 0..2 {
+            let pick = ANIM.with(|m| {
+                let m = m.borrow();
+                let (imgs, delays) = m[slot].as_ref()?;
+                let total: u32 = delays.iter().sum::<u32>().max(1);
+                let mut t = ms % total;
+                let mut i = 0;
+                for (k, d) in delays.iter().enumerate() {
+                    if t < *d { i = k; break; }
+                    t -= d;
+                }
+                Some((i, imgs[i].clone()))
+            });
+            let Some((i, img)) = pick else { continue };
+            let mut l = last.get();
+            if l[slot] == i { continue }
+            l[slot] = i;
+            last.set(l);
+            let a = w.global::<Admin>();
+            if slot == 0 { a.set_guild_icon(img.clone()); w.set_guild_icon(img); } else { a.set_guild_banner(img.clone()); w.set_guild_banner(img); }
+        }
+    });
+}
+
 fn to_image(bytes: &[u8], max_w: u32) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
     let img = image::load_from_memory(bytes).ok()?;
     let img = if img.width() > max_w { img.resize(max_w, max_w * 4, image::imageops::FilterType::Triangle) } else { img };
@@ -38,19 +104,21 @@ pub(crate) fn refresh(c: &Ctx) {
     let Some(api) = c.api() else { return };
     let c = c.clone();
     thread::spawn(move || {
-        let icon = if want_icon { Some(if icon_at == 0 { None } else { api.guild_image(gid, false).ok().flatten().and_then(|b| to_image(&b, 256)) }) } else { None };
-        let banner = if want_banner { Some(if banner_at == 0 { None } else { api.guild_image(gid, true).ok().flatten().and_then(|b| to_image(&b, 900)) }) } else { None };
+        let icon = if want_icon { Some(if icon_at == 0 { None } else { api.guild_image(gid, false).ok().flatten().and_then(|b| load(&b, 256)) }) } else { None };
+        let banner = if want_banner { Some(if banner_at == 0 { None } else { api.guild_image(gid, true).ok().flatten().and_then(|b| load(&b, 900)) }) } else { None };
         let _ = c.ui.upgrade_in_event_loop(move |w| {
             let a = w.global::<Admin>();
             if let Some(i) = icon {
-                let img = i.map(slint::Image::from_rgba8);
+                set_anim(0, i.as_ref().and_then(|l| l.anim.clone()));
+                let img = i.map(|l| slint::Image::from_rgba8(l.first));
                 w.set_has_guild_icon(img.is_some());
                 a.set_has_guild_icon(img.is_some());
                 a.set_guild_icon(img.clone().unwrap_or_default());
                 w.set_guild_icon(img.unwrap_or_default());
             }
             if let Some(b) = banner {
-                let img = b.map(slint::Image::from_rgba8);
+                set_anim(1, b.as_ref().and_then(|l| l.anim.clone()));
+                let img = b.map(|l| slint::Image::from_rgba8(l.first));
                 w.set_has_guild_banner(img.is_some());
                 a.set_has_guild_banner(img.is_some());
                 a.set_guild_banner(img.clone().unwrap_or_default());
@@ -71,6 +139,10 @@ fn prepare(path: &std::path::Path, banner: bool, crop: Option<(f32, f32, f32)>) 
     let raw = std::fs::read(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
     // SVG vai como está: o servidor converte em imagem
     let head = String::from_utf8_lossy(&raw[..raw.len().min(512)]).to_lowercase();
+    // GIF animado vai como está: o servidor guarda sem converter
+    if raw.starts_with(b"GIF8") {
+        return Ok(raw);
+    }
     if head.contains("<svg") || (head.contains("<?xml") && head.contains("svg")) {
         return Ok(raw);
     }
@@ -136,8 +208,9 @@ pub(crate) fn upload(c: &Ctx, banner: bool, path: &std::path::Path, crop: Option
         Ok(b) => b,
         Err(e) => return c.settings_result(false, e),
     };
-    if bytes.len() > 2 * 1024 * 1024 {
-        return c.settings_result(false, "Imagem grande demais (até 2 MB).");
+    let gif = bytes.starts_with(b"GIF8");
+    if bytes.len() > if gif { 4 * 1024 * 1024 } else { 2 * 1024 * 1024 } {
+        return c.settings_result(false, if gif { "GIF grande demais (até 4 MB)." } else { "Imagem grande demais (até 2 MB)." });
     }
     // a janela de ajuste só fecha se o servidor aceitar; na recusa o aviso aparece nela
     let result = send(c, banner, Some(bytes));

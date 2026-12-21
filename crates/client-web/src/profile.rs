@@ -245,7 +245,7 @@ fn Row(icon: &'static str, title: &'static str, #[prop(optional)] sub: Option<St
 pub fn SettingsWin(c: Ctx) -> impl IntoView {
     let go = move |s: Screen| Callback::new(move |_| guard(c, move || c.screen.set(s)));
     let at = move |s: &'static [Screen]| Signal::derive(move || s.contains(&c.screen.get()));
-    let admin = move || c.perm("manage_server") || c.perm("manage_server_icon") || c.perm("manage_channels") || c.perm("manage_roles");
+    let admin = move || c.perm("edit_server") || c.perm("manage_channels") || c.perm("manage_roles");
     view! {
         <div class="setwin" class:sub=move || c.screen.get() != Screen::Settings>
             <nav class="setnav">

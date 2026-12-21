@@ -40,7 +40,7 @@ pub struct CropReq {
 /// Escolhe a imagem e abre a janela de recorte (GIF animado vai direto, sem recorte, para não perder a animação).
 pub async fn pick_crop(c: Ctx, url: String, shape: Shape, done: Callback<()>) {
     let accept = match shape {
-        Shape::Server => "image/png,image/jpeg,image/webp,image/svg+xml,.svg",
+        Shape::Server => "image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg",
         _ => "image/png,image/jpeg,image/gif,image/webp",
     };
     let r = pick_for_crop(accept).await.as_string().unwrap_or_default();
