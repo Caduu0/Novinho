@@ -409,6 +409,7 @@ impl Ctx {
                         )
                     };
                     let my_perms = self.st.lock().unwrap().perms.clone();
+                    let online_ids: std::collections::HashSet<Id> = self.st.lock().unwrap().members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                     let has = |k: &str| my_perms.contains(k);
                     let rows: Vec<AdminMember> = users
@@ -435,10 +436,19 @@ impl Ctx {
                                 can_edit: has("edit_users") && (Some(u.id) == my_id || manageable),
                                 can_disable: other && has("disable_users") && manageable,
                                 disabled,
+                                online: online_ids.contains(&u.id),
+                                roles: model(
+                                    roles_shown(u.id, u.role)
+                                        .into_iter()
+                                        .map(|r| RoleChip { name: r.name.into(), color: parse_hex(&r.color).unwrap_or(rgb(0x94a3b8)) })
+                                        .collect(),
+                                ),
                             }
                         })
                         .collect();
-                    w.global::<Admin>().set_members(model(rows));
+                    *MEMBER_ROWS.lock().unwrap() = rows.clone();
+                    let q = w.global::<Admin>().get_member_search().to_string();
+                    w.global::<Admin>().set_members(model(filter_members(&rows, &q)));
                     });
                 }
                 2 => {
@@ -559,7 +569,22 @@ impl Ctx {
 }
 
 pub(super) const ADMIN_TAB_NAMES: [&str; 10] =
-    ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Canais", "Melhorias", "Galeria", "Lixeira", "Saúde do Sistema"];
+    ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Servidor", "Melhorias", "Galeria", "Lixeira", "Saúde"];
+
+/// Linhas da aba Membros como vieram do servidor (a busca filtra sem pedir de novo).
+static MEMBER_ROWS: std::sync::Mutex<Vec<AdminMember>> = std::sync::Mutex::new(Vec::new());
+
+/// Filtra por nome, @ ou e-mail (sem diferença de maiúsculas).
+fn filter_members(rows: &[AdminMember], q: &str) -> Vec<AdminMember> {
+    let q = q.trim().trim_start_matches('@').to_lowercase();
+    if q.is_empty() {
+        return rows.to_vec();
+    }
+    rows.iter()
+        .filter(|m| m.name.to_lowercase().contains(&q) || m.username.to_lowercase().contains(&q) || m.email.to_lowercase().contains(&q))
+        .cloned()
+        .collect()
+}
 
 /// "1,7 GB", "76,4 MB"...
 pub(super) fn human_bytes(b: i64) -> String {
@@ -597,7 +622,8 @@ pub(super) fn build_tabs(order: &[i32], hidden: &[i32], perms: &std::collections
     let allowed = |i: i32| perms.contains("admin_panel") && Perm::tab(i as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false);
     let mut ids: Vec<i32> = Vec::new();
     for i in order.iter().copied().chain(0..n) {
-        if (0..n).contains(&i) && !ids.contains(&i) && allowed(i) {
+        // Convites (2) virou a janela "Convidar pessoas" (botão na aba Membros)
+        if (0..n).contains(&i) && i != 2 && !ids.contains(&i) && allowed(i) {
             ids.push(i);
         }
     }
@@ -636,6 +662,15 @@ pub(super) fn set_tabs(a: &Admin<'_>, list: Vec<TabPref>) {
 pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
     wire_user_card(window, ctx);
     let a = window.global::<Admin>();
+    {
+        let w = window.as_weak();
+        a.on_member_search_changed(move |q| {
+            if let Some(w) = w.upgrade() {
+                let rows = MEMBER_ROWS.lock().unwrap().clone();
+                w.global::<Admin>().set_members(model(filter_members(&rows, &q)));
+            }
+        });
+    }
     // abas do painel: ordem e visibilidade escolhidas pela pessoa (guardadas nas preferências)
     {
         let (order, hidden) = {
@@ -898,7 +933,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             a.set_role_mentionable(role.as_ref().map(|r| r.mentionable).unwrap_or(false));
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
-            a.set_role_tab(0);
+            a.set_role_tab(1);
             a.set_role_edit(id);
         });
     }

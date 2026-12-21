@@ -94,13 +94,15 @@ export component AdminPanel inherits Rectangle {
     // tempo real: recarrega a aba aberta a cada poucos segundos (logs só enquanto não houver "carregar mais")
     Timer {
         interval: 3s;
-        running: (Admin.tab >= 0 && Admin.tab < 6 && (Admin.tab != 4 || Admin.logs.length <= 50)) || Admin.tab == 9;
-        triggered => { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
+        running: (Admin.tab >= 0 && Admin.tab < 6 && (Admin.tab != 4 || Admin.logs.length <= 50)) || Admin.tab == 9 || Admin.invites-window;
+        triggered => {
+            if Admin.invites-window { Admin.refresh(2, "", ""); }
+            if Admin.tab != 2 { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
+        }
     }
-    Text { x: (40px * Theme.ui-scale); y: (28px * Theme.ui-scale); text: "Administração"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
     if Admin.tab == 0 : HorizontalLayout {
-        x: (40px * Theme.ui-scale) + root.body-w - self.width - (48px * Theme.ui-scale);
-        y: (24px * Theme.ui-scale);
+        x: (40px * Theme.ui-scale) + root.body-w - self.width;
+        y: (70px * Theme.ui-scale);
         width: self.preferred-width;
         height: (34px * Theme.ui-scale);
         spacing: (8px * Theme.ui-scale);
@@ -115,40 +117,52 @@ export component AdminPanel inherits Rectangle {
     }
     // abas na ordem que a pessoa escolheu (as ocultas não aparecem)
     Rectangle {
-        x: (40px * Theme.ui-scale); y: (72px * Theme.ui-scale); width: root.body-w; height: (40px * Theme.ui-scale);
-        Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; }
+        x: (40px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: root.body-w; height: (46px * Theme.ui-scale);
+        Rectangle { y: parent.height + (8px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
         // sem espaço para todas, as abas são cortadas antes do botão e se arrasta com o mouse
         Flickable {
-            x: 0px; width: parent.width - (Admin.tab == 0 ? (76px * Theme.ui-scale) : (40px * Theme.ui-scale)); height: parent.height;
+            x: 0px; width: parent.width - (Admin.tab == 0 ? (80px * Theme.ui-scale) : (44px * Theme.ui-scale)); height: parent.height;
             mouse-drag-pan-enabled: true;
             content-width: max(self.width, tabrow.preferred-width);
             content-height: self.height;
             tabrow := HorizontalLayout {
-                spacing: (4px * Theme.ui-scale);
+                spacing: (2px * Theme.ui-scale);
                 alignment: start;
                 for p in Admin.tab-prefs : Rectangle {
-                    width: p.shown ? (tl.preferred-width + (28px * Theme.ui-scale)) : 0px;
+                    property <bool> sel: Admin.tab == p.id;
+                    width: p.shown ? (tl.preferred-width + (50px * Theme.ui-scale)) : 0px;
                     height: parent.height;
                     visible: p.shown;
-                    background: tta.has-hover && Admin.tab != p.id ? Theme.bg-hover : transparent;
-                    border-radius: (14px * Theme.ui-scale * Theme.corner);
+                    background: self.sel ? Theme.accent.with-alpha(0.14) : (tta.has-hover ? Theme.bg-hover : transparent);
+                    border-radius: (12px * Theme.ui-scale * Theme.corner);
+                    border-width: self.sel ? (1px * Theme.ui-scale) : 0px;
+                    border-color: Theme.accent.with-alpha(0.7);
+                    if p.id != 3 : Icon {
+                        x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
+                        kind: p.id == 0 ? 17 : p.id == 1 ? 6 : p.id == 2 ? 4 : p.id == 4 ? 43 : p.id == 5 ? 44 : p.id == 6 ? 45 : p.id == 7 ? 16 : p.id == 8 ? 14 : 13;
+                        tint: parent.sel ? Theme.accent : Theme.text-muted;
+                    }
+                    if p.id == 3 : Image {
+                        x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
+                        source: @image-url("../icons/crown.svg"); image-fit: contain;
+                        colorize: parent.sel ? Theme.accent : Theme.text-muted;
+                    }
                     tl := Text {
-                        x: (14px * Theme.ui-scale);
+                        x: (36px * Theme.ui-scale);
                         height: parent.height;
                         text: p.name;
-                        font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-                        font-weight: Admin.tab == p.id ? 700 : 400;
-                        color: Admin.tab == p.id ? Theme.text-header : Theme.text-muted;
+                        font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+                        font-weight: parent.sel ? 700 : 500;
+                        color: parent.sel ? Theme.text-header : (tta.has-hover ? Theme.text-header : Theme.text-normal);
                         vertical-alignment: center;
                     }
-                    if Admin.tab == p.id : Rectangle { y: parent.height - (2px * Theme.ui-scale); height: (2px * Theme.ui-scale); background: Theme.accent; }
-                    tta := TouchArea { enabled: p.shown; clicked => { Admin.tab = p.id; Admin.msg = ""; Admin.new-link = ""; Admin.load(p.id); } }
+                    tta := TouchArea { enabled: p.shown; mouse-cursor: MouseCursor.pointer; clicked => { Admin.tab = p.id; Admin.msg = ""; Admin.new-link = ""; Admin.load(p.id); } }
                 }
             }
         }
         // lápis: arrumar os blocos da visão geral (vira ✓ enquanto arruma)
         if Admin.tab == 0 : Rectangle {
-            x: parent.width - (68px * Theme.ui-scale); y: (4px * Theme.ui-scale);
+            x: parent.width - (72px * Theme.ui-scale); y: (7px * Theme.ui-scale);
             width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Admin.tiles-editing ? Theme.accent : (eta.has-hover ? Theme.bg-hover : transparent);
@@ -157,7 +171,7 @@ export component AdminPanel inherits Rectangle {
         }
         // personalizar painel: ordem e quais abas aparecem
         cust := Rectangle {
-            x: parent.width - self.width; y: (4px * Theme.ui-scale);
+            x: parent.width - self.width; y: (7px * Theme.ui-scale);
             width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Admin.tabs-menu-open ? Theme.bg-active : (pcta.has-hover ? Theme.bg-hover : transparent);
@@ -166,15 +180,15 @@ export component AdminPanel inherits Rectangle {
         }
     }
     if Admin.msg != "" : Text {
-        x: (40px * Theme.ui-scale); y: (118px * Theme.ui-scale); width: root.body-w;
+        x: (40px * Theme.ui-scale); y: (76px * Theme.ui-scale); width: root.body-w;
         text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
     }
     // aba Melhorias: ocupa a altura toda, com cabeçalho e compositor fixos
     if Admin.tab == 6 : ImprovePanel {
-        x: (40px * Theme.ui-scale); y: (124px * Theme.ui-scale); width: root.body-w; height: root.height - (124px * Theme.ui-scale) - (16px * Theme.ui-scale);
+        x: (40px * Theme.ui-scale); y: (96px * Theme.ui-scale); width: root.body-w; height: root.height - (96px * Theme.ui-scale) - (16px * Theme.ui-scale);
     }
     if Admin.tab != 6 : Flickable {
-        x: (40px * Theme.ui-scale); y: (144px * Theme.ui-scale); width: root.body-w; height: root.height - (144px * Theme.ui-scale);
+        x: (40px * Theme.ui-scale); y: (104px * Theme.ui-scale); width: root.body-w; height: root.height - (104px * Theme.ui-scale);
         content-width: self.width;
         // a Visão geral cabe na janela: sem folga que faça a página rolar
         content-height: body.preferred-height + (Admin.tab == 0 ? 0px : (40px * Theme.ui-scale));
@@ -188,7 +202,7 @@ export component AdminPanel inherits Rectangle {
             // ----- visao geral -----
             // os blocos enchem a tela; muitas linhas, a página rola
             if Admin.tab == 0 : OverviewBoard {
-                height: max(root.height - (144px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), (260px * Theme.ui-scale));
+                height: max(root.height - (104px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), (260px * Theme.ui-scale));
             }
             if Admin.tab == 0 && Admin.tiles-editing : Text {
                 text: "Arraste um bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo neste PC";
@@ -197,300 +211,111 @@ export component AdminPanel inherits Rectangle {
 
             // ----- membros -----
             if Admin.tab == 1 : VerticalLayout {
-                DataRow {
-                    header: true; height: (34px * Theme.ui-scale);
-                    Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
-                    Cell { head: true; text: "USUÁRIO"; width: (110px * Theme.ui-scale); }
-                    Cell { head: true; text: "E-MAIL"; width: (190px * Theme.ui-scale); }
-                    Rectangle { width: (40px * Theme.ui-scale); }
-                }
-                for m in Admin.members : member-row := DataRow {
-                    height: (54px * Theme.ui-scale);
-                    // clique direito em qualquer ponto da linha: o mesmo menu do ⋯, no lugar do mouse
-                    function menu(x: length, y: length) {
-                        if Perms.any-user-action { Menus.open-user-admin(m.username, x, y); }
-                    }
-                    context(x, y) => { self.menu(x, y); }
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        HorizontalLayout {
-                            spacing: (10px * Theme.ui-scale);
-                            Avatar { username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; ring: Theme.bg-primary; y: (11px * Theme.ui-scale); }
-                            CrownName { username: m.username; text: m.disabled ? m.name + "  (desativado)" : m.name; name-color: m.disabled ? Theme.text-muted : m.name-color; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 400; horizontal-stretch: 1; }
-                        }
-                        // clicar na foto ou no nome abre o perfil completo da conta
-                        TouchArea {
-                            mouse-cursor: MouseCursor.pointer;
-                            clicked => { UserCard.open-card(m.username); }
-                            pointer-event(e) => {
-                                if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                                    member-row.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                }
-                            }
-                        }
-                    }
-                    Cell { text: "@" + m.username; muted: true; width: (110px * Theme.ui-scale); }
-                    Cell { text: m.email != "" ? m.email : "—"; muted: true; width: (190px * Theme.ui-scale); }
-                    Rectangle {
-                        width: (40px * Theme.ui-scale);
-                        if Perms.any-user-action : more := IconButton {
-                            kind: 7;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { Menus.open-user-admin(m.username, more.absolute-position.x - (190px * Theme.ui-scale), more.absolute-position.y + more.height); }
-                            context(x, y) => { Menus.open-user-admin(m.username, x, y); }
-                        }
-                    }
-                }
-            }
-
-            // ----- convites de conta (por link) -----            // ----- convites de conta (por link) -----
-            if Admin.tab == 2 : VerticalLayout {
-                spacing: (16px * Theme.ui-scale);
-                SubTabs {
-                    tabs: ["Ativos (" + Admin.n-active + ")", "Expirados (" + Admin.n-closed + ")"];
-                    current: Admin.invite-tab;
-                    selected(i) => { Admin.invite-tab = i; Admin.invite-open = ""; Admin.filter-invites(); }
-                }
-                if Admin.invite-tab == 0 && Perms.invites : Rectangle {
-                    height: card.preferred-height;
-                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                    background: Theme.bg-secondary;
-                    card := VerticalLayout {
-                        padding: (16px * Theme.ui-scale);
-                        spacing: (12px * Theme.ui-scale);
-                        Text { text: "Convidar pessoas"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                        Text { text: Admin.smtp ? "A pessoa recebe por e-mail um link de uso único para criar a conta." : "Gera um link de uso único para criar a conta (o servidor não tem SMTP: você envia o link)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: (12px * Theme.ui-scale);
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                horizontal-stretch: 1;
-                                Text { text: "E-mail"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                TextField { text <=> Admin.single-email; placeholder: "pessoa@exemplo.com"; accepted => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (150px * Theme.ui-scale);
-                                Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                dd := Rectangle {
-                                    height: (40px * Theme.ui-scale);
-                                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                    background: Theme.bg-darkest;
-                                    border-width: Admin.single-menu-open ? (1px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    if Admin.single-preset != 4 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.single-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                    if Admin.single-preset == 4 : Rectangle {
-                                        x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (34px * Theme.ui-scale); height: parent.height;
-                                        if Admin.single-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                        custom := TextInput {
-                                            x: (12px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
-                                            text <=> Admin.single-days;
-                                            input-type: InputType.number;
-                                            color: Theme.text-normal;
-                                            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-                                            vertical-alignment: center;
-                                            single-line: true;
-                                            accepted => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); }
-                                            init => { self.focus(); }
-                                        }
-                                        Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                    }
-                                    Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                    TouchArea {
-                                        x: Admin.single-preset == 4 ? parent.width - (34px * Theme.ui-scale) : 0px;
-                                        width: Admin.single-preset == 4 ? (34px * Theme.ui-scale) : parent.width;
-                                        clicked => {
-                                            root.dd-x = dd.absolute-position.x - root.absolute-position.x;
-                                            root.dd-y = dd.absolute-position.y - root.absolute-position.y + dd.height + (4px * Theme.ui-scale);
-                                            Admin.single-menu-open = !Admin.single-menu-open;
-                                        }
-                                    }
-                                }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (130px * Theme.ui-scale);
-                                Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                Button { text: "Convidar"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
-                            }
-                        }
-                    }
-                }
-                if Admin.invite-tab == 0 && Perms.invites : Rectangle {
-                    height: card2.preferred-height;
-                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                    background: Theme.bg-secondary;
-                    card2 := VerticalLayout {
-                        padding: (16px * Theme.ui-scale);
-                        spacing: (10px * Theme.ui-scale);
-                        Text { text: "Convite universal"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                        Text { text: "Um link para várias pessoas, com limite de usos. Cada uma informa o próprio e-mail ao criar a conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: (12px * Theme.ui-scale);
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (140px * Theme.ui-scale);
-                                Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                uses := TextField { text: "1"; placeholder: "1 a 100"; accepted => { Admin.create-invite(self.text, Admin.uni-days); } }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (150px * Theme.ui-scale);
-                                Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                udd := Rectangle {
-                                    height: (40px * Theme.ui-scale);
-                                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                    background: Theme.bg-darkest;
-                                    border-width: Admin.uni-menu-open ? (1px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    if Admin.uni-preset != 5 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["Nunca expira", "1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.uni-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                    if Admin.uni-preset == 5 : Rectangle {
-                                        width: parent.width - (34px * Theme.ui-scale); height: parent.height;
-                                        if Admin.uni-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                        TextInput {
-                                            x: (12px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
-                                            text <=> Admin.uni-days;
-                                            input-type: InputType.number;
-                                            color: Theme.text-normal;
-                                            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
-                                            vertical-alignment: center;
-                                            single-line: true;
-                                            accepted => { Admin.create-invite(uses.text, Admin.uni-days); }
-                                            init => { self.focus(); }
-                                        }
-                                        Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                    }
-                                    Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
-                                    TouchArea {
-                                        x: Admin.uni-preset == 5 ? parent.width - (34px * Theme.ui-scale) : 0px;
-                                        width: Admin.uni-preset == 5 ? (34px * Theme.ui-scale) : parent.width;
-                                        clicked => {
-                                            root.udd-x = udd.absolute-position.x - root.absolute-position.x;
-                                            root.udd-y = udd.absolute-position.y - root.absolute-position.y + udd.height + (4px * Theme.ui-scale);
-                                            Admin.uni-menu-open = !Admin.uni-menu-open;
-                                        }
-                                    }
-                                }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (130px * Theme.ui-scale);
-                                Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text, Admin.uni-days); } }
-                            }
-                        }
-                    }
-                }
-                if Admin.invite-tab == 0 && Perms.invites : Rectangle {
-                    height: card2t.preferred-height;
-                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                    background: Theme.bg-secondary;
-                    card2t := VerticalLayout {
-                        padding: (16px * Theme.ui-scale);
-                        spacing: (10px * Theme.ui-scale);
-                        Text { text: "Convite temporário"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                        Text { text: "Como o universal, mas a conta criada por ele é apagada sozinha depois do tempo escolhido, contado da criação da conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        HorizontalLayout {
-                            spacing: (12px * Theme.ui-scale);
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                tuses := TextField { text: "1"; placeholder: "1 a 100"; }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                Text { text: "Link vale (dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                tdays := TextField { text: "7"; placeholder: "1 a 365"; }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                Text { text: "Conta dura (horas)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                thours := TextField { text: "24"; placeholder: "1 a 24"; accepted => { Admin.create-temp(tuses.text, tdays.text, self.text); } }
-                            }
-                            VerticalLayout {
-                                spacing: (6px * Theme.ui-scale);
-                                width: (130px * Theme.ui-scale);
-                                Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-temp(tuses.text, tdays.text, thours.text); } }
-                            }
-                        }
-                    }
-                }
-                if Admin.invite-tab == 1 : HorizontalLayout {
+                spacing: (14px * Theme.ui-scale);
+                HorizontalLayout {
                     spacing: (12px * Theme.ui-scale);
-                    alignment: start;
-                    TextField { width: (320px * Theme.ui-scale); text <=> Admin.invite-search; placeholder: "Buscar por código, pessoa ou e-mail"; edited => { Admin.filter-invites(); } }
-                    SubTabs {
-                        y: (parent.height - self.height) / 2;
-                        tabs: ["Todos", "Usados", "Apagados", "Venceram"];
-                        current: Admin.invite-filter;
-                        selected(i) => { Admin.invite-filter = i; Admin.filter-invites(); }
+                    height: (48px * Theme.ui-scale);
+                    TextField { lead-icon: 22; text <=> Admin.member-search; placeholder: "Buscar por nome, @ ou e-mail"; height: (48px * Theme.ui-scale); edited => { Admin.member-search-changed(self.text); } }
+                    if Perms.invites || Perms.revoke : Rectangle {
+                        width: (196px * Theme.ui-scale);
+                        border-radius: (12px * Theme.ui-scale * Theme.corner);
+                        background: @linear-gradient(135deg, (ivb.has-hover ? Theme.accent.brighter(0.2) : Theme.accent.brighter(0.1)) 0%, Theme.accent-2 100%);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: (8px * Theme.ui-scale);
+                            Icon { y: (16px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: self.width; kind: 4; tint: Theme.on-accent; }
+                            Text { text: "Convidar pessoas"; color: Theme.on-accent; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                        }
+                        ivb := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.msg = ""; Admin.new-link = ""; Admin.invite-tab = 0; Admin.invites-window = true; Admin.load(2); } }
                     }
                 }
-                VerticalLayout {
-                    DataRow {
-                        header: true; height: (34px * Theme.ui-scale);
-                        Cell { head: true; text: "CÓDIGO"; width: (90px * Theme.ui-scale); }
-                        Cell { head: true; text: "TIPO"; width: (110px * Theme.ui-scale); }
-                        Cell { head: true; text: "PARA"; horizontal-stretch: 1; preferred-width: 0px; }
-                        Cell { head: true; text: "CRIADO POR"; width: (170px * Theme.ui-scale); }
-                        Cell { head: true; text: "SITUAÇÃO"; width: (116px * Theme.ui-scale); }
-                        Cell { head: true; text: "QUEM USOU"; horizontal-stretch: 1; preferred-width: 0px; min-width: (60px * Theme.ui-scale); }
-                        if Admin.invite-tab == 1 : Cell { head: true; text: "APAGADO POR"; width: (100px * Theme.ui-scale); }
-                        if Admin.invite-tab == 1 : Cell { head: true; text: "ENCERRADO EM"; width: (100px * Theme.ui-scale); }
-                        if Admin.invite-tab == 0 : Rectangle { width: (184px * Theme.ui-scale); }
-                    }
-                    for i in Admin.invites : VerticalLayout {
-                        DataRow {
-                            height: (52px * Theme.ui-scale);
-                            Cell { text: i.code; width: (90px * Theme.ui-scale); }
-                            Cell { text: i.kind; muted: true; width: (110px * Theme.ui-scale); }
-                            Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; preferred-width: 0px; }
-                            TwoLines { top: i.by; bottom: i.when; width: (170px * Theme.ui-scale); link: i.by-user != ""; link-clicked => { UserCard.open-card(i.by-user); } }
-                            Rectangle {
-                                width: (116px * Theme.ui-scale);
-                                property <color> tone: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted;
-                                chip := Rectangle {
-                                    x: 0px; y: (parent.height - self.height) / 2;
-                                    width: st.preferred-width + (16px * Theme.ui-scale); height: (24px * Theme.ui-scale);
-                                    border-radius: self.height / 2;
-                                    background: parent.tone.with-alpha(0.16);
-                                    st := Text { x: (8px * Theme.ui-scale); height: parent.height; text: i.status; color: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Rectangle {
+                    height: mt.preferred-height;
+                    border-radius: (16px * Theme.ui-scale * Theme.corner);
+                    background: Theme.bg-secondary;
+                    border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                    clip: true;
+                    mt := VerticalLayout {
+                        padding: (8px * Theme.ui-scale);
+                        HorizontalLayout {
+                            height: (40px * Theme.ui-scale);
+                            padding-left: (16px * Theme.ui-scale);
+                            padding-right: (16px * Theme.ui-scale);
+                            spacing: (12px * Theme.ui-scale);
+                            Text { text: "Pessoa"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (240px * Theme.ui-scale); }
+                            Text { text: "Cargos"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                            Text { text: "Situação"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (120px * Theme.ui-scale); }
+                            Text { text: "E-mail"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (190px * Theme.ui-scale); }
+                            Rectangle { width: (36px * Theme.ui-scale); }
+                        }
+                        Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
+                        for m in Admin.members : member-row := Rectangle {
+                            height: (66px * Theme.ui-scale);
+                            border-radius: (10px * Theme.ui-scale * Theme.corner);
+                            background: mrow-ta.has-hover ? Theme.bg-hover : transparent;
+                            // clique direito em qualquer ponto da linha: o mesmo menu do ⋯, no lugar do mouse
+                            function menu(x: length, y: length) {
+                                if Perms.any-user-action { Menus.open-user-admin(m.username, x, y); }
+                            }
+                            mrow-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => { UserCard.open-card(m.username); }
+                                pointer-event(e) => {
+                                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                                        member-row.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                    }
                                 }
                             }
-                            Rectangle {
-                                horizontal-stretch: 1;
-                                preferred-width: 0px;
-                                min-width: (60px * Theme.ui-scale);
-                                Text {
-                                    x: 0px; width: parent.width - (4px * Theme.ui-scale); height: parent.height;
-                                    text: i.used != "" ? i.used : "ninguém";
-                                    color: i.used == "" ? Theme.text-muted : who.has-hover ? Theme.accent : Theme.text-normal;
-                                    font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
-                                    vertical-alignment: center; overflow: elide;
+                            HorizontalLayout {
+                                padding-left: (16px * Theme.ui-scale);
+                                padding-right: (16px * Theme.ui-scale);
+                                spacing: (12px * Theme.ui-scale);
+                                // pessoa: foto, nome e @
+                                Rectangle {
+                                    width: (240px * Theme.ui-scale);
+                                    Avatar { x: 0px; y: (parent.height - self.height) / 2; width: (40px * Theme.ui-scale); height: self.width; username: m.username; initials: m.initials; tint: m.tint; photo: m.photo; has-photo: m.has-photo; show-status: true; online: m.online; ring: Theme.bg-secondary; opacity: m.disabled ? 0.5 : 1; }
+                                    CrownName { x: (52px * Theme.ui-scale); y: (13px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: (22px * Theme.ui-scale); username: m.username; text: m.name; name-color: m.disabled ? Theme.text-muted : Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                                    Text { x: (52px * Theme.ui-scale); y: (35px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                                 }
-                                who := TouchArea { enabled: i.used != ""; mouse-cursor: MouseCursor.pointer; clicked => { if i.used-users.length == 1 { UserCard.open-card(i.used-users[0]); } else { Admin.invite-open = Admin.invite-open == i.code ? "" : i.code; } } }
-                            }
-                            if Admin.invite-tab == 1 : TwoLines { top: i.revoked-by != "" ? i.revoked-by : "—"; bottom: i.revoked-when; width: (100px * Theme.ui-scale); link: i.revoked-user != ""; link-clicked => { UserCard.open-card(i.revoked-user); } }
-                            if Admin.invite-tab == 1 : Cell { text: i.closed; muted: true; width: (100px * Theme.ui-scale); }
-                            if Admin.invite-tab == 0 : HorizontalLayout {
-                                width: (184px * Theme.ui-scale);
-                                spacing: (6px * Theme.ui-scale);
-                                alignment: end;
-                                // sem permissão o código vem escondido: não há link para copiar
-                                if Perms.invites || Perms.revoke : SmallButton { text: "Copiar link"; w: (96px * Theme.ui-scale); clicked => { Admin.copy-link(i.code); } }
-                                if Perms.revoke : SmallButton { text: "Revogar"; kind: 2; w: (76px * Theme.ui-scale); clicked => { Admin.revoke(i.code); } }
+                                // cargos
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        y: (parent.height - (28px * Theme.ui-scale)) / 2; height: (28px * Theme.ui-scale);
+                                        spacing: (6px * Theme.ui-scale);
+                                        alignment: start;
+                                        for r in m.roles : Rectangle {
+                                            width: rn.preferred-width + (30px * Theme.ui-scale);
+                                            border-radius: self.height / 2;
+                                            background: Theme.bg-primary;
+                                            border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                                            Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: r.color; }
+                                            rn := Text { x: (23px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 500; vertical-alignment: center; }
+                                        }
+                                    }
+                                }
+                                // situação
+                                Rectangle {
+                                    width: (120px * Theme.ui-scale);
+                                    property <color> tone: m.disabled ? Theme.red : (m.online ? Theme.green : Theme.text-muted);
+                                    Rectangle { x: 0px; y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: parent.tone; }
+                                    Text { x: (16px * Theme.ui-scale); height: parent.height; text: m.disabled ? "Desativada" : (m.online ? "Online" : "Offline"); color: parent.tone; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                }
+                                Text { width: (190px * Theme.ui-scale); text: m.email != "" ? m.email : "—"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                                Rectangle {
+                                    width: (36px * Theme.ui-scale);
+                                    if Perms.any-user-action : more := IconButton {
+                                        kind: 7;
+                                        y: (parent.height - self.height) / 2;
+                                        clicked => { Menus.open-user-admin(m.username, more.absolute-position.x - (190px * Theme.ui-scale), more.absolute-position.y + more.height); }
+                                        context(x, y) => { Menus.open-user-admin(m.username, x, y); }
+                                    }
+                                }
                             }
                         }
-                        if Admin.invite-open == i.code : VerticalLayout {
-                            padding-left: (100px * Theme.ui-scale);
-                            padding-top: (6px * Theme.ui-scale);
-                            padding-bottom: (8px * Theme.ui-scale);
-                            spacing: (4px * Theme.ui-scale);
-                            for line[n] in i.used-list : Rectangle { height: (20px * Theme.ui-scale); Text { text: line; color: lta2.has-hover ? Theme.accent : Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; } lta2 := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(i.used-users[n]); } } }
-                        }
+                        if Admin.members.length == 0 : Text { height: (54px * Theme.ui-scale); text: "Ninguém encontrado."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
                     }
-                    if Admin.invites.length == 0 : Cell { height: (46px * Theme.ui-scale); text: Admin.invite-tab == 0 ? "Nenhum convite ativo." : "Nenhum convite aqui."; muted: true; }
                 }
             }
 
@@ -833,6 +658,317 @@ export component AdminPanel inherits Rectangle {
         }
     }
 
+    // ----- convidar pessoas (janela) -----
+    if Admin.invites-window : Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #00000090;
+        TouchArea { clicked => { Admin.invites-window = false; } scroll-event(e) => { return accept; } }
+        Rectangle {
+            width: min((980px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
+            height: root.height - (32px * Theme.ui-scale);
+            x: (root.width - self.width) / 2; y: (16px * Theme.ui-scale);
+            border-radius: (18px * Theme.ui-scale * Theme.corner);
+            background: Theme.bg-primary;
+            border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
+            drop-shadow-blur: (40px * Theme.ui-scale); drop-shadow-color: #000000a0;
+            clip: true;
+            TouchArea { }
+            Text { x: (28px * Theme.ui-scale); y: (22px * Theme.ui-scale); text: "Convidar pessoas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
+            Text { x: (28px * Theme.ui-scale); y: (52px * Theme.ui-scale); text: "Escolha o tipo de convite, gere o link e acompanhe quem já entrou."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+            Rectangle {
+                x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                border-radius: (10px * Theme.ui-scale * Theme.corner);
+                background: ivx.has-hover ? Theme.bg-active : Theme.bg-secondary;
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: Theme.text-normal; }
+                ivx := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.invites-window = false; } }
+            }
+            // tipo do convite
+            if Perms.invites && Admin.invite-tab == 0 : HorizontalLayout {
+                x: (28px * Theme.ui-scale); y: (86px * Theme.ui-scale); height: (44px * Theme.ui-scale);
+                width: self.preferred-width;
+                spacing: (4px * Theme.ui-scale);
+                for k[i] in ["Universal", "Só um e-mail", "Temporário"] : Rectangle {
+                    width: kt.preferred-width + (32px * Theme.ui-scale);
+                    border-radius: (11px * Theme.ui-scale * Theme.corner);
+                    background: Admin.invite-kind == i ? Theme.accent.with-alpha(0.14) : (kta.has-hover ? Theme.bg-hover : Theme.bg-secondary);
+                    border-width: (1px * Theme.ui-scale);
+                    border-color: Admin.invite-kind == i ? Theme.accent.with-alpha(0.7) : Theme.line;
+                    kt := Text { width: 100%; height: 100%; text: k; color: Admin.invite-kind == i ? Theme.text-header : Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: Admin.invite-kind == i ? 700 : 500; horizontal-alignment: center; vertical-alignment: center; }
+                    kta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.invite-kind = i; } }
+                }
+            }
+            if Admin.msg != "" : Text {
+                x: (28px * Theme.ui-scale); y: (138px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale);
+                text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
+            }
+            Flickable {
+                x: (28px * Theme.ui-scale); y: (160px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height - (176px * Theme.ui-scale);
+                content-width: self.width;
+                content-height: inv-body.preferred-height + (20px * Theme.ui-scale);
+                inv-body := VerticalLayout {
+                    width: parent.width;
+                    spacing: (16px * Theme.ui-scale);
+                    SubTabs {
+                        tabs: ["Ativos (" + Admin.n-active + ")", "Expirados (" + Admin.n-closed + ")"];
+                        current: Admin.invite-tab;
+                        selected(i) => { Admin.invite-tab = i; Admin.invite-open = ""; Admin.filter-invites(); }
+                    }
+                    if Admin.invite-tab == 0 && Perms.invites && Admin.invite-kind == 1 : Rectangle {
+                        height: card.preferred-height;
+                        border-radius: (14px * Theme.ui-scale * Theme.corner);
+                        background: Theme.bg-secondary;
+                        card := VerticalLayout {
+                            padding: (16px * Theme.ui-scale);
+                            spacing: (12px * Theme.ui-scale);
+                            Text { text: "Só um e-mail"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                            Text { text: Admin.smtp ? "A pessoa recebe por e-mail um link de uso único para criar a conta." : "Gera um link de uso único para criar a conta (o servidor não tem SMTP: você envia o link)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: (12px * Theme.ui-scale);
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    horizontal-stretch: 1;
+                                    Text { text: "E-mail"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    TextField { text <=> Admin.single-email; placeholder: "pessoa@exemplo.com"; accepted => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (150px * Theme.ui-scale);
+                                    Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    dd := Rectangle {
+                                        height: (40px * Theme.ui-scale);
+                                        border-radius: (14px * Theme.ui-scale * Theme.corner);
+                                        background: Theme.bg-darkest;
+                                        border-width: Admin.single-menu-open ? (1px * Theme.ui-scale) : 0px;
+                                        border-color: Theme.accent;
+                                        if Admin.single-preset != 4 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.single-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        if Admin.single-preset == 4 : Rectangle {
+                                            x: (0px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (34px * Theme.ui-scale); height: parent.height;
+                                            if Admin.single-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                            custom := TextInput {
+                                                x: (12px * Theme.ui-scale); y: (0px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
+                                                text <=> Admin.single-days;
+                                                input-type: InputType.number;
+                                                color: Theme.text-normal;
+                                                font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+                                                vertical-alignment: center;
+                                                single-line: true;
+                                                accepted => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); }
+                                                init => { self.focus(); }
+                                            }
+                                            Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        }
+                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        TouchArea {
+                                            x: Admin.single-preset == 4 ? parent.width - (34px * Theme.ui-scale) : 0px;
+                                            width: Admin.single-preset == 4 ? (34px * Theme.ui-scale) : parent.width;
+                                            clicked => {
+                                                root.dd-x = dd.absolute-position.x - root.absolute-position.x;
+                                                root.dd-y = dd.absolute-position.y - root.absolute-position.y + dd.height + (4px * Theme.ui-scale);
+                                                Admin.single-menu-open = !Admin.single-menu-open;
+                                            }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (130px * Theme.ui-scale);
+                                    Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Button { text: "Convidar"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
+                                }
+                            }
+                        }
+                    }
+                    if Admin.invite-tab == 0 && Perms.invites && Admin.invite-kind == 0 : Rectangle {
+                        height: card2.preferred-height;
+                        border-radius: (14px * Theme.ui-scale * Theme.corner);
+                        background: Theme.bg-secondary;
+                        card2 := VerticalLayout {
+                            padding: (16px * Theme.ui-scale);
+                            spacing: (10px * Theme.ui-scale);
+                            Text { text: "Convite universal"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                            Text { text: "Um link para várias pessoas, com limite de usos. Cada uma informa o próprio e-mail ao criar a conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: (12px * Theme.ui-scale);
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (240px * Theme.ui-scale);
+                                    Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    uses := TextField { text: "1"; placeholder: "1 a 100"; accepted => { Admin.create-invite(self.text, Admin.uni-days); } }
+                                    HorizontalLayout {
+                                        spacing: (4px * Theme.ui-scale);
+                                        for u in ["1", "5", "7", "100"] : Rectangle {
+                                            height: (26px * Theme.ui-scale); width: ul.preferred-width + (14px * Theme.ui-scale);
+                                            border-radius: self.height / 2;
+                                            background: uses.text == u ? Theme.accent.with-alpha(0.2) : (uta.has-hover ? Theme.bg-hover : Theme.bg-darkest);
+                                            ul := Text { width: 100%; height: 100%; text: u == "100" ? "Sem limite" : u; color: uses.text == u ? Theme.accent : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                            uta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { uses.text = u; } }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (150px * Theme.ui-scale);
+                                    Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    udd := Rectangle {
+                                        height: (40px * Theme.ui-scale);
+                                        border-radius: (14px * Theme.ui-scale * Theme.corner);
+                                        background: Theme.bg-darkest;
+                                        border-width: Admin.uni-menu-open ? (1px * Theme.ui-scale) : 0px;
+                                        border-color: Theme.accent;
+                                        if Admin.uni-preset != 5 : Text { x: (12px * Theme.ui-scale); width: parent.width - (36px * Theme.ui-scale); height: parent.height; text: ["Nunca expira", "1 dia", "7 dias", "15 dias", "30 dias", "Personalizado"][Admin.uni-preset]; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        if Admin.uni-preset == 5 : Rectangle {
+                                            width: parent.width - (34px * Theme.ui-scale); height: parent.height;
+                                            if Admin.uni-days == "" : Text { x: (12px * Theme.ui-scale); height: parent.height; text: "Nº de dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                            TextInput {
+                                                x: (12px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height;
+                                                text <=> Admin.uni-days;
+                                                input-type: InputType.number;
+                                                color: Theme.text-normal;
+                                                font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
+                                                vertical-alignment: center;
+                                                single-line: true;
+                                                accepted => { Admin.create-invite(uses.text, Admin.uni-days); }
+                                                init => { self.focus(); }
+                                            }
+                                            Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                        }
+                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        TouchArea {
+                                            x: Admin.uni-preset == 5 ? parent.width - (34px * Theme.ui-scale) : 0px;
+                                            width: Admin.uni-preset == 5 ? (34px * Theme.ui-scale) : parent.width;
+                                            clicked => {
+                                                root.udd-x = udd.absolute-position.x - root.absolute-position.x;
+                                                root.udd-y = udd.absolute-position.y - root.absolute-position.y + udd.height + (4px * Theme.ui-scale);
+                                                Admin.uni-menu-open = !Admin.uni-menu-open;
+                                            }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (130px * Theme.ui-scale);
+                                    Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text, Admin.uni-days); } }
+                                }
+                            }
+                        }
+                    }
+                    if Admin.invite-tab == 0 && Perms.invites && Admin.invite-kind == 2 : Rectangle {
+                        height: card2t.preferred-height;
+                        border-radius: (14px * Theme.ui-scale * Theme.corner);
+                        background: Theme.bg-secondary;
+                        card2t := VerticalLayout {
+                            padding: (16px * Theme.ui-scale);
+                            spacing: (10px * Theme.ui-scale);
+                            Text { text: "Convite temporário"; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                            Text { text: "Como o universal, mas a conta criada por ele é apagada sozinha depois do tempo escolhido, contado da criação da conta."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: (12px * Theme.ui-scale);
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    Text { text: "Usos"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    tuses := TextField { text: "1"; placeholder: "1 a 100"; }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    Text { text: "Link vale (dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    tdays := TextField { text: "7"; placeholder: "1 a 365"; }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    Text { text: "Conta dura (horas)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    thours := TextField { text: "24"; placeholder: "1 a 24"; accepted => { Admin.create-temp(tuses.text, tdays.text, self.text); } }
+                                }
+                                VerticalLayout {
+                                    spacing: (6px * Theme.ui-scale);
+                                    width: (130px * Theme.ui-scale);
+                                    Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-temp(tuses.text, tdays.text, thours.text); } }
+                                }
+                            }
+                        }
+                    }
+                    if Admin.invite-tab == 1 : HorizontalLayout {
+                        spacing: (12px * Theme.ui-scale);
+                        alignment: start;
+                        TextField { width: (320px * Theme.ui-scale); text <=> Admin.invite-search; placeholder: "Buscar por código, pessoa ou e-mail"; edited => { Admin.filter-invites(); } }
+                        SubTabs {
+                            y: (parent.height - self.height) / 2;
+                            tabs: ["Todos", "Usados", "Apagados", "Venceram"];
+                            current: Admin.invite-filter;
+                            selected(i) => { Admin.invite-filter = i; Admin.filter-invites(); }
+                        }
+                    }
+                    VerticalLayout {
+                        DataRow {
+                            header: true; height: (34px * Theme.ui-scale);
+                            Cell { head: true; text: "CÓDIGO"; width: (90px * Theme.ui-scale); }
+                            Cell { head: true; text: "TIPO"; width: (110px * Theme.ui-scale); }
+                            Cell { head: true; text: "PARA"; horizontal-stretch: 1; preferred-width: 0px; }
+                            Cell { head: true; text: "CRIADO POR"; width: (170px * Theme.ui-scale); }
+                            Cell { head: true; text: "SITUAÇÃO"; width: (116px * Theme.ui-scale); }
+                            Cell { head: true; text: "QUEM USOU"; horizontal-stretch: 1; preferred-width: 0px; min-width: (60px * Theme.ui-scale); }
+                            if Admin.invite-tab == 1 : Cell { head: true; text: "APAGADO POR"; width: (100px * Theme.ui-scale); }
+                            if Admin.invite-tab == 1 : Cell { head: true; text: "ENCERRADO EM"; width: (100px * Theme.ui-scale); }
+                            if Admin.invite-tab == 0 : Rectangle { width: (184px * Theme.ui-scale); }
+                        }
+                        for i in Admin.invites : VerticalLayout {
+                            DataRow {
+                                height: (52px * Theme.ui-scale);
+                                Cell { text: i.code; width: (90px * Theme.ui-scale); }
+                                Cell { text: i.kind; muted: true; width: (110px * Theme.ui-scale); }
+                                Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; preferred-width: 0px; }
+                                TwoLines { top: i.by; bottom: i.when; width: (170px * Theme.ui-scale); link: i.by-user != ""; link-clicked => { UserCard.open-card(i.by-user); } }
+                                Rectangle {
+                                    width: (116px * Theme.ui-scale);
+                                    property <color> tone: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted;
+                                    chip := Rectangle {
+                                        x: 0px; y: (parent.height - self.height) / 2;
+                                        width: st.preferred-width + (16px * Theme.ui-scale); height: (24px * Theme.ui-scale);
+                                        border-radius: self.height / 2;
+                                        background: parent.tone.with-alpha(0.16);
+                                        st := Text { x: (8px * Theme.ui-scale); height: parent.height; text: i.status; color: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                                    }
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    preferred-width: 0px;
+                                    min-width: (60px * Theme.ui-scale);
+                                    Text {
+                                        x: 0px; width: parent.width - (4px * Theme.ui-scale); height: parent.height;
+                                        text: i.used != "" ? i.used : "ninguém";
+                                        color: i.used == "" ? Theme.text-muted : who.has-hover ? Theme.accent : Theme.text-normal;
+                                        font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
+                                        vertical-alignment: center; overflow: elide;
+                                    }
+                                    who := TouchArea { enabled: i.used != ""; mouse-cursor: MouseCursor.pointer; clicked => { if i.used-users.length == 1 { UserCard.open-card(i.used-users[0]); } else { Admin.invite-open = Admin.invite-open == i.code ? "" : i.code; } } }
+                                }
+                                if Admin.invite-tab == 1 : TwoLines { top: i.revoked-by != "" ? i.revoked-by : "—"; bottom: i.revoked-when; width: (100px * Theme.ui-scale); link: i.revoked-user != ""; link-clicked => { UserCard.open-card(i.revoked-user); } }
+                                if Admin.invite-tab == 1 : Cell { text: i.closed; muted: true; width: (100px * Theme.ui-scale); }
+                                if Admin.invite-tab == 0 : HorizontalLayout {
+                                    width: (184px * Theme.ui-scale);
+                                    spacing: (6px * Theme.ui-scale);
+                                    alignment: end;
+                                    // sem permissão o código vem escondido: não há link para copiar
+                                    if Perms.invites || Perms.revoke : SmallButton { text: "Copiar link"; w: (96px * Theme.ui-scale); clicked => { Admin.copy-link(i.code); } }
+                                    if Perms.revoke : SmallButton { text: "Revogar"; kind: 2; w: (76px * Theme.ui-scale); clicked => { Admin.revoke(i.code); } }
+                                }
+                            }
+                            if Admin.invite-open == i.code : VerticalLayout {
+                                padding-left: (100px * Theme.ui-scale);
+                                padding-top: (6px * Theme.ui-scale);
+                                padding-bottom: (8px * Theme.ui-scale);
+                                spacing: (4px * Theme.ui-scale);
+                                for line[n] in i.used-list : Rectangle { height: (20px * Theme.ui-scale); Text { text: line; color: lta2.has-hover ? Theme.accent : Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; } lta2 := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(i.used-users[n]); } } }
+                            }
+                        }
+                        if Admin.invites.length == 0 : Cell { height: (46px * Theme.ui-scale); text: Admin.invite-tab == 0 ? "Nenhum convite ativo." : "Nenhum convite aqui."; muted: true; }
+                    }
+                }
+            }
+        }
+    }
+
     // seletor "Válido por"
     if Admin.single-menu-open : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
@@ -951,7 +1087,7 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { Admin.tabs-menu-open = false; } }
         Rectangle {
-            x: (40px * Theme.ui-scale) + root.body-w - self.width; y: (114px * Theme.ui-scale);
+            x: (40px * Theme.ui-scale) + root.body-w - self.width; y: (70px * Theme.ui-scale);
             width: (290px * Theme.ui-scale); height: tm.preferred-height;
             border-radius: (14px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);

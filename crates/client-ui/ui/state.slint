@@ -2,7 +2,8 @@ import { AttItem } from "components/attachment.slint";
 // Estado e callbacks das telas cheias (configuracoes e painel admin). O Rust liga os callbacks.
 
 // os cargos de cada pessoa aparecem e mudam no perfil dela (janela aberta pela lista)
-export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool }
+export struct RoleChip { name: string, color: color }
+export struct AdminMember { photo: image, has-photo: bool, name-color: color, username: string, name: string, initials: string, tint: color, can-remove: bool, email: string, can-edit: bool, can-disable: bool, disabled: bool, online: bool, roles: [RoleChip] }
 // email == "" => convite universal; expires == "" => nunca expira
 // tone: 0 cinza, 1 verde, 2 vermelho, 3 amarelo
 export struct AdminInviteRow { code: string, kind: string, email: string, by: string, when: string, status: string, tone: int, used: string, used-list: [string], used-users: [string], by-user: string, revoked-user: string, revoked-by: string, revoked-when: string, closed: string }
@@ -126,7 +127,6 @@ export global Crown {
     callback save(string, string);
 }
 
-export struct RoleChip { name: string, color: color }
 export struct RoleChipRow { items: [RoleChip] }
 
 export global Profile {
@@ -414,6 +414,11 @@ export global Admin {
     in property <string> n-online;
     in property <string> n-invites;
     in property <[AdminMember]> members;
+    // busca da aba Membros (o Rust filtra) e a janela "Convidar pessoas" (0 universal, 1 só um e-mail, 2 temporário)
+    in-out property <string> member-search;
+    callback member-search-changed(string);
+    in-out property <bool> invites-window: false;
+    in-out property <int> invite-kind: 0;
     in property <[AdminInviteRow]> invites;
     // convites: subaba (0 ativos, 1 expirados), filtro, busca e a linha com a lista de quem usou aberta
     in-out property <int> invite-tab: 0;
