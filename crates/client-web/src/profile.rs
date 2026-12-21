@@ -140,7 +140,7 @@ pub fn EditProfile(c: Ctx) -> impl IntoView {
                 match c.api().put_bio(&b).await { Ok(_) => bio_saved.set(b), Err(e) => { busy.set(false); return c.fail(e) } }
             }
             busy.set(false);
-            c.fail("Perfil salvo.");
+            c.ok("Perfil salvo.");
             load_members(c).await;
         });
     };

@@ -11,6 +11,13 @@ use wasm_bindgen::prelude::*;
 
 use crate::api::{self, Api};
 
+/// Quanto tempo um aviso fica na tela (o CSS da linha de tempo usa o mesmo valor).
+pub const TOAST_MS: u32 = 4000;
+#[derive(Clone, Copy, PartialEq)]
+pub enum ToastKind { Ok, Err, Info }
+#[derive(Clone, PartialEq)]
+pub struct Toast { pub id: u32, pub kind: ToastKind, pub text: String }
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = NovinhoVoice, catch)]
@@ -101,7 +108,8 @@ pub struct Ctx {
     /// janela de recorte de imagem aberta
     pub crop: RwSignal<Option<crate::crop::CropReq>>,
     pub sheet: RwSignal<bool>,
-    pub toast: RwSignal<String>,
+    /// avisos flutuantes (o mais novo por último)
+    pub toasts: RwSignal<Vec<Toast>>,
     pub av_ver: RwSignal<u32>,
     pub unread: RwSignal<HashSet<Id>>,
     pub generation: RwSignal<u32>,
@@ -189,7 +197,7 @@ impl Ctx {
             card: RwSignal::new(None),
             crop: RwSignal::new(None),
             sheet: RwSignal::new(false),
-            toast: n(""),
+            toasts: RwSignal::new(Vec::new()),
             av_ver: RwSignal::new(0),
             unread: RwSignal::new(HashSet::new()),
             generation: RwSignal::new(0),
@@ -220,13 +228,31 @@ impl Ctx {
     pub fn base_url(&self) -> String {
         self.base.get_untracked()
     }
-    pub fn fail(&self, e: impl Into<String>) {
-        self.toast.set(e.into());
-        let t = self.toast;
-        spawn_local(async move {
-            TimeoutFuture::new(4500).await;
-            t.set(String::new());
+    fn push_toast(&self, kind: ToastKind, text: String) {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+        let id = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let t = self.toasts;
+        t.update(|v| {
+            v.retain(|x| x.text != text);
+            v.push(Toast { id, kind, text });
+            while v.len() > 4 { v.remove(0); }
         });
+        spawn_local(async move {
+            TimeoutFuture::new(TOAST_MS).await;
+            t.update(|v| v.retain(|x| x.id != id));
+        });
+    }
+    /// Aviso vermelho: algo deu errado.
+    pub fn fail(&self, e: impl Into<String>) {
+        self.push_toast(ToastKind::Err, e.into());
+    }
+    /// Aviso verde: deu certo.
+    pub fn ok(&self, e: impl Into<String>) {
+        self.push_toast(ToastKind::Ok, e.into());
+    }
+    /// Aviso neutro: só informa.
+    pub fn info(&self, e: impl Into<String>) {
+        self.push_toast(ToastKind::Info, e.into());
     }
     pub fn perm(&self, p: &str) -> bool {
         let u = self.user.get();
@@ -566,12 +592,12 @@ async fn on_event(c: Ctx, ev: Event) {
             if c.screen.get_untracked() == Screen::Call {
                 c.screen.set(Screen::Home);
             }
-            c.fail("Você foi desconectado da call por um moderador.");
+            c.info("Você foi desconectado da call por um moderador.");
         }
         Event::VoiceForce { channel_id: Some(id) } => {
             let name = c.channels.get_untracked().into_iter().find(|x| x.id == id).map(|x| x.name).unwrap_or_default();
             crate::call::move_to(c, id, name);
-            c.fail("Você foi movido para outro canal de voz.");
+            c.info("Você foi movido para outro canal de voz.");
         }
         Event::VoiceMuteForce { mic, deaf } => crate::call::apply_forced(c, mic, deaf),
         Event::SessionEnded => logout(c),

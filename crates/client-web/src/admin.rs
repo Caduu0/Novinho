@@ -222,7 +222,7 @@ fn General(c: Ctx) -> impl IntoView {
             match c.api().rename_guild(g.id, name.get_untracked().trim()).await {
                 Ok(g) => {
                     c.guild.set(Some(g));
-                    c.fail("Nome salvo.");
+                    c.ok("Nome salvo.");
                 }
                 Err(e) => c.fail(e),
             }
@@ -680,8 +680,8 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
             spawn_local(async move {
                 let r: Result<(), String> = async {
                     match a {
-                        1 => { c.api().reset_password(&n).await?; c.fail("Senha temporária enviada para o e-mail da pessoa."); }
-                        2 => { c.api().reset_2fa(&n).await?; c.fail("2FA resetado."); reload.run(()); }
+                        1 => { c.api().reset_password(&n).await?; c.ok("Senha temporária enviada para o e-mail da pessoa."); }
+                        2 => { c.api().reset_2fa(&n).await?; c.ok("2FA resetado."); reload.run(()); }
                         3 => { let v = c.api().set_disabled(&n, !cur.get_untracked().disabled).await?; cur.set(v.clone()); put.run(v); load_members(c).await; }
                         _ => { c.api().delete_user(&n).await?; open.set(String::new()); reload.run(()); load_members(c).await; }
                     }
@@ -960,7 +960,7 @@ fn DmTab(c: Ctx, uname: String, name: String, can_remote: bool, act: RwSignal<Op
                     <h3>{format!("Zerar a DM entre {me} e {oname}?")}</h3>
                     <p>"Apaga de vez mensagens, fotos e anexos dos dois, inclusive da Galeria e da Lixeira. Tira o fixado. As outras conversas ficam iguais. Não dá para desfazer."</p>
                     <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button>
-                        <button class="btn red" on:click=move |_| { let (u, o, l) = (u.clone(), other.clone(), l.clone()); ask.set(None); spawn_local(async move { match c.api().member_dm_reset(&u, &o).await { Ok(_) => { c.fail("DM zerada."); l() } Err(e) => c.fail(e) } }) }>"Apagar tudo"</button></div>
+                        <button class="btn red" on:click=move |_| { let (u, o, l) = (u.clone(), other.clone(), l.clone()); ask.set(None); spawn_local(async move { match c.api().member_dm_reset(&u, &o).await { Ok(_) => { c.ok("DM zerada."); l() } Err(e) => c.fail(e) } }) }>"Apagar tudo"</button></div>
                 </div>
             </div>
         } })}

@@ -51,7 +51,7 @@ fn App() -> impl IntoView {
                     <Main c=c />
                 </Show>
             </Show>
-            <Show when=move || !c.toast.get().is_empty()><div class="toast">{move || c.toast.get()}</div></Show>
+            <Toasts c=c />
         </div>
     }
 }
@@ -133,4 +133,28 @@ fn Main(c: Ctx) -> impl IntoView {
 fn main() {
     console_error_panic_hook::set_once();
     mount_to_body(App);
+}
+
+/// Avisos flutuantes: celular no topo, PC no canto de baixo à direita (igual ao app de PC).
+#[component]
+fn Toasts(c: state::Ctx) -> impl IntoView {
+    use state::ToastKind as K;
+    view! {
+        <div class="ntw" role="status" aria-live="polite">
+            <For each=move || c.toasts.get() key=|t| t.id let:t>
+                {
+                    let id = t.id;
+                    let (cls, ic) = match t.kind { K::Ok => ("nt ok", "check"), K::Err => ("nt err", "alert"), K::Info => ("nt info", "info") };
+                    view! {
+                        <div class=cls>
+                            <span class="i"><icons::I n=ic /></span>
+                            <span class="t">{t.text.clone()}</span>
+                            <button class="x" aria-label="Fechar" on:click=move |_| c.toasts.update(|v| v.retain(|x| x.id != id))><icons::I n="close" /></button>
+                            <span class="bar"></span>
+                        </div>
+                    }
+                }
+            </For>
+        </div>
+    }
 }

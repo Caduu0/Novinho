@@ -244,7 +244,7 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
                 <Show when=move || !editing()>
                     <div class="iacts">
                         {closed.then(|| view! { <button class="ibtn" on:click=move |_| spawn_local(async move { match c.api().reopen_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })>"Reabrir"</button> })}
-                        <button class="ibtn" on:click={ let b = it2.body.clone(); move |_| { copy_text(&b); c.fail("Texto copiado.".to_string()) } }>"Copiar"</button>
+                        <button class="ibtn" on:click={ let b = it2.body.clone(); move |_| { copy_text(&b); c.info("Texto copiado.".to_string()) } }>"Copiar"</button>
                         <button class="ibtn" on:click={ let it = it2.clone(); move |_| start_edit(&it) }><I n="pencil" class="sm" />"Editar"</button>
                         <button class="ibtn red" on:click=move |_| ask.set(Some(("Excluir pedido", "O pedido e os prints dele somem. Não dá para desfazer.".to_string(), "Excluir", 0, id)))><I n="trash" class="sm" />"Excluir"</button>
                     </div>

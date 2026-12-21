@@ -132,7 +132,7 @@ pub fn apply_forced(c: Ctx, mic: bool, deafen: bool) {
     }
     c.vstates.update(|v| if let Some(me) = c.user.get_untracked() { if let Some(x) = v.iter_mut().find(|x| x.user.id == me.id) { x.forced_mic = mic; x.forced_deaf = deafen } });
     if mic || deafen {
-        c.fail(if deafen { "Um moderador mutou o seu fone." } else { "Um moderador mutou o seu microfone." });
+        c.info(if deafen { "Um moderador mutou o seu fone." } else { "Um moderador mutou o seu microfone." });
     }
 }
 
@@ -165,7 +165,7 @@ fn set_voice(c: Ctx, mic_off: bool, deafened: bool) {
     // mudo de moderador: não dá para desmutar até ele liberar
     let (fm, fd) = c.forced.get_untracked();
     if (fd && !deafened) || ((fm || fd) && !mic_off) {
-        c.fail("Um moderador mutou você nesta call. Só ele pode liberar.");
+        c.info("Um moderador mutou você nesta call. Só ele pode liberar.");
         return;
     }
     set_voice_raw(c, mic_off, deafened);
