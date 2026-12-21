@@ -1228,6 +1228,9 @@ pub enum Event {
     MessageMeta { guild_id: Id, channel_id: Id, message_id: Id, reactions: Vec<ReactionGroup>, pinned: bool },
     /// Foto ou banner de alguém mudou: os clientes descartam o cache dessa imagem.
     ProfileUpdate { user_id: Id },
+    /// Alguém trocou o nome de exibição (ou o @): os clientes trocam em tudo na hora
+    /// (membros, mensagens, conversas diretas, call e perfil aberto).
+    UserRenamed { user: User },
     MemberJoin { guild_id: Id, user: User },
     GuildUpdate(Guild),
     ChannelCreate(Channel),

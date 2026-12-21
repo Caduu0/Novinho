@@ -197,7 +197,8 @@ pub fn crown_of(c: Ctx, id: Id, pos: &str) -> Option<&'static str> {
 pub fn CName(c: Ctx, id: Id, name: String) -> impl IntoView {
     view! {
         {move || crown_of(c, id, "before").map(|k| view! { <I n=k class="xs crown" /> })}
-        {name}
+        // sempre o nome atual da pessoa (troca na hora quando ela renomeia)
+        {move || c.members.with(|v| v.iter().find(|m| m.user.id == id).map(|m| m.user.display_name.clone())).unwrap_or_else(|| name.clone())}
         {move || crown_of(c, id, "after").map(|k| view! { <I n=k class="xs crown" /> })}
     }
 }
