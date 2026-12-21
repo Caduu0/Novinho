@@ -70,6 +70,10 @@ pub fn router() -> Router<AppState> {
             "/guilds/{id}/icon",
             get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
         )
+        .route(
+            "/guilds/{id}/banner",
+            get(get_guild_banner).put(put_guild_banner).delete(del_guild_banner).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+        )
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
         .route("/guilds/{id}/voice-states", get(voice_states))
@@ -228,7 +232,7 @@ pub(crate) async fn require_any_admin(st: &AppState, u: &User) -> AppResult<()> 
     let use_only = |p: Perm| {
         matches!(
             p,
-            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages | Perm::RemoteAccess | Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds
+            Perm::ManageMessages | Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits | Perm::RequireTwoFactor | Perm::ReceiveAdminMail | Perm::DirectMessages | Perm::RemoteAccess | Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds | Perm::VipLayout
         ) || p.is_tab()
     };
     let admin = perms_of(st, u).await?.into_iter().any(|p| !use_only(p));
@@ -1202,15 +1206,17 @@ async fn server_name(st: &AppState) -> AppResult<String> {
 }
 
 /// E-mail ao qual um convite ainda válido está preso (`Some(None)` = universal; `None` = inválido).
-async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<Option<String>>> {
-    let r: Option<(Option<String>,)> = sqlx::query_as(
-        "SELECT email FROM invites WHERE code = $1 AND uses_left > 0 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > $2)",
+async fn invite_info(st: &AppState, code: &str) -> AppResult<Option<(Option<String>, Option<String>)>> {
+    // quem criou o convite aparece no cadastro ("Eduardo te convidou")
+    let r: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT i.email, COALESCE(NULLIF(u.display_name, ''), u.username) FROM invites i LEFT JOIN users u ON u.id = i.created_by \
+         WHERE i.code = $1 AND i.uses_left > 0 AND i.revoked_at IS NULL AND (i.expires_at IS NULL OR i.expires_at > $2)",
     )
     .bind(code)
     .bind(now_ms())
     .fetch_optional(&st.db)
     .await?;
-    Ok(r.map(|(e,)| e))
+    Ok(r)
 }
 
 /// Confere o código de convite sem gastar o uso. Limite por IP contra quem tenta adivinhar códigos:
@@ -1224,9 +1230,9 @@ async fn check_invite(st: &AppState, headers: &axum::http::HeaderMap, peer: std:
         return Err(AppError::NotFound);
     }
     match invite_info(st, code).await? {
-        Some(email) => {
+        Some((email, inviter)) => {
             st.logins.key_succeeded(&key);
-            Ok(InvitePreview { server_name: server_name(st).await?, email })
+            Ok(InvitePreview { server_name: server_name(st).await?, email, inviter })
         }
         None => Err(AppError::NotFound),
     }
@@ -1525,8 +1531,8 @@ async fn set_role(
 // ---------- guilds / channels ----------
 
 async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Json<Vec<Guild>>> {
-    let rows: Vec<(i64, String, i64, i64)> = sqlx::query_as(
-        "SELECT g.id, g.name, g.owner_id, g.icon_at FROM guilds g \
+    let rows: Vec<(i64, String, i64, i64, i64)> = sqlx::query_as(
+        "SELECT g.id, g.name, g.owner_id, g.icon_at, g.banner_at FROM guilds g \
          JOIN guild_members m ON m.guild_id = g.id WHERE m.user_id = $1 ORDER BY g.id",
     )
     .bind(u.id)
@@ -1534,7 +1540,7 @@ async fn list_guilds(State(st): State<AppState>, Auth(u): Auth) -> AppResult<Jso
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(|(id, name, owner_id, icon_at)| Guild { id, name, owner_id, icon_at })
+            .map(|(id, name, owner_id, icon_at, banner_at)| Guild { id, name, owner_id, icon_at, banner_at })
             .collect(),
     ))
 }
@@ -1586,6 +1592,11 @@ const GUILD_ICON_MAX: usize = 2 * 1024 * 1024;
 
 /// Dono sempre pode; os demais precisam do cargo com "Trocar foto do servidor".
 async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>) -> AppResult<Json<Guild>> {
+    save_guild_image(st, u, gid, data, false).await
+}
+
+/// Foto (`banner` = false) ou capa (`banner` = true) do servidor: mesma permissão e mesmos formatos.
+async fn save_guild_image(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>, banner: bool) -> AppResult<Json<Guild>> {
     require(st, u, Perm::ManageServerIcon).await?;
     require_member(st, gid, u.id).await?;
     let mut data = data;
@@ -1597,7 +1608,8 @@ async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::bo
             // SVG vira PNG aqui no servidor: nada do arquivo (scripts, links, eventos) chega a quem vê,
             // e o app de PC mostra igual ao site
             let src = b.to_vec();
-            let png = tokio::task::spawn_blocking(move || svg_to_png(&src, 512)).await.ok().flatten();
+            let size = if banner { 1200 } else { 512 };
+            let png = tokio::task::spawn_blocking(move || svg_to_png(&src, size)).await.ok().flatten();
             data = Some(png.ok_or(AppError::BadRequest("não consegui ler esse SVG"))?.into());
         } else if !(b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xFF, 0xD8])) {
             return Err(AppError::BadRequest("formato inválido (use PNG, JPEG ou SVG)"));
@@ -1605,15 +1617,26 @@ async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::bo
     }
     let had = data.is_some();
     let at = if had { now_ms() } else { 0 };
-    let r: Option<(i64, String, i64, i64)> = sqlx::query_as("UPDATE guilds SET icon_img = $2, icon_at = $3 WHERE id = $1 RETURNING id, name, owner_id, icon_at")
+    let sql = if banner {
+        "UPDATE guilds SET banner_img = $2, banner_at = $3 WHERE id = $1 RETURNING id, name, owner_id, icon_at, banner_at"
+    } else {
+        "UPDATE guilds SET icon_img = $2, icon_at = $3 WHERE id = $1 RETURNING id, name, owner_id, icon_at, banner_at"
+    };
+    let r: Option<(i64, String, i64, i64, i64)> = sqlx::query_as(sql)
         .bind(gid)
         .bind(data.map(|b| b.to_vec()))
         .bind(at)
         .fetch_optional(&st.db)
         .await?;
-    let Some((id, name, owner_id, icon_at)) = r else { return Err(AppError::NotFound) };
-    let g = Guild { id, name, owner_id, icon_at };
-    audit::record(st, Some(u), "guild_icon", &g.name, if had { "Trocou a foto do servidor" } else { "Removeu a foto do servidor" }).await;
+    let Some((id, name, owner_id, icon_at, banner_at)) = r else { return Err(AppError::NotFound) };
+    let g = Guild { id, name, owner_id, icon_at, banner_at };
+    let what = match (banner, had) {
+        (false, true) => "Trocou a foto do servidor",
+        (false, false) => "Removeu a foto do servidor",
+        (true, true) => "Trocou a capa do servidor",
+        (true, false) => "Removeu a capa do servidor",
+    };
+    audit::record(st, Some(u), if banner { "guild_banner" } else { "guild_icon" }, &g.name, what).await;
     st.publish(gid, None, &Event::GuildUpdate(g.clone()));
     Ok(Json(g))
 }
@@ -1638,6 +1661,26 @@ async fn get_guild_icon(State(st): State<AppState>, Auth(u): Auth, Path(gid): Pa
     }
 }
 
+async fn put_guild_banner(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>, body: axum::body::Bytes) -> AppResult<Json<Guild>> {
+    save_guild_image(&st, &u, gid, Some(body), true).await
+}
+
+async fn del_guild_banner(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>) -> AppResult<Json<Guild>> {
+    save_guild_image(&st, &u, gid, None, true).await
+}
+
+async fn get_guild_banner(State(st): State<AppState>, Auth(u): Auth, Path(gid): Path<Id>) -> AppResult<axum::response::Response> {
+    require_member(&st, gid, u.id).await?;
+    let r: Option<(Option<Vec<u8>>,)> = sqlx::query_as("SELECT banner_img FROM guilds WHERE id = $1").bind(gid).fetch_optional(&st.db).await?;
+    match r {
+        Some((Some(b),)) => {
+            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+            Ok(([("content-type", ct), ("cache-control", "no-cache")], b).into_response())
+        }
+        _ => Err(AppError::NotFound),
+    }
+}
+
 async fn rename_guild(
     State(st): State<AppState>,
     Auth(u): Auth,
@@ -1650,15 +1693,15 @@ async fn rename_guild(
         return Err(AppError::BadRequest("nome inválido"));
     }
     let old_name = server_name(&st).await?;
-    let r: Option<(i64, String, i64, i64)> =
-        sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id, icon_at")
+    let r: Option<(i64, String, i64, i64, i64)> =
+        sqlx::query_as("UPDATE guilds SET name = $2 WHERE id = $1 RETURNING id, name, owner_id, icon_at, banner_at")
 
             .bind(gid)
             .bind(req.name.trim())
             .fetch_optional(&st.db)
             .await?;
-    let Some((id, name, owner_id, icon_at)) = r else { return Err(AppError::NotFound) };
-    let g = Guild { id, name, owner_id, icon_at };
+    let Some((id, name, owner_id, icon_at, banner_at)) = r else { return Err(AppError::NotFound) };
+    let g = Guild { id, name, owner_id, icon_at, banner_at };
     if old_name != g.name {
         audit::record(&st, Some(&u), "guild_rename", &g.name, &format!("Nome: {old_name} → {}", g.name)).await;
     }

@@ -202,10 +202,12 @@ pub enum Perm {
     VipFont,
     VipFrame,
     VipSounds,
+    /// VIP: mensagens em balão, densidade, tamanho da fonte e tamanho da interface.
+    VipLayout,
 }
 
 impl Perm {
-    pub const ALL: [Perm; 38] = [
+    pub const ALL: [Perm; 39] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -245,6 +247,7 @@ impl Perm {
         Perm::VipFont,
         Perm::VipFrame,
         Perm::VipSounds,
+        Perm::VipLayout,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -287,6 +290,7 @@ impl Perm {
             Perm::VipFont => "vip_font",
             Perm::VipFrame => "vip_frame",
             Perm::VipSounds => "vip_sounds",
+            Perm::VipLayout => "vip_layout",
         }
     }
     pub fn parse(s: &str) -> Option<Perm> {
@@ -332,6 +336,7 @@ impl Perm {
             Perm::VipFont => "Fonte",
             Perm::VipFrame => "Moldura e foto quadrada",
             Perm::VipSounds => "Sons personalizados",
+            Perm::VipLayout => "Layout",
         }
     }
     /// Permissão que libera a aba `i` do painel (0 Visão geral, 1 Membros, 2 Convites, 3 Cargos,
@@ -434,6 +439,9 @@ pub struct Guild {
     /// Quando a foto do servidor mudou (0 = sem foto). A imagem vem de `GET /guilds/{id}/icon`.
     #[serde(default)]
     pub icon_at: i64,
+    /// Quando a capa do servidor mudou (0 = sem capa). A imagem vem de `GET /guilds/{id}/banner`.
+    #[serde(default)]
+    pub banner_at: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -953,6 +961,9 @@ pub struct InvitePreview {
     /// Convite único: e-mail ao qual ele está preso.
     #[serde(default)]
     pub email: Option<String>,
+    /// Nome de quem criou o convite (vazio se a conta não existe mais).
+    #[serde(default)]
+    pub inviter: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

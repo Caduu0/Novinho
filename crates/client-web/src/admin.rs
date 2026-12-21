@@ -1107,7 +1107,7 @@ fn perm_group(p: Perm) -> u8 {
     match p {
         Perm::DirectMessages | Perm::CreateInvites | Perm::RequireTwoFactor | Perm::RemoteAccess => 1,
         Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
-        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds => 3,
+        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds | Perm::VipLayout => 3,
         _ => 2,
     }
 }

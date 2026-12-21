@@ -193,6 +193,17 @@ impl Look {
         }
         *self != before
     }
+
+    /// Sem o VIP "Layout": mensagens, densidade, tamanho da fonte e da interface voltam ao padrão.
+    pub fn strip_layout(&mut self) -> bool {
+        let d = Look::default();
+        let before = self.clone();
+        self.bubbles = d.bubbles;
+        self.density = d.density;
+        self.font = d.font;
+        self.scale = d.scale;
+        *self != before
+    }
 }
 
 impl Prefs {
@@ -311,7 +322,7 @@ fn hundred() -> i32 {
     100
 }
 fn accent() -> String {
-    "#5865f2".into()
+    "#f5b324".into()
 }
 
 impl Default for Look {

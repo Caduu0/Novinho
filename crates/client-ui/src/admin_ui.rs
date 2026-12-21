@@ -110,7 +110,7 @@ fn perm_group(p: Perm) -> i32 {
     match p {
         Perm::DirectMessages | Perm::CreateInvites | Perm::RequireTwoFactor | Perm::RemoteAccess => 1,
         Perm::AnimatedBanner | Perm::CustomBackground | Perm::IgnoreLimits => 3,
-        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds => 3,
+        Perm::VipThemes | Perm::VipColors | Perm::VipCorners | Perm::VipFont | Perm::VipFrame | Perm::VipSounds | Perm::VipLayout => 3,
         _ => 2,
     }
 }
@@ -123,7 +123,7 @@ mod role_tab_tests {
     fn cada_permissao_fica_na_aba_certa() {
         let of = |g| Perm::ALL.into_iter().filter(|p| perm_group(*p) == g).collect::<Vec<_>>();
         assert_eq!(of(1), vec![Perm::CreateInvites, Perm::RequireTwoFactor, Perm::DirectMessages, Perm::RemoteAccess]);
-        assert_eq!(of(3), vec![Perm::AnimatedBanner, Perm::CustomBackground, Perm::IgnoreLimits, Perm::VipThemes, Perm::VipColors, Perm::VipCorners, Perm::VipFont, Perm::VipFrame, Perm::VipSounds]);
+        assert_eq!(of(3), vec![Perm::AnimatedBanner, Perm::CustomBackground, Perm::IgnoreLimits, Perm::VipThemes, Perm::VipColors, Perm::VipCorners, Perm::VipFont, Perm::VipFrame, Perm::VipSounds, Perm::VipLayout]);
         // painel e abas são sempre administrativos
         assert!(Perm::ALL.into_iter().filter(|p| p.is_tab() || *p == Perm::AdminPanel).all(|p| perm_group(p) == 2));
     }

@@ -284,6 +284,10 @@ mod tests {
         assert!(look.strip_vip(false, false, false, false));
         assert_eq!(look, Look { theme: 1, bubbles: true, ..Look::default() });
         assert!(!look.strip_vip(false, false, false, false));
+        // layout é outra permissão: balões, densidade e tamanhos voltam ao padrão só com ela desligada
+        assert!(look.strip_layout());
+        assert_eq!(look, Look { theme: 1, ..Look::default() });
+        assert!(!look.strip_layout());
     }
 
     #[test]
