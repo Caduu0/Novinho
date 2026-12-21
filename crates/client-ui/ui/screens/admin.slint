@@ -332,7 +332,7 @@ export component AdminPanel inherits Rectangle {
             if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
             // armazenamento, servidor e último backup
             if Admin.tab == 0 : HorizontalLayout {
-                height: (128px * Theme.ui-scale);
+                min-height: (128px * Theme.ui-scale);
                 spacing: (16px * Theme.ui-scale);
                 if Admin.ov-health : InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
                 InfoCard { horizontal-stretch: 1; icon: 13; label: "Servidor"; value: "No ar"; sub: (Admin.ov-health ? "há " + Admin.health-uptime + " · " : "") + Admin.ping; sub-color: Theme.green; }
