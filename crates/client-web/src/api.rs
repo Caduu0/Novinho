@@ -61,6 +61,10 @@ pub async fn login(base: &str, username: &str, password: &str, remember: bool) -
 pub async fn mfa_verify(base: &str, ticket: &str, code: &str) -> R<AuthResp> {
     call("POST", base, "/auth/mfa/verify", None, js(&MfaCodeReq { ticket: ticket.into(), code: code.into() })).await
 }
+/// Manda o código da 2ª etapa para o e-mail da conta (para quem está sem o celular).
+pub async fn mfa_send_email(base: &str, ticket: &str) -> R<()> {
+    call::<Health>("POST", base, "/auth/mfa/email", None, js(&MfaTicketReq { ticket: ticket.into() })).await.map(|_| ())
+}
 pub async fn passkey_begin(base: &str, ticket: &str) -> R<PasskeyBegin> {
     call("POST", base, "/auth/passkey/begin", None, js(&MfaTicketReq { ticket: ticket.into() })).await
 }

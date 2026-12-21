@@ -41,6 +41,7 @@ pub fn svg(name: &str) -> &'static str {
         "image" => include_str!("../icons/image.svg"),
         "image-add" => include_str!("../icons/image-add.svg"),
         "key" => include_str!("../icons/key.svg"),
+        "mail" => include_str!("../icons/mail.svg"),
         "keyboard" => include_str!("../icons/keyboard.svg"),
         "laptop" => include_str!("../icons/laptop.svg"),
         "lock" => include_str!("../icons/lock.svg"),

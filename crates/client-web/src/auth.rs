@@ -126,10 +126,12 @@ pub fn Login(c: Ctx) -> impl IntoView {
     }
 }
 
-/// 2ª etapa do login: código do app autenticador ou chave de segurança (digital, Face ID, PIN).
+/// 2ª etapa do login: código do app autenticador ou do e-mail, ou chave de segurança (digital, Face ID, PIN).
 #[component]
 pub fn Verify(c: Ctx) -> impl IntoView {
     let (code, set_code) = signal(String::new());
+    let (sending, set_sending) = signal(false);
+    let (sent, set_sent) = signal(false);
     let verify = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let Some(tk) = c.ticket.get_untracked() else { return };
@@ -144,6 +146,27 @@ pub fn Verify(c: Ctx) -> impl IntoView {
         let Some(tk) = c.ticket.get_untracked() else { return };
         spawn_local(async move { passkey_login(c, tk).await });
     };
+    let by_mail = move |_| {
+        let Some(tk) = c.ticket.get_untracked() else { return };
+        if sending.get_untracked() {
+            return;
+        }
+        c.err.set(String::new());
+        set_sent.set(false);
+        set_sending.set(true);
+        spawn_local(async move {
+            let r = api::mfa_send_email(&c.base_url(), &tk).await;
+            // a pessoa pode ter voltado ao login enquanto o e-mail saía
+            if c.ticket.get_untracked().as_deref() != Some(tk.as_str()) {
+                return;
+            }
+            set_sending.set(false);
+            match r {
+                Ok(()) => set_sent.set(true),
+                Err(e) => c.err.set(e),
+            }
+        });
+    };
     view! {
         <div class="screen auth"><div class="scroll">
             <div class="logo">"N"</div>
@@ -153,10 +176,13 @@ pub fn Verify(c: Ctx) -> impl IntoView {
                 <label class="field code"><span>"Código"</span>
                     <input inputmode="numeric" autocomplete="one-time-code" on:input=move |e| set_code.set(event_target_value(&e)) /></label>
                 <Show when=move || !c.err.get().is_empty()><p class="msg-err">{move || c.err.get()}</p></Show>
+                <Show when=move || sent.get()><p class="msg-ok">"Enviamos um código de 6 dígitos para o e-mail da conta. Digite-o acima."</p></Show>
                 <button class="btn" type="submit">"Verificar"</button>
             </form>
             <p class="sep">"ou"</p>
             <button class="btn ghost" on:click=passkey><I n="key" class="sm" />"Entrar com digital / Face ID / PIN"</button>
+            <button class="btn ghost" style="margin-top:12px" disabled=move || sending.get() on:click=by_mail>
+                <I n="mail" class="sm" />{move || if sending.get() { "Enviando…" } else { "Receber código por e-mail" }}</button>
             <div class="spacer"></div>
             <button class="link" style="margin:20px" on:click=move |_| { c.ticket.set(None); c.err.set(String::new()) }>"Voltar"</button>
         </div></div>
