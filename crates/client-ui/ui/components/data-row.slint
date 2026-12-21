@@ -15,8 +15,12 @@ export component DataRow inherits Rectangle {
     out property <bool> dragging: root.drag-kind != 0 && Drag.active && Drag.kind == root.drag-kind && Drag.id == root.drag-id;
     // clique direito na linha (posição absoluta do mouse)
     callback context(length, length);
+    // clique simples na linha (posição absoluta do mouse)
+    callback tapped(length, length);
+    // linha escolhida (destacada com a cor principal)
+    in property <bool> selected: false;
     height: Theme.table-row-h;
-    background: root.dragging ? Theme.bg-active : (!root.header && ta.has-hover ? Theme.bg-hover : transparent);
+    background: root.dragging ? Theme.bg-active : root.selected ? Theme.accent.with-alpha(0.12) : (!root.header && ta.has-hover ? Theme.bg-hover : transparent);
     ta := Dragger {
         drag-kind: root.drag-kind;
         drag-id: root.drag-id;
@@ -24,7 +28,9 @@ export component DataRow inherits Rectangle {
         target-kind: root.target-kind;
         target-id: root.target-id;
         context(x, y) => { root.context(x, y); }
+        tapped(x, y) => { root.tapped(x, y); }
     }
+    if root.selected : Rectangle { x: 0px; width: (3px * Theme.ui-scale); height: parent.height; background: Theme.accent; }
     // traço mostrando onde a linha arrastada vai ficar
     if ta.zone != 0 && Drag.kind == root.drag-kind && Drag.id != root.target-id && root.target-kind != 0 : Rectangle {
         y: ta.zone == 1 ? 0px : parent.height - self.height;

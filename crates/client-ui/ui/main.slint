@@ -153,30 +153,6 @@ component MentionText inherits Rectangle {
     }
 }
 
-// Linha de permissão do editor de cargo (sub-row = aba do painel, recuada).
-component PermLine inherits Rectangle {
-    in property <PermRow> pr;
-    in property <int> idx;
-    in property <bool> sub-row;
-    in property <length> row-h;
-    height: root.row-h;
-    visible: root.row-h > 0px;
-    if root.sub-row : Rectangle { x: (14px * Theme.ui-scale); width: (2px * Theme.ui-scale); height: parent.height; background: Theme.bg-active; }
-    Text { x: root.sub-row ? (30px * Theme.ui-scale) : (4px * Theme.ui-scale); y: 0px; width: parent.width - (root.sub-row ? (90px * Theme.ui-scale) : (64px * Theme.ui-scale)); height: root.sub-row ? parent.height : (40px * Theme.ui-scale); text: root.pr.label; color: root.sub-row ? Theme.text-muted : Theme.text-normal; font-size: (((root.sub-row ? 13px : 14px) * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-    if !root.sub-row : Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
-    Switch {
-        x: parent.width - self.width - (4px * Theme.ui-scale); y: ((root.sub-row ? root.row-h : (40px * Theme.ui-scale)) - self.height) / 2;
-        checked: root.pr.on;
-        opacity: Admin.role-locked ? 0.5 : 1;
-        toggled(v) => {
-            Admin.perm-rows[root.idx].on = v;
-            // ligar o painel já libera a Visão geral (a pessoa pode desmarcar depois)
-            if root.idx == 0 && v { Admin.perm-rows[1].on = true; }
-        }
-    }
-    if Admin.role-locked : TouchArea { x: parent.width - (48px * Theme.ui-scale); width: (48px * Theme.ui-scale); height: root.sub-row ? root.row-h : (40px * Theme.ui-scale); }
-}
-
 export component MainWindow inherits Window {
     title: "Novinho";
     default-font-family: Theme.font-family;
@@ -478,7 +454,7 @@ export component MainWindow inherits Window {
     property <string> hov-channel: root.current-channel;
     changed hov-channel => { root.hov-id = ""; }
     // alguma janela/menu (fora a busca rápida e a lista de atalhos) está aberta
-    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.role-edit != "" || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
+    property <bool> overlay-open: !root.logged-in || Security.blocking || Settings.open || root.modal != 0 || Profile.open || Files.view-open || Menus.kind != 0 || Admin.confirm != 0 || Share.open || UserCard.username != "" || MsgUi.pins-open || MsgUi.picker-open || Admin.edit-user != "" || Admin.log-open || Access.open || Update.popup || Update.state == 2 || Update.state == 3;
     property <bool> shortcuts-blocked: root.overlay-open || Shortcuts.quick-open || Shortcuts.help-open || Remote.modal-open || Remote.viewing;
     // fechou uma janela: o foco volta para o app, senão os atalhos ficam mudos até o próximo clique
     changed shortcuts-blocked => {
@@ -1909,99 +1885,6 @@ export component MainWindow inherits Window {
         TextField { text <=> Admin.edit-username; placeholder: "Nome de usuário"; }
         Text { text: "E-MAIL (único)"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         TextField { text <=> Admin.edit-email; placeholder: "voce@exemplo.com"; }
-    }
-
-    if Admin.role-edit != "" : Modal {
-        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
-        card-max: (720px * Theme.ui-scale);
-        title: Admin.role-edit == "new" ? "Criar cargo" : "Editar cargo";
-        msg: Admin.msg; msg-ok: Admin.msg-ok;
-        ok-text: "Salvar"; ok-enabled: !Admin.busy;
-        ok => { Admin.save-role(Admin.role-edit, Admin.role-name, Admin.role-color); }
-        dismiss => { Admin.role-edit = ""; }
-        // nome e cor lado a lado
-        HorizontalLayout {
-            spacing: (20px * Theme.ui-scale);
-            VerticalLayout {
-                width: (240px * Theme.ui-scale);
-                spacing: (8px * Theme.ui-scale);
-                Text { text: "Nome do cargo"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: (8px * Theme.ui-scale);
-                Text { text: "Cor"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-                ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; } }
-            }
-        }
-        Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
-        HorizontalLayout {
-            spacing: (12px * Theme.ui-scale);
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: (2px * Theme.ui-scale);
-                Text { text: "Mostrar separado na lista de membros"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                Text { text: "Quem tem o cargo aparece num grupo próprio"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            }
-            VerticalLayout { alignment: center; Switch { checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } } }
-        }
-        Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
-        HorizontalLayout {
-            spacing: (12px * Theme.ui-scale);
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: (2px * Theme.ui-scale);
-                Text { text: "Pode ser mencionado (@cargo)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                Text { text: "Qualquer pessoa pode escrever @" + (Admin.role-name != "" ? Admin.role-name : "cargo") + " para chamar todos do cargo"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            }
-            VerticalLayout { alignment: center; Switch { checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } } }
-        }
-        Rectangle { height: (4px * Theme.ui-scale); }
-        // abas das permissões: Gerais, VIP, Administrativas (grupos 1, 3 e 2)
-        HorizontalLayout {
-            alignment: start;
-            Rectangle {
-                height: (44px * Theme.ui-scale);
-                width: rtl.preferred-width + (8px * Theme.ui-scale);
-                border-radius: (12px * Theme.ui-scale * Theme.corner);
-                background: Theme.bg-darkest;
-                border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-                rtl := HorizontalLayout {
-                    x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); height: parent.height - (8px * Theme.ui-scale);
-                    spacing: (2px * Theme.ui-scale);
-                    for t[i] in [{ name: "Gerais", g: 1 }, { name: "VIP", g: 3 }, { name: "Administrativas", g: 2 }] : Rectangle {
-                        width: rtt.preferred-width + (32px * Theme.ui-scale);
-                        border-radius: (9px * Theme.ui-scale * Theme.corner);
-                        background: Admin.role-tab == t.g ? Theme.bg-active : (rta.has-hover ? Theme.bg-hover : transparent);
-                        rtt := Text { width: 100%; height: 100%; text: t.name; color: Admin.role-tab == t.g ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: Admin.role-tab == t.g ? 700 : 500; horizontal-alignment: center; vertical-alignment: center; }
-                        rta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.role-tab = t.g; } }
-                    }
-                }
-            }
-        }
-        // altura mínima: a janela não fica pulando de tamanho ao trocar de aba
-        VerticalLayout {
-            alignment: start;
-            spacing: (8px * Theme.ui-scale);
-            min-height: (300px * Theme.ui-scale);
-            if Admin.role-tab > 0 && Admin.role-locked : Text { text: "Só o Dono supremo muda as permissões do cargo Dono."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            if Admin.role-tab == 1 : Text { text: "O dia a dia de quem tem o cargo."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            if Admin.role-tab == 2 : Text { text: "Poder sobre o servidor e sobre outras pessoas. Libere com cuidado."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            if Admin.role-tab == 3 : Text { text: "Mimos e vantagens extras."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            // linha "Ver o painel de administração" e, logo abaixo, as abas (só com o painel ligado)
-            if Admin.role-tab == 2 : VerticalLayout {
-                PermLine { pr: Admin.perm-rows[0]; idx: 0; sub-row: false; row-h: (40px * Theme.ui-scale); }
-                if Admin.perm-rows[0].on : VerticalLayout {
-                    spacing: 0px;
-                    for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: true; row-h: pr.sub ? (36px * Theme.ui-scale) : 0px; }
-                }
-            }
-            if Admin.role-tab > 0 : VerticalLayout {
-                spacing: 0px;
-                for pr[i] in Admin.perm-rows : PermLine { pr: pr; idx: i; sub-row: false; row-h: (!pr.sub && i > 0 && pr.group == Admin.role-tab) ? (52px * Theme.ui-scale) : 0px; }
-            }
-        }
     }
 
     // pessoas de um cargo (adicionar / remover)

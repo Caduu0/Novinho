@@ -932,7 +932,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             a.set_role_separate(role.as_ref().map(|r| r.separate).unwrap_or(false));
             a.set_role_mentionable(role.as_ref().map(|r| r.mentionable).unwrap_or(false));
             a.set_role_name(role.as_ref().map(|r| r.name.clone()).unwrap_or_default().into());
-            a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#5865f2".into()).into());
+            a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#f5b324".into()).into());
             a.set_role_tab(1);
             a.set_role_edit(id);
         });
@@ -972,7 +972,10 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                 };
                 match r {
                     Ok(_) => {
-                        let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
+                        // cargo novo: fecha o editor; cargo existente: continua aberto ao lado da lista
+                        if id == "new" {
+                            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Admin>().set_role_edit("".into()));
+                        }
                         c.load_base_roles(&api);
                         c.admin_load(&api, 3);
                         c.admin_load(&api, 1);
