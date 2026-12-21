@@ -23,8 +23,8 @@ struct Inner {
     forced: HashMap<Id, (bool, bool)>,
     /// user_id -> o que o app da pessoa informou (mudo, sem microfone, a quem assiste).
     status: HashMap<Id, VoiceStatus>,
-    /// user_id -> por onde entrou na conexão mais recente (vazio = app de PC).
-    platform: HashMap<Id, String>,
+    /// user_id -> por onde está cada conexão aberta (vazio = app de PC).
+    platform: HashMap<Id, Vec<String>>,
 }
 
 #[derive(Default)]
@@ -57,16 +57,34 @@ impl Presence {
         }
     }
 
-    /// Guarda por onde a pessoa entrou (conexão mais recente). `true` se mudou.
+    /// Guarda por onde a nova conexão entrou. `true` se o que aparece para os outros mudou.
     pub fn set_platform(&self, user_id: Id, p: &str) -> bool {
         let mut g = self.inner.lock().unwrap();
-        g.platform.insert(user_id, p.to_string()).as_deref() != Some(p)
+        let list = g.platform.entry(user_id).or_default();
+        let before = effective(list);
+        list.push(p.to_string());
+        effective(list) != before
+    }
+
+    /// Uma conexão fechou (a pessoa continua online por outra). Devolve o novo valor se mudou.
+    pub fn drop_platform(&self, user_id: Id, p: &str) -> Option<String> {
+        let mut g = self.inner.lock().unwrap();
+        let list = g.platform.get_mut(&user_id)?;
+        let before = effective(list);
+        if let Some(i) = list.iter().position(|x| x == p) {
+            list.remove(i);
+        }
+        let now = effective(list);
+        if list.is_empty() {
+            g.platform.remove(&user_id);
+        }
+        (now != before).then_some(now)
     }
 
     /// Por onde a pessoa está online (vazio = app de PC ou offline).
     pub fn platform_of(&self, user_id: Id) -> String {
         let g = self.inner.lock().unwrap();
-        if g.conns.contains_key(&user_id) { g.platform.get(&user_id).cloned().unwrap_or_default() } else { String::new() }
+        if g.conns.contains_key(&user_id) { g.platform.get(&user_id).map(|l| effective(l)).unwrap_or_default() } else { String::new() }
     }
 
     pub fn online_ids(&self) -> HashSet<Id> {
@@ -244,4 +262,10 @@ mod tests {
         assert_eq!(p.voice_in(&[5]), vec![(5, 1)]);
         assert!(p.voice_in(&[7]).is_empty());
     }
+}
+
+/// O que aparece para os outros: com o app de PC aberto, nada (o app ganha);
+/// só no site, o aparelho da conexão mais recente.
+fn effective(list: &[String]) -> String {
+    if list.iter().any(|p| p.is_empty()) { String::new() } else { list.last().cloned().unwrap_or_default() }
 }
