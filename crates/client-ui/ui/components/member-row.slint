@@ -75,7 +75,8 @@ export component MemberRow inherits Rectangle {
         }
         nm := Text {
             x: (root.compact ? (38px * Theme.ui-scale) : (50px * Theme.ui-scale)) + (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px);
-            width: parent.width - self.x - root.right-pad - root.icons-w - root.plat-w;
+            // reserva o espaço da coroa: com nome longo ela não encosta na última letra
+            width: parent.width - self.x - root.right-pad - root.icons-w - root.plat-w - (cb.shown ? cb.width + (6px * Theme.ui-scale) : 0px);
             height: parent.height;
             text: root.name;
             font-size: (root.compact ? (14px * Theme.ui-scale) : (15px * Theme.ui-scale)) * Theme.font-scale;
@@ -116,7 +117,7 @@ export component MemberRow inherits Rectangle {
         username: root.username; slot: "before"; size: root.compact ? (14px * Theme.ui-scale) : (16px * Theme.ui-scale);
     }
     cb := CrownMark {
-        x: (root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale)) + nm.x + min(nm.preferred-width, max(0px, nm.width - (20px * Theme.ui-scale))) + (4px * Theme.ui-scale);
+        x: (root.compact ? (32px * Theme.ui-scale) : (8px * Theme.ui-scale)) + nm.x + min(nm.preferred-width, nm.width) + (5px * Theme.ui-scale);
         y: (parent.height - self.height) / 2;
         username: root.username; slot: "after"; size: root.compact ? (14px * Theme.ui-scale) : (16px * Theme.ui-scale);
     }
