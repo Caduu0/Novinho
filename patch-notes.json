@@ -1,23 +1,43 @@
 {
-  "version": "0.9.2",
-  "intro": "Ajustes nos Logs, em \"Convidado por\" e na chave do PIN do Windows.",
+  "version": "0.9.3",
+  "intro": "Visual novo do app, Novinho no navegador e o celular entrando na conversa.",
   "news": [
     {
-      "icon": 17,
-      "title": "Chave do Windows Hello",
-      "text": "A chave de segurança com PIN do Windows agora também funciona em PCs que só criam chave RSA."
+      "icon": 16,
+      "title": "Visual novo",
+      "text": "Todas as telas do app foram redesenhadas: janelas no meio da tela, capa do servidor e amarelo como cor padrão."
+    },
+    {
+      "icon": 6,
+      "title": "Novinho no navegador",
+      "text": "Dá para usar o Novinho pelo site, no celular ou no PC, tudo sincronizado com o app."
+    },
+    {
+      "icon": 46,
+      "title": "Nova conversa",
+      "text": "O + da barra esquerda abre a lista de quem tem o chat liberado para começar uma conversa."
+    },
+    {
+      "icon": 45,
+      "title": "Melhorias de cara nova",
+      "text": "Pedidos com Bug ou Melhoria, marcação de urgente e foto, num formulário simples."
     }
   ],
   "fixes": [
     {
-      "icon": 8,
-      "title": "Logs alinhados",
-      "text": "O @ de quem sofreu a ação fica junto da frase, sem boiar para o lado."
+      "icon": 13,
+      "title": "Call mais firme",
+      "text": "Se a call não conectar, o app desiste sozinho e avisa, sem travar em Conectando."
     },
     {
-      "icon": 20,
-      "title": "Convidado por",
-      "text": "O perfil mostra quem convidou (ou diz se foi o convite inicial) em vez de só um traço."
+      "icon": 22,
+      "title": "Busca dos Logs",
+      "text": "Acha sem ligar para maiúsculas, acentos ou pontos, e pelo nome que aparece na tela."
+    },
+    {
+      "icon": 8,
+      "title": "Sair sem salvar",
+      "text": "Fechar com alterações pendentes agora pergunta antes de descartar."
     }
   ]
 }

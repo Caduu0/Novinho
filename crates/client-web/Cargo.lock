@@ -887,14 +887,14 @@ checksum = "60993920e071b0c9b66f14e2b32740a4e27ffc82854dcd72035887f336a09a28"
 
 [[package]]
 name = "novinho-proto"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "novinho-web"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "console_error_panic_hook",
  "futures-util",
