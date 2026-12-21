@@ -141,6 +141,7 @@
     },
     // envia o arquivo escolhido sem recorte (GIF animado); "" ok ou erro
     async putPicked(url, token) {
+      if (url.includes('/guilds/') && this._cropFile && this._cropFile.size > 4 * 1024 * 1024) return 'GIF grande demais (até 4 MB)';
       try {
         const r = await fetch(url, { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: this._cropFile });
         if (r.ok) return '';

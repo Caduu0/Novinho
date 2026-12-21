@@ -68,11 +68,11 @@ pub fn router() -> Router<AppState> {
         .route("/guilds/{id}", axum::routing::patch(rename_guild))
         .route(
             "/guilds/{id}/icon",
-            get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+            get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_GIF_MAX + 4096)),
         )
         .route(
             "/guilds/{id}/banner",
-            get(get_guild_banner).put(put_guild_banner).delete(del_guild_banner).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+            get(get_guild_banner).put(put_guild_banner).delete(del_guild_banner).layer(axum::extract::DefaultBodyLimit::max(GUILD_GIF_MAX + 4096)),
         )
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
