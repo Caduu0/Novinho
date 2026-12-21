@@ -1562,6 +1562,7 @@ export component MainWindow inherits Window {
                 }
                 // tela da call
                 if Call.open && root.in-voice : CallScreen {
+                    room: root.voice-channel-name;
                     muted: root.muted;
                     deafened: root.deafened;
                     sharing: Share.sharing;

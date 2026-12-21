@@ -3,7 +3,7 @@ import { Avatar } from "avatar.slint";
 import { Icon } from "icon.slint";
 import { DeviceHint } from "device-hint.slint";
 import { CrownMark } from "crown-mark.slint";
-import { Call, CallUser, Share } from "../state.slint";
+import { Call, CallUser, Share, Shortcuts } from "../state.slint";
 
 // Um quadro de pessoa: fundo escuro com o bloquinho (avatar) no meio e o nome embaixo.
 component Tile inherits Rectangle {
@@ -12,8 +12,8 @@ component Tile inherits Rectangle {
     callback clicked();
     callback right(length, length);
     callback watch();
-    border-radius: (14px * Theme.ui-scale * Theme.corner);
-    background: u.tint.darker(0.75);
+    border-radius: (16px * Theme.ui-scale * Theme.corner);
+    background: @linear-gradient(160deg, u.tint.darker(0.9) 0%, u.tint.darker(2.2) 100%);
     border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
     border-color: Theme.green;
     clip: true;
@@ -44,12 +44,12 @@ component Tile inherits Rectangle {
         has-photo: u.has-photo;
     }
     Rectangle {
-        x: (10px * Theme.ui-scale);
-        y: root.height - self.height - (10px * Theme.ui-scale);
+        x: (14px * Theme.ui-scale);
+        y: root.height - self.height - (14px * Theme.ui-scale);
         width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) + (u.plat != 0 ? (20px * Theme.ui-scale) : 0px), root.width - (20px * Theme.ui-scale));
-        height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
+        height: root.small ? (24px * Theme.ui-scale) : (32px * Theme.ui-scale);
         border-radius: (10px * Theme.ui-scale * Theme.corner);
-        background: #000000a0;
+        background: #000000b0;
         lbl := Text {
             x: (10px * Theme.ui-scale) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
             width: parent.width - (20px * Theme.ui-scale) - (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) - (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) - (u.plat != 0 ? (20px * Theme.ui-scale) : 0px);
@@ -58,6 +58,7 @@ component Tile inherits Rectangle {
             color: u.name-color;
             vertical-alignment: center;
             overflow: elide;
+            font-weight: 600;
             font-size: ((root.small ? 12px : 14px) * Theme.ui-scale) * Theme.font-scale;
         }
         cb := CrownMark { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: u.username; slot: "before"; size: (16px * Theme.ui-scale); }
@@ -90,6 +91,13 @@ component Tile inherits Rectangle {
             if (u.deaf || u.no-speaker) && !u.no-speaker : Icon { kind: 1; slashed: true; tint: u.forced ? Theme.red : #b5bac1; width: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; }
             if u.no-speaker : DeviceHint { kind: 39; tint: Theme.red; size: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; tip: "Problema no fone: esta pessoa entrou sem um fone (saída de áudio) configurado."; }
         }
+    }
+    // câmera ligada: selinho da câmera no canto de cima
+    if u.has-cam && !u.has-screen && !u.live : Rectangle {
+        x: root.width - self.width - (12px * Theme.ui-scale); y: (12px * Theme.ui-scale);
+        width: (36px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+        border-radius: (9px * Theme.ui-scale * Theme.corner); background: #000000a0;
+        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 18; tint: #ffffff; width: (18px * Theme.ui-scale); height: self.width; }
     }
     // a minha própria transmissão: selo AO VIVO no canto
     if u.has-screen : Rectangle {
@@ -152,19 +160,22 @@ export component BarButton inherits Rectangle {
     in property <bool> active: false;
     in property <bool> solid: false;
     callback clicked();
-    width: root.red ? (64px * Theme.ui-scale) : (44px * Theme.ui-scale);
-    height: (44px * Theme.ui-scale);
-    border-radius: (10px * Theme.ui-scale * Theme.corner);
-    background: root.red ? (ta.has-hover ? #d83c3e : Theme.red) : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+    width: root.red ? (84px * Theme.ui-scale) : (64px * Theme.ui-scale);
+    height: (56px * Theme.ui-scale);
+    border-radius: (14px * Theme.ui-scale * Theme.corner);
+    background: root.red ? (ta.has-hover ? #d83c3e : Theme.red)
+        : root.active ? (ta.has-hover ? Theme.green.with-alpha(0.28) : Theme.green.with-alpha(0.18))
+        : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
     Icon {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         kind: root.icon;
         slashed: root.slashed;
         solid: root.solid;
+        width: (24px * Theme.ui-scale); height: self.width;
         tint: root.red ? #ffffff : (root.active ? Theme.green : Theme.text-header);
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
 
 // Controles da call (microfone, fone, câmera, transmitir, sair): na tela da call e por cima da
@@ -184,6 +195,7 @@ export component CallBar inherits HorizontalLayout {
     BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
     BarButton { icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
     BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
+    Rectangle { width: (1px * Theme.ui-scale); background: Theme.line; }
     BarButton { icon: 11; red: true; solid: true; clicked => { root.leave(); } }
 }
 
@@ -197,13 +209,45 @@ export component CallScreen inherits Rectangle {
     callback toggle-deaf();
     callback share();
     callback leave();
-    background: #000000;
+    // nome da sala de voz (aparece no topo)
+    in property <string> room;
+    background: Theme.bg-primary;
+    border-radius: (16px * Theme.ui-scale * Theme.corner);
+    clip: true;
 
     property <int> n: Call.users.length;
-    property <length> gap: (10px * Theme.ui-scale);
-    property <length> bar-h: (76px * Theme.ui-scale);
+    property <length> gap: (16px * Theme.ui-scale);
+    property <length> head-h: (68px * Theme.ui-scale);
+    property <length> bar-h: (104px * Theme.ui-scale);
     property <length> area-w: root.width - 2 * root.gap;
-    property <length> area-h: root.height - root.bar-h - root.gap;
+    property <length> area-h: root.height - root.head-h - root.bar-h - root.gap;
+
+    // topo: sala, conectado, quantas pessoas e botão de tela cheia
+    Rectangle {
+        y: 0px; height: root.head-h;
+        HorizontalLayout {
+            padding-left: (24px * Theme.ui-scale);
+            padding-right: (16px * Theme.ui-scale);
+            spacing: (12px * Theme.ui-scale);
+            alignment: start;
+            Icon { kind: 5; tint: Theme.green; width: (22px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; }
+            Text { text: root.room; color: Theme.text-header; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            Rectangle { width: (1px * Theme.ui-scale); height: (22px * Theme.ui-scale); y: (parent.height - self.height) / 2; background: Theme.line; }
+            Rectangle { width: (8px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; border-radius: self.width / 2; background: Theme.green; }
+            Text { text: "Conectado"; color: Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            Text { text: root.n == 1 ? "1 pessoa" : root.n + " pessoas"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+        }
+        // tela cheia (F11)
+        Rectangle {
+            x: parent.width - self.width - (20px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+            width: (40px * Theme.ui-scale); height: self.width;
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            background: fs-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 25; tint: Theme.text-header; width: (18px * Theme.ui-scale); height: self.width; }
+            fs-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Shortcuts.toggle-fullscreen(); } }
+        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+    }
     property <bool> focused: Call.focus != "" && root.n > 0;
     property <length> strip-h: (112px * Theme.ui-scale);
     // grade: 1 e 2 pessoas = uma coluna; 3 e 4 = 2 colunas; 5 e 6 = 3; mais = 4
@@ -215,7 +259,7 @@ export component CallScreen inherits Rectangle {
     // grade com todo mundo
     if !root.focused : Rectangle {
         x: root.gap;
-        y: root.gap;
+        y: root.head-h + root.gap;
         width: root.area-w;
         height: root.area-h;
         for cu[i] in Call.users : Tile {
@@ -232,7 +276,7 @@ export component CallScreen inherits Rectangle {
     // destaque: um grande e os outros pequenos embaixo
     if root.focused : Rectangle {
         x: root.gap;
-        y: root.gap;
+        y: root.head-h + root.gap;
         width: root.area-w;
         height: root.area-h;
         for cu in Call.users : Rectangle {
@@ -263,10 +307,22 @@ export component CallScreen inherits Rectangle {
             }
         }
     }
-    // barra de baixo
-    CallBar {
-        y: root.height - root.bar-h + (14px * Theme.ui-scale);
-        height: (44px * Theme.ui-scale);
+    // barra flutuante de baixo
+    Rectangle {
+        x: (root.width - self.width) / 2;
+        y: root.height - root.bar-h + (10px * Theme.ui-scale);
+        width: cbar.preferred-width + (24px * Theme.ui-scale);
+        height: (80px * Theme.ui-scale);
+        border-radius: (20px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-popup;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.line;
+        drop-shadow-blur: (24px * Theme.ui-scale);
+        drop-shadow-color: #00000066;
+    }
+    cbar := CallBar {
+        y: root.height - root.bar-h + (22px * Theme.ui-scale);
+        height: (56px * Theme.ui-scale);
         width: root.width;
         muted: root.muted;
         deafened: root.deafened;
