@@ -510,7 +510,7 @@ impl Ctx {
                             }
                         })
                         .collect();
-                    *MEMBER_ROWS.lock().unwrap() = rows.clone();
+                    MEMBER_ROWS.with(|m| *m.borrow_mut() = rows.clone());
                     let q = w.global::<Admin>().get_member_search().to_string();
                     w.global::<Admin>().set_members(model(filter_members(&rows, &q)));
                     });
@@ -636,7 +636,10 @@ pub(super) const ADMIN_TAB_NAMES: [&str; 10] =
     ["Visão geral", "Membros", "Convites", "Cargos", "Logs", "Servidor", "Melhorias", "Galeria", "Lixeira", "Saúde"];
 
 /// Linhas da aba Membros como vieram do servidor (a busca filtra sem pedir de novo).
-static MEMBER_ROWS: std::sync::Mutex<Vec<AdminMember>> = std::sync::Mutex::new(Vec::new());
+// Fica na thread da tela: AdminMember tem imagem e lista do Slint, que não passam entre threads.
+thread_local! {
+    static MEMBER_ROWS: std::cell::RefCell<Vec<AdminMember>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 /// Filtra por nome, @ ou e-mail (sem diferença de maiúsculas).
 fn filter_members(rows: &[AdminMember], q: &str) -> Vec<AdminMember> {
@@ -730,7 +733,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
         let w = window.as_weak();
         a.on_member_search_changed(move |q| {
             if let Some(w) = w.upgrade() {
-                let rows = MEMBER_ROWS.lock().unwrap().clone();
+                let rows = MEMBER_ROWS.with(|m| m.borrow().clone());
                 w.global::<Admin>().set_members(model(filter_members(&rows, &q)));
             }
         });
