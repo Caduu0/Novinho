@@ -809,12 +809,8 @@ impl Engine {
 
     async fn join(&mut self, url: &str, token: &str) -> Result<(), String> {
         let audio = PlatformAudio::new().map_err(|e| format!("áudio: {e}"))?;
-        // sem resposta do servidor de voz em 15 s: desiste (senão a call fica presa em "Conectando" e nem dá para sair)
-        let (room, rx) = tokio::time::timeout(Duration::from_secs(15), Room::connect(url, token, RoomOptions::default()))
-            .await
-            .map_err(|_| "Não foi possível conectar à call: o servidor de voz não respondeu.".to_string())?
-            .map_err(|e| format!("conexão de voz: {e}"))?;
-        let track = LocalAudioTrack::create_audio_track("mic", audio.rtc_source());
+        // Lista e escolhe os dispositivos ANTES de conectar: depois de conectar, em alguns PCs, o
+        // pedido da lista de microfones ao Windows não volta e a call fica presa em "Conectando".
         // Seleciona explicitamente os dispositivos padrão (índice 0 = padrão do Windows).
         let n_rec = audio.recording_devices().count();
         let n_play = audio.playout_devices().count();
@@ -823,6 +819,12 @@ impl Engine {
         if !no_mic {
             apply_devices(&audio, &self.mic, &self.speaker);
         }
+        // sem resposta do servidor de voz em 15 s: desiste (senão a call fica presa em "Conectando" e nem dá para sair)
+        let (room, rx) = tokio::time::timeout(Duration::from_secs(15), Room::connect(url, token, RoomOptions::default()))
+            .await
+            .map_err(|_| "Não foi possível conectar à call: o servidor de voz não respondeu.".to_string())?
+            .map_err(|e| format!("conexão de voz: {e}"))?;
+        let track = LocalAudioTrack::create_audio_track("mic", audio.rtc_source());
         // Com o AEC embutido do Windows, a captura só inicia depois que a reprodução está
         // ativa, e o WebRTC só liga a reprodução quando chega áudio remoto. Sozinho na sala
         // ninguém ouve você, então tentamos de novo quando alguém entra (try_start_recording).

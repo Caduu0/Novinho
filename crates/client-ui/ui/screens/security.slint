@@ -272,8 +272,8 @@ component PasskeysPanel inherits Panel {
             padding-top: (10px * Theme.ui-scale); padding-bottom: (10px * Theme.ui-scale); spacing: (12px * Theme.ui-scale);
             VerticalLayout {
                 horizontal-stretch: 1; alignment: center;
-                Text { text: (k.kind == "phone" ? "📱 " : "💻 ") + k.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-                Text { text: k.line; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                Text { text: k.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+                Text { text: k.line; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             }
             SoftDanger { text: "Remover"; clicked => { Security.passkey-remove(k.id); } }
         }
@@ -329,7 +329,7 @@ component DevicesPanel inherits Panel {
                     HorizontalLayout {
                         alignment: start;
                         spacing: (8px * Theme.ui-scale);
-                        Text { text: d.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                        Text { text: d.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
                         if d.current : VerticalLayout { alignment: center; Tag { text: "Este dispositivo"; ink: Theme.green; } }
                         if d.remember : VerticalLayout { alignment: center; Tag { text: "Manter conectado"; } }
                     }

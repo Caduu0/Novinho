@@ -30,7 +30,7 @@ extern "C" {
     async fn post_grabbed(url: &str, token: &str) -> JsValue;
 }
 
-const KINDS: [(&str, &str); 3] = [("bug", "Bug"), ("melhoria", "Melhoria"), ("urgente", "Urgente")];
+const KINDS: [(&str, &str); 5] = [("bug", "Bug"), ("melhoria", "Melhoria"), ("urgente", "Urgente"), ("bug_urgente", "Bug urgente"), ("melhoria_urgente", "Melhoria urgente")];
 fn kind_label(k: &str) -> &'static str {
     KINDS.iter().find(|x| x.0 == k).map(|x| x.1).unwrap_or("Melhoria")
 }

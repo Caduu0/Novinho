@@ -66,7 +66,7 @@ component ActionTile inherits Rectangle {
                 }
             }
         }
-        Text { text: root.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+        Text { text: root.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
         Text { text: root.hint; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     }
     if root.compact : HorizontalLayout {
@@ -153,7 +153,7 @@ export component UserCardWindow inherits Rectangle {
                 }
                 }
                 nm := Text { visible: false; height: 0px; text: UserCard.name; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : UserCard.seen-ago != "" ? "  ·  visto " + UserCard.seen-ago : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                Text { text: "@" + UserCard.username + "  ·  " + UserCard.role-label + (UserCard.online ? "  ·  online" : UserCard.seen-ago != "" ? "  ·  visto " + UserCard.seen-ago : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             }
         }
 
@@ -442,7 +442,7 @@ export component UserCardWindow inherits Rectangle {
                                     for p in UserCard.invited : HorizontalLayout {
                                         spacing: (12px * Theme.ui-scale);
                                         Avatar { width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: p.username; initials: p.initials; tint: p.tint; photo: p.photo; has-photo: p.has-photo; }
-                                        Text { text: p.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                        Text { text: p.name; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
                                         Text { text: p.when; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                     }
                                 }

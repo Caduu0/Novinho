@@ -87,10 +87,32 @@ impl Ctx {
     }
 
     pub(crate) fn push_dms(&self) {
-        let (home, unread, view, with, online, available) = {
+        let (home, unread, view, with, online, available, people) = {
             let s = self.st.lock().unwrap();
             let online: Vec<Id> = s.members.iter().filter(|m| m.online).map(|m| m.user.id).collect();
-            (s.dm.clone(), s.dm_unread.clone(), s.dm_view, s.dm_with, online, s.perms.contains("direct_messages"))
+            let me = s.user.as_ref().map(|u| u.id).unwrap_or(0);
+            // Lista do "+": contas ativas com o chat liberado (o servidor manda os ids em `people`).
+            let mut people: Vec<(User, bool)> = s
+                .members
+                .iter()
+                .filter(|m| !m.disabled && m.user.id != me && s.dm.people.contains(&m.user.id))
+                .map(|m| (m.user.clone(), m.online))
+                .collect();
+            let total = people.len();
+            let q = PEOPLE_Q.lock().unwrap().trim().to_lowercase();
+            if !q.is_empty() {
+                people.retain(|(u, _)| {
+                    u.username.to_lowercase().contains(&q) || style::nick(&u.username, &u.display_name).to_lowercase().contains(&q)
+                });
+            }
+            people.sort_by(|a, b| {
+                b.1.cmp(&a.1).then_with(|| {
+                    style::nick(&a.0.username, &a.0.display_name)
+                        .to_lowercase()
+                        .cmp(&style::nick(&b.0.username, &b.0.display_name).to_lowercase())
+                })
+            });
+            (s.dm.clone(), s.dm_unread.clone(), s.dm_view, s.dm_with, online, s.perms.contains("direct_messages"), (people, total))
         };
         let _ = self.ui.upgrade_in_event_loop(move |w| {
             let name_of = |d: &DmDto| style::nick(&d.user.username, &d.user.display_name);
@@ -130,6 +152,27 @@ impl Ctx {
             g.set_blocked_me(current.is_some_and(|d| d.blocked_me));
             g.set_reset(current.is_some_and(|d| d.reset));
             g.set_items(model(items));
+            let (people, total) = people;
+            g.set_people_total(total as i32);
+            let people: Vec<DmItem> = people
+                .iter()
+                .map(|(u, on)| {
+                    let name = style::nick(&u.username, &u.display_name);
+                    let (photo, has_photo) = extras::photo_of(u.id);
+                    DmItem {
+                        username: u.username.clone().into(),
+                        initials: initials(&name).into(),
+                        name: name.into(),
+                        tint: tint_of(u.id),
+                        name_color: role_color_for(u.id, u.role),
+                        photo,
+                        has_photo,
+                        online: *on,
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            g.set_people(model(people));
         });
     }
 
@@ -304,8 +347,16 @@ impl Ctx {
     }
 }
 
+/// Busca da janela do "+" (Nova conversa).
+static PEOPLE_Q: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 pub fn wire(window: &MainWindow, ctx: &Ctx) {
     let g = window.global::<Dm>();
+    let c = ctx.clone();
+    g.on_search_people(move |q| {
+        *PEOPLE_Q.lock().unwrap() = q.to_string();
+        c.push_dms();
+    });
     let c = ctx.clone();
     g.on_show(move |on| {
         let c = c.clone();

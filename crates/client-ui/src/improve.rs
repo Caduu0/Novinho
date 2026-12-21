@@ -43,9 +43,10 @@ mod tests {
     }
 }
 
-const KINDS: [&str; 3] = ["bug", "melhoria", "urgente"];
+/// 0 bug, 1 melhoria, 2 urgente (antigo, sem tipo), 3 bug urgente, 4 melhoria urgente.
+const KINDS: [&str; 5] = ["bug", "melhoria", "urgente", "bug_urgente", "melhoria_urgente"];
 
-const KIND_LABEL: [&str; 3] = ["Bug", "Melhoria", "Urgente"];
+const KIND_LABEL: [&str; 5] = ["Bug", "Melhoria", "Urgente", "Bug urgente", "Melhoria urgente"];
 const MAX_PRINT: usize = 6 * 1024 * 1024;
 
 struct PendingPrint {
@@ -117,6 +118,10 @@ fn kind_index(k: &str) -> i32 {
 fn kind_name(i: i32) -> &'static str {
     KINDS.get(i as usize).copied().unwrap_or("melhoria")
 }
+/// Tipo da tela (0 Bug, 1 Melhoria) + "Urgente" ligado.
+fn kind_of(base: i32, urgent: bool) -> &'static str {
+    kind_name(if base == 0 { if urgent { 3 } else { 0 } } else if urgent { 4 } else { 1 })
+}
 
 /// Imagem do Slint a partir dos bytes (reduzida para no máximo `max` px no lado maior).
 fn to_image(bytes: &[u8], max: u32) -> Option<slint::Image> {
@@ -153,6 +158,7 @@ fn item_row(it: &Improvement) -> ImpItem {
         fmt: crate::richtext::has_format(&it.body),
         styled: if crate::richtext::has_format(&it.body) { crate::richtext::styled(&crate::richtext::parse(&it.body)) } else { Default::default() },
         kind: kind_index(&it.kind),
+        author: it.author.clone().into(),
         area: it.area.clone().unwrap_or_default().into(),
         time: format_local(it.created_at, "%H:%M").into(),
         batch: it.batch.unwrap_or(0),
@@ -592,7 +598,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         if im.get_busy() {
             return;
         }
-        let (body, kind, area) = (im.get_body().to_string(), kind_name(im.get_kind()), im.get_area().to_string());
+        let (body, kind, area) = (im.get_body().to_string(), kind_of(im.get_kind(), im.get_urgent()), im.get_area().to_string());
         let prints: Vec<(String, Vec<u8>)> = {
             let s = st().lock().unwrap();
             s.pending.iter().map(|p| (p.name.clone(), p.bytes.clone())).collect()
@@ -680,7 +686,7 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         if im.get_busy() {
             return; // já está salvando (clique duplo)
         }
-        let (body, kind, area) = (im.get_edit_body().to_string(), kind_name(im.get_edit_kind()), im.get_edit_area().to_string());
+        let (body, kind, area) = (im.get_edit_body().to_string(), kind_of(im.get_edit_kind(), im.get_edit_urgent()), im.get_edit_area().to_string());
         im.set_busy(true);
         let c = c.clone();
         thread::spawn(move || {

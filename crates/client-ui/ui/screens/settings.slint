@@ -104,8 +104,8 @@ component SoundCard inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text { text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-            if root.row-data.custom : Text { text: "Seu arquivo"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+            Text { text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+            if root.row-data.custom : Text { text: "Seu arquivo"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             // os três timbres: clicar escolhe e já toca
             if !root.row-data.custom : HorizontalLayout {
                 padding-top: (6px * Theme.ui-scale);
@@ -136,7 +136,7 @@ component KeyHint inherits Rectangle {
     height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
     HorizontalLayout {
         padding-left: (12px * Theme.ui-scale); padding-right: (8px * Theme.ui-scale); spacing: (8px * Theme.ui-scale);
-        Text { text: root.what; horizontal-stretch: 1; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        Text { text: root.what; horizontal-stretch: 1; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
         VerticalLayout {
             alignment: center;
             Rectangle {
@@ -153,18 +153,21 @@ component HotkeyRow inherits Rectangle {
     in property <int> hk;
     in property <int> icon;
     in property <string> key-name;
-    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
+    // nome longo quebra a linha (nada escondido embaixo dos botões) e o bloco cresce
+    property <length> text-w: root.width - (68px * Theme.ui-scale) - hkb.preferred-width - (28px * Theme.ui-scale);
+    min-height: max((68px * Theme.ui-scale), ht.height + hs.height + (32px * Theme.ui-scale));
+    border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-    IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
-    Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-    Text {
-        x: (68px * Theme.ui-scale); y: (37px * Theme.ui-scale);
-
+    IconBadge { x: (14px * Theme.ui-scale); y: (root.height - self.height) / 2; kind: root.icon; }
+    ht := Text { x: (68px * Theme.ui-scale); y: (root.height - self.height - hs.height - (4px * Theme.ui-scale)) / 2; width: root.text-w; text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+    hs := Text {
+        x: (68px * Theme.ui-scale); y: ht.y + ht.height + (4px * Theme.ui-scale); width: root.text-w;
+        wrap: word-wrap;
         text: Settings.hk-capturing == root.hk ? "Aperte a tecla agora… (Esc cancela)" : "Atual: " + root.key-name;
         color: Settings.hk-capturing == root.hk ? Theme.yellow : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
     }
-    HorizontalLayout {
-        x: parent.width - self.preferred-width - (16px * Theme.ui-scale); y: (15px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+    hkb := HorizontalLayout {
+        x: parent.width - self.preferred-width - (16px * Theme.ui-scale); y: (root.height - self.height) / 2; height: (34px * Theme.ui-scale);
         spacing: (6px * Theme.ui-scale);
         Button { width: (110px * Theme.ui-scale); text: Settings.hk-capturing == root.hk ? "Aguardando…" : "Definir"; kind: 1; enabled: Settings.hk-capturing == 0; clicked => { Settings.capture-hotkey(root.hk); } }
         Button { width: (80px * Theme.ui-scale); text: "Limpar"; kind: 1; enabled: Settings.hk-capturing == 0; clicked => { Settings.clear-hotkey(root.hk); } }
@@ -257,6 +260,9 @@ export component SettingsPage inherits Rectangle {
     property <string> saved-bio: Settings.bio;
     changed saved-bio => { root.ed-bio = Settings.bio; }
     property <bool> dirty: Settings.page == 0 && (root.ed-name != Settings.display-name || root.ed-bio != Settings.bio);
+    changed dirty => { Settings.unsaved-profile = root.dirty; }
+    property <int> discard-now: Settings.discard-n;
+    changed discard-now => { root.ed-name = Settings.display-name; root.ed-bio = Settings.bio; }
     in-out property <string> pw-err: "";
     // abriu ou fechou uma janela: o erro da anterior não aparece na próxima
     property <int> window-now: Settings.account-window;
@@ -277,7 +283,7 @@ export component SettingsPage inherits Rectangle {
     }
 
     // clicar fora da janela fecha (o chat por baixo não reage)
-    TouchArea { clicked => { if !root.dirty { Settings.open = false; Settings.msg = ""; } } }
+    TouchArea { clicked => { Settings.leave(1, ""); } }
     win := Rectangle {
         // janela no meio da tela
         width: min((1240px * Theme.ui-scale), root.width - (40px * Theme.ui-scale));
@@ -320,24 +326,24 @@ export component SettingsPage inherits Rectangle {
                     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                     Text { x: (68px * Theme.ui-scale); y: (36px * Theme.ui-scale); text: "Ver meu perfil"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                     Icon { x: parent.width - (34px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 8; tint: Theme.text-muted; }
-                    me-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.page = 0; Settings.msg = ""; } }
+                    me-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.leave(2, "0"); } }
                 }
                 Label { text: "Conta"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 Rectangle { height: (4px * Theme.ui-scale); }
-                NavItem { icon: 35; label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.page = 7; Settings.msg = ""; } }
-                NavItem { icon: 37; label: "Dispositivos conectados"; selected: Settings.page == 8; clicked => { Settings.page = 8; Settings.msg = ""; } }
+                NavItem { icon: 35; label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.leave(2, "7"); } }
+                NavItem { icon: 37; label: "Dispositivos conectados"; selected: Settings.page == 8; clicked => { Settings.leave(2, "8"); } }
                 Label { text: "App"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 Rectangle { height: (4px * Theme.ui-scale); }
-                NavItem { icon: 0; label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
-                NavItem { icon: 23; label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
-                NavItem { icon: 20; label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
-                NavItem { icon: 5; label: "Sons"; selected: Settings.page == 5; clicked => { Settings.page = 5; Settings.msg = ""; } }
-                NavItem { bolt: true; label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.page = 6; Settings.msg = ""; } }
+                NavItem { icon: 0; label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.leave(2, "1"); } }
+                NavItem { icon: 23; label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.leave(2, "2"); } }
+                NavItem { icon: 20; label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.leave(2, "3"); } }
+                NavItem { icon: 5; label: "Sons"; selected: Settings.page == 5; clicked => { Settings.leave(2, "5"); } }
+                NavItem { bolt: true; label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.leave(2, "6"); } }
                 if Perms.panel : Label { text: "Servidor"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 if Perms.panel : Rectangle { height: (4px * Theme.ui-scale); }
                 if Perms.panel : NavItem {
                     crown: true; label: "Administração"; selected: Settings.page == 4;
-                    clicked => { Settings.page = 4; Settings.msg = ""; Admin.msg = ""; Admin.new-link = ""; Admin.tab = 0; Admin.load(0); }
+                    clicked => { Settings.leave(5, ""); }
                 }
                 Rectangle { vertical-stretch: 1; }
                 NavItem { icon: 38; label: "Sair da conta"; danger: true; clicked => { Settings.logout(); } }
@@ -362,8 +368,8 @@ export component SettingsPage inherits Rectangle {
                         : Settings.page == 8 ? "Onde a sua conta está aberta agora" : Settings.page == 1 ? "Microfone, fone, câmera e overlay"
                         : Settings.page == 2 ? (Settings.vip-colors ? "Como o Novinho fica na sua tela" : "Como o Novinho fica na sua tela · opções VIP aparecem apagadas")
                         : Settings.page == 3 ? "Do que e como avisar" : Settings.page == 5 ? "Sons da call e das mensagens"
-                        : Settings.page == 6 ? "Teclas que funcionam até com o jogo aberto" : "Tudo do servidor em um lugar";
-                    color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                        : Settings.page == 6 ? "Teclas que funcionam até com o jogo aberto" : (Admin.tab == 0 ? "O que está acontecendo no servidor" : Admin.tab == 6 ? "Pedidos de bug e melhoria para o Novinho" : "Tudo do servidor em um lugar");
+                    color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1;
                 }
             }
             // fechar (com uma foto aberta nas Melhorias, o X da foto toma este lugar)
@@ -372,7 +378,7 @@ export component SettingsPage inherits Rectangle {
                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                 background: close-ta.has-hover ? Theme.bg-active : Theme.bg-secondary;
                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 3; tint: Theme.text-normal; }
-                close-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.open = false; Settings.msg = ""; root.ed-name = Settings.display-name; root.ed-bio = Settings.bio; } }
+                close-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.leave(1, ""); } }
             }
         }
         // conteudo
@@ -457,7 +463,7 @@ export component SettingsPage inherits Rectangle {
                                         spacing: (8px * Theme.ui-scale);
                                         Text { text: "Nome de exibição"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                                         TextField { text <=> root.ed-name; placeholder: "Seu nome"; height: (48px * Theme.ui-scale); }
-                                        Text { text: "@" + Settings.username + "  ·  " + Settings.role-label + (Settings.email != "" ? "  ·  " + Settings.email : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                                        Text { text: "@" + Settings.username + "  ·  " + Settings.role-label + (Settings.email != "" ? "  ·  " + Settings.email : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                                         Rectangle { height: (8px * Theme.ui-scale); }
                                         Text { text: "Sobre mim"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                                         TextField { text <=> root.ed-bio; placeholder: "Conte algo sobre você"; height: (48px * Theme.ui-scale); }
@@ -524,7 +530,7 @@ export component SettingsPage inherits Rectangle {
                                         padding: (18px * Theme.ui-scale);
                                         padding-top: 0px;
                                         spacing: (4px * Theme.ui-scale);
-                                        Text { text: root.ed-name != "" ? root.ed-name : Settings.username; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+                                        Text { text: root.ed-name != "" ? root.ed-name : Settings.username; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; wrap: word-wrap; }
                                         Text { text: "@" + Settings.username; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
                                         Rectangle { height: (8px * Theme.ui-scale); }
                                         Rectangle {
@@ -924,6 +930,18 @@ GridLayout {
                         Settings.save-profile(root.ed-name != Settings.display-name ? root.ed-name : "", root.ed-bio != Settings.bio, root.ed-bio);
                     }
                 }
+            }
+            // saiu com alterações não salvas: pergunta antes (igual ao site)
+            if Settings.leave-kind != 0 : Modal {
+                x: 0; y: 0; width: parent.width; height: parent.height;
+                z: 50;
+                card-max: (460px * Theme.ui-scale);
+                title: "Sair sem salvar?";
+                ok-text: "Sair sem salvar"; ok-danger: true;
+                cancel-text: "Continuar editando";
+                dismiss => { Settings.leave-kind = 0; }
+                ok => { Settings.discard-and-leave(); }
+                Text { text: "Tem certeza que deseja sair sem salvar? As alterações feitas aqui serão perdidas."; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             }
             // clique fora (ou rolar a página) fecha a lista
             if Settings.page == 1 && Settings.devices-open != 0 : TouchArea {

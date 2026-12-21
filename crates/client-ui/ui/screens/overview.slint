@@ -1,33 +1,40 @@
 import { Theme } from "../theme.slint";
 import { Admin, OverviewTile } from "../state.slint";
-import { IconBadge } from "../components/badge.slint";
+import { Icon } from "../components/icon.slint";
 
 component Block inherits Rectangle {
     in property <OverviewTile> t;
-    property <string> label: ["Usuários", "Canais", "Mensagens", "Online agora", "Convites ativos"][root.t.kind];
-    property <int> icon: [6, 21, 24, 13, 4][root.t.kind];
-    property <string> value: root.t.kind == 0 ? Admin.n-users : root.t.kind == 1 ? Admin.n-channels : root.t.kind == 2 ? Admin.n-messages : root.t.kind == 3 ? Admin.n-online : Admin.n-invites;
-    // número e ícone crescem junto com o bloco
-    property <length> big: max((26px * Theme.ui-scale), min(min(root.height * 0.26, root.width * 0.17), (96px * Theme.ui-scale)));
-    property <length> pad: max((14px * Theme.ui-scale), min(root.width * 0.07, (40px * Theme.ui-scale)));
-    border-radius: (20px * Theme.ui-scale * Theme.corner);
+    property <string> label: ["Membros", "Canais", "Mensagens", "Em call agora", "Convites ativos"][root.t.kind];
+    property <int> icon: [6, 21, 46, 1, 4][root.t.kind];
+    property <string> value: root.t.kind == 0 ? Admin.n-users : root.t.kind == 1 ? Admin.n-channels : root.t.kind == 2 ? Admin.n-messages : root.t.kind == 3 ? Admin.n-voice : Admin.n-invites;
+    property <string> sub: root.t.kind == 0 ? Admin.n-online + " online agora" : root.t.kind == 1 ? "de texto e de voz" : root.t.kind == 2 ? "no total" : root.t.kind == 3 ? Admin.voice-room : "prontos para usar";
+    // o número cresce junto com o bloco
+    property <length> big: max((30px * Theme.ui-scale), min(min(root.height * 0.24, root.width * 0.16), (96px * Theme.ui-scale)));
+    property <length> pad: (20px * Theme.ui-scale);
+    border-radius: (16px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
-    border-color: Theme.accent.with-alpha(0.22);
+    border-color: Theme.line;
     clip: true;
     VerticalLayout {
         x: root.pad;
         width: root.width - 2 * root.pad;
         height: root.height;
         alignment: center;
-        Text { text: root.value; color: Theme.text-header; font-size: root.big * Theme.font-scale; font-weight: 700; overflow: elide; }
-        Text { text: root.label; color: Theme.text-muted; font-size: max((13px * Theme.ui-scale), root.big * 0.28) * Theme.font-scale; overflow: elide; }
-    }
-    if root.width > (170px * Theme.ui-scale) : IconBadge {
-        x: root.width - self.width - root.pad;
-        y: (root.height - self.height) / 2;
-        kind: root.icon;
-        size: max((40px * Theme.ui-scale), min(min(root.height * 0.34, root.width * 0.2), (100px * Theme.ui-scale)));
+        spacing: (6px * Theme.ui-scale);
+        HorizontalLayout {
+            spacing: (12px * Theme.ui-scale);
+            height: (34px * Theme.ui-scale);
+            Rectangle {
+                width: (34px * Theme.ui-scale);
+                border-radius: (10px * Theme.ui-scale * Theme.corner);
+                background: Theme.accent.with-alpha(0.14);
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: root.icon; tint: Theme.accent; width: (18px * Theme.ui-scale); height: self.width; }
+            }
+            Text { text: root.label; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+        }
+        Text { text: root.value; color: Theme.text-header; font-size: root.big * Theme.font-scale; font-weight: 800; overflow: elide; }
+        Text { text: root.sub; color: root.t.kind == 0 ? Theme.green : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     }
 }
 

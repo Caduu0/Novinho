@@ -21,6 +21,7 @@ export component PermLine inherits Rectangle {
         opacity: Admin.role-locked ? 0.5 : 1;
         toggled(v) => {
             Admin.perm-rows[root.idx].on = v;
+            Admin.role-dirty = true;
             // ligar o painel já libera a Visão geral (a pessoa pode desmarcar depois)
             if root.idx == 0 && v { Admin.perm-rows[1].on = true; }
         }
@@ -41,23 +42,23 @@ export component RoleEditorBody inherits VerticalLayout {
             width: (210px * Theme.ui-scale);
             spacing: (8px * Theme.ui-scale);
             Text { text: "Nome do cargo"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-            TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); }
+            TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); edited => { Admin.role-dirty = true; } }
         }
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: (8px * Theme.ui-scale);
             Text { text: "Cor"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-            ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; } }
+            ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; Admin.role-dirty = true; } }
         }
     }
     // pouco espaço: cor embaixo do nome
     if !root.wide : VerticalLayout {
         spacing: (8px * Theme.ui-scale);
         Text { text: "Nome do cargo"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-        TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); }
+        TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); edited => { Admin.role-dirty = true; } }
         Rectangle { height: (4px * Theme.ui-scale); }
         Text { text: "Cor"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-        ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; } }
+        ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; Admin.role-dirty = true; } }
     }
     Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
     HorizontalLayout {
@@ -68,7 +69,7 @@ export component RoleEditorBody inherits VerticalLayout {
             Text { text: "Mostrar separado na lista de membros"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             Text { text: "Quem tem o cargo aparece num grupo próprio"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         }
-        VerticalLayout { alignment: center; Switch { checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; } } }
+        VerticalLayout { alignment: center; Switch { checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; Admin.role-dirty = true; } } }
     }
     Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
     HorizontalLayout {
@@ -79,7 +80,7 @@ export component RoleEditorBody inherits VerticalLayout {
             Text { text: "Pode ser mencionado (@cargo)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             Text { text: "Qualquer pessoa pode escrever @" + (Admin.role-name != "" ? Admin.role-name : "cargo") + " para chamar todos do cargo"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         }
-        VerticalLayout { alignment: center; Switch { checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; } } }
+        VerticalLayout { alignment: center; Switch { checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; Admin.role-dirty = true; } } }
     }
     Rectangle { height: (4px * Theme.ui-scale); }
     // abas das permissões: Gerais, VIP, Administrativas (grupos 1, 3 e 2)

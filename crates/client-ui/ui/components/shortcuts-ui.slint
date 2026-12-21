@@ -55,8 +55,8 @@ export component QuickSwitcher inherits Rectangle {
                     padding-left: (10px * Theme.ui-scale); padding-right: (10px * Theme.ui-scale);
                     spacing: (10px * Theme.ui-scale);
                     Text { width: (22px * Theme.ui-scale); text: r.kind == 0 ? "#" : (r.kind == 1 ? "🔊" : "@"); color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; }
-                    Text { text: r.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
-                    Text { horizontal-stretch: 1; text: r.sub; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
+                    Text { text: r.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
+                    Text { horizontal-stretch: 1; text: r.sub; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; wrap: word-wrap; }
                 }
                 ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.pick(r); } }
             }
@@ -65,15 +65,13 @@ export component QuickSwitcher inherits Rectangle {
     }
 }
 
-component Row inherits Rectangle {
+// texto longo quebra a linha (nada cortado com "…")
+component Row inherits HorizontalLayout {
     in property <string> keys;
     in property <string> what;
-    height: (26px * Theme.ui-scale);
-    HorizontalLayout {
-        spacing: (12px * Theme.ui-scale);
-        Text { width: (150px * Theme.ui-scale); text: root.keys; color: Theme.accent; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-        Text { horizontal-stretch: 1; text: root.what; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-    }
+    spacing: (12px * Theme.ui-scale);
+    Text { width: (150px * Theme.ui-scale); text: root.keys; color: Theme.accent; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
+    Text { horizontal-stretch: 1; text: root.what; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
 }
 
 component Head inherits Text {

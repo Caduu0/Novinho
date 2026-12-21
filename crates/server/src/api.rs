@@ -1070,10 +1070,12 @@ async fn list_logs(
 ) -> AppResult<Json<Vec<AuditEntry>>> {
     require(&st, &u, Perm::ViewLogs).await?;
     let rows: Vec<(i64, i64, String, String, String, String)> = sqlx::query_as(
-        "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text IS NULL OR action = $1)            AND ($2::text IS NULL OR lower(actor_name) = lower($2) OR lower(target) = lower($2))            AND ($3::bigint IS NULL OR id < $3)            AND ($5::boolean IS NULL OR (action = ANY($6)) = $5)          ORDER BY id DESC LIMIT $4",
+        "SELECT id, ts, actor_name, action, target, detail FROM audit_log          WHERE ($1::text[] IS NULL OR action = ANY($1))            AND ($2::text IS NULL OR position($2 in regexp_replace(translate(lower(actor_name), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc'), '[^a-z0-9]', '', 'g')) > 0                 OR position($2 in regexp_replace(translate(lower(target), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc'), '[^a-z0-9]', '', 'g')) > 0)            AND ($3::bigint IS NULL OR id < $3)            AND ($5::boolean IS NULL OR (action = ANY($6)) = $5)          ORDER BY id DESC LIMIT $4",
     )
-    .bind(q.action.filter(|s| !s.is_empty()))
-    .bind(q.actor.filter(|s| !s.is_empty()))
+    // várias ações separadas por vírgula (o app traduz o nome da tela para os códigos)
+    .bind(q.action.filter(|s| !s.trim().is_empty()).map(|s| s.split(',').map(|a| a.trim().to_string()).collect::<Vec<_>>()))
+    // pessoa: sem maiúsculas, acentos, pontos ou espaços ("Eduardo teste" acha eduardo.teste)
+    .bind(q.actor.map(|s| search_key(&s)).filter(|s| !s.is_empty()))
     .bind(q.before)
     .bind(q.limit.unwrap_or(50).clamp(1, 200))
     .bind(match q.category.as_deref() {
@@ -3263,4 +3265,21 @@ pub(crate) fn svg_to_png(src: &[u8], max: u32) -> Option<Vec<u8>> {
     let mut pm = tiny_skia::Pixmap::new(pw, ph)?;
     resvg::render(&tree, tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
     pm.encode_png().ok()
+}
+
+/// Só letras e números minúsculos, sem acento (igual ao `translate` + `regexp_replace` da busca dos logs).
+fn search_key(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
 }

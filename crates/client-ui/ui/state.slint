@@ -184,6 +184,11 @@ export global Dm {
     in property <bool> available: false;
     in property <bool> tab-open: false;
     in property <[DmItem]> items;
+    // janela do "+": pessoas com o chat liberado
+    in property <[DmItem]> people;
+    in-out property <bool> picker-open: false;
+    in property <int> people-total: 0;
+    callback search-people(string);
     in property <int> unread: 0;
     in property <string> pinned-name;
     // conversa aberta
@@ -348,6 +353,7 @@ export global Security {
 
 // Um bloco da visão geral: qual número, tamanho e posição (frações da área).
 // Linha do bloco "Precisa da sua atenção" (Visão geral). go: aba que o botão abre (-2 = janela Convidar pessoas).
+export struct RecentItem { initials: string, tint: color, photo: image, has-photo: bool, bold: string, rest: string, when: string }
 export struct AttnItem { icon: int, tint: color, bold: string, rest: string, action: string, go: int }
 export struct OverviewTile { kind: int, span: int, rows: int, x: float, y: float, w: float, h: float }
 
@@ -456,6 +462,14 @@ export global Admin {
     // cargos
     // Visão geral: o que precisa da atenção de quem administra
     in property <[AttnItem]> attention;
+    // cargo aberto com alterações que ainda não foram salvas
+    in-out property <bool> role-dirty: false;
+    // Visão geral: em call agora, latência, atividade recente e se a pessoa vê a Saúde
+    in property <string> n-voice: "0";
+    in property <string> voice-room;
+    in property <string> ping;
+    in property <[RecentItem]> recent;
+    in property <bool> ov-health: false;
     in property <[RoleRow]> roles;
     in-out property <string> role-search;
     // arrastar cargo: limites de posição (a lista sem o cargo arrastado) e índice do cargo arrastado
@@ -544,6 +558,37 @@ export global Admin {
 }
 
 export global Settings {
+    // ---- sair sem salvar: Meu perfil ou cargo com alterações pedem confirmação ----
+    in-out property <bool> unsaved-profile: false;
+    // muda de valor = Meu perfil volta ao que está salvo
+    in-out property <int> discard-n: 0;
+    // 0 nada; 1 fechar a janela; 2 ir à página (arg); 3 ir à aba do painel (arg); 4 abrir o cargo (arg); 5 abrir o painel
+    in-out property <int> leave-kind: 0;
+    in-out property <string> leave-arg;
+    public function has-unsaved() -> bool {
+        return Settings.unsaved-profile || (Admin.role-edit != "" && Admin.role-dirty);
+    }
+    public function do-leave(kind: int, arg: string) {
+        if kind == 1 { Settings.open = false; Settings.msg = ""; }
+        if kind == 2 { Settings.page = arg.to-float(); Settings.msg = ""; }
+        if kind == 3 { Admin.tab = arg.to-float(); Admin.msg = ""; Admin.new-link = ""; Admin.load(arg.to-float()); }
+        if kind == 4 { Admin.msg = ""; Admin.open-role-editor(arg); }
+        if kind == 5 { Settings.page = 4; Settings.msg = ""; Admin.msg = ""; Admin.new-link = ""; Admin.tab = 0; Admin.load(0); }
+    }
+    // pede para sair: com alterações, pergunta antes
+    public function leave(kind: int, arg: string) {
+        if Settings.has-unsaved() { Settings.leave-kind = kind; Settings.leave-arg = arg; }
+        else { Settings.do-leave(kind, arg); }
+    }
+    // confirmou "Sair sem salvar"
+    public function discard-and-leave() {
+        Settings.discard-n += 1;
+        Settings.unsaved-profile = false;
+        Admin.role-dirty = false;
+        if Settings.leave-kind != 4 { Admin.role-edit = ""; }
+        Settings.do-leave(Settings.leave-kind, Settings.leave-arg);
+        Settings.leave-kind = 0;
+    }
     // abrir o Novinho junto com o Windows
     in-out property <bool> keep-in-tray: false;
     callback keep-in-tray-changed(bool);
@@ -871,7 +916,7 @@ export global Access {
 // ---------- Melhorias (caderno de pedidos em lotes, no painel admin) ----------
 export struct ImpFile { id: string, name: string, thumb: image, has-thumb: bool }
 // kind: 0 bug, 1 novo, 2 visual, 3 melhoria; batch 0 = lote aberto
-export struct ImpItem { id: string, body: string, kind: int, area: string, time: string, batch: int, removed: int, files: [ImpFile], fmt: bool, styled: styled-text }
+export struct ImpItem { id: string, body: string, kind: int, author: string, area: string, time: string, batch: int, removed: int, files: [ImpFile], fmt: bool, styled: styled-text }
 // rk: 0 separador de dia, 1 pedido, 2 cabeçalho de lote aplicado (recolhível), 3 barra do lote aberto
 export struct ImpRow { rk: int, label: string, batch: int, expanded: bool, it: ImpItem }
 
@@ -886,12 +931,14 @@ export global Improve {
     // compositor
     in-out property <string> body;
     in-out property <int> kind: 1;
+    in-out property <bool> urgent: false;
     in-out property <string> area;
     in property <[ImpFile]> pending;
     // edição de um pedido ("" = nenhum)
     in-out property <string> edit-id;
     in-out property <string> edit-body;
     in-out property <int> edit-kind: 1;
+    in-out property <bool> edit-urgent: false;
     in-out property <string> edit-area;
     // acabei de enviar um pedido: a conversa deve ir para o fim
     in-out property <bool> follow: false;
@@ -955,6 +1002,8 @@ export global MsgUi {
     in-out property <string> replying-text;
     // seletor de emoji: "" = campo de mensagem; senão o id da mensagem que vai receber a reação
     in-out property <bool> picker-open: false;
+    in property <int> people-total: 0;
+    callback search-people(string);
     in-out property <string> picker-target;
     in-out property <length> picker-x: 0px;
     in-out property <length> picker-y: 0px;
