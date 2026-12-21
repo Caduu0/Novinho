@@ -172,9 +172,14 @@ pub fn CropWin(c: Ctx, req: CropReq) -> impl IntoView {
                     <div class="crp">
                         <div class="lbl">"ASSIM VAI FICAR"</div>
                         <div class="crpv">
-                            {sizes.into_iter().map(|(sz, l)| { let bg = bg.clone(); let hh2 = if shape == Shape::Banner { sz / 3.0 } else { sz }; view! {
-                                <div><i style=move || format!("{bg};width:{sz}px;height:{hh2}px;border-radius:{radius};{}", prev(sz))></i>{l}</div>
-                            } }).collect_view()}
+                            {
+                                // todas as prévias na mesma caixa de altura: imagem centrada e rótulos na mesma linha
+                                let ph = |sz: f64| if shape == Shape::Banner { sz / 3.0 } else { sz };
+                                let boxh = sizes.iter().map(|(sz, _)| ph(*sz)).fold(0.0, f64::max);
+                                sizes.into_iter().map(|(sz, l)| { let bg = bg.clone(); let hh2 = ph(sz); view! {
+                                    <div class="pv"><span class="bx" style=format!("height:{boxh}px")><i style=move || format!("{bg};width:{sz}px;height:{hh2}px;border-radius:{radius};{}", prev(sz))></i></span><span class="pl">{l}</span></div>
+                                } }).collect_view()
+                            }
                         </div>
                     </div>
                 </div>
