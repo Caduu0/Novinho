@@ -531,6 +531,24 @@ async fn on_event(c: Ctx, ev: Event) {
                 x.pinned = pinned;
             }
         }),
+        Event::UserRenamed { user } => {
+            // alguém trocou o nome (ou o @): troca em tudo na hora, sem recarregar
+            let id = user.id;
+            let fix = |u: &mut User| if u.id == id { u.username = user.username.clone(); u.display_name = user.display_name.clone() };
+            let old = c.members.with_untracked(|v| v.iter().find(|m| m.user.id == id).map(|m| m.user.username.clone()));
+            c.members.update(|v| v.iter_mut().for_each(|m| fix(&mut m.user)));
+            c.msgs.update(|v| v.iter_mut().for_each(|m| {
+                fix(&mut m.author);
+                if let (Some(r), Some(o)) = (m.reply_to.as_mut(), old.as_ref()) {
+                    if &r.username == o { r.username = user.username.clone(); r.author_name = user.display_name.clone() }
+                }
+            }));
+            c.vstates.update(|v| v.iter_mut().for_each(|x| fix(&mut x.user)));
+            c.dms.update(|d| d.items.iter_mut().for_each(|x| fix(&mut x.user)));
+            c.people.update(|v| v.iter_mut().for_each(|x| fix(&mut x.user)));
+            if c.cur_dm.with_untracked(|u| u.as_ref().is_some_and(|u| u.id == id)) { c.cur_dm.update(|u| if let Some(u) = u { fix(u) }) }
+            if c.user.with_untracked(|u| u.as_ref().is_some_and(|u| u.id == id)) { c.user.update(|u| if let Some(u) = u { fix(u) }) }
+        }
         Event::ProfileUpdate { .. } => {
             c.av_ver.update(|v| *v += 1);
             // nome, descrição ou cores podem ter mudado junto

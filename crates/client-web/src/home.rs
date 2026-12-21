@@ -307,7 +307,7 @@ fn Bubble(c: Ctx, m: Message, #[prop(optional)] cont: bool, #[prop(optional)] mo
             <div class="quote" class:gone=gone>
                 <I n="reply" class="xs" />
                 {if gone { view! { <span>"Mensagem apagada"</span> }.into_any() } else {
-                    view! { <b>{r.author_name.clone()}</b><span>{if snip.trim().is_empty() { "Anexo".to_string() } else { snip }}</span> }.into_any()
+                    view! { <b>{ let (un, an) = (r.username.clone(), r.author_name.clone()); move || c.members.with(|v| v.iter().find(|m| m.user.username == un).map(|m| m.user.display_name.clone())).unwrap_or_else(|| an.clone()) }</b><span>{if snip.trim().is_empty() { "Anexo".to_string() } else { snip }}</span> }.into_any()
                 }}
             </div>
         }

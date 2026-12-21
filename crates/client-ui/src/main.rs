@@ -1281,6 +1281,71 @@ impl Ctx {
         }
     }
 
+    /// Alguém trocou o nome (ou o @): troca na hora em membros, mensagens, respostas, conversas
+    /// diretas, call, no meu cartão e no perfil aberto, sem precisar reabrir nada.
+    fn user_renamed(&self, user: User) {
+        let id = user.id;
+        let old_username = {
+            let mut s = self.st.lock().unwrap();
+            let old = s
+                .members
+                .iter()
+                .find(|m| m.user.id == id)
+                .map(|m| m.user.username.clone())
+                .or_else(|| s.dm.items.iter().find(|d| d.user.id == id).map(|d| d.user.username.clone()))
+                .unwrap_or_else(|| user.username.clone());
+            let fix = |u: &mut User| {
+                if u.id == id {
+                    u.username = user.username.clone();
+                    u.display_name = user.display_name.clone();
+                }
+            };
+            for m in s.members.iter_mut() {
+                fix(&mut m.user);
+            }
+            for m in s.messages.iter_mut() {
+                fix(&mut m.author);
+                if let Some(r) = m.reply_to.as_mut() {
+                    if r.username == old {
+                        r.username = user.username.clone();
+                        r.author_name = user.display_name.clone();
+                    }
+                }
+            }
+            for v in s.voice_states.iter_mut() {
+                fix(&mut v.user);
+            }
+            for d in s.dm.items.iter_mut() {
+                fix(&mut d.user);
+            }
+            if let Some(me) = s.user.as_mut() {
+                fix(me);
+            }
+            old
+        };
+        // (push_members também atualiza a lista de nomes usada nas menções e as conversas diretas)
+        self.push_members();
+        self.push_messages();
+        self.push_sidebar();
+        let name = style::nick(&user.username, &user.display_name);
+        let (new_username, ini) = (user.username.clone(), initials(&name));
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            // cartão e perfil abertos dessa pessoa
+            let k = w.global::<UserCard>();
+            if k.get_username().as_str() == old_username {
+                k.set_username(new_username.clone().into());
+                k.set_name(name.clone().into());
+                k.set_initials(ini.clone().into());
+            }
+            let p = w.global::<Profile>();
+            if p.get_username().as_str() == old_username {
+                p.set_username(new_username.into());
+                p.set_name(name.into());
+                p.set_initials(ini.into());
+            }
+        });
+    }
+
     fn reload_members(&self) {
         let (Some(api), guild) = (self.api(), self.st.lock().unwrap().cur_guild) else { return };
         if guild == 0 {
@@ -1688,6 +1753,7 @@ impl Ctx {
             }
             Event::MessageMeta { channel_id, message_id, reactions, pinned, .. } => self.apply_meta(channel_id, message_id, reactions, pinned),
             Event::ProfileUpdate { user_id } => self.profile_changed(user_id),
+            Event::UserRenamed { user } => self.user_renamed(user),
             Event::ChannelCreate(c) => {
                 let changed = {
                     let mut s = self.st.lock().unwrap();

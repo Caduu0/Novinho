@@ -742,7 +742,8 @@ async fn update_me(
         .await?;
     if let Some(d) = audit::changed("Nome de exibição", &old_name, &u.display_name) {
         audit::record(&st, Some(&u), "me_update", &u.username, &d).await;
-        // o nome novo aparece na hora para todos (app de PC e site)
+        // o nome novo aparece na hora para todos (app de PC e site), em tudo
+        user_renamed(&st, &u).await;
         roles_changed(&st).await;
     }
 
@@ -991,6 +992,9 @@ async fn admin_update_user(
         );
         audit::record(&st, Some(&u), "user_update", &target.username, &detail).await;
         // nome, usuário ou descrição mudaram: todos os clientes recarregam a lista de membros
+        if before.user.username != out.user.username || before.user.display_name != out.user.display_name {
+            user_renamed(&st, &out.user).await;
+        }
         roles_changed(&st).await;
         if target.id != u.id {
             let text = format!("Um administrador ({}) alterou a sua conta. {}", u.username, changes.join(". "));
@@ -2824,6 +2828,14 @@ pub(crate) async fn strip_vip_frames(st: &AppState) {
 }
 
 /// Avisa quem está conectado que cargos/permissões mudaram (atualiza painel e listas na hora).
+/// Avisa todos de que alguém trocou o nome (ou o @), para atualizar em tudo sem reabrir.
+pub(crate) async fn user_renamed(st: &AppState, user: &User) {
+    let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1").fetch_optional(&st.db).await.ok().flatten();
+    if let Some((gid,)) = gid {
+        st.publish(gid, None, &Event::UserRenamed { user: User { avatar: None, ..user.clone() } });
+    }
+}
+
 pub(crate) async fn roles_changed(st: &AppState) {
     strip_vip_frames(st).await;
     let gid: Option<(Id,)> = sqlx::query_as("SELECT id FROM guilds ORDER BY id LIMIT 1")
