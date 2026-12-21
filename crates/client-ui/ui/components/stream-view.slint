@@ -114,15 +114,17 @@ export component StreamView inherits Rectangle {
     // controles da call
     if root.in-voice : Rectangle {
         visible: root.show-ui;
-        width: (336px * Theme.ui-scale);
-        height: (60px * Theme.ui-scale);
+        width: sv-bar.preferred-width + (24px * Theme.ui-scale);
+        height: (80px * Theme.ui-scale);
         x: (parent.width - self.width) / 2;
         y: parent.height - self.height - (16px * Theme.ui-scale);
-        border-radius: (16px * Theme.ui-scale * Theme.corner);
-        background: #000000a8;
+        border-radius: (20px * Theme.ui-scale * Theme.corner);
+        background: #000000b8;
+        border-width: (1px * Theme.ui-scale);
+        border-color: #ffffff1a;
         TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
-        CallBar {
-            x: 0px; y: (8px * Theme.ui-scale); width: parent.width; height: (44px * Theme.ui-scale);
+        sv-bar := CallBar {
+            x: 0px; y: (12px * Theme.ui-scale); width: parent.width; height: (56px * Theme.ui-scale);
             muted: root.muted;
             deafened: root.deafened;
             sharing: Share.sharing;
