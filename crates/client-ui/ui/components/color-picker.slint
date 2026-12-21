@@ -42,8 +42,8 @@ export component ColorPicker inherits VerticalLayout {
     spacing: (8px * Theme.ui-scale);
 
     // paleta pronta (2 linhas de 10)
+    // sem largura fixa aqui: uma largura fixa limitaria a coluna inteira de quem usa o seletor
     Rectangle {
-        width: 10 * root.cell + 9 * root.gap;
         height: 2 * root.cell + root.gap;
         for c[i] in root.cols : Rectangle {
             x: mod(i, 10) * (root.cell + root.gap);
