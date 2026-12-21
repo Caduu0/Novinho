@@ -315,6 +315,58 @@ impl Ctx {
         perms.contains("admin_panel") && Perm::tab(tab.max(0) as usize).map(|p| perms.contains(p.as_str())).unwrap_or(false)
     }
 
+    /// Itens do bloco "Precisa da sua atenção": só o que o cargo pode ver; falha num item não derruba os outros.
+    fn attention_items(&self, api: &Api) -> Vec<AttnItem> {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+        let day = 24 * 3600 * 1000;
+        let mut out = Vec::new();
+        // convites que vencem nas próximas 24 horas
+        if self.tab_allowed(2) {
+            if let Ok(list) = api.admin_invites(false) {
+                let soon: Vec<_> = list.iter().filter(|i| i.expires_at.is_some_and(|t| t > now && t - now <= day)).collect();
+                if !soon.is_empty() {
+                    let (bold, rest) = if soon.len() == 1 {
+                        (format!("Convite {}", soon[0].code), "vence nas próximas 24 horas".to_string())
+                    } else {
+                        (format!("{} convites", soon.len()), "vencem nas próximas 24 horas".to_string())
+                    };
+                    out.push(AttnItem { icon: 4, tint: slint::Color::from_rgb_u8(0xf5, 0xb3, 0x24), bold: bold.into(), rest: rest.into(), action: "Ver convites".into(), go: -2 });
+                }
+            }
+        }
+        // pedidos abertos em Melhorias (ainda sem lote)
+        if self.tab_allowed(6) {
+            if let Ok(l) = api.improvements() {
+                let open: Vec<_> = l.items.iter().filter(|i| i.batch.is_none()).collect();
+                if !open.is_empty() {
+                    let bugs = open.iter().filter(|i| i.kind == "bug").count();
+                    let bold = if open.len() == 1 { "1 pedido aberto".to_string() } else { format!("{} pedidos abertos", open.len()) };
+                    let rest = match bugs {
+                        0 => "em Melhorias".to_string(),
+                        1 => "em Melhorias, 1 é bug".to_string(),
+                        n => format!("em Melhorias, {n} são bugs"),
+                    };
+                    out.push(AttnItem { icon: 45, tint: slint::Color::from_rgb_u8(0x8b, 0x5c, 0xf6), bold: bold.into(), rest: rest.into(), action: "Abrir".into(), go: 6 });
+                }
+            }
+        }
+        // senhas erradas nas últimas 24 horas
+        if self.tab_allowed(4) {
+            if let Ok(l) = api.logs(Some("login_fail"), None, None, None) {
+                let recent: Vec<_> = l.iter().filter(|e| now - e.ts <= day).collect();
+                if !recent.is_empty() {
+                    let mut who: Vec<&str> = recent.iter().map(|e| e.target.as_str()).collect();
+                    who.sort();
+                    who.dedup();
+                    let bold = if recent.len() == 1 { "1 senha errada".to_string() } else { format!("{} senhas erradas", recent.len()) };
+                    let rest = if who.len() == 1 { format!("na conta de {} nas últimas 24 horas", who[0]) } else { format!("em {} contas nas últimas 24 horas", who.len()) };
+                    out.push(AttnItem { icon: 15, tint: slint::Color::from_rgb_u8(0xef, 0x44, 0x44), bold: bold.into(), rest: rest.into(), action: "Ver logs".into(), go: 4 });
+                }
+            }
+        }
+        out
+    }
+
     /// Carrega os dados de uma aba (chamar dentro de `admin_task`).
     pub(super) fn admin_load(&self, api: &Api, tab: i32) {
         let r: Result<(), String> = (|| {
@@ -322,6 +374,15 @@ impl Ctx {
                 0 => {
                     let o = api.overview()?;
                     let n_inv = o.invites;
+                    // o bloco de atenção faz 3 consultas: renova no máximo a cada 30 s (a visão geral atualiza a cada 3 s)
+                    static ATTN_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+                    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                    let attn = if now_ms - ATTN_AT.load(std::sync::atomic::Ordering::Relaxed) >= 30_000 {
+                        ATTN_AT.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+                        Some(self.attention_items(api))
+                    } else {
+                        None
+                    };
                     let _ = self.ui.upgrade_in_event_loop(move |w| {
                         let a = w.global::<Admin>();
                         a.set_n_users(o.users.to_string().into());
@@ -329,6 +390,9 @@ impl Ctx {
                         a.set_n_messages(o.messages.to_string().into());
                         a.set_n_online(o.online.to_string().into());
                         a.set_n_invites(n_inv.to_string().into());
+                        if let Some(attn) = attn {
+                            a.set_attention(model(attn));
+                        }
                     });
                 }
                 9 => {

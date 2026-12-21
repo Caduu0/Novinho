@@ -347,6 +347,8 @@ export global Security {
 }
 
 // Um bloco da visão geral: qual número, tamanho e posição (frações da área).
+// Linha do bloco "Precisa da sua atenção" (Visão geral). go: aba que o botão abre (-2 = janela Convidar pessoas).
+export struct AttnItem { icon: int, tint: color, bold: string, rest: string, action: string, go: int }
 export struct OverviewTile { kind: int, span: int, rows: int, x: float, y: float, w: float, h: float }
 
 export global Admin {
@@ -452,6 +454,8 @@ export global Admin {
     callback confirm-run(int, string);
 
     // cargos
+    // Visão geral: o que precisa da atenção de quem administra
+    in property <[AttnItem]> attention;
     in property <[RoleRow]> roles;
     in-out property <string> role-search;
     // arrastar cargo: limites de posição (a lista sem o cargo arrastado) e índice do cargo arrastado

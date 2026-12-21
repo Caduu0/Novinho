@@ -78,6 +78,8 @@ component TwoLines inherits VerticalLayout {
 }
 
 export component AdminPanel inherits Rectangle {
+    // altura do bloco "Precisa da sua atenção"
+    property <length> attn-h: (76px + max(1, Admin.attention.length) * 58px) * Theme.ui-scale;
     property <length> body-w: self.width - (80px * Theme.ui-scale);
     // posição do seletor "Válido por" e do menu ⋯ de cargo (coordenadas da janela)
     property <length> dd-x: 0px;
@@ -202,8 +204,65 @@ export component AdminPanel inherits Rectangle {
 
             // ----- visao geral -----
             // os blocos enchem a tela; muitas linhas, a página rola
+            // "Precisa da sua atenção": o que pede uma ação de quem administra
+            if Admin.tab == 0 && !Admin.tiles-editing : Rectangle {
+                height: root.attn-h;
+                border-radius: (16px * Theme.ui-scale * Theme.corner);
+                background: Theme.bg-secondary;
+                border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                HorizontalLayout {
+                    x: (20px * Theme.ui-scale); y: (16px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: (34px * Theme.ui-scale);
+                    spacing: (12px * Theme.ui-scale);
+                    Rectangle {
+                        width: (34px * Theme.ui-scale);
+                        border-radius: (10px * Theme.ui-scale * Theme.corner);
+                        background: Theme.red.with-alpha(0.14);
+                        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 20; tint: Theme.red; width: (18px * Theme.ui-scale); height: self.width; }
+                    }
+                    Text { text: "Precisa da sua atenção"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                    if Admin.attention.length > 0 : Text { text: Admin.attention.length; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                }
+                if Admin.attention.length == 0 : HorizontalLayout {
+                    x: (20px * Theme.ui-scale); y: (60px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: (48px * Theme.ui-scale);
+                    spacing: (10px * Theme.ui-scale);
+                    Icon { kind: 9; tint: Theme.green; width: (18px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; }
+                    Text { text: "Tudo em dia por aqui. Nada pede sua ação agora."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                }
+                for it[i] in Admin.attention : Rectangle {
+                    x: (20px * Theme.ui-scale); y: (60px * Theme.ui-scale) + i * (58px * Theme.ui-scale);
+                    width: parent.width - (40px * Theme.ui-scale); height: (58px * Theme.ui-scale);
+                    if i > 0 : Rectangle { y: 0px; height: (1px * Theme.ui-scale); background: Theme.line; }
+                    HorizontalLayout {
+                        spacing: (14px * Theme.ui-scale);
+                        Rectangle {
+                            width: (36px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2;
+                            border-radius: (10px * Theme.ui-scale * Theme.corner);
+                            background: it.tint.with-alpha(0.14);
+                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: it.icon; tint: it.tint; width: (18px * Theme.ui-scale); height: self.width; }
+                        }
+                        HorizontalLayout {
+                            horizontal-stretch: 1;
+                            spacing: (5px * Theme.ui-scale);
+                            Text { text: it.bold; color: Theme.text-header; font-weight: 700; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                            Text { text: it.rest; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        }
+                        Rectangle {
+                            width: act.preferred-width + (16px * Theme.ui-scale);
+                            act := Text { width: 100%; height: 100%; text: it.action; color: act-ta.has-hover ? Theme.accent.brighter(0.2) : Theme.accent; font-weight: 700; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; vertical-alignment: center; }
+                            act-ta := TouchArea {
+                                mouse-cursor: MouseCursor.pointer;
+                                clicked => {
+                                    if it.go == -2 { Admin.invite-kind = 0; Admin.invites-window = true; Admin.load(2); }
+                                    else { Admin.tab = it.go; Admin.msg = ""; Admin.load(it.go); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if Admin.tab == 0 && !Admin.tiles-editing : Rectangle { height: (16px * Theme.ui-scale); }
             if Admin.tab == 0 : OverviewBoard {
-                height: max(root.height - (104px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale)), (260px * Theme.ui-scale));
+                height: max(root.height - (104px * Theme.ui-scale) - (Admin.tiles-editing ? (46px * Theme.ui-scale) : (24px * Theme.ui-scale) + root.attn-h + (16px * Theme.ui-scale)), (260px * Theme.ui-scale));
             }
             if Admin.tab == 0 && Admin.tiles-editing : Text {
                 text: "Arraste um bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo neste PC";
