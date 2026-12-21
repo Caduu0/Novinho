@@ -19,8 +19,10 @@ export component ChannelRow inherits Rectangle {
     Rectangle {
         x: (8px * Theme.ui-scale);
         width: parent.width - (16px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale * Theme.corner);
-        background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
+        border-radius: (9px * Theme.ui-scale * Theme.corner);
+        background: root.selected ? @linear-gradient(90deg, Theme.accent.with-alpha(0.19) 0%, Theme.accent.with-alpha(0.05) 100%) : (ta.has-hover ? Theme.bg-hover : transparent);
+        // risquinho na cor principal à esquerda do canal aberto
+        if root.selected : Rectangle { x: (-8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (3px * Theme.ui-scale); height: parent.height - (16px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
         if root.voice : Icon {
             kind: 5;
             x: (8px * Theme.ui-scale);
@@ -29,14 +31,13 @@ export component ChannelRow inherits Rectangle {
             height: (18px * Theme.ui-scale);
             tint: root.selected ? Theme.text-header : Theme.text-muted;
         }
-        if !root.voice : Text {
-            x: (10px * Theme.ui-scale);
+        if !root.voice : Icon {
+            kind: 21;
+            x: (9px * Theme.ui-scale);
+            y: (parent.height - self.height) / 2;
             width: (16px * Theme.ui-scale);
-            height: parent.height;
-            text: "#";
-            font-size: ((20px * Theme.ui-scale)) * Theme.font-scale;
-            color: root.selected || root.unread ? Theme.text-header : Theme.text-muted;
-            vertical-alignment: center;
+            height: (16px * Theme.ui-scale);
+            tint: root.selected || root.unread ? Theme.text-header : Theme.text-muted;
         }
         if root.restricted : Rectangle {
             x: (18px * Theme.ui-scale);
@@ -48,7 +49,7 @@ export component ChannelRow inherits Rectangle {
             Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: self.width; kind: 15; tint: Theme.text-muted; }
         }
         if root.unread && !root.selected : Rectangle {
-            x: (1px * Theme.ui-scale);
+            x: (-6px * Theme.ui-scale);
             y: (parent.height - self.height) / 2;
             width: (7px * Theme.ui-scale);
             height: (7px * Theme.ui-scale);
@@ -60,9 +61,9 @@ export component ChannelRow inherits Rectangle {
             width: parent.width - (40px * Theme.ui-scale);
             height: parent.height;
             text: root.name;
-            font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+            font-size: ((14px * Theme.ui-scale)) * Theme.font-scale;
             color: root.selected || root.unread ? Theme.text-header : (ta.has-hover ? Theme.text-normal : Theme.text-muted);
-            font-weight: root.selected || root.unread ? 600 : 400;
+            font-weight: root.unread ? 700 : (root.selected ? 600 : 500);
             vertical-alignment: center;
             overflow: elide;
         }
@@ -77,7 +78,7 @@ export component ChannelRow inherits Rectangle {
     }
     if ta.zone != 0 && Drag.kind == 1 && root.voice : Rectangle {
         x: (8px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale);
-        border-radius: (14px * Theme.ui-scale * Theme.corner);
+        border-radius: (9px * Theme.ui-scale * Theme.corner);
         background: Theme.accent;
         opacity: 0.35;
     }

@@ -54,7 +54,8 @@ pub fn apply(w: &MainWindow, look: &Look) {
     t.set_corners(look.corners);
     t.set_bubbles(look.bubbles);
     t.set_hour12(look.hour12);
-    t.set_chan_w(look.chan_w.clamp(180, 360));
+    // 240 era a largura padrão antiga: no visual novo o padrão é 272
+    t.set_chan_w(if look.chan_w == 240 { 272 } else { look.chan_w.clamp(180, 360) });
     t.set_mem_w(look.mem_w.clamp(180, 360));
     t.set_chan_hidden(look.chan_hidden);
     let second = parse_hex(&look.accent2);

@@ -920,112 +920,103 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    // Voz conectada
-                    if root.in-voice : Rectangle {
-                        height: (104px * Theme.ui-scale);
-                        // cartão arredondado com o estado da call
-                        Rectangle {
-                            x: (8px * Theme.ui-scale); y: (4px * Theme.ui-scale);
-                            width: parent.width - (16px * Theme.ui-scale); height: parent.height - (8px * Theme.ui-scale);
-                            border-radius: (10px * Theme.ui-scale * Theme.corner);
-                            background: Theme.panel-footer;
-                            border-width: (1px * Theme.ui-scale);
-                            border-color: Theme.green.with-alpha(0.35);
-
-                            Rectangle {
-                                x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
-                                border-radius: (15px * Theme.ui-scale * Theme.corner);
-                                background: Theme.green.with-alpha(0.18);
-                                Icon { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 13; tint: Theme.green; }
-                            }
-                            Text { x: (48px * Theme.ui-scale); y: (9px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            Text {
-                                x: (48px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (48px * Theme.ui-scale) - (52px * Theme.ui-scale);
-                                text: MicTest.active ? "Teste de microfone: só você se ouve" : root.voice-channel-name;
-                                color: MicTest.active ? Theme.yellow : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
-                            }
-                            // desligar (sair da call)
-                            Rectangle {
-                                x: parent.width - (44px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                                border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                background: hang-ta.has-hover ? Theme.red : Theme.bg-darkest;
-                                Icon { x: (7px * Theme.ui-scale); y: (7px * Theme.ui-scale); kind: 11; solid: hang-ta.has-hover; tint: hang-ta.has-hover ? #ffffff : Theme.text-normal; }
-                                hang-ta := TouchArea { clicked => { root.leave-voice(); } }
-                            }
-                            // medidor do microfone durante o teste
-                            if MicTest.active : Rectangle {
-                                x: (12px * Theme.ui-scale); y: (48px * Theme.ui-scale); width: parent.width - (24px * Theme.ui-scale); height: (6px * Theme.ui-scale);
-                                border-radius: (3px * Theme.ui-scale * Theme.corner);
-                                background: Theme.bg-darkest;
-                                Rectangle { x: 0px; width: parent.width * MicTest.level / 100; height: parent.height; border-radius: (3px * Theme.ui-scale * Theme.corner); background: Theme.green; }
-                            }
-                            // três atalhos só com ícone: testar microfone, câmera e transmitir tela
-                            HorizontalLayout {
-                                x: (12px * Theme.ui-scale); y: (parent.height - (32px * Theme.ui-scale) - (10px * Theme.ui-scale)); width: parent.width - (24px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                                spacing: (6px * Theme.ui-scale);
-                                // testar o microfone: muta tudo e toca a minha voz só para mim
-                                Rectangle {
-
-                                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                    background: MicTest.active ? Theme.accent.with-alpha(0.4) : (mt-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
-                                    border-width: MicTest.active ? (1px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.accent;
-                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 12; tint: MicTest.active ? Theme.text-header : Theme.text-normal; }
-                                    mt-ta := TouchArea { clicked => { MicTest.toggle(); } }
-                                }
-                                // câmera
-                                Rectangle {
-                                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                    background: Call.camera-on ? Theme.green.with-alpha(0.3) : (cam-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
-                                    border-width: Call.camera-on ? (1px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.green;
-                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 18; slashed: !Call.camera-on; tint: Call.camera-on ? Theme.green : Theme.text-normal; }
-                                    cam-ta := TouchArea { clicked => { Call.toggle-camera(); } }
-                                }
-                                // transmitir tela (já ao vivo: abre o mesmo modal para trocar a tela)
-                                Rectangle {
-                                    border-radius: (14px * Theme.ui-scale * Theme.corner);
-                                    background: Share.sharing ? Theme.red.with-alpha(0.3) : (shr-ta.has-hover ? Theme.bg-active : Theme.bg-darkest);
-                                    border-width: Share.sharing ? (1px * Theme.ui-scale) : 0px;
-                                    border-color: Theme.red;
-                                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 10; tint: Share.sharing ? Theme.red : Theme.text-normal; }
-                                    shr-ta := TouchArea { clicked => { Share.msg = ""; Share.refresh(); Share.open = true; } }
-                                }
-                            }
-                        }
-                    }
-                    // rodape do usuario
+                    // rodapé: cartão da call (quando estou numa) + eu, com microfone, fone e configurações
                     Rectangle {
-                        height: (52px * Theme.ui-scale);
-                        background: Theme.panel-footer;
-
-                        Avatar {
-                            x: (8px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-                            username: root.username; initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
-                            show-status: true; online: true; ring: Theme.bg-footer;
-                        }
-                        TouchArea {
-                            x: 0px; y: 0px; width: parent.width - (112px * Theme.ui-scale); height: parent.height;
-                            clicked => { root.open-profile(Settings.username, Settings.display-name, Settings.initials, Settings.tint, true, Settings.role-label, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
-                        }
-                        Text {
-                            x: (48px * Theme.ui-scale); width: parent.width - (150px * Theme.ui-scale); height: parent.height;
-                            text: root.username; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600;
-                            vertical-alignment: center; overflow: elide;
-                        }
-                        HorizontalLayout {
-                            x: parent.width - (106px * Theme.ui-scale); width: (104px * Theme.ui-scale); y: (10px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                            // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
-                            IconButton {
-                                kind: 0; slashed: root.muted;
-                                clicked => { root.toggle-mic(); }
+                        height: dock.preferred-height + (8px * Theme.ui-scale);
+                        Rectangle {
+                            x: (8px * Theme.ui-scale); y: 0px;
+                            width: parent.width - (16px * Theme.ui-scale); height: parent.height - (8px * Theme.ui-scale);
+                            border-radius: (14px * Theme.ui-scale * Theme.corner);
+                            background: Theme.panel-footer;
+                            border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                            clip: true;
+                            dock := VerticalLayout {
+                                if root.in-voice : Rectangle {
+                                    height: MicTest.active ? (70px * Theme.ui-scale) : (56px * Theme.ui-scale);
+                                    background: @linear-gradient(90deg, Theme.green.with-alpha(0.09) 0%, Theme.green.with-alpha(0) 100%);
+                                    Rectangle { x: (14px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.green; drop-shadow-blur: (6px * Theme.ui-scale); drop-shadow-color: Theme.green.with-alpha(0.6); }
+                                    Text { x: (30px * Theme.ui-scale); y: (11px * Theme.ui-scale); text: "Voz conectada"; color: Theme.green; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; }
+                                    Text {
+                                        x: (30px * Theme.ui-scale); y: (29px * Theme.ui-scale); width: parent.width - (30px * Theme.ui-scale) - (134px * Theme.ui-scale);
+                                        text: MicTest.active ? "Teste: só você se ouve" : root.voice-channel-name;
+                                        color: MicTest.active ? Theme.yellow : Theme.text-muted; font-size: (12px * Theme.ui-scale) * Theme.font-scale; overflow: elide;
+                                    }
+                                    HorizontalLayout {
+                                        x: parent.width - (130px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (122px * Theme.ui-scale); height: (28px * Theme.ui-scale);
+                                        spacing: (4px * Theme.ui-scale);
+                                        // testar o microfone: muta tudo e toca a minha voz só para mim
+                                        Rectangle {
+                                            border-radius: (8px * Theme.ui-scale * Theme.corner);
+                                            background: MicTest.active ? Theme.accent.with-alpha(0.3) : (mt-ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 12; tint: MicTest.active ? Theme.accent : Theme.text-normal; }
+                                            mt-ta := TouchArea { clicked => { MicTest.toggle(); } }
+                                        }
+                                        Rectangle {
+                                            border-radius: (8px * Theme.ui-scale * Theme.corner);
+                                            background: Call.camera-on ? Theme.green.with-alpha(0.22) : (cam-ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 18; slashed: !Call.camera-on; tint: Call.camera-on ? Theme.green : Theme.text-normal; }
+                                            cam-ta := TouchArea { clicked => { Call.toggle-camera(); } }
+                                        }
+                                        // transmitir tela (já ao vivo: abre o mesmo modal para trocar a tela)
+                                        Rectangle {
+                                            border-radius: (8px * Theme.ui-scale * Theme.corner);
+                                            background: Share.sharing ? Theme.red.with-alpha(0.25) : (shr-ta.has-hover ? Theme.bg-active : Theme.bg-hover);
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 10; tint: Share.sharing ? Theme.red : Theme.text-normal; }
+                                            shr-ta := TouchArea { clicked => { Share.msg = ""; Share.refresh(); Share.open = true; } }
+                                        }
+                                        // sair da call
+                                        Rectangle {
+                                            border-radius: (8px * Theme.ui-scale * Theme.corner);
+                                            background: hang-ta.has-hover ? Theme.red.darker(0.15) : Theme.red;
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 11; solid: true; tint: #ffffff; }
+                                            hang-ta := TouchArea { clicked => { root.leave-voice(); } }
+                                        }
+                                    }
+                                    // medidor do microfone durante o teste
+                                    if MicTest.active : Rectangle {
+                                        x: (14px * Theme.ui-scale); y: (52px * Theme.ui-scale); width: parent.width - (28px * Theme.ui-scale); height: (6px * Theme.ui-scale);
+                                        border-radius: (3px * Theme.ui-scale);
+                                        background: Theme.bg-darkest;
+                                        Rectangle { x: 0px; width: parent.width * MicTest.level / 100; height: parent.height; border-radius: (3px * Theme.ui-scale); background: Theme.green; }
+                                    }
+                                    Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
+                                }
+                                Rectangle {
+                                    height: (56px * Theme.ui-scale);
+                                    Avatar {
+                                        x: (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                                        username: root.username; initials: root.my-initials; tint: root.my-tint; photo: root.my-photo; has-photo: root.my-has-photo;
+                                        show-status: true; online: true; ring: Theme.panel-footer;
+                                    }
+                                    TouchArea {
+                                        x: 0px; y: 0px; width: parent.width - (112px * Theme.ui-scale); height: parent.height;
+                                        clicked => { root.open-profile(Settings.username, Settings.display-name, Settings.initials, Settings.tint, true, Settings.role-label, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+                                    }
+                                    Text {
+                                        x: (54px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: parent.width - (166px * Theme.ui-scale);
+                                        text: root.username; color: Theme.text-header; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; overflow: elide;
+                                    }
+                                    Text {
+                                        x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (166px * Theme.ui-scale);
+                                        text: root.deafened ? "Fone desligado" : root.muted ? "Microfone mudo" : "Disponível";
+                                        color: root.muted || root.deafened ? Theme.text-muted : Theme.green; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; overflow: elide;
+                                    }
+                                    HorizontalLayout {
+                                        x: parent.width - (108px * Theme.ui-scale); width: (102px * Theme.ui-scale); y: (12px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+                                        // Mic: mutar sozinho não mexe no fone; desmutar ensurdecido desfaz os dois.
+                                        IconButton {
+                                            kind: 0; slashed: root.muted;
+                                            clicked => { root.toggle-mic(); }
+                                        }
+                                        // Fone: ensurdecer muta o mic junto; desensurdecer desmuta os dois.
+                                        IconButton {
+                                            kind: 1; slashed: root.deafened;
+                                            clicked => { root.toggle-deaf(); }
+                                        }
+                                        IconButton { kind: 2; clicked => { Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
+                                    }
+                                }
                             }
-                            // Fone: ensurdecer muta o mic junto; desensurdecer desmuta os dois.
-                            IconButton {
-                                kind: 1; slashed: root.deafened;
-                                clicked => { root.toggle-deaf(); }
-                            }
-                            IconButton { kind: 2; clicked => { Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
                         }
                     }
                 }
@@ -1034,6 +1025,10 @@ export component MainWindow inherits Window {
             // chat
             chat-col := Rectangle {
                 background: Theme.panel-primary;
+                border-radius: Share.fullscreen ? 0px : (14px * Theme.ui-scale * Theme.corner);
+                border-width: Share.fullscreen ? 0px : (1px * Theme.ui-scale);
+                border-color: Theme.panel-border;
+                clip: true;
 
                 VerticalLayout {
                     Rectangle {
@@ -1508,7 +1503,7 @@ export component MainWindow inherits Window {
                                 placeholder: Dm.tab-open ? "Mensagem para " + Dm.current-name : (root.channel-name != "" ? "Mensagem em #" + root.channel-name + "  ·  @ para mencionar" : "");
                                 enabled: root.current-channel != "";
                                 left-space: root.editing-id == "" && root.current-channel != "" ? (76px * Theme.ui-scale) : 0px;
-                                right-space: (8px * Theme.ui-scale);
+                                right-space: root.current-channel != "" ? (48px * Theme.ui-scale) : (8px * Theme.ui-scale);
                                 fmt-bar: true;
                                 paste => { return root.editing-id == "" && root.current-channel != "" && Files.paste(); }
                                 pre-key(e) => { return root.handle-key(e, true); }
@@ -1545,6 +1540,16 @@ export component MainWindow inherits Window {
                                 background: att-ta.has-hover ? Theme.bg-hover : transparent;
                                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (22px * Theme.ui-scale); height: self.width; kind: 27; tint: att-ta.has-hover ? Theme.text-header : Theme.text-muted; }
                                 att-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.pick(); } }
+                            }
+                            // botão enviar (degradê da cor principal)
+                            if root.current-channel != "" : Rectangle {
+                                x: msg.x + msg.width - self.width - (6px * Theme.ui-scale); y: msg.y + msg.height - self.height - (6px * Theme.ui-scale);
+                                width: (34px * Theme.ui-scale); height: self.width;
+                                border-radius: (10px * Theme.ui-scale * Theme.corner);
+                                opacity: msg.text != "" || Files.pending ? 1.0 : 0.55;
+                                background: @linear-gradient(135deg, (snd-ta.has-hover ? Theme.accent.brighter(0.2) : Theme.accent.brighter(0.08)) 0%, Theme.accent-2 100%);
+                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (17px * Theme.ui-scale); height: self.width; kind: 24; tint: Theme.on-accent; }
+                                snd-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { msg.send(); } }
                             }
                             if Compose.typing-text != "" : TypingNote {
                                 x: (22px * Theme.ui-scale); y: msg.y + msg.height + (2px * Theme.ui-scale);
@@ -1605,6 +1610,10 @@ export component MainWindow inherits Window {
             if root.members-visible && !Share.fullscreen && root.current-guild != "" && !Dm.tab-open : Rectangle {
                 width: Theme.member-col-width;
                 background: Theme.panel-secondary;
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
+                border-width: (1px * Theme.ui-scale);
+                border-color: Theme.panel-border;
+                clip: true;
                 TouchArea {
                     z: 5;
                     x: 0px; width: (5px * Theme.ui-scale);

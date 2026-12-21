@@ -293,7 +293,7 @@ pub struct Look {
     #[serde(default)]
     pub font_family: i32,
     /// Largura das barras laterais (antes da escala).
-    #[serde(default = "side")]
+    #[serde(default = "side_chan")]
     pub chan_w: i32,
     #[serde(default = "side")]
     pub mem_w: i32,
@@ -306,6 +306,10 @@ pub struct Look {
 
 fn side() -> i32 {
     240
+}
+/// Coluna de canais: mais larga no visual novo (cabem os botões do cartão da call).
+fn side_chan() -> i32 {
+    272
 }
 
 
@@ -340,7 +344,7 @@ impl Default for Look {
             bubbles: false,
             hour12: false,
             font_family: 0,
-            chan_w: side(),
+            chan_w: side_chan(),
             mem_w: side(),
             chan_hidden: false,
             nicks: Default::default(),
