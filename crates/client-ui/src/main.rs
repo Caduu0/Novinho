@@ -247,6 +247,22 @@ fn collect_look(w: &MainWindow) -> Look {
     look
 }
 
+/// Convite aceito: mostra quem convidou e passa para a etapa 2 do cadastro.
+fn apply_invite_preview(w: &MainWindow, p: novinho_proto::InvitePreview) {
+    let by = p.inviter.unwrap_or_default();
+    w.set_invite_initial(by.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into());
+    w.set_invite_by(by.into());
+    w.set_invite_server(p.server_name.into());
+    if let Some(e) = p.email {
+        w.set_email_text(e.into());
+        w.set_email_locked(true);
+    } else {
+        w.set_email_locked(false);
+    }
+    w.set_register_step(2);
+    w.set_error("".into());
+}
+
 /// Sem a permissão VIP, o que foi personalizado volta ao padrão (e fica salvo assim).
 fn enforce_vip(ctx: &Ctx, w: &MainWindow) {
     let s = w.global::<Settings>();
@@ -255,7 +271,9 @@ fn enforce_vip(ctx: &Ctx, w: &MainWindow) {
     }
     style::set_sound_vip(ctx, w, s.get_vip_sounds());
     let mut look = collect_look(w);
-    if look.strip_vip(s.get_vip_themes(), s.get_vip_colors(), s.get_vip_corners(), s.get_vip_font()) {
+    let stripped = look.strip_vip(s.get_vip_themes(), s.get_vip_colors(), s.get_vip_corners(), s.get_vip_font());
+    let stripped = (!s.get_vip_layout() && look.strip_layout()) || stripped;
+    if stripped {
         apply_look(w, &look);
         style::save(ctx, &look);
     }
@@ -812,13 +830,7 @@ impl Ctx {
                         w.set_register_mode(true);
                         w.set_forgot_mode(false);
                         w.set_invite_text(code.into());
-                        if let Some(e) = p.email {
-                            w.set_email_text(e.into());
-                            w.set_email_locked(true);
-                        } else {
-                            w.set_email_locked(false);
-                        }
-                        w.set_error("".into());
+                        apply_invite_preview(&w, p);
                     });
                 }
                 Err(_) => c.set_error("Convite inválido ou expirado."),
@@ -828,6 +840,31 @@ impl Ctx {
 
     fn api(&self) -> Option<Api> {
         self.st.lock().unwrap().api.clone()
+    }
+
+    /// Etapa 1 do cadastro: confere o código; válido abre a etapa 2, inválido mostra o erro e fica.
+    fn check_invite(&self, base: String, code: String) {
+        let code = code.trim().to_string();
+        if code.is_empty() {
+            self.set_error("Digite o código do convite.");
+            return;
+        }
+        let _ = self.ui.upgrade_in_event_loop(|w| {
+            w.set_busy(true);
+            w.set_error("".into());
+            w.set_info("".into());
+        });
+        let c = self.clone();
+        thread::spawn(move || match Api::new(&base, None).invite_preview(&code) {
+            Ok(p) => {
+                let _ = c.ui.upgrade_in_event_loop(move |w| {
+                    w.set_busy(false);
+                    w.set_invite_text(code.into());
+                    apply_invite_preview(&w, p);
+                });
+            }
+            Err(_) => c.set_error("Convite inválido ou expirado."),
+        });
     }
 
     fn set_error(&self, e: impl Into<String>) {
@@ -1391,6 +1428,7 @@ impl Ctx {
             w.global::<Settings>().set_vip_font(has("vip_font"));
             w.global::<Settings>().set_vip_frame(has("vip_frame"));
             w.global::<Settings>().set_vip_sounds(has("vip_sounds"));
+            w.global::<Settings>().set_vip_layout(has("vip_layout"));
             w.global::<Settings>().set_vip_known(known);
         });
         let this = self.clone();
@@ -2008,6 +2046,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             });
         });
+    }
+
+    {
+        let c = ctx.clone();
+        window.on_check_invite(move |server, code| c.check_invite(server.to_string(), code.to_string()));
     }
 
     {
@@ -2868,6 +2911,7 @@ impl Ctx {
             s.set_vip_font(false);
             s.set_vip_frame(false);
             s.set_vip_sounds(false);
+            s.set_vip_layout(false);
             s.set_vip_known(false);
             style::set_sound_vip(self, &w, false);
             apply_look(&w, &Look::default());

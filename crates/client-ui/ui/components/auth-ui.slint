@@ -1,0 +1,73 @@
+import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
+
+// Pedaços da tela de entrada (login, cadastro e "esqueci a senha").
+
+// Rótulo de um campo
+export component AuthLabel inherits Text {
+    color: Theme.text-normal;
+    font-size: (13px * Theme.ui-scale) * Theme.font-scale;
+    font-weight: 600;
+}
+
+// Texto clicável na cor principal
+export component AuthLink inherits Text {
+    callback clicked();
+    color: lta.has-hover ? Theme.accent.brighter(0.15) : Theme.accent;
+    font-size: (13px * Theme.ui-scale) * Theme.font-scale;
+    font-weight: 700;
+    lta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
+}
+
+// Caixinha de marcar com texto (ex.: "Manter logado")
+export component AuthCheck inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> text;
+    height: (24px * Theme.ui-scale);
+    min-width: lbl.preferred-width + (32px * Theme.ui-scale);
+    box := Rectangle {
+        x: 0px; y: (parent.height - self.height) / 2;
+        width: (20px * Theme.ui-scale); height: self.width;
+        border-radius: (6px * Theme.ui-scale * Theme.corner);
+        background: root.checked ? Theme.accent : Theme.bg-darkest;
+        border-width: (1px * Theme.ui-scale);
+        border-color: root.checked ? Theme.accent : Theme.bg-active;
+        if root.checked : Path {
+            x: (box.width - self.width) / 2; y: (box.height - self.height) / 2;
+            width: (11px * Theme.ui-scale); height: (9px * Theme.ui-scale);
+            viewbox-width: 12; viewbox-height: 10; commands: "M 1 5 L 4.5 8.5 L 11 1.5";
+            stroke: Theme.on-accent; stroke-width: (2px * Theme.ui-scale); fill: transparent;
+        }
+    }
+    lbl := Text {
+        x: (30px * Theme.ui-scale); height: parent.height;
+        text: root.text; color: Theme.text-normal;
+        font-size: (14px * Theme.ui-scale) * Theme.font-scale; vertical-alignment: center;
+    }
+    TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.checked = !root.checked; } }
+}
+
+// Lado esquerdo: paisagem com o nome do app
+export component AuthArt inherits Rectangle {
+    in property <string> version;
+    border-radius: (16px * Theme.ui-scale * Theme.corner);
+    clip: true;
+    background: #111217;
+    Image { width: 100%; height: 100%; source: @image-url("../art/login.jpg"); image-fit: cover; }
+    if root.version != "" : Rectangle {
+        x: (24px * Theme.ui-scale); y: (22px * Theme.ui-scale);
+        width: vt.preferred-width + (22px * Theme.ui-scale); height: (24px * Theme.ui-scale);
+        border-radius: self.height / 2;
+        background: #00000040;
+        border-width: (1px * Theme.ui-scale); border-color: #ffffff30;
+        vt := Text { text: "versão " + root.version; color: #ffffffd0; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; }
+    }
+    Image { x: (44px * Theme.ui-scale); y: parent.height - (230px * Theme.ui-scale); source: @image-url("../../../../assets/logo-256.png"); width: (60px * Theme.ui-scale); height: self.width; image-fit: contain; }
+    Text { x: (44px * Theme.ui-scale); y: parent.height - (160px * Theme.ui-scale); text: "Novinho"; color: #ffffff; font-size: (40px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
+    Text {
+        x: (44px * Theme.ui-scale); y: parent.height - (96px * Theme.ui-scale);
+        width: min(parent.width - (88px * Theme.ui-scale), (470px * Theme.ui-scale)); height: (50px * Theme.ui-scale);
+        text: "Conversa, call e transmissão com a sua turma, num servidor que é só de vocês.";
+        color: #ffffffc8; font-size: (15px * Theme.ui-scale) * Theme.font-scale; wrap: word-wrap; vertical-alignment: top;
+    }
+}

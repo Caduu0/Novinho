@@ -1,3 +1,8 @@
+import "fonts/Figtree-Regular.ttf";
+import "fonts/Figtree-Medium.ttf";
+import "fonts/Figtree-SemiBold.ttf";
+import "fonts/Figtree-Bold.ttf";
+import "fonts/Figtree-ExtraBold.ttf";
 import { Theme } from "theme.slint";
 import { TitleBar, ResizeEdges } from "components/window-chrome.slint";
 import { Avatar } from "components/avatar.slint";
@@ -9,6 +14,7 @@ import { CrownMark, CrownName } from "components/crown-mark.slint";
 import { IconButton } from "components/icon-button.slint";
 import { Button } from "components/button.slint";
 import { TextField } from "components/text-field.slint";
+import { AuthLabel, AuthLink, AuthCheck, AuthArt } from "components/auth-ui.slint";
 import { Modal } from "components/modal.slint";
 import { UserCardWindow } from "components/user-card.slint";
 import { Icon } from "components/icon.slint";
@@ -194,6 +200,14 @@ export component MainWindow inherits Window {
     in-out property <string> pass-text;
     // convite único: o e-mail vem do convite e não pode ser trocado
     in-out property <bool> email-locked: false;
+    // cadastro em 2 etapas: 1 = só o código do convite; 2 = usuário, e-mail e senha
+    in-out property <int> register-step: 1;
+    property <bool> reg-step1: root.register-mode && root.register-step != 2;
+    property <bool> reg-step2: root.register-mode && root.register-step == 2;
+    // prévia do convite aceito na etapa 1: servidor e quem convidou
+    in-out property <string> invite-server;
+    in-out property <string> invite-by;
+    in-out property <string> invite-initial;
     in-out property <string> info;
     in-out property <string> error;
     in-out property <string> status;
@@ -421,6 +435,8 @@ export component MainWindow inherits Window {
     callback submit-auth(string, string, string, string, string, bool, bool);
     in-out property <bool> remember-me: false;
     callback forgot(string, string);
+    // etapa 1 do cadastro: confere o código (servidor, código)
+    callback check-invite(string, string);
     callback select-channel(string);
     callback toggle-category(string);
     callback send-message(string);
@@ -532,83 +548,125 @@ export component MainWindow inherits Window {
         }
 
         // ---------- login ----------
+        // arte à esquerda e formulário à direita; o cadastro tem 2 etapas (código do convite, depois a conta)
         if !root.logged-in : Rectangle {
             background: Theme.bg-darkest;
             // na 2ª etapa o formulário some (o teclado não chega nele)
             visible: !Security.login-code && !(Security.at-login && Security.wizard != 0);
-            VerticalLayout {
-                alignment: center;
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: (420px * Theme.ui-scale);
-                        height: card.preferred-height;
-                        border-radius: (14px * Theme.ui-scale * Theme.corner);
-                        background: Theme.bg-primary;
-                        card := VerticalLayout {
-                            padding: (28px * Theme.ui-scale);
-                            spacing: (12px * Theme.ui-scale);
-                            HorizontalLayout {
-                                alignment: center;
-                                Image { source: @image-url("../../../assets/logo-256.png"); width: (72px * Theme.ui-scale); height: (72px * Theme.ui-scale); image-fit: contain; }
+            HorizontalLayout {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                padding: (8px * Theme.ui-scale);
+                padding-top: 0px;
+                spacing: (8px * Theme.ui-scale);
+                AuthArt { width: (parent.width - (24px * Theme.ui-scale)) * 0.54; version: root.app-version; }
+                Rectangle {
+                    border-radius: (16px * Theme.ui-scale * Theme.corner);
+                    background: Theme.bg-secondary;
+                    border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
+                    Flickable {
+                        content-height: max(self.height, form.preferred-height + (40px * Theme.ui-scale));
+                        form := VerticalLayout {
+                            x: (parent.width - self.width) / 2;
+                            y: max((20px * Theme.ui-scale), (parent.height - self.preferred-height) / 2);
+                            width: min((400px * Theme.ui-scale), parent.width - (48px * Theme.ui-scale));
+                            spacing: (8px * Theme.ui-scale);
+                            alignment: start;
+                            Text {
+                                text: root.forgot-mode ? "Esqueci a senha" : (root.register-mode ? "Criar conta" : "Bem-vindo de volta");
+                                color: Theme.text-header; font-size: (30px * Theme.ui-scale) * Theme.font-scale; font-weight: 800;
                             }
-                            Text { text: root.forgot-mode ? "Esqueci a senha" : (root.register-mode ? "Criar uma conta" : "Bem-vindo de volta!"); color: Theme.text-header; font-size: ((24px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
-                            Text { text: root.forgot-mode ? "Enviamos um link para redefinir a senha no e-mail da conta." : "Novinho"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
-                            if !root.forgot-mode : Text { text: root.register-mode ? "NOME DE USUÁRIO" : "USUÁRIO OU E-MAIL";color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            if !root.forgot-mode : TextField { text <=> root.user-text; placeholder: root.register-mode ? "Nome de usuário (único)" : "Usuário ou e-mail"; }
-                            if root.register-mode || root.forgot-mode : Text { text: "E-MAIL"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            if root.register-mode || root.forgot-mode : TextField {
+                            Text {
+                                text: root.forgot-mode ? "Enviamos um link para redefinir a senha no e-mail da conta."
+                                    : root.reg-step1 ? "Etapa 1 de 2 · Digite o código do convite que você recebeu."
+                                    : root.reg-step2 ? "Etapa 2 de 2 · Escolha seu usuário, e-mail e senha."
+                                    : "Entre para continuar de onde parou.";
+                                color: Theme.text-muted; font-size: (14px * Theme.ui-scale) * Theme.font-scale; wrap: word-wrap;
+                            }
+                            Rectangle { height: (12px * Theme.ui-scale); }
+                            // etapa 2: quem convidou
+                            if root.reg-step2 : Rectangle {
+                                height: (64px * Theme.ui-scale);
+                                border-radius: (12px * Theme.ui-scale * Theme.corner);
+                                background: Theme.accent.with-alpha(0.08);
+                                border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.35);
+                                Rectangle {
+                                    x: (14px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+                                    width: (38px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
+                                    background: @linear-gradient(135deg, Theme.accent.brighter(0.12) 0%, Theme.accent-2 100%);
+                                    Text { text: root.invite-by == "" ? "N" : root.invite-initial; color: Theme.on-accent; font-size: (16px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Text { x: (64px * Theme.ui-scale); y: (13px * Theme.ui-scale); width: parent.width - (78px * Theme.ui-scale); text: root.invite-by == "" ? "Convite aceito" : root.invite-by + " te convidou"; color: Theme.text-header; font-size: (14px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                                Text { x: (64px * Theme.ui-scale); y: (33px * Theme.ui-scale); width: parent.width - (78px * Theme.ui-scale); text: "para o servidor " + root.invite-server + "  ·  código " + root.invite-text; color: Theme.text-muted; font-size: (12px * Theme.ui-scale) * Theme.font-scale; overflow: elide; }
+                            }
+                            if root.reg-step2 : Rectangle { height: (6px * Theme.ui-scale); }
+                            // etapa 1: só o código do convite
+                            if root.reg-step1 : AuthLabel { text: "Código do convite"; }
+                            if root.reg-step1 : TextField {
+                                height: (46px * Theme.ui-scale);
+                                lead-icon: 34;
+                                text <=> root.invite-text;
+                                placeholder: "Ex.: NOVI-Q8ZD";
+                                accepted => { root.check-invite(root.server-url, root.invite-text); }
+                            }
+                            if !root.forgot-mode && !root.reg-step1 : AuthLabel { text: root.register-mode ? "Nome de usuário" : "Usuário ou e-mail"; }
+                            if !root.forgot-mode && !root.reg-step1 : TextField { height: (46px * Theme.ui-scale); lead-icon: 33; text <=> root.user-text; placeholder: root.register-mode ? "Nome de usuário (único)" : "Usuário ou e-mail"; }
+                            if root.reg-step2 || root.forgot-mode : AuthLabel { text: "E-mail"; }
+                            if root.reg-step2 || root.forgot-mode : TextField {
+                                height: (46px * Theme.ui-scale);
+                                lead-icon: 46;
                                 text <=> root.email-text;
                                 placeholder: "voce@exemplo.com";
                                 read-only: root.email-locked && root.register-mode;
                                 accepted => { if (root.forgot-mode) { root.forgot(root.server-url, root.email-text); } }
                             }
-                            if root.register-mode && root.email-locked : Text { text: "Este convite é só para este e-mail."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
-                            if !root.forgot-mode : Text { text: "SENHA"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            if !root.forgot-mode : TextField {
+                            if root.reg-step2 && root.email-locked : Text { text: "Este convite é só para este e-mail."; color: Theme.text-muted; font-size: (12px * Theme.ui-scale) * Theme.font-scale; }
+                            if !root.forgot-mode && !root.reg-step1 : AuthLabel { text: "Senha"; }
+                            if !root.forgot-mode && !root.reg-step1 : TextField {
+                                height: (46px * Theme.ui-scale);
+                                lead-icon: 15;
                                 text <=> root.pass-text;
                                 password: true;
                                 placeholder: root.register-mode ? "Senha (mínimo 8 caracteres)" : "Senha";
                                 accepted => { root.submit-auth(root.server-url, root.user-text, root.email-text, root.pass-text, root.register-mode ? root.invite-text : "", root.register-mode, root.remember-me); }
                             }
-                            if root.register-mode : Text { text: "CÓDIGO DE CONVITE"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            if root.register-mode : TextField { text <=> root.invite-text; placeholder: "Código de convite"; }
-                            if !root.forgot-mode : Rectangle {
-                                height: (26px * Theme.ui-scale);
-                                box := Rectangle {
-                                    x: 0px; y: (parent.height - self.height) / 2;
-                                    width: (22px * Theme.ui-scale); height: (22px * Theme.ui-scale);
-                                    border-radius: (7px * Theme.ui-scale * Theme.corner);
-                                    background: root.remember-me ? Theme.accent : Theme.bg-darkest;
-                                    border-width: (2px * Theme.ui-scale);
-                                    border-color: root.remember-me ? Theme.accent : Theme.bg-active;
-                                    if root.remember-me : Path { x: (box.width - self.width) / 2; y: (box.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (10px * Theme.ui-scale); viewbox-width: 12; viewbox-height: 10; commands: "M 1 5 L 4.5 8.5 L 11 1.5"; stroke: #ffffff; stroke-width: (2px * Theme.ui-scale); fill: transparent; }
+                            if !root.forgot-mode && !root.reg-step1 : HorizontalLayout {
+                                padding-top: (6px * Theme.ui-scale);
+                                AuthCheck { text: "Manter logado (30 dias)"; checked <=> root.remember-me; }
+                                Rectangle { horizontal-stretch: 1; }
+                                if !root.register-mode : AuthLink {
+                                    text: "Esqueci a senha"; vertical-alignment: center;
+                                    clicked => { root.forgot-mode = true; root.error = ""; root.info = ""; }
                                 }
-                                Text { x: (32px * Theme.ui-scale); height: parent.height; text: "Manter logado (30 dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
-                                TouchArea { mouse-cursor: pointer; clicked => { root.remember-me = !root.remember-me; } }
                             }
-                            if root.error != "" : Text { text: root.error; color: Theme.red; wrap: word-wrap; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            if root.info != "" : Text { text: root.info; color: Theme.green; wrap: word-wrap; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            if root.error != "" : Text { text: root.error; color: Theme.red; wrap: word-wrap; font-size: (13px * Theme.ui-scale) * Theme.font-scale; }
+                            if root.info != "" : Text { text: root.info; color: Theme.green; wrap: word-wrap; font-size: (13px * Theme.ui-scale) * Theme.font-scale; }
+                            Rectangle { height: (8px * Theme.ui-scale); }
                             Button {
-                                text: root.busy ? "Aguarde…" : (root.forgot-mode ? "Enviar link" : (root.register-mode ? "Criar conta" : "Entrar"));
+                                height: (48px * Theme.ui-scale);
+                                text: root.busy ? "Aguarde…" : (root.forgot-mode ? "Enviar link" : root.reg-step1 ? "Continuar" : (root.register-mode ? "Criar conta" : "Entrar"));
                                 enabled: !root.busy;
                                 clicked => {
                                     if (root.forgot-mode) { root.forgot(root.server-url, root.email-text); }
+                                    else if (root.reg-step1) { root.check-invite(root.server-url, root.invite-text); }
                                     else { root.submit-auth(root.server-url, root.user-text, root.email-text, root.pass-text, root.register-mode ? root.invite-text : "", root.register-mode, root.remember-me); }
                                 }
                             }
-                            if !root.register-mode && !root.forgot-mode : Button {
-                                text: "Esqueci a senha";
-                                kind: 1;
-                                clicked => { root.forgot-mode = true; root.error = ""; root.info = ""; }
-                            }
-                            Button {
-                                text: root.forgot-mode ? "Voltar" : (root.register-mode ? "Já tenho conta" : "Tenho um convite");
-                                kind: 1;
-                                clicked => {
-                                    root.error = ""; root.info = "";
-                                    if (root.forgot-mode) { root.forgot-mode = false; }
-                                    else { root.register-mode = !root.register-mode; }
+                            Rectangle { height: (10px * Theme.ui-scale); }
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: (6px * Theme.ui-scale);
+                                Text {
+                                    text: root.forgot-mode ? "Lembrou a senha?" : root.reg-step2 ? "Código errado?" : root.register-mode ? "Já tem conta?" : "Ainda não tem conta?";
+                                    color: Theme.text-muted; font-size: (13px * Theme.ui-scale) * Theme.font-scale;
+                                }
+                                AuthLink {
+                                    text: root.forgot-mode ? "Voltar ao login" : root.reg-step2 ? "Voltar à etapa 1" : root.register-mode ? "Entrar" : "Tenho um convite";
+                                    clicked => {
+                                        root.error = ""; root.info = "";
+                                        if (root.forgot-mode) { root.forgot-mode = false; }
+                                        else if (root.register-mode && root.register-step == 2) { root.register-step = 1; }
+                                        else { root.register-mode = !root.register-mode; root.register-step = 1; }
+                                    }
                                 }
                             }
                         }

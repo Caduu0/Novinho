@@ -16,7 +16,7 @@ use slint::ComponentHandle;
 
 use super::*;
 
-pub const FONTS: [&str; 4] = ["", "Segoe UI", "Verdana", "Georgia"];
+pub const FONTS: [&str; 4] = ["Figtree", "Segoe UI", "Verdana", "Georgia"];
 
 static HOUR12: AtomicBool = AtomicBool::new(false);
 /// usuário (minúsculo) → apelido que só eu vejo

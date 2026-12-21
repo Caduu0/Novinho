@@ -16,6 +16,9 @@ export component TextField inherits Rectangle {
     callback pre-key(KeyEvent) -> bool;
     // espaço reservado à direita (botão dentro da caixa)
     in property <length> right-space: 0px;
+    // ícone à esquerda dentro da caixa (-1 = nenhum; mesmos números do Icon)
+    in property <int> lead-icon: -1;
+    property <length> lead: root.lead-icon >= 0 ? (30px * Theme.ui-scale) : 0px;
     // campos de senha: o botão do olho mostra ou esconde o que foi digitado
     in-out property <bool> reveal: false;
     property <length> eye-space: root.password ? (34px * Theme.ui-scale) : 0px;
@@ -72,18 +75,25 @@ export component TextField inherits Rectangle {
     }
     // para quando o app troca o texto: o cursor vai para o fim (o número alto é limitado ao tamanho do texto)
     public function cursor-end() { ti.set-selection-offsets(1000000, 1000000); }
-    height: (40px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale * Theme.corner);
+    height: (42px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
-    border-width: (2px * Theme.ui-scale);
-    border-color: ti.has-focus ? Theme.accent : transparent;
-    TouchArea {
+    border-width: (1px * Theme.ui-scale);
+    border-color: ti.has-focus ? Theme.accent : (bg-ta.has-hover ? Theme.bg-active : Theme.line);
+    drop-shadow-blur: ti.has-focus ? (8px * Theme.ui-scale) : 0px;
+    drop-shadow-color: ti.has-focus ? Theme.accent.with-alpha(0.22) : transparent;
+    if root.lead-icon >= 0 : Icon {
+        x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+        width: (16px * Theme.ui-scale); height: self.width;
+        kind: root.lead-icon; tint: ti.has-focus ? Theme.text-normal : Theme.text-muted;
+    }
+    bg-ta := TouchArea {
         mouse-cursor: MouseCursor.text;
         clicked => { ti.focus(); }
     }
     if ti.text == "" : Text {
-        x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w;
+        x: (12px * Theme.ui-scale) + root.lead;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w - root.lead;
         height: parent.height;
         text: root.placeholder;
         color: Theme.text-muted;
@@ -92,8 +102,8 @@ export component TextField inherits Rectangle {
         overflow: elide;
     }
     ti := TextInput {
-        x: (12px * Theme.ui-scale);
-        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w;
+        x: (12px * Theme.ui-scale) + root.lead;
+        width: parent.width - (24px * Theme.ui-scale) - root.right-space - root.eye-space - root.fmt-w - root.lead;
         height: parent.height;
         key-pressed(e) => {
             if root.pre-key(e) { return accept; }
@@ -113,7 +123,7 @@ export component TextField inherits Rectangle {
         read-only: root.read-only;
         input-type: root.password && !root.reveal ? InputType.password : InputType.text;
         selection-background-color: root.rich ? transparent : Theme.accent;
-        selection-foreground-color: root.rich ? transparent : #ffffff;
+        selection-foreground-color: root.rich ? transparent : Theme.on-accent;
         text-cursor-width: root.rich ? 0px : (1.5px * Theme.ui-scale);
         accepted => { root.accepted(); }
         edited => { root.typed(); }
