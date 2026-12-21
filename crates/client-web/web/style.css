@@ -237,7 +237,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .call{background:var(--bg)}
 .call .top{background:var(--bg)}
 .call .top small{font-weight:600}
-.grid{flex:1;display:grid;grid-template-columns:repeat(2,1fr);gap:10px;padding:12px;align-content:start;overflow-y:auto}
+.grid{flex:1;display:grid;grid-auto-rows:max-content;grid-template-columns:repeat(2,1fr);gap:10px;padding:12px;align-content:start;overflow-y:auto}
 .tile{background:var(--panel);border-radius:var(--r);aspect-ratio:3/4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;position:relative;overflow:hidden;border:3px solid transparent}
 .tile.talk{border-color:var(--ok)}
 .tile .vid{position:absolute;inset:0}.tile .vid video{width:100%;height:100%;object-fit:cover}
@@ -247,6 +247,28 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .ctrl button.off{background:#4a1d1d;color:var(--danger)}.ctrl button.on{background:var(--accent);color:var(--ink)}
 .ctrl button.end{background:var(--danger);color:#fff}
 @media (min-width:600px){.grid{grid-template-columns:repeat(3,1fr)}.tile{aspect-ratio:4/3}}
+/* call: assistir à transmissão (palco em cima, pessoas embaixo) */
+/* com vídeo ou AO VIVO no quadrinho, o nome desce para o rodapé e a foto não cobre a câmera */
+.tile:has(.vid video)>.av{display:none}
+.tile:has(.vid video) .nm,.tile:has(.watch) .nm{position:absolute;bottom:8px;z-index:3;pointer-events:none;max-width:calc(100% - 16px)}
+.live.lcorner{position:absolute;right:8px;top:8px;z-index:2}
+.watch{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:rgba(0,0,0,.62);color:#fff;font-weight:600}.watch:hover{background:rgba(0,0,0,.69)}.watch .live{font-size:13px;padding:4px 10px;border-radius:8px}
+.noshare{text-align:center;color:var(--mute);font-size:.8em;margin:-6px 16px calc(12px + env(safe-area-inset-bottom))}
+.stage{position:relative;flex:none;width:calc(100% - 24px);margin:12px 12px 0;aspect-ratio:16/10;background:#000;border-radius:var(--r);overflow:hidden;color:#fff}
+.stage .load{position:absolute;inset:0;display:grid;place-items:center;color:#949ba4;font-size:.9em}
+.svid{position:absolute;inset:0}.svid video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
+.shead{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:8px 8px 20px 10px;background:linear-gradient(rgba(0,0,0,.75),transparent)}
+.sname{min-width:0;overflow:hidden}.sname b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.93em}.sname i{font-style:normal}.sname small{display:none;font-size:.78em;color:#cfd3da}
+.eyes{display:inline-flex;align-items:center;gap:4px;font-size:.85em;font-weight:700;flex:none}.ssp{flex:1}
+.shead .ib{width:38px;height:38px;border-radius:10px;background:rgba(0,0,0,.5);color:#fff}.shead .ib:hover{background:rgba(60,60,66,.8)}
+.stage:fullscreen,.stage.fs{width:100%;height:100%;margin:0;border-radius:0;aspect-ratio:auto}.stage.fs{position:fixed;inset:0;z-index:200;padding-top:env(safe-area-inset-top)}
+.call.watching .tile{aspect-ratio:16/10}.call.watching .tile .av{width:52px!important;height:52px!important}
+@media (max-width:899px){.sname i{display:none}}
+@media (hover:hover) and (min-width:900px){.sname small{display:block}}
+@media (min-width:900px){
+  .call.watching .stage{flex:1;aspect-ratio:auto;min-height:0}
+  .call.watching .grid{flex:none;display:flex;justify-content:safe center;overflow-x:auto}.call.watching .tile{flex:none;height:118px}
+}
 /* administração */
 .atabw{position:relative;display:flex;align-items:center;gap:4px;background:var(--panel2);border-bottom:1px solid var(--bg);flex:none;padding-right:8px}
 .atabs{display:flex;gap:4px;overflow-x:auto;padding:8px 10px;scrollbar-width:none;flex:1;min-width:0}

@@ -80,6 +80,8 @@ pub struct Ctx {
     pub crown: RwSignal<Option<CrownDto>>,
     pub voice_since: RwSignal<f64>,
     pub speaking: RwSignal<HashSet<String>>,
+    /// De quem é a transmissão que estou assistindo na call.
+    pub watch: RwSignal<Option<Id>>,
     pub mic_off: RwSignal<bool>,
     /// Mudo imposto por um moderador: (microfone, fone). Enquanto valer, não dá para desmutar.
     pub forced: RwSignal<(bool, bool)>,
@@ -179,6 +181,7 @@ impl Ctx {
             crown: RwSignal::new(None),
             voice_since: RwSignal::new(0.0),
             speaking: RwSignal::new(HashSet::new()),
+            watch: RwSignal::new(None),
             mic_off: RwSignal::new(false),
             forced: RwSignal::new((false, false)),
             typing: RwSignal::new(vec![]),

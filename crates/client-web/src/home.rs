@@ -91,6 +91,7 @@ fn voice_people(c: Ctx, id: Id) -> impl IntoView {
                         {plat_icon(&s.status.platform, "xs")}
                         <span class="vsp"></span>
                         {s.status.sharing.then(|| view! { <b class="live">"AO VIVO"</b> })}
+                        {(!s.status.watching.is_empty()).then(|| view! { <I n="eye" class="sm mute" /> })}
                         {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm mute" } /> })}
                         {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm mute" } /> })}
                     </button>
@@ -159,7 +160,7 @@ fn Channels(c: Ctx) -> impl IntoView {
                 <div class="vconn">
                     <I n="signal" class="sm ok" />
                     <button class="vc" on:click=move |_| c.screen.set(Screen::Call)><b>"Voz conectada"</b><small>{n}</small></button>
-                    <button class="ib" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" class="sm" /></button>
+                    {call::can_share().then(|| view! { <button class="ib" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" class="sm" /></button> })}
                     <button class="ib red" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" class="sm" /></button>
                     <CallPeople c=c />
                 </div>
