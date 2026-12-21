@@ -2360,74 +2360,94 @@ export component MainWindow inherits Window {
     // cartão de perfil (clique esquerdo numa pessoa)
     if Profile.open : Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
+        background: #000000a6;
         TouchArea { clicked => { Profile.open = false; } }
         Rectangle {
-            width: min((300px * Theme.ui-scale), root.width - (16px * Theme.ui-scale));
-            height: play.preferred-height;
-            x: max((8px * Theme.ui-scale), min((Profile.x + self.width + (24px * Theme.ui-scale) < root.width) ? Profile.x + (12px * Theme.ui-scale) : Profile.x - self.width - (12px * Theme.ui-scale), root.width - self.width - (8px * Theme.ui-scale)));
-            y: max((40px * Theme.ui-scale), min(Profile.y - (20px * Theme.ui-scale), root.height - self.height - (8px * Theme.ui-scale)));
-            border-radius: (10px * Theme.ui-scale * Theme.corner);
-            background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
+            width: min((400px * Theme.ui-scale), root.width - (24px * Theme.ui-scale));
+            height: min(play.preferred-height, root.height - (24px * Theme.ui-scale));
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2;
+            border-radius: (20px * Theme.ui-scale * Theme.corner);
+            background: Theme.bg-primary; drop-shadow-blur: (40px * Theme.ui-scale); drop-shadow-color: #000000a0; drop-shadow-offset-y: (12px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
-            border-color: Theme.bg-active;
+            border-color: Theme.panel-border;
             clip: true;
             TouchArea { }
             play := VerticalLayout {
+                // capa
                 Rectangle {
-                    height: (64px * Theme.ui-scale); background: Profile.banner-tint;
+                    height: (128px * Theme.ui-scale);
+                    background: @linear-gradient(135deg, Profile.banner-tint.brighter(0.25) 0%, Profile.banner-tint 55%, Profile.banner-tint.darker(0.3) 100%);
                     if Profile.has-banner : Image { width: 100%; height: 100%; source: Profile.banner; image-fit: cover; }
                 }
+                // foto no meio, com anel da cor do cargo
                 Rectangle {
-                    height: (50px * Theme.ui-scale);
-                    if Profile.can-dm && !Profile.me : Rectangle {
-                        // canto direito, na altura da foto (a bolinha dela já diz se está online)
-                        x: parent.width - self.width - (16px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-                        width: (32px * Theme.ui-scale); height: self.width;
-                        border-radius: self.width / 2;
-                        background: dm-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary;
-                        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (17px * Theme.ui-scale); height: self.width; kind: 46; tint: dm-ta.has-hover ? Theme.text-header : Theme.text-muted; }
-                        dm-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.open(Profile.username); Profile.open = false; } }
-                        // o nome aparece ao passar o mouse
-                        if dm-ta.has-hover : Rectangle {
-                            x: -self.width - (6px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: tip.preferred-width + (16px * Theme.ui-scale); height: (24px * Theme.ui-scale);
-                            border-radius: (8px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
-                            tip := Text { width: 100%; height: 100%; text: "Mensagem"; color: Theme.text-header; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                        }
-                    }
+                    height: (58px * Theme.ui-scale);
                     Rectangle {
-                        x: (14px * Theme.ui-scale); y: -(34px * Theme.ui-scale); width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale);
-                        border-radius: (38px * Theme.ui-scale * Theme.corner);
-                        Avatar { x: 0px; y: 0px; width: (76px * Theme.ui-scale); height: (76px * Theme.ui-scale); username: Profile.username; initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo; show-status: true; online: Profile.online; ring: Theme.bg-popup; }
+                        x: (parent.width - self.width) / 2; y: -(52px * Theme.ui-scale);
+                        width: (104px * Theme.ui-scale); height: self.width;
+                        border-radius: self.width / 2;
+                        background: Theme.bg-primary;
+                        Rectangle {
+                            x: (4px * Theme.ui-scale); y: self.x; width: parent.width - (8px * Theme.ui-scale); height: self.width;
+                            border-radius: self.width / 2;
+                            background: Profile.name-color;
+                            Avatar {
+                                x: (3px * Theme.ui-scale); y: self.x; width: parent.width - (6px * Theme.ui-scale); height: self.width;
+                                username: Profile.username; initials: Profile.initials; tint: Profile.tint; photo: Profile.photo; has-photo: Profile.has-photo;
+                            }
+                        }
                     }
                 }
                 VerticalLayout {
-                    padding-left: (16px * Theme.ui-scale); padding-right: (16px * Theme.ui-scale); padding-bottom: (16px * Theme.ui-scale);
-                    spacing: (4px * Theme.ui-scale);
-                    CrownName { height: (26px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Profile.name-color; font-size: (20px) * Theme.font-scale; font-weight: 700; }
-                    Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; overflow: elide; }
-                    Rectangle { height: (8px * Theme.ui-scale); }
-                    // todos os cargos da pessoa (uma linha de "pilulas" por vez)
+                    padding-left: (24px * Theme.ui-scale); padding-right: (24px * Theme.ui-scale); padding-bottom: (22px * Theme.ui-scale);
+                    spacing: (6px * Theme.ui-scale);
+                    HorizontalLayout {
+                        alignment: center;
+                        CrownName { width: pnm.preferred-width + (34px * Theme.ui-scale); height: (30px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Theme.text-header; font-size: (22px) * Theme.font-scale; font-weight: 800; }
+                    }
+                    pnm := Text { visible: false; height: 0px; text: Profile.name; font-size: (22px) * Theme.font-scale; font-weight: 800; }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: (6px * Theme.ui-scale);
+                        Text { text: "@" + Profile.username; color: Theme.text-muted; font-size: (14px) * Theme.font-scale; vertical-alignment: center; }
+                        if Profile.platform != "" : Icon { y: (3px * Theme.ui-scale); width: (14px * Theme.ui-scale); height: self.width; kind: Profile.platform == "mobile" ? 48 : 47; tint: Theme.text-muted; }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        padding-top: (4px * Theme.ui-scale);
+                        Rectangle {
+                            height: (26px * Theme.ui-scale); width: stx.preferred-width + (34px * Theme.ui-scale);
+                            border-radius: self.height / 2;
+                            background: (Profile.online ? Theme.green : Theme.text-muted).with-alpha(0.14);
+                            Rectangle { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Profile.online ? Theme.green : Theme.text-muted; }
+                            stx := Text { x: (26px * Theme.ui-scale); height: parent.height; text: Profile.online ? "Disponível" : "Offline"; color: Profile.online ? Theme.green : Theme.text-muted; font-size: (13px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                        }
+                    }
+                    Rectangle { height: (6px * Theme.ui-scale); }
+                    // todos os cargos da pessoa (uma linha de "pílulas" por vez)
                     if Profile.role-rows.length > 0 : VerticalLayout {
                         spacing: (6px * Theme.ui-scale);
                         for row in Profile.role-rows : HorizontalLayout {
-                            alignment: start;
+                            alignment: center;
                             spacing: (6px * Theme.ui-scale);
                             for chip in row.items : Rectangle {
-                                height: (26px * Theme.ui-scale); width: cn.preferred-width + (32px * Theme.ui-scale);
-                                border-radius: (13px * Theme.ui-scale * Theme.corner);
-                                background: Theme.bg-active;
-                                Rectangle { x: (10px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: (8px * Theme.ui-scale); border-radius: (4px * Theme.ui-scale * Theme.corner); background: chip.color; }
-                                cn := Text { x: (24px * Theme.ui-scale); text: chip.name; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                                height: (30px * Theme.ui-scale); width: cn.preferred-width + (36px * Theme.ui-scale);
+                                border-radius: self.height / 2;
+                                background: Theme.bg-secondary;
+                                border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                                Rectangle { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: chip.color; }
+                                cn := Text { x: (26px * Theme.ui-scale); height: parent.height; text: chip.name; color: Theme.text-header; font-size: (13px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                             }
                         }
                     }
                     if Profile.role-rows.length == 0 : HorizontalLayout {
-                        alignment: start;
+                        alignment: center;
                         Rectangle {
-                            height: (26px * Theme.ui-scale); width: rt.preferred-width + (22px * Theme.ui-scale);
-                            border-radius: (13px * Theme.ui-scale * Theme.corner);
-                            background: Theme.bg-active;
-                            rt := Text { x: (11px * Theme.ui-scale); text: Profile.role; color: Theme.text-normal; font-size: (12px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
+                            height: (30px * Theme.ui-scale); width: rt.preferred-width + (26px * Theme.ui-scale);
+                            border-radius: self.height / 2;
+                            background: Theme.bg-secondary;
+                            rt := Text { x: (13px * Theme.ui-scale); height: parent.height; text: Profile.role; color: Theme.text-header; font-size: (13px) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                         }
                     }
                     Rectangle { height: (8px * Theme.ui-scale); }
@@ -2435,11 +2455,13 @@ export component MainWindow inherits Window {
                         height: biobox.preferred-height;
                         border-radius: (14px * Theme.ui-scale * Theme.corner);
                         background: Theme.bg-secondary;
+                        border-width: (1px * Theme.ui-scale); border-color: Theme.line;
                         biobox := VerticalLayout {
-                            padding: (12px * Theme.ui-scale);
+                            padding: (14px * Theme.ui-scale);
                             spacing: (6px * Theme.ui-scale);
                             property <string> rest: Profile.bio-text(Profile.bio);
-                            if self.rest != "" || Profile.bio == "" : Text { text: Profile.bio != "" ? biobox.rest : "Sem descrição ainda."; color: Profile.bio != "" ? Theme.text-normal : Theme.text-muted; font-size: (13px) * Theme.font-scale; wrap: word-wrap; }
+                            Text { text: "Sobre mim"; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; font-weight: 600; }
+                            if self.rest != "" || Profile.bio == "" : Text { text: Profile.bio != "" ? biobox.rest : "Sem descrição ainda."; color: Profile.bio != "" ? Theme.text-normal : Theme.text-muted; font-size: (14px) * Theme.font-scale; wrap: word-wrap; }
                             // clique abre no navegador; botão direito oferece copiar
                             for url in Profile.bio-links(Profile.bio) : VerticalLayout {
                                 spacing: (4px * Theme.ui-scale);
@@ -2467,16 +2489,47 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    if Profile.since != "" : HorizontalLayout {
+                        alignment: center;
+                        spacing: (6px * Theme.ui-scale);
+                        padding-top: (6px * Theme.ui-scale);
+                        Icon { y: (2px * Theme.ui-scale); width: (13px * Theme.ui-scale); height: self.width; kind: 41; tint: Theme.text-muted; }
+                        Text { text: "No Novinho desde " + Profile.since; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; }
+                    }
+                    if Profile.can-dm && !Profile.me : Rectangle {
+                        height: (46px * Theme.ui-scale);
+                        border-radius: (12px * Theme.ui-scale * Theme.corner);
+                        background: @linear-gradient(135deg, (pdm-ta.has-hover ? Theme.accent.brighter(0.2) : Theme.accent.brighter(0.1)) 0%, Theme.accent-2 100%);
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: (8px * Theme.ui-scale);
+                            Icon { y: (14px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 46; tint: Theme.on-accent; }
+                            Text { text: "Enviar mensagem"; color: Theme.on-accent; font-size: (15px) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                        }
+                        pdm-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.open(Profile.username); Profile.open = false; } }
+                    }
+                    if Profile.me : Rectangle {
+                        height: (46px * Theme.ui-scale);
+                        border-radius: (12px * Theme.ui-scale * Theme.corner);
+                        background: pen.has-hover ? Theme.bg-active : Theme.bg-hover;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: (8px * Theme.ui-scale);
+                            Icon { y: (14px * Theme.ui-scale); width: (17px * Theme.ui-scale); height: self.width; kind: 8; tint: Theme.text-header; }
+                            Text { text: "Editar em Configurações"; color: Theme.text-header; font-size: (15px) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                        }
+                        pen := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Profile.open = false; Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
+                    }
                 }
             }
-            // lápis para editar o próprio perfil, no canto superior direito
-            if Profile.me : Rectangle {
-                x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale);
-                width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
-                border-radius: (16px * Theme.ui-scale * Theme.corner);
-                background: pen.has-hover ? #00000099 : #00000066;
-                Icon { x: (8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: 8; tint: #ffffff; }
-                pen := TouchArea { clicked => { Profile.open = false; Settings.page = 0; Settings.msg = ""; Settings.open = true; } }
+            // fechar
+            Rectangle {
+                x: parent.width - self.width - (12px * Theme.ui-scale); y: (12px * Theme.ui-scale);
+                width: (32px * Theme.ui-scale); height: self.width;
+                border-radius: (10px * Theme.ui-scale * Theme.corner);
+                background: pfx.has-hover ? #000000b0 : #00000070;
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 3; tint: #ffffff; }
+                pfx := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Profile.open = false; } }
             }
         }
     }

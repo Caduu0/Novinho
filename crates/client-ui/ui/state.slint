@@ -141,6 +141,9 @@ export global Profile {
     pure callback bio-links(string) -> [string];
     callback copy-link(string);
     in property <color> banner-tint;
+    // "No Novinho desde ..." (vazio = servidor antigo) e por onde está online ("", mobile, pc, web)
+    in property <string> since;
+    in property <string> platform;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;
     in-out property <string> username;

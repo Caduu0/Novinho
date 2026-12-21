@@ -411,7 +411,7 @@ pub(crate) fn role_chip_rows(id: Id, base: Role) -> Vec<RoleChipRow> {
     let mut used = 0.0f32;
     for (name, color) in chips {
         let w = 32.0 + name.chars().count() as f32 * 7.5 + 6.0;
-        if rows.is_empty() || used + w > 268.0 {
+        if rows.is_empty() || used + w > 330.0 {
             rows.push(Vec::new());
             used = 0.0;
         }

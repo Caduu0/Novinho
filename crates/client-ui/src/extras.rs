@@ -585,11 +585,13 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
     {
         let c = ctx.clone();
         window.global::<Profile>().on_opened(move |username| {
-            let Some((id, base)) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| (m.user.id, m.user.role)) else { return };
+            let Some((id, base, joined, plat)) = c.st.lock().unwrap().members.iter().find(|m| m.user.username == username.as_str()).map(|m| (m.user.id, m.user.role, m.joined_at, if m.online { m.platform.clone() } else { String::new() })) else { return };
             *PROFILE_ID.lock().unwrap() = id;
             if let Some(w) = c.ui.upgrade() {
                 let p = w.global::<Profile>();
                 p.set_can_dm(c.can_dm(id));
+                p.set_since(if joined > 0 { since_text(joined).into() } else { "".into() });
+                p.set_platform(plat.into());
                 // todos os cargos da pessoa (e a cor do nome pelo cargo mais alto)
                 p.set_role_rows(model(role_chip_rows(id, base)));
                 p.set_name_color(role_color_for(id, base));
@@ -1414,4 +1416,15 @@ impl Ctx {
             }
         });
     }
+}
+
+/// "12 de setembro de 2026" (para o "No Novinho desde").
+pub(crate) fn since_text(ms: i64) -> String {
+    use chrono::{Datelike, TimeZone};
+    const M: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+    chrono::Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|t| format!("{} de {} de {}", t.day(), M[t.month0() as usize], t.year()))
+        .unwrap_or_default()
 }
