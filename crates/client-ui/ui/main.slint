@@ -1032,7 +1032,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: (48px * Theme.ui-scale);
                         Text {
-                            x: (46px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); height: parent.height;
+                            x: (46px * Theme.ui-scale); width: parent.width - (146px * Theme.ui-scale); height: parent.height;
                             text: Dm.tab-open ? (Dm.current-name == "" ? "" : Dm.current-name + (Dm.current-online ? "  ·  online" : "  ·  offline"))
                                 : (root.channel-name != "" ? "#  " + root.channel-name : "");
                             color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
@@ -1628,7 +1628,7 @@ export component MainWindow inherits Window {
                         for m in root.members : VerticalLayout {
                             if m.header != "" : Rectangle {
                                 height: (28px * Theme.ui-scale);
-                                Text { x: (16px * Theme.ui-scale); width: parent.width - (16px * Theme.ui-scale); height: parent.height; text: m.header; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; }
+                                Text { x: (16px * Theme.ui-scale); width: parent.width - (28px * Theme.ui-scale); height: parent.height; text: m.header; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: bottom; overflow: elide; }
                             }
                             if m.header == "" : MemberRow {
                                 username: m.username; name: m.name; name-color: m.name-color; initials: m.initials; tint: m.tint; online: m.online; photo: m.photo; has-photo: m.has-photo; plat: m.plat;
@@ -2107,7 +2107,7 @@ export component MainWindow inherits Window {
         }
         Rectangle {
             width: ((Menus.kind == 3 || Menus.kind == 5) ? 250px : 230px) * Theme.ui-scale * max(1, Theme.font-scale);
-            height: mlay.preferred-height;
+            height: min(mlay.preferred-height, root.height - (16px * Theme.ui-scale));
             x: max((8px * Theme.ui-scale), min(Menus.x, root.width - self.width - (8px * Theme.ui-scale)));
             y: max((8px * Theme.ui-scale), min(Menus.y, root.height - self.height - (8px * Theme.ui-scale)));
             border-radius: (14px * Theme.ui-scale * Theme.corner);
@@ -2115,7 +2115,11 @@ export component MainWindow inherits Window {
             border-width: (1px * Theme.ui-scale);
             border-color: Theme.bg-active;
             TouchArea { }
+            // menu mais alto que a janela: rola em vez de sair dela
+            menu-fl := Flickable {
+            content-width: self.width; content-height: mlay.preferred-height;
             mlay := VerticalLayout {
+                width: menu-fl.width;
                 padding: (6px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
                 if Menus.kind == 1 : VerticalLayout {
@@ -2309,6 +2313,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+            }
             }
         }
     }

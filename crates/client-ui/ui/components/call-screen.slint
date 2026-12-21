@@ -241,7 +241,7 @@ export component CallScreen inherits Rectangle {
             Text { overflow: elide; text: root.room; color: Theme.text-header; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Rectangle { width: (1px * Theme.ui-scale); height: (22px * Theme.ui-scale); y: (parent.height - self.height) / 2; background: Theme.line; }
             Rectangle { width: (8px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; border-radius: self.width / 2; background: root.connecting ? Theme.accent : Theme.green; }
-            Text { overflow: elide; text: root.connecting ? "Conectando… (microfone mudo até conectar)" : "Conectado"; color: root.connecting ? Theme.accent : Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            if root.connecting || root.width >= 420px * Theme.ui-scale * max(1, Theme.font-scale) : Text { overflow: elide; text: root.connecting ? "Conectando… (microfone mudo até conectar)" : "Conectado"; color: root.connecting ? Theme.accent : Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Text { text: root.n == 1 ? "1 pessoa" : root.n + " pessoas"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
         }
         // tela cheia (F11)
@@ -298,20 +298,28 @@ export component CallScreen inherits Rectangle {
                 watch => { Share.watch(cu.name); }
             }
         }
-        if root.n > 1 : HorizontalLayout {
+        if root.n > 1 : strip := Flickable {
+            property <length> fit: (root.area-w - (root.n - 1) * root.gap) / root.n;
+            property <length> tile-w: max(110px * Theme.ui-scale, min(root.strip-h * 1.7, self.fit));
             y: root.area-h - root.strip-h;
             width: root.area-w;
+            height: root.strip-h;
+            content-width: max(self.width, root.n * self.tile-w + (root.n - 1) * root.gap);
+            content-height: self.height;
+        HorizontalLayout {
+            width: strip.content-width;
             height: root.strip-h;
             alignment: center;
             spacing: root.gap;
             for cu in Call.users : Tile {
-                width: root.strip-h * 1.7;
+                width: strip.tile-w;
                 small: true;
                 u: cu;
                 clicked => { Call.focus = cu.username; }
                 right(x, y) => { Call.menu(cu.username, x, y); }
                 watch => { Share.watch(cu.name); }
             }
+        }
         }
     }
     // barra flutuante de baixo
