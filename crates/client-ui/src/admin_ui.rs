@@ -601,6 +601,22 @@ impl Ctx {
                         a.set_default_name(def.map(|r| r.name.clone()).unwrap_or_else(|| "Nenhum".into()).into());
                         a.set_default_color(def.and_then(|r| parse_hex(&r.color)).unwrap_or_else(|| rgb(0x94a3b8)));
                         a.set_roles(model(role_rows(&roles, &q)));
+                        // cargo aberto no editor e sem alterações minhas: mostra o que o servidor tem agora
+                        // (depois de salvar, ou quando outra pessoa mexe no cargo)
+                        let open = a.get_role_edit().to_string();
+                        if !open.is_empty() && open != "new" && !a.get_role_dirty() {
+                            match roles.iter().find(|r| r.id.to_string() == open) {
+                                Some(r) => {
+                                    if *ROLE_SIG.lock().unwrap() != role_sig(r) {
+                                        let tab = a.get_role_tab();
+                                        a.invoke_open_role_editor(open.into());
+                                        a.set_role_tab(tab);
+                                    }
+                                }
+                                // o cargo foi apagado: o editor fecha
+                                None => a.set_role_edit("".into()),
+                            }
+                        }
                     });
                 }
                 5 => {
@@ -697,6 +713,13 @@ impl Ctx {
         });
         Ok(())
     }
+}
+
+/// Como o cargo aberto no editor estava quando o formulário foi preenchido.
+static ROLE_SIG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn role_sig(r: &RoleDef) -> String {
+    format!("{}|{}|{}|{}|{:?}", r.name, r.color, r.separate, r.mentionable, r.perms)
 }
 
 pub(super) const ADMIN_TAB_NAMES: [&str; 10] =
@@ -1069,6 +1092,7 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
             a.set_role_color(role.as_ref().map(|r| r.color.clone()).unwrap_or_else(|| "#f5b324".into()).into());
             a.set_role_tab(1);
             a.set_role_dirty(false);
+            *ROLE_SIG.lock().unwrap() = role.as_ref().map(role_sig).unwrap_or_default();
             a.set_role_edit(id);
         });
     }
@@ -1106,15 +1130,14 @@ pub(super) fn wire_admin(window: &MainWindow, ctx: &Ctx) {
                     }
                 };
                 match r {
-                    Ok(_) => {
-                        // cargo novo: fecha o editor; cargo existente: continua aberto ao lado da lista
-                        let new = id == "new";
+                    Ok(saved) => {
+                        // continua aberto ao lado da lista, já mostrando o que foi salvo (cargo novo: abre o criado)
+                        let shown = if id == "new" { saved.id.to_string() } else { id.clone() };
                         let _ = c.ui.upgrade_in_event_loop(move |w| {
                             let a = w.global::<Admin>();
                             a.set_role_dirty(false);
-                            if new {
-                                a.set_role_edit("".into());
-                            }
+                            *ROLE_SIG.lock().unwrap() = String::new();
+                            a.set_role_edit(shown.into());
                         });
                         c.load_base_roles(&api);
                         c.admin_load(&api, 3);

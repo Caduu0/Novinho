@@ -114,7 +114,10 @@ component InfoCard inherits Rectangle {
 
 export component AdminPanel inherits Rectangle {
     // abrir o painel de novo começa limpo: nenhum cargo aberto
-    init => { Admin.role-edit = ""; Admin.role-dirty = false; Admin.tiles-editing = false; }
+    init => { Admin.role-edit = ""; Admin.role-dirty = false; }
+    // mudou de aba (também por link de dentro do painel): o editor de cargo volta limpo
+    property <int> tab-now: Admin.tab;
+    changed tab-now => { Admin.role-edit = ""; Admin.role-dirty = false; }
     // altura do bloco "Precisa da sua atenção"
     property <length> attn-h: (76px + max(1, Admin.attention.length) * 64px) * Theme.ui-scale;
     // barra flutuante de salvar do cargo (acompanha a rolagem)
@@ -212,9 +215,8 @@ export component AdminPanel inherits Rectangle {
         x: (40px * Theme.ui-scale); y: (104px * Theme.ui-scale); width: root.body-w; height: root.height - (104px * Theme.ui-scale);
         content-width: self.width;
         // a Visão geral cabe na janela: sem folga que faça a página rolar
-        content-height: body.preferred-height + (Admin.tab == 0 ? 0px : (40px * Theme.ui-scale));
+        content-height: body.preferred-height + (40px * Theme.ui-scale);
         // arrumando os blocos, arrastar não pode rolar a página
-        mouse-drag-pan-enabled: !Admin.tiles-editing;
         body := VerticalLayout {
             width: root.body-w;
             alignment: start;
@@ -223,37 +225,9 @@ export component AdminPanel inherits Rectangle {
             // ----- visao geral -----
             // os blocos enchem a tela; muitas linhas, a página rola
             // "Precisa da sua atenção": o que pede uma ação de quem administra
-            // botão "Personalizar painel" (arrumar os blocos de números) e, arrumando, grade e padrão
-            if Admin.tab == 0 : HorizontalLayout {
-                height: (40px * Theme.ui-scale);
-                alignment: end;
-                spacing: (8px * Theme.ui-scale);
-                if Admin.tiles-editing : Rectangle {
-                    width: (190px * Theme.ui-scale); border-radius: (12px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
-                    Text { x: (14px * Theme.ui-scale); text: "Grade"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; height: parent.height; }
-                    Rectangle { x: (70px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: parent.height; Text { text: "−"; color: gm.has-hover ? Theme.accent : Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; } gm := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tiles-grid-step(-1); } } }
-                    Text { x: (98px * Theme.ui-scale); width: (50px * Theme.ui-scale); height: parent.height; text: ["Larga", "Média", "Fina"][Math.clamp(Admin.tiles-grid - 1, 0, 2)]; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                    Rectangle { x: (148px * Theme.ui-scale); width: (28px * Theme.ui-scale); height: parent.height; Text { text: "+"; color: gp.has-hover ? Theme.accent : Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; } gp := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tiles-grid-step(1); } } }
-                }
-                if Admin.tiles-editing : Button { width: (150px * Theme.ui-scale); text: "Restaurar padrão"; kind: 1; clicked => { Admin.tiles-reset(); } }
-                Rectangle {
-                    width: pzl.preferred-width + (58px * Theme.ui-scale);
-                    border-radius: (12px * Theme.ui-scale * Theme.corner);
-                    background: Admin.tiles-editing ? @linear-gradient(135deg, Theme.accent.brighter(0.1) 0%, Theme.accent-2 100%) : (pzta.has-hover ? Theme.bg-hover : Theme.bg-secondary);
-                    border-width: Admin.tiles-editing ? 0px : (1px * Theme.ui-scale); border-color: Theme.line;
-                    Icon { x: (18px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: Admin.tiles-editing ? 9 : 23; tint: Admin.tiles-editing ? Theme.on-accent : Theme.text-normal; }
-                    pzl := Text { x: (44px * Theme.ui-scale); height: parent.height; text: Admin.tiles-editing ? "Concluir" : "Personalizar painel"; color: Admin.tiles-editing ? Theme.on-accent : Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                    pzta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tiles-editing = !Admin.tiles-editing; } }
-                }
-            }
-            if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
-            // blocos de números (a pessoa arruma em "Personalizar painel")
+            // blocos de números
             if Admin.tab == 0 : OverviewBoard {
-                height: Admin.tiles-height * (86px * Theme.ui-scale) / max(1, Admin.tiles-grid);
-            }
-            if Admin.tab == 0 && Admin.tiles-editing : Text {
-                text: "Arraste um bloco para trocar de lugar · puxe o canto para mudar o tamanho · fica salvo neste PC";
-                color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; height: (22px * Theme.ui-scale); vertical-alignment: bottom;
+                height: (150px * Theme.ui-scale);
             }
             if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
             // "Precisa da sua atenção" e "Atividade recente", lado a lado
@@ -355,9 +329,9 @@ export component AdminPanel inherits Rectangle {
                     }
                 }
             }
-            if Admin.tab == 0 && !Admin.tiles-editing : Rectangle { height: (16px * Theme.ui-scale); }
+            if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
             // armazenamento, servidor e último backup
-            if Admin.tab == 0 && !Admin.tiles-editing : HorizontalLayout {
+            if Admin.tab == 0 : HorizontalLayout {
                 height: (128px * Theme.ui-scale);
                 spacing: (16px * Theme.ui-scale);
                 if Admin.ov-health : InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
@@ -1388,7 +1362,7 @@ export component AdminPanel inherits Rectangle {
             tm := VerticalLayout {
                 padding: (8px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
-                Text { height: (28px * Theme.ui-scale); text: "Personalizar painel"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+                Text { height: (28px * Theme.ui-scale); text: "Organizar abas"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 Text { text: "Escolha a ordem das abas e quais aparecem."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                 for p[i] in Admin.tab-prefs : Rectangle {
                     height: (38px * Theme.ui-scale);

@@ -1,13 +1,13 @@
 import { Theme } from "../theme.slint";
-import { Admin, OverviewTile } from "../state.slint";
+import { Admin } from "../state.slint";
 import { Icon } from "../components/icon.slint";
 
 component Block inherits Rectangle {
-    in property <OverviewTile> t;
-    property <string> label: ["Membros", "Canais", "Mensagens", "Em call agora", "Convites ativos"][root.t.kind];
-    property <int> icon: [6, 21, 46, 1, 4][root.t.kind];
-    property <string> value: root.t.kind == 0 ? Admin.n-users : root.t.kind == 1 ? Admin.n-channels : root.t.kind == 2 ? Admin.n-messages : root.t.kind == 3 ? Admin.n-voice : Admin.n-invites;
-    property <string> sub: root.t.kind == 0 ? Admin.n-online + " online agora" : root.t.kind == 1 ? "de texto e de voz" : root.t.kind == 2 ? "no total" : root.t.kind == 3 ? Admin.voice-room : "prontos para usar";
+    in property <int> kind;
+    property <string> label: ["Membros", "Canais", "Mensagens", "Em call agora", "Convites ativos"][root.kind];
+    property <int> icon: [6, 21, 46, 1, 4][root.kind];
+    property <string> value: root.kind == 0 ? Admin.n-users : root.kind == 1 ? Admin.n-channels : root.kind == 2 ? Admin.n-messages : root.kind == 3 ? Admin.n-voice : Admin.n-invites;
+    property <string> sub: root.kind == 0 ? Admin.n-online + " online agora" : root.kind == 1 ? "de texto e de voz" : root.kind == 2 ? "no total" : root.kind == 3 ? Admin.voice-room : "prontos para usar";
     // o número cresce junto com o bloco
     property <length> big: max((30px * Theme.ui-scale), min(min(root.height * 0.24, root.width * 0.16), (96px * Theme.ui-scale)));
     property <length> pad: (20px * Theme.ui-scale);
@@ -34,104 +34,15 @@ component Block inherits Rectangle {
             Text { text: root.label; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
         }
         Text { text: root.value; color: Theme.text-header; font-size: root.big * Theme.font-scale; font-weight: 800; overflow: elide; }
-        Text { text: root.sub; color: root.t.kind == 0 ? Theme.green : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        Text { text: root.sub; color: root.kind == 0 ? Theme.green : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
     }
 }
 
-export component OverviewBoard inherits Rectangle {
-    property <length> gap: (12px * Theme.ui-scale);
-    // área em que as frações dos blocos valem (cada bloco desconta o vão do fim)
-    property <length> span-w: root.width + root.gap;
-    property <length> span-h: root.height + root.gap;
-    property <int> dragging: -1;
-    property <int> over: -1;
-    property <length> drag-x;
-    property <length> drag-y;
-    property <OverviewTile> ghost;
-    init => { Admin.tiles-editing = false; }
-
-    for t[i] in Admin.tiles : tile := Block {
-        t: t;
-        x: t.x * root.span-w;
-        y: t.y * root.span-h;
-        width: t.w * root.span-w - root.gap;
-        height: t.h * root.span-h - root.gap;
-        opacity: root.dragging == i ? 35% : 100%;
-
-        if Admin.tiles-editing : Rectangle {
-            width: 100%; height: 100%;
-            border-radius: tile.border-radius;
-            border-width: root.dragging >= 0 && root.over == i && root.dragging != i ? (4px * Theme.ui-scale) : (2px * Theme.ui-scale);
-            border-color: Theme.accent;
-            background: root.dragging >= 0 && root.over == i && root.dragging != i ? Theme.accent.with-alpha(0.16) : transparent;
-        }
-        if Admin.tiles-editing : TouchArea {
-            width: 100%; height: 100%;
-            mouse-cursor: MouseCursor.move;
-            pointer-event(e) => {
-                if e.button != PointerEventButton.left { return; }
-                if e.kind == PointerEventKind.down {
-                    root.ghost = t;
-                    root.drag-x = tile.x;
-                    root.drag-y = tile.y;
-                    root.over = i;
-                    root.dragging = i;
-                } else if e.kind == PointerEventKind.up {
-                    root.dragging = -1;
-                    if root.over >= 0 && root.over != i { Admin.tile-swap(i, root.over); }
-                }
-            }
-            moved => {
-                if self.pressed {
-                    root.drag-x = tile.x + self.mouse-x - self.pressed-x;
-                    root.drag-y = tile.y + self.mouse-y - self.pressed-y;
-                    root.over = Admin.tile-at((tile.x + self.mouse-x) / root.span-w, (tile.y + self.mouse-y) / root.span-h);
-                }
-            }
-        }
-        // canto: muda o tamanho
-        if Admin.tiles-editing : grip := TouchArea {
-            property <length> from-x;
-            property <length> from-y;
-            property <int> from-span;
-            property <int> from-rows;
-            x: parent.width - self.width;
-            y: parent.height - self.height;
-            width: (36px * Theme.ui-scale);
-            height: (36px * Theme.ui-scale);
-            mouse-cursor: MouseCursor.nwse-resize;
-            pointer-event(e) => {
-                if e.button != PointerEventButton.left { return; }
-                if e.kind == PointerEventKind.down {
-                    self.from-x = self.absolute-position.x + self.mouse-x;
-                    self.from-y = self.absolute-position.y + self.mouse-y;
-                    self.from-span = t.span;
-                    self.from-rows = t.rows;
-                } else if e.kind == PointerEventKind.up {
-                    Admin.tiles-save();
-                }
-            }
-            moved => {
-                if self.pressed {
-                    Admin.tile-resize(i,
-                        self.from-span + Math.round((self.absolute-position.x + self.mouse-x - self.from-x) / (root.width / 12)),
-                        self.from-rows + Math.round((self.absolute-position.y + self.mouse-y - self.from-y) / (root.span-h / Admin.tiles-height)));
-                }
-            }
-            Rectangle { x: parent.width - (26px * Theme.ui-scale); y: parent.height - (12px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (4px * Theme.ui-scale); border-radius: self.height / 2; background: Theme.accent; }
-            Rectangle { x: parent.width - (12px * Theme.ui-scale); y: parent.height - (26px * Theme.ui-scale); width: (4px * Theme.ui-scale); height: (18px * Theme.ui-scale); border-radius: self.width / 2; background: Theme.accent; }
-        }
-    }
-    // o bloco que está na mão, por cima de todos
-    if root.dragging >= 0 : Block {
-        t: root.ghost;
-        x: root.drag-x;
-        y: root.drag-y;
-        width: root.ghost.w * root.span-w - root.gap;
-        height: root.ghost.h * root.span-h - root.gap;
-        border-width: (2px * Theme.ui-scale);
-        border-color: Theme.accent;
-        background: Theme.bg-active;
-        opacity: 90%;
-    }
+// Os 4 cartões de números da Visão geral (painel fixo).
+export component OverviewBoard inherits HorizontalLayout {
+    spacing: (16px * Theme.ui-scale);
+    Block { kind: 0; }
+    Block { kind: 2; }
+    Block { kind: 3; }
+    Block { kind: 4; }
 }

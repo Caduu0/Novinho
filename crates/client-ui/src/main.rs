@@ -42,7 +42,6 @@ mod ipc;
 mod invites;
 mod msgx;
 mod overlay;
-mod overview;
 mod quit;
 mod inject;
 mod remote;
@@ -2522,7 +2521,6 @@ fn main() -> Result<(), slint::PlatformError> {
             save_prefs(&p);
         }
     }
-    overview::wire(&window, &ctx);
     remote::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);

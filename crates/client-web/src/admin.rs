@@ -104,10 +104,10 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                         <button class:on=move || tab.get() == i on:click=move |_| guard(c, move || { tab.set(i); retab.update(|n| *n += 1) })><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
                     } />
                 </nav>
-                <button class="ib atune" class:on=move || tune.get() on:click=move |_| tune.update(|t| *t = !*t) aria-label="Personalizar painel" title="Personalizar painel"><I n="sliders" class="sm" /></button>
+                <button class="ib atune" class:on=move || tune.get() on:click=move |_| tune.update(|t| *t = !*t) aria-label="Organizar abas" title="Organizar abas"><I n="sliders" class="sm" /></button>
                 <Show when=move || tune.get()>
                     <div class="tpop">
-                        <b>"Personalizar painel"</b>
+                        <b>"Organizar abas"</b>
                         <small>"Escolha a ordem das abas e quais aparecem."</small>
                         {move || { let p = prefs.get(); let n = p.len(); p.into_iter().enumerate().map(|(k, (i, on))| view! {
                             <div class="trow" class:drag=move || drag.get() == Some(k)
