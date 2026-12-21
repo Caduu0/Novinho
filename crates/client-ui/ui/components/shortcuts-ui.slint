@@ -48,15 +48,15 @@ export component QuickSwitcher inherits Rectangle {
                 color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center;
             }
             for r[i] in Shortcuts.results : Rectangle {
-                height: (38px * Theme.ui-scale);
+                height: max((38px * Theme.ui-scale), ql.preferred-height + (8px * Theme.ui-scale));
                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                 background: i == Shortcuts.sel ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
-                HorizontalLayout {
+                ql := HorizontalLayout {
                     padding-left: (10px * Theme.ui-scale); padding-right: (10px * Theme.ui-scale);
                     spacing: (10px * Theme.ui-scale);
                     Text { width: (22px * Theme.ui-scale); text: r.kind == 0 ? "#" : (r.kind == 1 ? "🔊" : "@"); color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: center; }
-                    Text { text: r.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
-                    Text { horizontal-stretch: 1; text: r.sub; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; wrap: word-wrap; }
+                    Text { horizontal-stretch: 1; min-width: 0px; text: r.label; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
+                    Text { width: min(self.preferred-width, parent.width * 0.35); text: r.sub; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                 }
                 ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.pick(r); } }
             }

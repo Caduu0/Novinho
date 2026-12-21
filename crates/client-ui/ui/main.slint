@@ -104,6 +104,8 @@ component SegView inherits Rectangle {
 }
 
 component MentionText inherits Rectangle {
+    // endereço comprido sem espaço não alarga a mensagem além da área
+    min-width: 0px;
     in property <[MsgSeg]> segs;
     in property <[MsgSeg]> chips;
     in property <string> text;
@@ -165,6 +167,11 @@ export component MainWindow inherits Window {
     min-width: 760px;
     min-height: 460px;
     background: Theme.bg-darkest;
+    // a interface aumentada nunca passa do tamanho mínimo em que as telas cabem
+    function fit-scale() { Theme.fit = max(1.0, min(root.width / 760px, root.height / 460px)); }
+    init => { root.fit-scale(); }
+    changed width => { root.fit-scale(); }
+    changed height => { root.fit-scale(); }
 
     in-out property <bool> logged-in: false;
     // versão do app, ex.: "v0.1.0 (9239dfa)"
@@ -549,12 +556,13 @@ export component MainWindow inherits Window {
                 padding: (8px * Theme.ui-scale);
                 padding-top: 0px;
                 spacing: (8px * Theme.ui-scale);
-                AuthArt { width: (parent.width - (24px * Theme.ui-scale)) * 0.54; version: root.app-version; }
+                AuthArt { width: (parent.width - (24px * Theme.ui-scale)) * (parent.width < (900px * Theme.ui-scale) ? 0.46 : 0.54); version: root.app-version; }
                 Rectangle {
                     border-radius: (16px * Theme.ui-scale * Theme.corner);
                     background: Theme.bg-secondary;
                     border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
                     Flickable {
+                        x: 0px; y: 0px;
                         content-height: max(self.height, form.preferred-height + (40px * Theme.ui-scale));
                         form := VerticalLayout {
                             x: (parent.width - self.width) / 2;
@@ -564,7 +572,7 @@ export component MainWindow inherits Window {
                             alignment: start;
                             Text {
                                 text: root.forgot-mode ? "Esqueci a senha" : (root.register-mode ? "Criar conta" : "Bem-vindo de volta");
-                                color: Theme.text-header; font-size: (30px * Theme.ui-scale) * Theme.font-scale; font-weight: 800;
+                                color: Theme.text-header; font-size: (30px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; wrap: word-wrap;
                             }
                             Text {
                                 text: root.forgot-mode ? "Enviamos um link para redefinir a senha no e-mail da conta."
@@ -624,10 +632,15 @@ export component MainWindow inherits Window {
                                 padding-top: (6px * Theme.ui-scale);
                                 AuthCheck { text: "Manter logado (30 dias)"; checked <=> root.remember-me; }
                                 Rectangle { horizontal-stretch: 1; }
-                                if !root.register-mode : AuthLink {
+                                if !root.register-mode && form.width >= 330px * Theme.ui-scale * max(1, Theme.font-scale) : AuthLink {
                                     text: "Esqueci a senha"; vertical-alignment: center;
                                     clicked => { root.forgot-mode = true; root.error = ""; root.info = ""; }
                                 }
+                            }
+                            // sem espaço ao lado de "Manter logado", o link desce
+                            if !root.forgot-mode && !root.register-mode && form.width < 330px * Theme.ui-scale * max(1, Theme.font-scale) : AuthLink {
+                                text: "Esqueci a senha";
+                                clicked => { root.forgot-mode = true; root.error = ""; root.info = ""; }
                             }
                             if root.error != "" : Text { text: root.error; color: Theme.red; wrap: word-wrap; font-size: (13px * Theme.ui-scale) * Theme.font-scale; }
                             if root.info != "" : Text { text: root.info; color: Theme.green; wrap: word-wrap; font-size: (13px * Theme.ui-scale) * Theme.font-scale; }
@@ -915,7 +928,8 @@ export component MainWindow inherits Window {
                                     property <color> vc: root.voice-connecting ? Theme.accent : Theme.green;
                                     background: @linear-gradient(90deg, self.vc.with-alpha(0.09) 0%, self.vc.with-alpha(0) 100%);
                                     Rectangle { x: (14px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: parent.vc; drop-shadow-blur: (6px * Theme.ui-scale); drop-shadow-color: parent.vc.with-alpha(0.6); }
-                                    Text { x: (30px * Theme.ui-scale); y: (11px * Theme.ui-scale); text: root.voice-connecting ? "Conectando…" : "Voz conectada"; color: parent.vc; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; }
+                                    Text { x: (30px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: parent.width - (164px * Theme.ui-scale); overflow: elide;
+                                        text: self.width < 100px * Theme.ui-scale * Theme.font-scale ? (root.voice-connecting ? "Entrando" : "Em call") : (root.voice-connecting ? "Conectando…" : "Voz conectada"); color: parent.vc; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; }
                                     Text {
                                         x: (30px * Theme.ui-scale); y: (29px * Theme.ui-scale); width: parent.width - (30px * Theme.ui-scale) - (134px * Theme.ui-scale);
                                         text: MicTest.active ? "Teste: só você se ouve" : root.voice-channel-name;
@@ -1206,8 +1220,11 @@ export component MainWindow inherits Window {
                                         alignment: start;
                                         Rectangle {
                                             z: 5;
-                                            width: (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px) + an.preferred-width + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
-                                            an := Text { x: bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px; text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
+                                            width: (bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px) + an.width + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px);
+                                            an := Text { x: bf.shown ? bf.width + (4px * Theme.ui-scale) : 0px;
+                                                // nome comprido não empurra a mensagem para fora da área
+                                                width: min(self.preferred-width, max(60px, msgs-flick.width - (96px * Theme.ui-scale) - (90px + (m.edited ? 72px : 0px)) * Theme.font-scale));
+                                                overflow: elide; text: m.author; color: m.name-color; font-size: (15px) * Theme.font-scale; font-weight: 700; }
                                             TouchArea {
                                                 mouse-cursor: pointer;
                                                 changed has-hover => { mrx.hv(self.has-hover); }
@@ -1217,7 +1234,7 @@ export component MainWindow inherits Window {
                                                 }
                                             }
                                             bf := CrownMark { x: 0px; y: (parent.height - self.height) / 2; username: m.username; slot: "before"; size: (17px) * Theme.font-scale; }
-                                            cb := CrownMark { x: an.x + an.preferred-width + (4px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: m.username; slot: "after"; size: (17px) * Theme.font-scale; }
+                                            cb := CrownMark { x: an.x + an.width + (4px * Theme.ui-scale); y: (parent.height - self.height) / 2; username: m.username; slot: "after"; size: (17px) * Theme.font-scale; }
                                         }
                                         if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
@@ -2051,7 +2068,7 @@ export component MainWindow inherits Window {
             width: 8 * self.cell + (20px * Theme.ui-scale);
             height: 5 * self.cell + (20px * Theme.ui-scale);
             x: max((8px * Theme.ui-scale), min(MsgUi.picker-x - self.width, root.width - self.width - (8px * Theme.ui-scale)));
-            y: MsgUi.picker-target == "" ? max((8px * Theme.ui-scale), MsgUi.picker-y - self.height - (8px * Theme.ui-scale)) : max((8px * Theme.ui-scale), min(MsgUi.picker-y + (4px * Theme.ui-scale), root.height - self.height - (8px * Theme.ui-scale)));
+            y: MsgUi.picker-target == "" ? max((8px * Theme.ui-scale), min(MsgUi.picker-y, root.height) - self.height - (8px * Theme.ui-scale)) : max((8px * Theme.ui-scale), min(MsgUi.picker-y + (4px * Theme.ui-scale), root.height - self.height - (8px * Theme.ui-scale)));
             border-radius: (14px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup;
             border-width: (1px * Theme.ui-scale);
@@ -2089,7 +2106,7 @@ export component MainWindow inherits Window {
             pointer-event(e) => { if e.button == PointerEventButton.right && e.kind == PointerEventKind.up { Menus.kind = 0; } }
         }
         Rectangle {
-            width: (Menus.kind == 3 || Menus.kind == 5) ? (250px * Theme.ui-scale) : (230px * Theme.ui-scale);
+            width: ((Menus.kind == 3 || Menus.kind == 5) ? 250px : 230px) * Theme.ui-scale * max(1, Theme.font-scale);
             height: mlay.preferred-height;
             x: max((8px * Theme.ui-scale), min(Menus.x, root.width - self.width - (8px * Theme.ui-scale)));
             y: max((8px * Theme.ui-scale), min(Menus.y, root.height - self.height - (8px * Theme.ui-scale)));
@@ -2129,17 +2146,17 @@ export component MainWindow inherits Window {
                 if Menus.kind == 3 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
                     Rectangle {
-                        height: (54px * Theme.ui-scale);
+                        height: (16px + 38px * max(1, Theme.font-scale)) * Theme.ui-scale;
                         Avatar { x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); username: Menus.target; initials: Menus.target-initials; tint: Menus.target-tint; photo: Menus.target-photo; has-photo: Menus.target-has-photo; show-status: false; }
-                        Text { x: (54px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (19px * Theme.ui-scale); text: Menus.target-name; color: Menus.target-color; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                        Text { x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: (16px * Theme.ui-scale); text: "@" + Menus.target; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                        Text { x: (54px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: parent.width - (62px * Theme.ui-scale); height: 19px * Theme.ui-scale * max(1, Theme.font-scale); text: Menus.target-name; color: Menus.target-color; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                        Text { x: (54px * Theme.ui-scale); y: (9px + 19px * max(1, Theme.font-scale)) * Theme.ui-scale; width: parent.width - (62px * Theme.ui-scale); height: 18px * Theme.ui-scale * max(1, Theme.font-scale); text: "@" + Menus.target; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                     }
                     Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
                     if Menus.can-volume : VerticalLayout {
                         padding-top: (8px * Theme.ui-scale);
                         padding-bottom: (6px * Theme.ui-scale);
                         spacing: (2px * Theme.ui-scale);
-                        Text { x: (8px * Theme.ui-scale); text: "Volume do usuário"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                        Text { text: "  Volume do usuário"; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                         VolumeSlider { value <=> Menus.volume; changed(v) => { Menus.volume-changed(Menus.target, v); } }
                         Rectangle { height: (1px * Theme.ui-scale); background: Theme.bg-active; }
                     }

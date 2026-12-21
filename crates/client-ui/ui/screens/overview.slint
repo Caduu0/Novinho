@@ -39,10 +39,17 @@ component Block inherits Rectangle {
 }
 
 // Os 4 cartões de números da Visão geral (painel fixo).
-export component OverviewBoard inherits HorizontalLayout {
-    spacing: (16px * Theme.ui-scale);
-    Block { kind: 0; }
-    Block { kind: 2; }
-    Block { kind: 3; }
-    Block { kind: 4; }
+export component OverviewBoard inherits Rectangle {
+    // estreito: dois por linha
+    in property <bool> narrow: false;
+    property <int> cols: root.narrow ? 2 : 4;
+    property <length> gap: (16px * Theme.ui-scale);
+    property <length> bw: (root.width - (root.cols - 1) * root.gap) / root.cols;
+    property <length> bh: (150px * Theme.ui-scale);
+    height: root.narrow ? 2 * root.bh + root.gap : root.bh;
+    for k[i] in [0, 2, 3, 4] : Block {
+        x: mod(i, root.cols) * (root.bw + root.gap); y: floor(i / root.cols) * (root.bh + root.gap);
+        width: root.bw; height: root.bh;
+        kind: k;
+    }
 }

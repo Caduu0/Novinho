@@ -28,7 +28,8 @@ component StatCard inherits Rectangle {
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
     border-color: Theme.accent.with-alpha(0.22);
-    IconBadge { x: parent.width - self.width - (16px * Theme.ui-scale); y: (parent.height - self.height) / 2; kind: root.icon; size: (46px * Theme.ui-scale); }
+    // cartão estreito: o ícone sai para o número não ficar embaixo dele
+    if root.width >= 250px * Theme.ui-scale * max(1, Theme.font-scale) : IconBadge { x: parent.width - self.width - (16px * Theme.ui-scale); y: (parent.height - self.height) / 2; kind: root.icon; size: (46px * Theme.ui-scale); }
     Text { x: (16px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.value; color: Theme.text-header; font-size: ((28px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
 
     Text { x: (16px * Theme.ui-scale); y: (54px * Theme.ui-scale); text: root.label; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
@@ -123,7 +124,13 @@ export component AdminPanel inherits Rectangle {
     // barra flutuante de salvar do cargo (acompanha a rolagem)
     property <bool> role-bar: Admin.tab == 3 && Admin.role-edit != "" && (Admin.role-dirty || Admin.role-edit == "new");
     property <length> recent-h: (76px + max(1, Admin.recent.length) * 64px) * Theme.ui-scale;
-    property <length> body-w: self.width - (80px * Theme.ui-scale);
+    // margem dos lados (menor na janela pequena)
+    in property <length> gutter: (40px * Theme.ui-scale);
+    property <length> body-w: self.width - 2 * root.gutter;
+    // sem largura para a tabela inteira
+    property <bool> narrow: root.body-w < 860px * Theme.ui-scale * max(1, Theme.font-scale);
+    // sem largura para blocos lado a lado
+    property <bool> tiny: root.body-w < 640px * Theme.ui-scale * max(1, Theme.font-scale);
     // janela estreita: abas só com o nome, para caberem todas (Lixeira e Saúde não somem)
     property <bool> compact-tabs: root.body-w < (1060px * Theme.ui-scale);
     // posição do seletor "Válido por" e do menu ⋯ de cargo (coordenadas da janela)
@@ -148,13 +155,21 @@ export component AdminPanel inherits Rectangle {
             if Admin.tab != 2 { Admin.refresh(Admin.tab, Admin.log-action, Admin.log-actor); }
         }
     }
+    // largura de "O que fez" e de "Detalhe" (estreito: o detalhe vai embaixo, na mesma coluna)
+    property <length> log-w: root.narrow ? root.body-w - (364px * Theme.ui-scale) : (root.body-w - (376px * Theme.ui-scale)) / 2;
     // abas na ordem que a pessoa escolheu (as ocultas não aparecem)
     Rectangle {
-        x: (40px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: root.body-w; height: (46px * Theme.ui-scale);
+        x: root.gutter; y: (18px * Theme.ui-scale); width: root.body-w; height: (46px * Theme.ui-scale);
         Rectangle { y: parent.height + (8px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
         // sem espaço para todas, as abas são cortadas antes do botão e se arrasta com o mouse
-        Flickable {
-            x: 0px; width: parent.width - (44px * Theme.ui-scale); height: parent.height;
+        tabs-flick := Flickable {
+            property <length> left-over: max(0px, tabrow.preferred-width - self.width);
+            function go(d: length) { self.content-x = min(0px, max(-self.left-over, self.content-x + d)); }
+            // a aba escolhida aparece inteira
+            function show(x: length, w: length) { self.go(x + self.content-x < 0px ? -x - self.content-x : min(0px, self.width - x - w - self.content-x)); }
+            // janela aumentou: não sobra espaço vazio à direita
+            changed left-over => { self.go(0px); }
+            x: 0px; width: parent.width - (tabrow.preferred-width > parent.width - (44px * Theme.ui-scale) ? 84px : 44px) * Theme.ui-scale; height: parent.height;
             mouse-drag-pan-enabled: true;
             content-width: max(self.width, tabrow.preferred-width);
             content-height: self.height;
@@ -163,6 +178,7 @@ export component AdminPanel inherits Rectangle {
                 alignment: start;
                 for p in Admin.tab-prefs : Rectangle {
                     property <bool> sel: Admin.tab == p.id;
+                    changed sel => { if self.sel { tabs-flick.show(self.x, self.width); } }
                     width: p.shown ? (tl.preferred-width + (root.compact-tabs ? (26px * Theme.ui-scale) : (50px * Theme.ui-scale))) : 0px;
                     height: parent.height;
                     visible: p.shown;
@@ -189,9 +205,33 @@ export component AdminPanel inherits Rectangle {
                         color: parent.sel ? Theme.text-header : (tta.has-hover ? Theme.text-header : Theme.text-normal);
                         vertical-alignment: center;
                     }
-                    tta := TouchArea { enabled: p.shown; mouse-cursor: MouseCursor.pointer; clicked => { Settings.leave(3, p.id); } }
+                    tta := TouchArea {
+                        enabled: p.shown; mouse-cursor: MouseCursor.pointer;
+                        clicked => { Settings.leave(3, p.id); }
+                        // a rodinha do mouse anda pelas abas quando elas não cabem
+                        scroll-event(e) => {
+                            if tabs-flick.left-over <= 0px { return reject; }
+                            tabs-flick.go(e.delta-y + e.delta-x);
+                            return accept;
+                        }
+                    }
                 }
             }
+        }
+        // há abas escondidas: a seta mostra as próximas e, no fim, volta ao começo
+        if tabs-flick.left-over > 0px : Rectangle {
+            property <bool> at-end: tabs-flick.content-x <= -tabs-flick.left-over + 1px;
+            x: parent.width - (72px * Theme.ui-scale); y: (7px * Theme.ui-scale);
+            width: (32px * Theme.ui-scale); height: self.width;
+            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
+            Path {
+                width: (6px * Theme.ui-scale); height: (10px * Theme.ui-scale);
+                viewbox-width: 6; viewbox-height: 10;
+                commands: parent.at-end ? "M 5 1 L 1 5 L 5 9" : "M 1 1 L 5 5 L 1 9";
+                stroke: Theme.text-header; stroke-width: (2px * Theme.ui-scale);
+            }
+            mta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { tabs-flick.go(parent.at-end ? tabs-flick.left-over : -tabs-flick.width * 0.6); } }
         }
         // personalizar painel: ordem e quais abas aparecem
         cust := Rectangle {
@@ -204,15 +244,18 @@ export component AdminPanel inherits Rectangle {
         }
     }
     if Admin.msg != "" : Text {
-        x: (40px * Theme.ui-scale); y: (76px * Theme.ui-scale); width: root.body-w;
+        x: root.gutter; y: (76px * Theme.ui-scale); width: root.body-w;
         text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
     }
     // aba Melhorias: ocupa a altura toda, com cabeçalho e compositor fixos
     if Admin.tab == 6 : ImprovePanel {
-        x: (40px * Theme.ui-scale); y: (96px * Theme.ui-scale); width: root.body-w; height: root.height - (96px * Theme.ui-scale) - (16px * Theme.ui-scale);
+        x: root.gutter; y: (96px * Theme.ui-scale); width: root.body-w; height: root.height - (96px * Theme.ui-scale) - (16px * Theme.ui-scale);
     }
-    if Admin.tab != 6 : Flickable {
-        x: (40px * Theme.ui-scale); y: (104px * Theme.ui-scale); width: root.body-w; height: root.height - (104px * Theme.ui-scale);
+    if Admin.tab != 6 : page := Flickable {
+        // cada aba abre no começo
+        property <int> tab-here: Admin.tab;
+        changed tab-here => { self.content-y = 0px; }
+        x: root.gutter; y: (104px * Theme.ui-scale); width: root.body-w; height: root.height - (104px * Theme.ui-scale);
         content-width: self.width;
         // a Visão geral cabe na janela: sem folga que faça a página rolar
         content-height: body.preferred-height + (40px * Theme.ui-scale);
@@ -227,15 +270,14 @@ export component AdminPanel inherits Rectangle {
             // "Precisa da sua atenção": o que pede uma ação de quem administra
             // blocos de números
             if Admin.tab == 0 : OverviewBoard {
-                height: (150px * Theme.ui-scale);
+                narrow: root.tiny;
             }
             if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
             // "Precisa da sua atenção" e "Atividade recente", lado a lado
-            if Admin.tab == 0 : HorizontalLayout {
-                height: max(root.attn-h, root.recent-h);
-                spacing: (16px * Theme.ui-scale);
+            if Admin.tab == 0 : pair := Rectangle {
+                height: root.tiny ? root.attn-h + root.recent-h + (16px * Theme.ui-scale) : max(root.attn-h, root.recent-h);
                 Rectangle {
-                    horizontal-stretch: 1;
+                    x: 0px; y: 0px; width: root.tiny ? pair.width : (pair.width - (16px * Theme.ui-scale)) / 2; height: root.tiny ? root.attn-h : pair.height;
                     border-radius: (16px * Theme.ui-scale * Theme.corner);
                     background: Theme.bg-secondary;
                     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
@@ -255,7 +297,7 @@ export component AdminPanel inherits Rectangle {
                         x: (20px * Theme.ui-scale); y: (60px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: (48px * Theme.ui-scale);
                         spacing: (10px * Theme.ui-scale);
                         Icon { kind: 9; tint: Theme.green; width: (18px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; }
-                        Text { text: "Tudo em dia por aqui. Nada pede sua ação agora."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                        Text { horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; text: "Tudo em dia por aqui. Nada pede sua ação agora."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                     }
                     for it[i] in Admin.attention : Rectangle {
                         x: (20px * Theme.ui-scale); y: (60px * Theme.ui-scale) + i * (64px * Theme.ui-scale);
@@ -291,7 +333,8 @@ export component AdminPanel inherits Rectangle {
                     }
                 }
                 Rectangle {
-                    horizontal-stretch: 1;
+                    x: root.tiny ? 0px : (pair.width + (16px * Theme.ui-scale)) / 2; y: root.tiny ? root.attn-h + (16px * Theme.ui-scale) : 0px;
+                    width: root.tiny ? pair.width : (pair.width - (16px * Theme.ui-scale)) / 2; height: root.tiny ? root.recent-h : pair.height;
                     border-radius: (16px * Theme.ui-scale * Theme.corner);
                     background: Theme.bg-secondary;
                     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
@@ -331,12 +374,16 @@ export component AdminPanel inherits Rectangle {
             }
             if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
             // armazenamento, servidor e último backup
+            if Admin.tab == 0 && root.tiny && Admin.ov-health : VerticalLayout {
+                padding-bottom: (16px * Theme.ui-scale);
+                InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
+            }
             if Admin.tab == 0 : HorizontalLayout {
                 min-height: (128px * Theme.ui-scale);
                 spacing: (16px * Theme.ui-scale);
-                if Admin.ov-health : InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
-                InfoCard { horizontal-stretch: 1; icon: 13; label: "Servidor"; value: "No ar"; sub: (Admin.ov-health ? "há " + Admin.health-uptime + " · " : "") + Admin.ping; sub-color: Theme.green; }
-                if Admin.ov-health : InfoCard { horizontal-stretch: 1; icon: 35; label: "Último backup"; value: Admin.health-backup-ok ? "Em dia" : "Atrasado"; sub: Admin.health-backup; sub-color: Admin.health-backup-ok ? Theme.text-muted : Theme.red; }
+                if Admin.ov-health && !root.tiny : InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
+                InfoCard { horizontal-stretch: 1; preferred-width: 0px; icon: 13; label: "Servidor"; value: "No ar"; sub: (Admin.ov-health ? "há " + Admin.health-uptime + " · " : "") + Admin.ping; sub-color: Theme.green; }
+                if Admin.ov-health : InfoCard { horizontal-stretch: 1; preferred-width: 0px; icon: 35; label: "Último backup"; value: Admin.health-backup-ok ? "Em dia" : "Atrasado"; sub: Admin.health-backup; sub-color: Admin.health-backup-ok ? Theme.text-muted : Theme.red; }
             }
 
             // ----- membros -----
@@ -347,7 +394,7 @@ export component AdminPanel inherits Rectangle {
                     height: (48px * Theme.ui-scale);
                     TextField { lead-icon: 22; text <=> Admin.member-search; placeholder: "Buscar por nome, @ ou e-mail"; height: (48px * Theme.ui-scale); edited => { Admin.member-search-changed(self.text); } }
                     if Perms.invites || Perms.revoke : Rectangle {
-                        width: (196px * Theme.ui-scale);
+                        width: 196px * Theme.ui-scale * max(1, Theme.font-scale);
                         border-radius: (12px * Theme.ui-scale * Theme.corner);
                         background: @linear-gradient(135deg, (ivb.has-hover ? Theme.accent.brighter(0.2) : Theme.accent.brighter(0.1)) 0%, Theme.accent-2 100%);
                         HorizontalLayout {
@@ -375,7 +422,7 @@ export component AdminPanel inherits Rectangle {
                             Text { text: "Pessoa"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (240px * Theme.ui-scale); }
                             Text { text: "Cargos"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                             Text { text: "Situação"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (120px * Theme.ui-scale); }
-                            Text { text: "E-mail"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (190px * Theme.ui-scale); }
+                            if !root.narrow : Text { text: "E-mail"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; width: (190px * Theme.ui-scale); }
                             Rectangle { width: (36px * Theme.ui-scale); }
                         }
                         Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
@@ -408,20 +455,25 @@ export component AdminPanel inherits Rectangle {
                                     Text { x: (52px * Theme.ui-scale); y: (35px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); text: "@" + m.username; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                                 }
                                 // cargos
-                                Rectangle {
+                                rolebox := Rectangle {
                                     horizontal-stretch: 1;
                                     clip: true;
+                                    // estreito: só o primeiro cargo; largo: até dois. O resto vira "+N"
+                                    property <int> shown: root.narrow ? 1 : 2;
+                                    property <length> room: self.width - (m.roles.length > self.shown ? 34px * Theme.ui-scale * Theme.font-scale : 0px);
+                                    if m.roles.length > rolebox.shown : Text { x: parent.width - self.width; width: 30px * Theme.ui-scale * Theme.font-scale; height: parent.height; text: "+" + (m.roles.length - rolebox.shown); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                     HorizontalLayout {
                                         y: (parent.height - (28px * Theme.ui-scale)) / 2; height: (28px * Theme.ui-scale);
                                         spacing: (6px * Theme.ui-scale);
                                         alignment: start;
-                                        for r in m.roles : Rectangle {
-                                            width: rn.preferred-width + (30px * Theme.ui-scale);
+                                        for r[ri] in m.roles : Rectangle {
+                                            visible: ri < rolebox.shown;
+                                            width: ri < rolebox.shown ? min(rn.preferred-width + (30px * Theme.ui-scale), root.narrow || m.roles.length == 1 ? rolebox.room : (rolebox.room - (6px * Theme.ui-scale)) / 2) : 0px;
                                             border-radius: self.height / 2;
                                             background: Theme.bg-primary;
                                             border-width: (1px * Theme.ui-scale); border-color: Theme.line;
                                             Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: r.color; }
-                                            rn := Text { x: (23px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 500; vertical-alignment: center; }
+                                            rn := Text { x: (23px * Theme.ui-scale); width: parent.width - (30px * Theme.ui-scale); overflow: elide; height: parent.height; text: r.name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 500; vertical-alignment: center; }
                                         }
                                     }
                                 }
@@ -432,7 +484,7 @@ export component AdminPanel inherits Rectangle {
                                     Rectangle { x: 0px; y: (parent.height - self.height) / 2; width: (8px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: parent.tone; }
                                     Text { x: (16px * Theme.ui-scale); height: parent.height; text: m.disabled ? "Desativada" : (m.online ? "Online" : "Offline"); color: parent.tone; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                                 }
-                                Text { width: (190px * Theme.ui-scale); text: m.email != "" ? m.email : "—"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
+                                if !root.narrow : Text { width: (190px * Theme.ui-scale); text: m.email != "" ? m.email : "—"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; }
                                 Rectangle {
                                     width: (36px * Theme.ui-scale);
                                     if Perms.any-user-action : more := IconButton {
@@ -450,11 +502,11 @@ export component AdminPanel inherits Rectangle {
             }
 
             // ----- cargos: lista à esquerda, editor do cargo escolhido à direita -----
-            if Admin.tab == 3 : HorizontalLayout {
+            if Admin.tab == 3 : GridLayout {
                 spacing: (20px * Theme.ui-scale);
-                alignment: stretch;
                 VerticalLayout {
-                    width: (330px * Theme.ui-scale);
+                    row: 0; col: 0;
+                    width: root.tiny ? root.body-w : (330px * Theme.ui-scale);
                     alignment: start;
                     spacing: (12px * Theme.ui-scale);
                     Rectangle {
@@ -562,8 +614,12 @@ export component AdminPanel inherits Rectangle {
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
-                Rectangle {
-                    horizontal-stretch: 1;
+                role-box := Rectangle {
+                    row: root.tiny ? 1 : 0; col: root.tiny ? 0 : 1;
+                    horizontal-stretch: 1; min-width: 0px;
+                    // estreito: o editor fica embaixo da lista; abrir um cargo rola até ele
+                    property <string> open-now: Admin.role-edit;
+                    changed open-now => { if root.tiny && Admin.role-edit != "" { page.content-y = -role-box.y; } }
                     border-radius: (16px * Theme.ui-scale * Theme.corner);
                     background: Theme.bg-secondary;
                     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
@@ -571,7 +627,7 @@ export component AdminPanel inherits Rectangle {
                     ed := VerticalLayout {
                     alignment: start;
                     if Admin.role-edit == "" : VerticalLayout {
-                        min-height: (360px * Theme.ui-scale);
+                        min-height: (root.tiny ? 120px : 360px) * Theme.ui-scale;
                         alignment: center; spacing: (8px * Theme.ui-scale);
                         Text { text: "Escolha um cargo"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
                         Text { text: "Clique num cargo da lista para mudar nome, cor e permissões."; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
@@ -613,8 +669,8 @@ export component AdminPanel inherits Rectangle {
                     header: true; height: (34px * Theme.ui-scale);
                     Cell { head: true; text: "QUANDO"; width: (100px * Theme.ui-scale); }
                     Cell { head: true; text: "QUEM"; width: (120px * Theme.ui-scale); }
-                    Cell { head: true; text: "O QUE FEZ"; width: (root.body-w - (376px * Theme.ui-scale)) / 2; }
-                    Cell { head: true; text: "DETALHE"; width: (root.body-w - (376px * Theme.ui-scale)) / 2; }
+                    Cell { head: true; text: "O QUE FEZ"; width: root.log-w; }
+                    if !root.narrow : Cell { head: true; text: "DETALHE"; width: root.log-w; }
                     Rectangle { width: (84px * Theme.ui-scale); }
                 }
                 // resumo na tabela; clicar na linha (ou em "Ver mais") abre tudo numa janela
@@ -636,7 +692,7 @@ export component AdminPanel inherits Rectangle {
                             at := TouchArea { enabled: l.actor != "—" && l.actor != ""; mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(l.actor); } }
                         }
                         VerticalLayout {
-                            width: (root.body-w - (376px * Theme.ui-scale)) / 2; spacing: (2px * Theme.ui-scale);
+                            width: root.log-w; spacing: (2px * Theme.ui-scale);
                             alignment: start;
                             Cell { text: l.action; vertical-alignment: top; horizontal-alignment: left; wrap: word-wrap; overflow: clip; }
                             if l.target != "" : Rectangle {
@@ -644,8 +700,9 @@ export component AdminPanel inherits Rectangle {
                                 Text { x: 0px; width: self.preferred-width; horizontal-alignment: left; text: "@" + l.target; color: tt.has-hover ? Theme.accent : Theme.yellow; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
                                 tt := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { UserCard.open-card(l.target); } }
                             }
+                            if root.narrow && l.detail != "" : Cell { text: l.detail; muted: true; vertical-alignment: top; }
                         }
-                        Cell { text: l.detail; muted: true; width: (root.body-w - (376px * Theme.ui-scale)) / 2; vertical-alignment: top; }
+                        if !root.narrow : Cell { text: l.detail; muted: true; width: root.log-w; vertical-alignment: top; }
                         Cell { text: "Ver mais"; color: Theme.accent; font-weight: 600; width: (84px * Theme.ui-scale); vertical-alignment: top; horizontal-alignment: right; }
                     }
                 }
@@ -890,20 +947,24 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         background: #00000090;
         TouchArea { clicked => { Admin.invites-window = false; } scroll-event(e) => { return accept; } }
-        Rectangle {
+        inv := Rectangle {
             width: min((1080px * Theme.ui-scale), root.width - (16px * Theme.ui-scale));
-            height: root.height - (32px * Theme.ui-scale);
-            x: (root.width - self.width) / 2; y: (16px * Theme.ui-scale);
+            property <bool> low: root.height < (520px * Theme.ui-scale);
+            property <bool> cards: self.width < 900px * Theme.ui-scale * max(1, Theme.font-scale);
+            // janela baixa: menos margem e sem a frase de explicação, para sobrar altura para a lista
+            property <length> top: (self.low ? (Admin.invite-tab == 1 ? 56px : 104px) : 160px) * Theme.ui-scale + (self.low && Admin.msg != "" ? (20px * Theme.ui-scale) : 0px);
+            height: root.height - (self.low ? 12px : 32px) * Theme.ui-scale;
+            x: (root.width - self.width) / 2; y: (self.low ? 6px : 16px) * Theme.ui-scale;
             border-radius: (18px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-primary;
             border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
             drop-shadow-blur: (40px * Theme.ui-scale); drop-shadow-color: #000000a0;
             clip: true;
             TouchArea { }
-            Text { x: (28px * Theme.ui-scale); y: (22px * Theme.ui-scale); text: "Convidar pessoas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
-            Text { x: (28px * Theme.ui-scale); y: (52px * Theme.ui-scale); text: "Escolha o tipo de convite, gere o link e acompanhe quem já entrou."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+            Text { x: (28px * Theme.ui-scale); y: (inv.low ? 12px : 22px) * Theme.ui-scale; text: "Convidar pessoas"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
+            if !inv.low : Text { x: (28px * Theme.ui-scale); y: (52px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); overflow: elide; text: "Escolha o tipo de convite, gere o link e acompanhe quem já entrou."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
             Rectangle {
-                x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: self.width;
+                x: parent.width - (60px * Theme.ui-scale); y: (inv.low ? 8px : 20px) * Theme.ui-scale; width: (36px * Theme.ui-scale); height: self.width;
                 border-radius: (10px * Theme.ui-scale * Theme.corner);
                 background: ivx.has-hover ? Theme.bg-active : Theme.bg-secondary;
                 Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 3; tint: Theme.text-normal; }
@@ -911,7 +972,7 @@ export component AdminPanel inherits Rectangle {
             }
             // tipo do convite
             if Perms.invites && Admin.invite-tab == 0 : HorizontalLayout {
-                x: (28px * Theme.ui-scale); y: (86px * Theme.ui-scale); height: (44px * Theme.ui-scale);
+                x: (28px * Theme.ui-scale); y: (inv.low ? 50px : 86px) * Theme.ui-scale; height: (44px * Theme.ui-scale);
                 width: self.preferred-width;
                 spacing: (4px * Theme.ui-scale);
                 for k[i] in ["Universal", "Só um e-mail", "Temporário"] : Rectangle {
@@ -925,11 +986,11 @@ export component AdminPanel inherits Rectangle {
                 }
             }
             if Admin.msg != "" : Text {
-                x: (28px * Theme.ui-scale); y: (138px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale);
+                x: (28px * Theme.ui-scale); y: (inv.low ? (Admin.invite-tab == 1 ? 54px : 100px) : 138px) * Theme.ui-scale; width: parent.width - (56px * Theme.ui-scale);
                 text: Admin.msg; color: Admin.msg-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide;
             }
             Flickable {
-                x: (28px * Theme.ui-scale); y: (160px * Theme.ui-scale); width: parent.width - (56px * Theme.ui-scale); height: parent.height - (176px * Theme.ui-scale);
+                x: (28px * Theme.ui-scale); y: inv.top; width: parent.width - (56px * Theme.ui-scale); height: parent.height - inv.top - (inv.low ? 6px : 16px) * Theme.ui-scale;
                 content-width: self.width;
                 content-height: inv-body.preferred-height + (20px * Theme.ui-scale);
                 inv-body := VerticalLayout {
@@ -1100,12 +1161,12 @@ export component AdminPanel inherits Rectangle {
                                 }
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
-                                    Text { text: "Link vale (dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Text { text: inv.cards ? "Link (dias)" : "Link vale (dias)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     tdays := TextField { text: "7"; placeholder: "1 a 365"; }
                                 }
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
-                                    Text { text: "Conta dura (horas)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
+                                    Text { text: inv.cards ? "Conta (horas)" : "Conta dura (horas)"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     thours := TextField { text: "24"; placeholder: "1 a 24"; accepted => { Admin.create-temp(tuses.text, tdays.text, self.text); } }
                                 }
                                 VerticalLayout {
@@ -1117,10 +1178,11 @@ export component AdminPanel inherits Rectangle {
                             }
                         }
                     }
+                    if Admin.invite-tab == 1 && inv.cards : TextField { text <=> Admin.invite-search; placeholder: "Buscar por código, pessoa ou e-mail"; edited => { Admin.filter-invites(); } }
                     if Admin.invite-tab == 1 : HorizontalLayout {
                         spacing: (12px * Theme.ui-scale);
                         alignment: start;
-                        TextField { width: (320px * Theme.ui-scale); text <=> Admin.invite-search; placeholder: "Buscar por código, pessoa ou e-mail"; edited => { Admin.filter-invites(); } }
+                        if !inv.cards : TextField { width: (320px * Theme.ui-scale); text <=> Admin.invite-search; placeholder: "Buscar por código, pessoa ou e-mail"; edited => { Admin.filter-invites(); } }
                         SubTabs {
                             y: (parent.height - self.height) / 2;
                             tabs: ["Todos", "Usados", "Apagados", "Venceram"];
@@ -1129,7 +1191,7 @@ export component AdminPanel inherits Rectangle {
                         }
                     }
                     VerticalLayout {
-                        DataRow {
+                        if !inv.cards : DataRow {
                             header: true; height: (34px * Theme.ui-scale);
                             Cell { head: true; text: "CÓDIGO"; width: (90px * Theme.ui-scale); }
                             Cell { head: true; text: "TIPO"; width: (84px * Theme.ui-scale); }
@@ -1142,7 +1204,40 @@ export component AdminPanel inherits Rectangle {
                             if Admin.invite-tab == 0 : Rectangle { width: (184px * Theme.ui-scale); }
                         }
                         for i in Admin.invites : VerticalLayout {
-                            DataRow {
+                            // estreito: cada convite vira um cartão, com os botões inteiros à direita
+                            if inv.cards : DataRow {
+                                row-h: (72px * Theme.ui-scale);
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px;
+                                    alignment: center; spacing: (2px * Theme.ui-scale);
+                                    HorizontalLayout {
+                                        spacing: (10px * Theme.ui-scale);
+                                        alignment: start;
+                                        Cell { text: i.code; font-weight: 700; }
+                                        Cell { text: i.kind; muted: true; }
+                                        Cell { text: i.status; font-weight: 600; color: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted; }
+                                    }
+                                    Cell { text: "Para: " + (i.email != "" ? i.email : "qualquer pessoa"); muted: true; }
+                                    Rectangle {
+                                        height: by-c.preferred-height;
+                                        by-c := Cell { width: 100%; text: "Criado por " + i.by + " · " + i.when; muted: true; }
+                                        TouchArea { enabled: i.by-user != ""; mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { UserCard.open-card(i.by-user); } }
+                                    }
+                                    Rectangle {
+                                        height: us-c.preferred-height;
+                                        us-c := Cell { width: 100%; text: "Usado por: " + (i.used != "" ? i.used : "ninguém"); muted: true; }
+                                        TouchArea { enabled: i.used != ""; mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default; clicked => { if i.used-users.length == 1 { UserCard.open-card(i.used-users[0]); } else { Admin.invite-open = Admin.invite-open == i.code ? "" : i.code; } } }
+                                    }
+                                    if Admin.invite-tab == 1 : Cell { text: "Encerrado em " + i.closed + (i.revoked-by != "" ? " · apagado por " + i.revoked-by : ""); muted: true; }
+                                }
+                                if Admin.invite-tab == 0 : VerticalLayout {
+                                    width: 100px * Theme.ui-scale * max(1, Theme.font-scale);
+                                    alignment: center; spacing: (6px * Theme.ui-scale);
+                                    if Perms.invites || Perms.revoke : SmallButton { text: "Copiar link"; w: 100px * Theme.ui-scale * max(1, Theme.font-scale); height: (28px * Theme.ui-scale); clicked => { Admin.copy-link(i.code); } }
+                                    if Perms.revoke : SmallButton { text: "Revogar"; kind: 2; w: 100px * Theme.ui-scale * max(1, Theme.font-scale); height: (28px * Theme.ui-scale); clicked => { Admin.revoke(i.code); } }
+                                }
+                            }
+                            if !inv.cards : DataRow {
                                 row-h: (52px * Theme.ui-scale);
                                 Cell { text: i.code; width: (90px * Theme.ui-scale); }
                                 Cell { text: i.kind; muted: true; width: (84px * Theme.ui-scale); }
@@ -1203,7 +1298,7 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { Admin.single-menu-open = false; } }
         Rectangle {
-            x: root.dd-x; y: root.dd-y; width: (150px * Theme.ui-scale); height: ddl.preferred-height;
+            x: root.dd-x; y: max(0px, min(root.dd-y, root.height - self.height - (8px * Theme.ui-scale))); width: 180px * Theme.ui-scale * max(1, Theme.font-scale); height: ddl.preferred-height;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
@@ -1226,7 +1321,7 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { Admin.uni-menu-open = false; } }
         Rectangle {
-            x: root.udd-x; y: root.udd-y; width: (150px * Theme.ui-scale); height: uddl.preferred-height;
+            x: root.udd-x; y: max(0px, min(root.udd-y, root.height - self.height - (8px * Theme.ui-scale))); width: 180px * Theme.ui-scale * max(1, Theme.font-scale); height: uddl.preferred-height;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
@@ -1252,7 +1347,7 @@ export component AdminPanel inherits Rectangle {
         Rectangle {
             x: max(0px, min(root.rm-x, parent.width - self.width - (8px * Theme.ui-scale)));
             y: max(0px, min(root.rm-y, parent.height - self.height - (8px * Theme.ui-scale)));
-            width: (190px * Theme.ui-scale); height: rml.preferred-height;
+            width: 190px * Theme.ui-scale * max(1, Theme.font-scale); height: rml.preferred-height;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
@@ -1283,7 +1378,7 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { Admin.default-menu-open = false; } }
         Rectangle {
-            x: root.dm-x; y: root.dm-y; width: (230px * Theme.ui-scale); height: dml.preferred-height;
+            x: max(0px, root.dm-x); y: max(0px, min(root.dm-y, root.height - self.height - (8px * Theme.ui-scale))); width: (230px * Theme.ui-scale); height: dml.preferred-height;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active;
@@ -1314,7 +1409,7 @@ export component AdminPanel inherits Rectangle {
     // menu "personalizar painel"
     // alterações não salvas no cargo: barra fixa embaixo, acompanha a rolagem
     if root.role-bar : Rectangle {
-        x: (40px * Theme.ui-scale); y: root.height - self.height - (20px * Theme.ui-scale);
+        x: root.gutter; y: root.height - self.height - (20px * Theme.ui-scale);
         width: root.body-w; height: (64px * Theme.ui-scale);
         border-radius: (16px * Theme.ui-scale * Theme.corner);
         background: Theme.bg-popup;
@@ -1353,14 +1448,19 @@ export component AdminPanel inherits Rectangle {
         x: 0; y: 0; width: root.width; height: root.height;
         TouchArea { clicked => { Admin.tabs-menu-open = false; } }
         Rectangle {
-            x: (40px * Theme.ui-scale) + root.body-w - self.width; y: (70px * Theme.ui-scale);
-            width: (290px * Theme.ui-scale); height: tm.preferred-height;
+            x: root.gutter + root.body-w - self.width; y: (70px * Theme.ui-scale);
+            width: 290px * Theme.ui-scale * max(1, Theme.font-scale); height: min(tm.preferred-height, root.height - self.y - (8px * Theme.ui-scale));
             border-radius: (14px * Theme.ui-scale * Theme.corner);
             background: Theme.bg-popup; drop-shadow-blur: (16px * Theme.ui-scale); drop-shadow-color: #00000066; drop-shadow-offset-y: (4px * Theme.ui-scale);
             border-width: (1px * Theme.ui-scale);
             border-color: Theme.bg-active;
             TouchArea { }
+            Flickable {
+            mouse-drag-pan-enabled: false;
+            content-width: self.width;
+            content-height: tm.preferred-height;
             tm := VerticalLayout {
+                width: parent.width;
                 padding: (8px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
                 Text { height: (28px * Theme.ui-scale); text: "Organizar abas"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
@@ -1410,6 +1510,7 @@ export component AdminPanel inherits Rectangle {
                         da := TouchArea { enabled: i < Admin.tab-prefs.length - 1; clicked => { Admin.tab-move(i, 1); } }
                     }
                 }
+            }
             }
         }
     }

@@ -159,8 +159,10 @@ export component BarButton inherits Rectangle {
     in property <bool> red: false;
     in property <bool> active: false;
     in property <bool> solid: false;
+    // encolhe os botões quando a barra não cabe
+    in property <float> k: 1;
     callback clicked();
-    width: root.red ? (84px * Theme.ui-scale) : (64px * Theme.ui-scale);
+    width: (root.red ? 84px : 64px) * root.k * Theme.ui-scale;
     height: (56px * Theme.ui-scale);
     border-radius: (14px * Theme.ui-scale * Theme.corner);
     background: root.red ? (ta.has-hover ? #d83c3e : Theme.red)
@@ -189,14 +191,17 @@ export component CallBar inherits HorizontalLayout {
     callback toggle-deaf();
     callback share();
     callback leave();
+    // largura que a barra pode ocupar
+    in property <length> room: 9999px;
+    property <float> k: max(0.4, min(1, (root.room / Theme.ui-scale - 92px) / 342px));
     alignment: center;
     spacing: (12px * Theme.ui-scale);
-    BarButton { icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
-    BarButton { icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
-    BarButton { icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
-    BarButton { icon: 10; active: root.sharing; clicked => { root.share(); } }
+    BarButton { k: root.k; icon: 0; slashed: root.muted; clicked => { root.toggle-mic(); } }
+    BarButton { k: root.k; icon: 1; slashed: root.deafened; clicked => { root.toggle-deaf(); } }
+    BarButton { k: root.k; icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
+    BarButton { k: root.k; icon: 10; active: root.sharing; clicked => { root.share(); } }
     Rectangle { width: (1px * Theme.ui-scale); background: Theme.line; }
-    BarButton { icon: 11; red: true; solid: true; clicked => { root.leave(); } }
+    BarButton { k: root.k; icon: 11; red: true; solid: true; clicked => { root.leave(); } }
 }
 
 export component CallScreen inherits Rectangle {
@@ -229,14 +234,14 @@ export component CallScreen inherits Rectangle {
         y: 0px; height: root.head-h;
         HorizontalLayout {
             padding-left: (24px * Theme.ui-scale);
-            padding-right: (16px * Theme.ui-scale);
+            padding-right: (72px * Theme.ui-scale);
             spacing: (12px * Theme.ui-scale);
             alignment: start;
             Icon { kind: 5; tint: Theme.green; width: (22px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; }
-            Text { text: root.room; color: Theme.text-header; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            Text { overflow: elide; text: root.room; color: Theme.text-header; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Rectangle { width: (1px * Theme.ui-scale); height: (22px * Theme.ui-scale); y: (parent.height - self.height) / 2; background: Theme.line; }
             Rectangle { width: (8px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; border-radius: self.width / 2; background: root.connecting ? Theme.accent : Theme.green; }
-            Text { text: root.connecting ? "Conectando… (microfone mudo até conectar)" : "Conectado"; color: root.connecting ? Theme.accent : Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            Text { overflow: elide; text: root.connecting ? "Conectando… (microfone mudo até conectar)" : "Conectado"; color: root.connecting ? Theme.accent : Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Text { text: root.n == 1 ? "1 pessoa" : root.n + " pessoas"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
         }
         // tela cheia (F11)
@@ -326,6 +331,7 @@ export component CallScreen inherits Rectangle {
         y: root.height - root.bar-h + (22px * Theme.ui-scale);
         height: (56px * Theme.ui-scale);
         width: root.width;
+        room: root.width;
         muted: root.muted;
         deafened: root.deafened;
         sharing: root.sharing;

@@ -60,7 +60,7 @@ export component RoleEditorBody inherits VerticalLayout {
         TextField { text <=> Admin.role-name; placeholder: "Ex.: Amigo"; height: (46px * Theme.ui-scale); edited => { Admin.role-dirty = true; } }
         Rectangle { height: (4px * Theme.ui-scale); }
         Text { text: "Cor"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
-        ColorPicker { current: Admin.role-color; picked(h) => { Admin.role-color = h; Admin.role-dirty = true; } }
+        ColorPicker { small: true; current: Admin.role-color; picked(h) => { Admin.role-color = h; Admin.role-dirty = true; } }
     }
     Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
     HorizontalLayout {

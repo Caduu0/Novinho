@@ -43,12 +43,14 @@ export component Modal inherits Rectangle {
         lay := VerticalLayout {
             padding: (22px * Theme.ui-scale);
             spacing: (14px * Theme.ui-scale);
-            Text { text: root.title; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+            Text { text: root.title; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; wrap: word-wrap; }
             Flickable {
                 min-height: 0px;
                 preferred-height: body.preferred-height;
+                content-width: self.width;
                 content-height: body.preferred-height;
                 body := VerticalLayout {
+                    x: 0px;
                     width: parent.width;
                     spacing: (12px * Theme.ui-scale);
                     @children

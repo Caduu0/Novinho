@@ -183,6 +183,7 @@ export component ForcePasswordWindow inherits Rectangle {
 
 // ---------- B: Configurações > Segurança ----------
 component Panel inherits Rectangle {
+    min-width: 0px;
     border-radius: (20px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
@@ -264,6 +265,7 @@ component QuietButton inherits Rectangle {
 
 // ---------- dispositivos conectados ----------
 component PasskeysPanel inherits Panel {
+    property <bool> stack: root.width < 600px * Theme.ui-scale * max(1, Theme.font-scale);
     PanelTitle { text: "Chaves de segurança"; }
     Note { text: "Entre sem digitar código: confirme com PIN ou senha do Windows, ou com o Face ID do iPhone. A senha continua existindo."; }
     for k[i] in Security.passkeys : VerticalLayout {
@@ -279,10 +281,16 @@ component PasskeysPanel inherits Panel {
         }
     }
     if Security.passkeys.length == 0 : Note { text: "Nenhuma chave cadastrada."; }
-    HorizontalLayout {
+    // larga: um do lado do outro; estreita: um embaixo do outro, com o texto inteiro
+    if !root.stack : HorizontalLayout {
         alignment: start; spacing: (10px * Theme.ui-scale);
-        Button { width: (260px * Theme.ui-scale); text: "+ Adicionar chave deste PC (PIN/senha)"; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(0); } }
-        Button { width: (210px * Theme.ui-scale); text: "+ Adicionar iPhone (Face ID)"; kind: 1; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(1); } }
+        Button { width: 310px * Theme.ui-scale * max(1, Theme.font-scale); text: "+ Adicionar chave deste PC (PIN/senha)"; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(0); } }
+        Button { width: 240px * Theme.ui-scale * max(1, Theme.font-scale); text: "+ Adicionar iPhone (Face ID)"; kind: 1; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(1); } }
+    }
+    if root.stack : VerticalLayout {
+        spacing: (10px * Theme.ui-scale);
+        Button { text: "+ Adicionar chave deste PC (PIN/senha)"; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(0); } }
+        Button { text: "+ Adicionar iPhone (Face ID)"; kind: 1; enabled: !Security.passkey-busy; clicked => { Security.passkey-add(1); } }
     }
     if Security.passkey-msg != "" : Text { text: Security.passkey-msg; color: Security.passkey-ok ? Theme.green : Theme.red; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
 }

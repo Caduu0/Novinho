@@ -49,7 +49,15 @@ component Segmented inherits Rectangle {
     }
 }
 
+// Moldura da foto: nenhuma, cor fixa ou RGB.
+component FrameKind inherits Segmented {
+    options: ["Nenhuma", "Cor fixa", "RGB animado"];
+    current: Frames.mine == 0 ? 0 : Frames.mine == 5 ? 2 : 1;
+    picked(i) => { Frames.pick(i == 0 ? 0 : i == 1 ? 6 : 5, Frames.mine-color, Frames.mine-square); }
+}
+
 component Card inherits Rectangle {
+    min-width: 0px;
     in property <string> title;
     in property <string> subtitle;
     border-radius: (18px * Theme.ui-scale * Theme.corner);
@@ -91,45 +99,74 @@ component Swatches inherits VerticalLayout {
 }
 
 // Um som: nome, qual arquivo usa, escolher / ouvir / padrão e ligar ou desligar.
-component SoundCard inherits Rectangle {
-    in property <string> title;
+// Os três timbres (clicar escolhe e já toca) ou o aviso de arquivo próprio.
+component SoundVoices inherits HorizontalLayout {
     in property <int> idx;
     property <SoundRow> row-data: Style.sounds[root.idx];
-    height: (84px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
+    spacing: (4px * Theme.ui-scale);
+    alignment: start;
+    if root.row-data.custom : Text { text: "Seu arquivo"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+    for name[v] in root.row-data.custom ? [] : ["Suave", "Marimba", "Gota"] : Rectangle {
+        width: vl.preferred-width + (16px * Theme.ui-scale);
+        height: (24px * Theme.ui-scale);
+        border-radius: (8px * Theme.ui-scale * Theme.corner);
+        opacity: Settings.vip-sounds || root.row-data.variant == v ? 1 : 0.35;
+        background: root.row-data.variant == v ? Theme.accent : (vta.has-hover && Settings.vip-sounds ? Theme.bg-hover : Theme.bg-darkest);
+        vl := Text { text: name; color: root.row-data.variant == v ? #ffffff : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        vta := TouchArea { enabled: Settings.vip-sounds; mouse-cursor: MouseCursor.pointer; clicked => { Style.set-variant(root.idx, v); } }
+    }
+}
+
+component SoundButtons inherits HorizontalLayout {
+    in property <int> idx;
+    // a letra maior alarga os botões junto
+    property <float> k: max(1, Theme.font-scale) * Theme.ui-scale;
+    spacing: (6px * Theme.ui-scale);
+    alignment: start;
+    Button { width: 78px * root.k; height: (32px * Theme.ui-scale); text: "Escolher"; kind: 1; enabled: Settings.vip-sounds; clicked => { Style.pick-sound(root.idx); } }
+    Button { width: 62px * root.k; height: (32px * Theme.ui-scale); text: "Ouvir"; kind: 1; clicked => { Style.play-sound(root.idx); } }
+    Button { width: 68px * root.k; height: (32px * Theme.ui-scale); text: "Padrão"; kind: 1; enabled: Style.sounds[root.idx].custom; clicked => { Style.default-sound(root.idx); } }
+}
+
+component SoundCard inherits Rectangle {
+    min-width: 0px;
+    in property <string> title;
+    in property <int> idx;
+    // cartão estreito: a chave sobe para junto do nome e os botões descem, para nada sair pela borda
+    in property <bool> narrow: false;
+    property <SoundRow> row-data: Style.sounds[root.idx];
+    height: max((84px * Theme.ui-scale), root.narrow ? nl.preferred-height : wl.preferred-height);
+    border-radius: (18px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-    HorizontalLayout {
-        padding-left: (14px * Theme.ui-scale);
-        padding-right: (14px * Theme.ui-scale);
-        spacing: (6px * Theme.ui-scale);
+    wl := HorizontalLayout {
+        visible: !root.narrow;
+        padding: (12px * Theme.ui-scale); padding-left: (14px * Theme.ui-scale); padding-right: (14px * Theme.ui-scale);
+        spacing: (10px * Theme.ui-scale);
         VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
-            Text { text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
-            if root.row-data.custom : Text { text: "Seu arquivo"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-            // os três timbres: clicar escolhe e já toca
-            if !root.row-data.custom : HorizontalLayout {
-                padding-top: (6px * Theme.ui-scale);
-                spacing: (4px * Theme.ui-scale);
-                alignment: start;
-                for name[v] in ["Suave", "Marimba", "Gota"] : Rectangle {
-                    width: vl.preferred-width + (16px * Theme.ui-scale);
-                    height: (24px * Theme.ui-scale);
-                    border-radius: (8px * Theme.ui-scale * Theme.corner);
-                    opacity: Settings.vip-sounds || root.row-data.variant == v ? 1 : 0.35;
-                    background: root.row-data.variant == v ? Theme.accent : (vta.has-hover && Settings.vip-sounds ? Theme.bg-hover : Theme.bg-darkest);
-                    vl := Text { text: name; color: root.row-data.variant == v ? #ffffff : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
-                    vta := TouchArea { enabled: Settings.vip-sounds; mouse-cursor: MouseCursor.pointer; clicked => { Style.set-variant(root.idx, v); } }
-                }
-            }
+            alignment: center; horizontal-stretch: 1; spacing: (6px * Theme.ui-scale);
+            Text { text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
+            SoundVoices { idx: root.idx; }
         }
-        VerticalLayout { alignment: center; Button { width: (82px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Escolher"; kind: 1; enabled: Settings.vip-sounds; clicked => { Style.pick-sound(root.idx); } } }
-        VerticalLayout { alignment: center; Button { width: (66px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Ouvir"; kind: 1; clicked => { Style.play-sound(root.idx); } } }
-        VerticalLayout { alignment: center; Button { width: (70px * Theme.ui-scale); height: (32px * Theme.ui-scale); text: "Padrão"; kind: 1; enabled: root.row-data.custom; clicked => { Style.default-sound(root.idx); } } }
+        VerticalLayout { alignment: center; SoundButtons { idx: root.idx; } }
         VerticalLayout { alignment: center; Switch { checked: root.row-data.on; toggled(v) => { Style.toggle-sound(root.idx, v); } } }
+    }
+    nl := VerticalLayout {
+        visible: root.narrow;
+        padding: (14px * Theme.ui-scale);
+        spacing: (10px * Theme.ui-scale);
+        alignment: center;
+        HorizontalLayout {
+            spacing: (10px * Theme.ui-scale);
+            Text { horizontal-stretch: 1; min-width: 0px; text: root.title; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Switch { checked: root.row-data.on; toggled(v) => { Style.toggle-sound(root.idx, v); } }
+        }
+        SoundVoices { idx: root.idx; }
+        SoundButtons { idx: root.idx; }
     }
 }
 
 component KeyHint inherits Rectangle {
+    min-width: 0px;
     in property <string> keys;
     in property <string> what;
     horizontal-stretch: 1;
@@ -149,6 +186,7 @@ component KeyHint inherits Rectangle {
 
 // Uma linha de atalho: nome da ação, tecla atual, "Definir" e "Limpar".
 component HotkeyRow inherits Rectangle {
+    min-width: 0px;
     in property <string> title;
     in property <int> hk;
     in property <int> icon;
@@ -176,6 +214,7 @@ component HotkeyRow inherits Rectangle {
 
 // Linha de opção: selo de ícone, nome, explicação e a chavinha liga/desliga.
 component ToggleRow inherits Rectangle {
+    min-width: 0px;
     in property <string> title;
     in property <string> sub;
     in property <int> icon: 5;
@@ -298,7 +337,10 @@ export component SettingsPage inherits Rectangle {
         border-color: Theme.panel-border;
         drop-shadow-blur: (48px * Theme.ui-scale); drop-shadow-color: #000000b0; drop-shadow-offset-y: (14px * Theme.ui-scale);
         clip: true;
-        property <length> menu-w: (300px * Theme.ui-scale);
+        // janela pequena: o menu vira uma faixa só de ícones e a margem diminui, para o conteúdo caber
+        property <bool> small: self.width < (1000px * Theme.ui-scale);
+        property <length> gutter: (self.small ? 20px : 40px) * Theme.ui-scale;
+        property <length> menu-w: (self.small ? 72px : 300px) * Theme.ui-scale;
         property <length> head-h: (76px * Theme.ui-scale);
         TouchArea { }
         // menu
@@ -307,48 +349,54 @@ export component SettingsPage inherits Rectangle {
             width: win.menu-w;
             background: Theme.bg-darkest;
             Rectangle { x: parent.width - (1px * Theme.ui-scale); width: (1px * Theme.ui-scale); background: Theme.line; }
-            VerticalLayout {
-                padding: (22px * Theme.ui-scale);
-                padding-top: (24px * Theme.ui-scale);
+            // com a janela baixa o menu rola
+            Flickable {
+            content-width: self.width;
+            content-height: max(self.height, menu.preferred-height);
+            menu := VerticalLayout {
+                padding: (win.small ? 12px : 22px) * Theme.ui-scale;
+                padding-top: (win.small ? 12px : 24px) * Theme.ui-scale;
                 spacing: (2px * Theme.ui-scale);
-                Text { text: "Configurações"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
-                Rectangle { height: (14px * Theme.ui-scale); }
+                height: max(parent.height, self.preferred-height);
+                if !win.small : Text { text: "Configurações"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
+                if !win.small : Rectangle { height: (14px * Theme.ui-scale); }
                 // cartão "Ver meu perfil"
                 Rectangle {
-                    height: (68px * Theme.ui-scale);
+                    height: (win.small ? 48px : 68px) * Theme.ui-scale;
                     border-radius: (14px * Theme.ui-scale * Theme.corner);
                     background: Settings.page == 0 ? Theme.accent.with-alpha(0.10) : (me-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary);
                     border-width: (1px * Theme.ui-scale);
                     border-color: Settings.page == 0 ? Theme.accent : Theme.line;
                     Avatar {
-                        x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (44px * Theme.ui-scale); height: self.width;
+                        x: (win.small ? 5px : 12px) * Theme.ui-scale; y: self.x; width: (win.small ? 38px : 44px) * Theme.ui-scale; height: self.width;
                         username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo;
                         show-status: true; online: true;
                     }
-                    Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
-                    Text { x: (68px * Theme.ui-scale); y: (36px * Theme.ui-scale); text: "Ver meu perfil"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                    Icon { x: parent.width - (34px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 8; tint: Theme.text-muted; }
+                    if !win.small : Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                    if !win.small : Text { x: (68px * Theme.ui-scale); y: (36px * Theme.ui-scale); text: "Ver meu perfil"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                    if !win.small : Icon { x: parent.width - (34px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 8; tint: Theme.text-muted; }
                     me-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.leave(2, "0"); } }
                 }
-                Label { text: "Conta"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                if !win.small : Label { text: "Conta"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 Rectangle { height: (4px * Theme.ui-scale); }
-                NavItem { icon: 35; label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.leave(2, "7"); } }
-                NavItem { icon: 37; label: "Dispositivos conectados"; selected: Settings.page == 8; clicked => { Settings.leave(2, "8"); } }
-                Label { text: "App"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                NavItem { compact: win.small; icon: 35; label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.leave(2, "7"); } }
+                NavItem { compact: win.small; icon: 37; label: "Dispositivos conectados"; selected: Settings.page == 8; clicked => { Settings.leave(2, "8"); } }
+                if !win.small : Label { text: "App"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 Rectangle { height: (4px * Theme.ui-scale); }
-                NavItem { icon: 0; label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.leave(2, "1"); } }
-                NavItem { icon: 23; label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.leave(2, "2"); } }
-                NavItem { icon: 20; label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.leave(2, "3"); } }
-                NavItem { icon: 5; label: "Sons"; selected: Settings.page == 5; clicked => { Settings.leave(2, "5"); } }
-                NavItem { bolt: true; label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.leave(2, "6"); } }
-                if Perms.panel : Label { text: "Servidor"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                NavItem { compact: win.small; icon: 0; label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.leave(2, "1"); } }
+                NavItem { compact: win.small; icon: 23; label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.leave(2, "2"); } }
+                NavItem { compact: win.small; icon: 20; label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.leave(2, "3"); } }
+                NavItem { compact: win.small; icon: 5; label: "Sons"; selected: Settings.page == 5; clicked => { Settings.leave(2, "5"); } }
+                NavItem { compact: win.small; bolt: true; label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.leave(2, "6"); } }
+                if Perms.panel && !win.small : Label { text: "Servidor"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                 if Perms.panel : Rectangle { height: (4px * Theme.ui-scale); }
-                if Perms.panel : NavItem {
+                if Perms.panel : NavItem { compact: win.small;
                     crown: true; label: "Administração"; selected: Settings.page == 4;
                     clicked => { Settings.leave(5, ""); }
                 }
                 Rectangle { vertical-stretch: 1; }
-                NavItem { icon: 38; label: "Sair da conta"; danger: true; clicked => { Settings.logout(); } }
+                NavItem { compact: win.small; icon: 38; label: "Sair da conta"; danger: true; clicked => { Settings.logout(); } }
+            }
             }
         }
         // cabeçalho: nome da página, explicação e fechar
@@ -356,7 +404,7 @@ export component SettingsPage inherits Rectangle {
             x: win.menu-w; y: 0px; width: parent.width - win.menu-w; height: win.head-h;
             Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
             HorizontalLayout {
-                x: (40px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale);
+                x: win.gutter; width: parent.width - win.gutter - (76px * Theme.ui-scale);
                 spacing: (14px * Theme.ui-scale);
                 alignment: start;
                 Text {
@@ -390,19 +438,27 @@ export component SettingsPage inherits Rectangle {
             width: parent.width - win.menu-w;
             height: parent.height - win.head-h;
             // o conteúdo ocupa a largura livre; com espaço, vira duas colunas
-            property <length> column-w: self.width - (80px * Theme.ui-scale);
-            property <bool> two: self.column-w >= (700px * Theme.ui-scale);
+            property <length> column-w: self.width - 2 * win.gutter;
+            property <bool> two: self.column-w >= (840px + 500px * max(0, Theme.font-scale - 1)) * Theme.ui-scale;
+            // estreito para a letra escolhida: o que ficava lado a lado passa para a linha de baixo
+            property <bool> tight: self.column-w < 760px * Theme.ui-scale * max(1, Theme.font-scale);
+            property <bool> frame-stack: self.column-w - (self.column-w >= (860px * Theme.ui-scale) ? (324px * Theme.ui-scale) : 0px) < 530px * Theme.ui-scale * max(1, Theme.font-scale);
+            property <bool> sound-narrow: (self.two ? (self.column-w - (12px * Theme.ui-scale)) / 2 : self.column-w) < 480px * Theme.ui-scale * max(1, Theme.font-scale);
             if Settings.page == 4 && Perms.panel : AdminPanel {
+                gutter: win.gutter;
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
             if Settings.page != 4 : Flickable {
+                // cada página abre no começo
+                property <int> page-now: Settings.page;
+                changed page-now => { self.content-y = 0px; }
                 width: parent.width;
                 height: parent.height;
                 content-width: self.width;
-                content-height: pages.preferred-height + (80px * Theme.ui-scale);
+                content-height: pages.preferred-height + 2 * win.gutter;
                 pages := VerticalLayout {
-                    x: (40px * Theme.ui-scale);
-                    y: (40px * Theme.ui-scale);
+                    x: win.gutter;
+                    y: win.gutter;
                     width: area.column-w;
                     spacing: (14px * Theme.ui-scale);
                     alignment: start;
@@ -483,11 +539,9 @@ export component SettingsPage inherits Rectangle {
                                         spacing: (12px * Theme.ui-scale);
                                         alignment: start;
                                         Segmented { options: ["Círculo", "Quadrado"]; current: Frames.mine-square ? 1 : 0; picked(i) => { Frames.pick(Frames.mine, Frames.mine-color, i == 1); } }
-                                        Segmented {
-                                            options: ["Nenhuma", "Cor fixa", "RGB animado"]; current: Frames.mine == 0 ? 0 : Frames.mine == 5 ? 2 : 1;
-                                            picked(i) => { Frames.pick(i == 0 ? 0 : i == 1 ? 6 : 5, Frames.mine-color, Frames.mine-square); }
-                                        }
+                                        if !area.frame-stack : FrameKind { }
                                     }
+                                    if area.frame-stack : HorizontalLayout { alignment: start; FrameKind { } }
                                     if Frames.mine != 0 && Frames.mine != 5 : Swatches { current: Frames.mine-color; picked(h) => { Frames.pick(6, h, Frames.mine-square); } }
                                 }
                             }
@@ -575,7 +629,7 @@ GridLayout {
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
                                 TouchArea { clicked => { root.open-devices(1, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
-                            Text { x: parent.pad; y: (128px * Theme.ui-scale); text: "Volume do microfone"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Text { x: parent.pad; y: (128px * Theme.ui-scale); width: parent.cw - (62px * Theme.ui-scale); overflow: elide; text: "Volume do microfone"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
                             Text { x: parent.pad + parent.cw - (60px * Theme.ui-scale); y: (128px * Theme.ui-scale); width: (60px * Theme.ui-scale); text: Settings.mic-volume + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
                             VolumeSlider {
                                 x: parent.pad - (8px * Theme.ui-scale); y: (152px * Theme.ui-scale); width: parent.cw + (16px * Theme.ui-scale);
@@ -592,7 +646,7 @@ GridLayout {
                                 Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
                                 TouchArea { clicked => { root.open-devices(2, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
-                            Text { x: 2 * parent.pad + parent.cw; y: (128px * Theme.ui-scale); text: "Volume geral (tudo que você ouve)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; width: parent.cw - (60px * Theme.ui-scale); overflow: elide; }
+                            Text { x: 2 * parent.pad + parent.cw; y: (128px * Theme.ui-scale); text: parent.cw < 300px * Theme.ui-scale * max(1, Theme.font-scale) ? "Volume geral" : "Volume geral (tudo que você ouve)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; width: parent.cw - (60px * Theme.ui-scale); overflow: elide; }
                             Text { x: 2 * parent.pad + 2 * parent.cw - (60px * Theme.ui-scale); y: (128px * Theme.ui-scale); width: (60px * Theme.ui-scale); text: Settings.speaker-volume + "%"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
                             VolumeSlider {
                                 x: 2 * parent.pad + parent.cw - (8px * Theme.ui-scale); y: (152px * Theme.ui-scale); width: parent.cw + (16px * Theme.ui-scale);
@@ -603,14 +657,14 @@ GridLayout {
                             // teste de microfone: você se ouve (e, em call, ninguém te ouve)
                             Button {
 
-                                x: parent.pad; y: (202px * Theme.ui-scale); width: (150px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                                x: parent.pad; y: (202px * Theme.ui-scale); width: 150px * Theme.ui-scale * max(1, Theme.font-scale); height: (40px * Theme.ui-scale);
                                 text: MicTest.active ? "Parar teste" : "Testar microfone"; kind: MicTest.active ? 2 : 0;
                                 clicked => { MicTest.toggle(); }
                             }
                             HorizontalLayout {
-                                x: parent.pad + (166px * Theme.ui-scale); y: (210px * Theme.ui-scale);
+                                x: parent.pad + (16px + 150px * max(1, Theme.font-scale)) * Theme.ui-scale; y: (210px * Theme.ui-scale);
 
- width: parent.width - parent.pad * 2 - (166px * Theme.ui-scale); height: (24px * Theme.ui-scale);
+ width: parent.width - parent.pad * 2 - (16px + 150px * max(1, Theme.font-scale)) * Theme.ui-scale; height: (24px * Theme.ui-scale);
                                 spacing: (3px * Theme.ui-scale);
                                 for i in 36 : Rectangle {
                                     border-radius: (1px * Theme.ui-scale * Theme.corner);
@@ -653,9 +707,13 @@ GridLayout {
     spacing: (12px * Theme.ui-scale);
     Card { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
     title: "Tema"; subtitle: "Escuro, claro ou o mesmo do Windows são grátis. Meia-noite, Floresta e Rosa são VIP.";
-    HorizontalLayout {
-        spacing: (14px * Theme.ui-scale);
-        alignment: start;
+    themes := Rectangle {
+        // três por linha quando os seis não cabem lado a lado
+        property <int> cols: area.tight ? 3 : 6;
+        property <length> tw: min((140px * Theme.ui-scale), (area.column-w - (44px * Theme.ui-scale) - (self.cols - 1) * (14px * Theme.ui-scale)) / self.cols);
+        property <length> th: self.tw * 0.6 + (8px + 20px * Theme.font-scale) * Theme.ui-scale;
+        width: self.cols * self.tw + (self.cols - 1) * (14px * Theme.ui-scale);
+        height: area.tight ? 2 * self.th + (12px * Theme.ui-scale) : self.th;
         for t[i] in [
             { name: "Escuro", bg: #0e0f13, side: #17181d, bar: #3a3d46 },
             { name: "Claro", bg: #f4f5f7, side: #e2e4e9, bar: #c4c8d0 },
@@ -664,13 +722,15 @@ GridLayout {
             { name: "Floresta", bg: #0d1a14, side: #13281e, bar: #2c5a42 },
             { name: "Rosa", bg: #1c0f17, side: #2c1422, bar: #6a2f50 },
         ] : VerticalLayout {
+            x: mod(i, themes.cols) * (themes.tw + (14px * Theme.ui-scale));
+            y: floor(i / themes.cols) * (themes.th + (12px * Theme.ui-scale));
+            width: themes.tw;
             property <bool> vip-t: i >= 3;
             property <bool> locked: self.vip-t && !Settings.vip-themes;
             property <bool> sel: (Theme.preset > 0 ? Theme.preset + 2 : Theme.mode) == i;
             spacing: (8px * Theme.ui-scale);
             Rectangle {
-                width: min((140px * Theme.ui-scale), (area.column-w - (114px * Theme.ui-scale)) / 6);
-                height: self.width * 0.6;
+                height: themes.tw * 0.6;
                 border-radius: (12px * Theme.ui-scale * Theme.corner);
                 background: t.bg;
                 opacity: parent.locked ? 0.4 : 1;
@@ -735,9 +795,14 @@ GridLayout {
                 Image { width: 100%; height: 100%; source: Settings.wallpaper; image-fit: cover; }
             }
             Button { min-width: (160px * Theme.ui-scale); preferred-width: (160px * Theme.ui-scale); horizontal-stretch: 1; text: Settings.has-wallpaper ? "Trocar foto" : "Escolher foto"; enabled: !Settings.busy; clicked => { Settings.pick-wallpaper(); } }
-            Button { min-width: (200px * Theme.ui-scale); preferred-width: (200px * Theme.ui-scale); horizontal-stretch: 1; text: "Foto só do canal aberto"; kind: 1; clicked => { Style.pick-channel-wallpaper(); } }
-            if Style.channel-wallpaper : Button { min-width: (130px * Theme.ui-scale); preferred-width: (130px * Theme.ui-scale); horizontal-stretch: 1; text: "Tirar do canal"; kind: 2; clicked => { Style.remove-channel-wallpaper(); } }
-            if Style.general-wallpaper : Button { min-width: (120px * Theme.ui-scale); preferred-width: (120px * Theme.ui-scale); horizontal-stretch: 1; text: "Remover"; kind: 2; clicked => { Settings.remove-wallpaper(); } }
+            Button { min-width: 200px * Theme.ui-scale * max(1, Theme.font-scale); preferred-width: self.min-width; horizontal-stretch: 1; text: "Foto só do canal aberto"; kind: 1; clicked => { Style.pick-channel-wallpaper(); } }
+            if Style.channel-wallpaper && !area.tight : Button { min-width: (130px * Theme.ui-scale); preferred-width: (130px * Theme.ui-scale); horizontal-stretch: 1; text: "Tirar do canal"; kind: 2; clicked => { Style.remove-channel-wallpaper(); } }
+            if Style.general-wallpaper && !area.tight : Button { min-width: (120px * Theme.ui-scale); preferred-width: (120px * Theme.ui-scale); horizontal-stretch: 1; text: "Remover"; kind: 2; clicked => { Settings.remove-wallpaper(); } }
+        }
+        if area.tight && (Style.channel-wallpaper || Style.general-wallpaper) : HorizontalLayout {
+            spacing: (8px * Theme.ui-scale);
+            if Style.channel-wallpaper : Button { horizontal-stretch: 1; text: "Tirar do canal"; kind: 2; clicked => { Style.remove-channel-wallpaper(); } }
+            if Style.general-wallpaper : Button { horizontal-stretch: 1; text: "Remover"; kind: 2; clicked => { Settings.remove-wallpaper(); } }
         }
         if Settings.has-wallpaper : HorizontalLayout {
             spacing: (10px * Theme.ui-scale);
@@ -786,7 +851,7 @@ GridLayout {
                             Segmented {
                                 options: ["90%", "100%", "110%", "125%", "150%"];
                                 current: Settings.ui-scale <= 90 ? 0 : (Settings.ui-scale <= 100 ? 1 : (Settings.ui-scale <= 110 ? 2 : (Settings.ui-scale <= 125 ? 3 : 4)));
-                                picked(i) => { Settings.ui-scale = [90, 100, 110, 125, 150][i]; Theme.ui-scale = Settings.ui-scale / 100; Settings.appearance-changed(); }
+                                picked(i) => { Settings.ui-scale = [90, 100, 110, 125, 150][i]; Theme.ui-scale-wanted = Settings.ui-scale / 100; Settings.appearance-changed(); }
                             }
                         }
     Card { row: area.two ? 6 : 11; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
@@ -833,21 +898,21 @@ GridLayout {
 GridLayout {
     spacing: (12px * Theme.ui-scale);
     Text { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Call"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    SoundCard { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Você entrou na call"; idx: 0; }
-    SoundCard { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Você saiu da call"; idx: 1; }
-    SoundCard { row: area.two ? 2 : 3; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Alguém entrou"; idx: 2; }
-    SoundCard { row: area.two ? 2 : 4; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Alguém saiu"; idx: 3; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Você entrou na call"; idx: 0; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Você saiu da call"; idx: 1; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 2 : 3; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Alguém entrou"; idx: 2; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 2 : 4; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Alguém saiu"; idx: 3; }
     Text { row: area.two ? 3 : 5; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Microfone e fone"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    SoundCard { row: area.two ? 4 : 6; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mutar microfone"; idx: 4; }
-    SoundCard { row: area.two ? 4 : 7; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Desmutar microfone"; idx: 5; }
-    SoundCard { row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mutar fone"; idx: 6; }
-    SoundCard { row: area.two ? 5 : 9; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Desmutar fone"; idx: 7; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 4 : 6; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mutar microfone"; idx: 4; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 4 : 7; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Desmutar microfone"; idx: 5; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mutar fone"; idx: 6; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 5 : 9; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Desmutar fone"; idx: 7; }
     Text { row: area.two ? 6 : 10; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Transmissão"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    SoundCard { row: area.two ? 7 : 11; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Começaram a assistir"; idx: 8; }
-    SoundCard { row: area.two ? 7 : 12; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Pararam de assistir"; idx: 9; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 7 : 11; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Começaram a assistir"; idx: 8; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 7 : 12; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Pararam de assistir"; idx: 9; }
     Text { row: area.two ? 8 : 13; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px; text: "Mensagens"; color: Theme.text-header; font-size: ((17px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    SoundCard { row: area.two ? 9 : 14; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mensagem nova"; idx: 10; }
-    SoundCard { row: area.two ? 9 : 15; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Me mencionaram"; idx: 11; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 9 : 14; col: 0; horizontal-stretch: 1; preferred-width: 0px; title: "Mensagem nova"; idx: 10; }
+    SoundCard { narrow: area.sound-narrow; row: area.two ? 9 : 15; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; title: "Me mencionaram"; idx: 11; }
 }
                     }
 
@@ -876,24 +941,18 @@ GridLayout {
             }
             Button { width: (190px * Theme.ui-scale); text: "Ver lista completa"; clicked => { Shortcuts.help-open = true; } }
         }
-        HorizontalLayout {
-            spacing: (10px * Theme.ui-scale);
-            KeyHint { keys: "Ctrl + K"; what: "Busca rápida"; }
-            KeyHint { keys: "Alt + ↑ ↓"; what: "Trocar de canal"; }
-            KeyHint { keys: "Ctrl + ,"; what: "Configurações"; }
-        }
-        HorizontalLayout {
-            spacing: (10px * Theme.ui-scale);
-            KeyHint { keys: "Ctrl + P"; what: "Mensagens fixadas"; }
-            KeyHint { keys: "Ctrl + /"; what: "Lista de atalhos"; }
-            KeyHint { keys: "F11"; what: "Tela cheia"; }
-            KeyHint { keys: "Ctrl + R"; what: "Reiniciar o app"; }
-        }
-        HorizontalLayout {
-            spacing: (10px * Theme.ui-scale);
-            KeyHint { keys: "R"; what: "Responder"; }
-            KeyHint { keys: "E"; what: "Editar"; }
-            KeyHint { keys: "Delete"; what: "Apagar"; }
+        hints := Rectangle {
+            property <int> cols: area.tight ? 2 : 3;
+            property <length> cw: (area.column-w - (40px * Theme.ui-scale) - (self.cols - 1) * (10px * Theme.ui-scale)) / self.cols;
+            height: ceil(10 / self.cols) * (50px * Theme.ui-scale) - (10px * Theme.ui-scale);
+            for h[i] in [
+                { k: "Ctrl + K", w: "Busca rápida" }, { k: "Alt + ↑ ↓", w: "Trocar de canal" }, { k: "Ctrl + ,", w: "Configurações" },
+                { k: "Ctrl + P", w: "Mensagens fixadas" }, { k: "Ctrl + /", w: "Lista de atalhos" }, { k: "F11", w: "Tela cheia" },
+                { k: "Ctrl + R", w: "Reiniciar o app" }, { k: "R", w: "Responder" }, { k: "E", w: "Editar" }, { k: "Delete", w: "Apagar" },
+            ] : KeyHint {
+                x: mod(i, hints.cols) * (hints.cw + (10px * Theme.ui-scale)); y: floor(i / hints.cols) * (50px * Theme.ui-scale);
+                width: hints.cw; keys: h.k; what: h.w;
+            }
         }
     }
 }
@@ -911,7 +970,7 @@ GridLayout {
             // alterações não salvas (Meu perfil)
             if root.dirty : Rectangle {
                 x: (24px * Theme.ui-scale); y: parent.height - self.height - (20px * Theme.ui-scale);
-                width: parent.width - (48px * Theme.ui-scale); height: (64px * Theme.ui-scale);
+                width: parent.width - (48px * Theme.ui-scale); height: (area.tight ? 88px : 64px) * Theme.ui-scale;
                 border-radius: (16px * Theme.ui-scale * Theme.corner);
                 background: Theme.bg-popup;
                 border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
@@ -919,14 +978,14 @@ GridLayout {
                 TouchArea { }
                 Text { x: (22px * Theme.ui-scale); width: parent.width - (360px * Theme.ui-scale); height: parent.height; text: Settings.msg != "" && !Settings.msg-ok ? Settings.msg : "Você tem alterações que não foram salvas."; color: Settings.msg != "" && !Settings.msg-ok ? Theme.red : Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
                 Rectangle {
-                    x: parent.width - (330px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (110px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                    x: parent.width - (330px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (110px * Theme.ui-scale); height: (40px * Theme.ui-scale);
                     border-radius: (10px * Theme.ui-scale * Theme.corner);
                     background: un-ta.has-hover ? Theme.bg-hover : transparent;
                     Text { width: 100%; height: 100%; text: "Desfazer"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     un-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.ed-name = Settings.display-name; root.ed-bio = Settings.bio; Settings.msg = ""; } }
                 }
                 Button {
-                    x: parent.width - (208px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (192px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                    x: parent.width - (208px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (192px * Theme.ui-scale); height: (40px * Theme.ui-scale);
                     text: Settings.busy ? "Salvando…" : "Salvar alterações"; enabled: !Settings.busy && root.ed-bio.character-count <= 190;
                     clicked => {
                         Settings.save-profile(root.ed-name != Settings.display-name ? root.ed-name : "", root.ed-bio != Settings.bio, root.ed-bio);
@@ -1015,7 +1074,7 @@ GridLayout {
             if Settings.crop-open : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
                 title: (Settings.crop-what == "avatar" || Settings.crop-what == "guild-icon") ? "Ajustar foto" : (Settings.crop-what == "guild-banner" ? "Ajustar capa" : "Ajustar banner"); card-max: (560px * Theme.ui-scale);
-                ok-text: "Salvar"; ok-enabled: !Settings.busy;
+                ok-text: Settings.busy ? "Salvando…" : "Salvar"; ok-enabled: !Settings.busy;
                 dismiss => { Settings.crop-open = false; }
                 msg: Settings.msg; msg-ok: Settings.msg-ok;
                 ok => { Settings.crop-apply(cr.zoom, cr.ecx, cr.ecy); }

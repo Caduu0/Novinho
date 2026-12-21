@@ -11,8 +11,12 @@ export component NavItem inherits Rectangle {
     in property <int> icon: -1;
     in property <bool> crown: false;
     in property <bool> bolt: false;
+    // só o ícone, no meio (menu estreito)
+    in property <bool> compact: false;
     callback clicked();
-    height: (40px * Theme.ui-scale);
+    height: root.compact ? (36px * Theme.ui-scale) : max((40px * Theme.ui-scale), lt.preferred-height + (10px * Theme.ui-scale));
+    accessible-role: button;
+    accessible-label: root.label;
     border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: root.selected ? Theme.accent.with-alpha(0.14) : (ta.has-hover ? Theme.bg-hover : transparent);
     if root.selected : Rectangle {
@@ -23,14 +27,15 @@ export component NavItem inherits Rectangle {
     }
     property <bool> has-icon: root.icon >= 0 || root.crown || root.bolt;
     property <color> fg: root.danger ? Theme.red : (root.selected ? Theme.text-header : (ta.has-hover ? Theme.text-header : Theme.text-normal));
-    if root.icon >= 0 : Icon { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: root.icon; tint: root.danger ? Theme.red : (root.selected ? Theme.accent : Theme.text-muted); }
+    if root.icon >= 0 : Icon { x: root.compact ? (parent.width - self.width) / 2 : (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: root.icon; tint: root.danger ? Theme.red : (root.selected ? Theme.accent : Theme.text-muted); }
     if root.crown || root.bolt : Image {
-        x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width;
+        x: root.compact ? (parent.width - self.width) / 2 : (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width;
         source: root.crown ? @image-url("../icons/crown.svg") : @image-url("../icons/bolt.svg");
         image-fit: contain;
         colorize: root.selected ? Theme.accent : Theme.text-muted;
     }
-    Text {
+    lt := Text {
+        visible: !root.compact;
         x: root.has-icon ? (42px * Theme.ui-scale) : (12px * Theme.ui-scale);
         width: parent.width - self.x - (10px * Theme.ui-scale);
         height: parent.height;
@@ -39,7 +44,7 @@ export component NavItem inherits Rectangle {
         font-weight: root.selected ? 600 : 500;
         color: root.fg;
         vertical-alignment: center;
-        overflow: elide;
+        wrap: word-wrap;
     }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }

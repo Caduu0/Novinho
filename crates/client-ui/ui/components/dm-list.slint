@@ -62,9 +62,12 @@ export component DmList inherits Flickable {
             Text { x: (16px * Theme.ui-scale); height: 100%; text: "CONVERSAS DIRETAS"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
         }
         for d in Dm.items : DmRow { d: d; }
-        if Dm.items.length == 0 : Text {
-            text: "Nenhuma conversa ainda. Abra o perfil de alguém e clique no balão.";
-            color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; horizontal-alignment: center;
+        if Dm.items.length == 0 : HorizontalLayout {
+            padding-left: (16px * Theme.ui-scale); padding-right: (16px * Theme.ui-scale);
+            Text {
+                text: "Nenhuma conversa ainda. Abra o perfil de alguém e clique no balão.";
+                color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; horizontal-alignment: center;
+            }
         }
     }
 }

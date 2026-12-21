@@ -17,8 +17,10 @@ export component ColorPicker inherits VerticalLayout {
     callback picked(string);
 
     property <[string]> cols: ["#f5b324", "#ef4444", "#ec4899", "#8b5cf6", "#6366f1", "#3b82f6", "#14b8a6", "#22c55e"];
-    property <length> gap: (6px * Theme.ui-scale);
-    property <length> cell: (26px * Theme.ui-scale);
+    property <length> gap: (root.small ? 5px : 6px) * Theme.ui-scale;
+    // cartão estreito: bolinhas um pouco menores para as nove caberem na linha
+    in property <bool> small: false;
+    property <length> cell: (root.small ? 20px : 26px) * Theme.ui-scale;
     property <string> cur-hex: ColorUtil.hex(ColorUtil.parse(root.current));
     property <bool> custom: root.current != "" && root.cur-hex != ""
         && root.cur-hex != root.cols[0] && root.cur-hex != root.cols[1] && root.cur-hex != root.cols[2] && root.cur-hex != root.cols[3]

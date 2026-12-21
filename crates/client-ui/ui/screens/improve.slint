@@ -236,7 +236,15 @@ export component ImprovePanel inherits Rectangle {
     // 0 lote aberto, 1 lotes aplicados
     property <int> view: 0;
     property <int> applied: 0;
-    VerticalLayout {
+    // estreito: botões na segunda linha e a lista embaixo do formulário
+    property <bool> narrow: root.width < 860px * Theme.ui-scale * max(1, Theme.font-scale);
+    // estreito: a aba inteira rola; largo: só o formulário e a lista rolam, cada um no seu lado
+    Flickable {
+    content-width: self.width;
+    content-height: root.narrow ? all.preferred-height : self.height;
+    all := VerticalLayout {
+        width: parent.width;
+        height: root.narrow ? self.preferred-height : root.height;
         spacing: (16px * Theme.ui-scale);
         HorizontalLayout {
             height: (52px * Theme.ui-scale);
@@ -259,10 +267,18 @@ export component ImprovePanel inherits Rectangle {
                 }
             }
             Rectangle { horizontal-stretch: 1; }
-            if !Improve.supreme : Text { text: "Seus pedidos vão para o Dono, que decide quando aplicar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-alignment: right; }
-            if Improve.supreme : VerticalLayout { alignment: center; OBtn { icon: 44; text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } } }
-            if Improve.supreme : VerticalLayout { alignment: center; OBtn { icon: 43; text: "Prompt"; clicked => { Improve.open-prompt(); } } }
-            if Improve.supreme : VerticalLayout { alignment: center; GBtn { bolt: true; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } } }
+            if !Improve.supreme && !root.narrow : Text { text: "Seus pedidos vão para o Dono, que decide quando aplicar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; wrap: word-wrap; horizontal-alignment: right; }
+            if Improve.supreme && !root.narrow : VerticalLayout { alignment: center; OBtn { icon: 44; text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } } }
+            if Improve.supreme && !root.narrow : VerticalLayout { alignment: center; OBtn { icon: 43; text: "Prompt"; clicked => { Improve.open-prompt(); } } }
+            if Improve.supreme && !root.narrow : VerticalLayout { alignment: center; GBtn { bolt: true; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } } }
+        }
+        if !Improve.supreme && root.narrow : Text { text: "Seus pedidos vão para o Dono, que decide quando aplicar."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        if Improve.supreme && root.narrow : HorizontalLayout {
+            spacing: (12px * Theme.ui-scale);
+            alignment: start;
+            VerticalLayout { alignment: center; OBtn { icon: 44; text: "Destino"; clicked => { Improve.dest-open = !Improve.dest-open; } } }
+            VerticalLayout { alignment: center; OBtn { icon: 43; text: "Prompt"; clicked => { Improve.open-prompt(); } } }
+            VerticalLayout { alignment: center; GBtn { bolt: true; text: Improve.busy ? "Preparando…" : "Pedir ao Claude (" + Improve.open-count + ")"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(0); } } }
         }
         if Improve.supreme && Improve.dest-open : Rectangle {
             height: dest.preferred-height;
@@ -282,12 +298,16 @@ export component ImprovePanel inherits Rectangle {
                 HorizontalLayout { alignment: start; OBtn { icon: 32; text: "Só gravar e copiar o lote"; enabled: !Improve.busy && Improve.open-count > 0; clicked => { Improve.ask(2); } } }
             }
         }
-        HorizontalLayout {
+        both := Flickable {
             vertical-stretch: 1;
-            spacing: (20px * Theme.ui-scale);
+            min-height: root.narrow ? form.preferred-height + (20px * Theme.ui-scale) + feed.preferred-height : 0px;
+            content-width: self.width;
+            content-height: root.narrow ? form.preferred-height + (20px * Theme.ui-scale) + feed.preferred-height : self.height;
             // ----- novo pedido -----
-            Flickable {
-                width: min((460px * Theme.ui-scale), root.width * 0.42);
+            fbox := Flickable {
+                x: 0px; y: 0px;
+                width: root.narrow ? both.width : min((460px * Theme.ui-scale), root.width * 0.42);
+                height: root.narrow ? form.preferred-height : both.height;
                 content-height: form.preferred-height;
                 Rectangle {
                     height: form.preferred-height;
@@ -331,7 +351,10 @@ export component ImprovePanel inherits Rectangle {
             }
             // ----- pedidos -----
             list := Flickable {
-                horizontal-stretch: 1;
+                x: root.narrow ? 0px : fbox.width + (20px * Theme.ui-scale);
+                y: root.narrow ? form.preferred-height + (20px * Theme.ui-scale) : 0px;
+                width: both.width - self.x;
+                height: root.narrow ? feed.preferred-height : both.height;
                 content-height: feed.preferred-height;
                 feed := VerticalLayout {
                     width: list.width;
@@ -362,7 +385,7 @@ export component ImprovePanel inherits Rectangle {
                             alignment: center;
                             spacing: (6px * Theme.ui-scale);
                             Text { text: "Nenhum pedido no lote " + Improve.next-batch; color: Theme.text-header; font-weight: 700; horizontal-alignment: center; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; }
-                            Text { text: "Escreva o primeiro pedido ao lado."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                            Text { text: root.narrow ? "Escreva o primeiro pedido aí em cima." : "Escreva o primeiro pedido ao lado."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
                         }
                     }
                     // fechar o lote: os pedidos saem desta lista e vão para "Lotes aplicados"
@@ -373,6 +396,7 @@ export component ImprovePanel inherits Rectangle {
                 }
             }
         }
+    }
     }
 }
 

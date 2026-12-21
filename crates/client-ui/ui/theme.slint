@@ -6,8 +6,11 @@ export global Theme {
     in-out property <bool> system-dark: true;
     in-out property <color> accent-base: #f5b324;
     in-out property <float> font-scale: 1.0;
-    // escala da interface inteira (0.9 a 1.5)
-    in-out property <float> ui-scale: 1.0;
+    // escala da interface inteira: a escolhida (0.9 a 1.5) e a que vale. Em janela pequena a escala
+    // para no que cabe (fit), senão as telas passariam da borda.
+    in-out property <float> ui-scale-wanted: 1.0;
+    in-out property <float> fit: 10.0;
+    out property <float> ui-scale: min(root.ui-scale-wanted, root.fit);
     // 0 compacta, 1 normal, 2 confortável
     in-out property <int> density: 1;
 

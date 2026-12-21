@@ -212,7 +212,7 @@ fn system_is_dark() -> bool {
 
 /// Escala da interface (a janela inteira é redesenhada ampliada/reduzida pelo Slint).
 fn apply_scale(w: &MainWindow, pct: i32) {
-    w.global::<Theme>().set_ui_scale(pct.clamp(75, 200) as f32 / 100.0);
+    w.global::<Theme>().set_ui_scale_wanted(pct.clamp(75, 200) as f32 / 100.0);
 }
 
 /// Aplica uma aparência inteira (na thread da UI).
