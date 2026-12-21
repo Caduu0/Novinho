@@ -303,6 +303,10 @@ fn crop_src() -> &'static Mutex<Option<(std::path::PathBuf, String)>> {
     CROP_SRC.get_or_init(Default::default)
 }
 
+pub(crate) fn set_crop_src(path: std::path::PathBuf, what: &str) {
+    *crop_src().lock().unwrap() = Some((path, what.to_string()));
+}
+
 /// Envia a imagem. A janela de ajuste só fecha se o servidor aceitar.
 fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
     let Some(api) = c.api() else { return };
@@ -698,7 +702,11 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         window.global::<Settings>().on_crop_apply(move |zoom, cx, cy| {
             let Some((path, what)) = crop_src().lock().unwrap().clone() else { return };
-
+            if what.starts_with("guild-") {
+                let c = c.clone();
+                thread::spawn(move || guildimg::upload(&c, what == "guild-banner", &path, Some((zoom, cx, cy))));
+                return;
+            }
             let c = c.clone();
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {

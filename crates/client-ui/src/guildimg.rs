@@ -66,7 +66,7 @@ pub(crate) fn forget() {
 }
 
 /// Recorta do centro na proporção pedida e devolve PNG (foto) ou JPEG (capa).
-fn prepare(path: &std::path::Path, banner: bool) -> Result<Vec<u8>, String> {
+fn prepare(path: &std::path::Path, banner: bool, crop: Option<(f32, f32, f32)>) -> Result<Vec<u8>, String> {
     use image::{imageops::FilterType, DynamicImage, ImageFormat};
     let raw = std::fs::read(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
     // SVG vai como está: o servidor converte em imagem
@@ -83,7 +83,12 @@ fn prepare(path: &std::path::Path, banner: bool) -> Result<Vec<u8>, String> {
         (w, ((w as u64) * (th as u64) / tw as u64) as u32)
     };
     let (cw, ch) = (cw.clamp(1, w), ch.clamp(1, h));
-    let img = img.crop_imm((w - cw) / 2, (h - ch) / 2, cw, ch).resize_exact(tw, th, FilterType::Lanczos3);
+    // (zoom, centro x, centro y) da janela de ajuste; sem isso, corta do centro
+    let (zoom, ccx, ccy) = crop.map(|(z, x, y)| (z.clamp(1.0, 8.0), x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))).unwrap_or((1.0, 0.5, 0.5));
+    let (rw, rh) = (((cw as f32 / zoom) as u32).clamp(1, cw), ((ch as f32 / zoom) as u32).clamp(1, ch));
+    let x0 = ((ccx * w as f32 - rw as f32 / 2.0).max(0.0) as u32).min(w - rw);
+    let y0 = ((ccy * h as f32 - rh as f32 / 2.0).max(0.0) as u32).min(h - rh);
+    let img = img.crop_imm(x0, y0, rw, rh).resize_exact(tw, th, FilterType::Lanczos3);
     if banner {
         let mut out = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86)
@@ -96,20 +101,46 @@ fn prepare(path: &std::path::Path, banner: bool) -> Result<Vec<u8>, String> {
     Ok(png.into_inner())
 }
 
-/// Botão "Trocar foto" / "Trocar capa" (Administração > Servidor > Geral).
+/// Botão "Trocar foto" / "Trocar capa" (Administração > Servidor > Geral): abre a janela de ajuste.
 pub(crate) fn pick_and_upload(c: &Ctx, banner: bool) {
     let c = c.clone();
     thread::spawn(move || {
         let Some(path) = pick_svg_or_image() else { return };
-        let bytes = match prepare(&path, banner) {
-            Ok(b) => b,
-            Err(e) => return c.server_msg(false, e),
-        };
-        if bytes.len() > 2 * 1024 * 1024 {
-            return c.server_msg(false, "Imagem grande demais (até 2 MB).");
+        let raw = std::fs::read(&path).unwrap_or_default();
+        let head = String::from_utf8_lossy(&raw[..raw.len().min(512)]).to_lowercase();
+        // SVG e GIF vão como estão, sem janela de ajuste
+        if raw.starts_with(b"GIF8") || head.contains("<svg") || (head.contains("<?xml") && head.contains("svg")) {
+            return upload(&c, banner, &path, None);
         }
-        send(&c, banner, Some(bytes));
+        let Ok(img) = image::load_from_memory(&raw) else {
+            return c.server_msg(false, "Não consegui abrir essa imagem (use PNG, JPEG ou SVG).");
+        };
+        let img = if img.width() > 1100 || img.height() > 1100 { img.thumbnail(1100, 1100) } else { img };
+        let rgba = img.to_rgba8();
+        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+        let what = if banner { "guild-banner" } else { "guild-icon" };
+        extras::set_crop_src(path, what);
+        let _ = c.ui.upgrade_in_event_loop(move |w| {
+            let s = w.global::<Settings>();
+            s.set_crop_img(slint::Image::from_rgba8(buf));
+            s.set_crop_what(what.into());
+            s.set_msg("".into());
+            s.set_crop_open(true);
+        });
     });
+}
+
+/// Salva a foto/capa do servidor com o recorte escolhido (ou do centro).
+pub(crate) fn upload(c: &Ctx, banner: bool, path: &std::path::Path, crop: Option<(f32, f32, f32)>) {
+    let bytes = match prepare(path, banner, crop) {
+        Ok(b) => b,
+        Err(e) => return c.settings_result(false, e),
+    };
+    if bytes.len() > 2 * 1024 * 1024 {
+        return c.settings_result(false, "Imagem grande demais (até 2 MB).");
+    }
+    send(c, banner, Some(bytes));
+    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_crop_open(false));
 }
 
 /// Botão "Remover" da foto ou da capa.
