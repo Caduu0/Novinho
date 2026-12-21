@@ -22,13 +22,36 @@
       await loadSdk();
       const L = window.LivekitClient;
       if (room) await this.leave();
+      const E = L.RoomEvent;
       room = new L.Room({ adaptiveStream: true, dynacast: true });
-      room.on(L.RoomEvent.TrackSubscribed, (track) => {
-        const self = window.NovinhoVoice;
-        if (track.kind === 'audio') { const a = track.attach(); a.muted = !!self._deaf; a.volume = self._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; sink().appendChild(a); }
+      room.on(E.TrackSubscribed, (track, pub) => {
+        // o SDK reaproveita os <audio> soltos: a marca de "som da transmissão" é sempre refeita
+        if (track.kind === 'audio') { const a = track.attach(); a._track = track; if (pub.source === L.Track.Source.ScreenShareAudio) a.dataset.tela = '1'; else delete a.dataset.tela; this._sound(a); sink().appendChild(a); }
+        this.place();
       });
-      room.on(L.RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((e) => e.remove()));
-      await room.connect(url, token);
+      room.on(E.TrackUnsubscribed, (track) => {
+        track.detach().forEach((e) => e.remove());
+        sink().querySelectorAll('audio').forEach((a) => { if (a._track === track) a.remove(); });
+        this.place();
+      });
+      const sync = () => { this.sync(); this.place(); };
+      room.on(E.TrackPublished, sync);
+      room.on(E.ParticipantConnected, sync);
+      // quem eu assistia parou de transmitir ou saiu da call
+      room.on(E.TrackUnpublished, (pub, p) => { if (pub.source === L.Track.Source.ScreenShare && p.identity === this._watch) this.unwatch(); });
+      room.on(E.ParticipantDisconnected, (p) => {
+        if (p.identity === this._watch) this.unwatch();
+        if (this._watchers.delete(p.identity) && this._share) this._cue(false);
+      });
+      // aviso de quem começou ou parou de assistir à minha transmissão (o mesmo recado do app de PC)
+      room.on(E.DataReceived, (data, p, _kind, topic) => {
+        if (topic !== 'watch' || !p) return;
+        if (data[0] === 49) { if (this._share && !this._watchers.has(p.identity)) { this._watchers.add(p.identity); this._cue(true); } }
+        else if (this._watchers.delete(p.identity)) this._cue(false);
+      });
+      // a transmissão só é baixada quando a pessoa pede para assistir; o resto entra sozinho (sync)
+      await room.connect(url, token, { autoSubscribe: false });
+      this.sync();
       const P = window.NovinhoUI.pref, out = P('out', '');
       if (out) { try { await room.switchActiveDevice('audiooutput', out); } catch (e) {} }
       if (withMic) await room.localParticipant.setMicrophoneEnabled(true, this.micOpts());
@@ -42,29 +65,171 @@
     },
     // troca o aparelho na hora, se estiver numa call
     async switchDevice(kind, id) { if (room && id) { try { await room.switchActiveDevice(kind, id); } catch (e) {} } },
-    setVolume(v) { this._vol = v; sink().querySelectorAll('audio').forEach((a) => { a.volume = v; }); },
+    setVolume(v) { this._vol = v; this._sounds(); },
     inCall() { return !!room; },
     async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
-    deaf(d) { this._deaf = d; sink().querySelectorAll('audio').forEach((a) => { a.muted = d; }); },
+    deaf(d) { this._deaf = d; this._sounds(); },
+    // volume e mudo de cada som: o da transmissão tem um mudo só dele
+    _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
+    _sounds() { sink().querySelectorAll('audio').forEach((a) => this._sound(a)); },
     async camera(on) { const c = window.NovinhoUI.pref('cam', ''); if (room) await room.localParticipant.setCameraEnabled(on, on && c ? { deviceId: c } : undefined); },
-    async screen(on) { if (room) await room.localParticipant.setScreenShareEnabled(on); },
-    // quem está falando agora (ids separados por vírgula); também encaixa os vídeos nos quadrinhos da grade
+    // ---- transmissão de tela ----
+    _watch: '',
+    _watchers: new Set(),
+    // o navegador deixa capturar a tela? (computador sim; iPhone só no iOS 27 ou mais novo; Android não)
+    canShare() { return !!(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function'); },
+    sharing() { return !!this._share; },
+    // começa ou para de transmitir. "" = ok, "cancel" = a pessoa desistiu, senão a mensagem de erro
+    async screen(on) {
+      if (!on) { await this._stopShare(); return ''; }
+      if (!room) return 'entre numa call primeiro.';
+      if (this._share || this._asking) return this._share ? '' : 'cancel';
+      const r = room, L = window.LivekitClient, md = navigator.mediaDevices;
+      const sup = md.getSupportedConstraints ? md.getSupportedConstraints() : {};
+      // sem isto, transmitir a tela inteira com som devolveria a voz dos outros para a própria call
+      const own = !!sup.restrictOwnAudio, touch = matchMedia('(pointer: coarse)').matches;
+      const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+      if (own) audio.restrictOwnAudio = true;
+      let st;
+      this._asking = true;
+      try {
+        // mesmo padrão do app de PC: 720p, 30 quadros, até 2,5 Mbps (tela em pé do celular: 1280 de altura)
+        st = await md.getDisplayMedia({
+          video: { width: { max: 1280 }, height: { max: touch ? 1280 : 720 }, frameRate: { max: 30 } },
+          audio, selfBrowserSurface: 'exclude', surfaceSwitching: 'include', systemAudio: own ? 'include' : 'exclude',
+        });
+      } catch (e) {
+        if (e.name === 'AbortError' || (e.name === 'NotAllowedError' && !/system/i.test(e.message))) return 'cancel';
+        return e.name === 'NotAllowedError' ? 'o sistema bloqueou a gravação de tela deste navegador.' : (e.message || e.name);
+      } finally { this._asking = false; }
+      const stop = () => st.getTracks().forEach((t) => t.stop());
+      // saiu da call enquanto escolhia a tela
+      if (room !== r) { stop(); return 'cancel'; }
+      const v = st.getVideoTracks()[0], a = st.getAudioTracks()[0], S = L.Track.Source;
+      if (!v) { stop(); return 'nenhuma imagem para transmitir.'; }
+      const share = { st, v, a };
+      this._share = share;
+      this._watchers.clear();
+      // "Parar de compartilhar" do navegador, janela fechada ou o celular encerrando a gravação
+      v.addEventListener('ended', () => { if (this._share === share) this._stopShare(); });
+      try {
+        v.contentHint = 'motion';
+        await r.localParticipant.publishTrack(v, { source: S.ScreenShare, name: 'tela', simulcast: false, screenShareEncoding: { maxBitrate: 2500000, maxFramerate: 30 }, degradationPreference: 'maintain-framerate' });
+        if (a && this._share === share) await r.localParticipant.publishTrack(a, { source: S.ScreenShareAudio, name: 'tela-audio', dtx: false, red: false, audioPreset: L.AudioPresets.musicStereo });
+      } catch (e) {
+        if (this._share === share) await this._stopShare(); else stop();
+        return e.message || 'falha ao enviar a tela.';
+      }
+      // parou no meio da publicação: não deixa nada no ar
+      if (this._share !== share) { await this._drop(r, share); return 'cancel'; }
+      this.place();
+      return '';
+    },
+    async _drop(r, share) {
+      share.st.getTracks().forEach((t) => t.stop());
+      for (const t of [share.v, share.a]) if (t) { try { await r.localParticipant.unpublishTrack(t, true); } catch (e) {} }
+    },
+    async _stopShare() {
+      const share = this._share; if (!share) return;
+      this._share = null;
+      this._watchers.clear();
+      if (room && this._watch === room.localParticipant.identity) this.unwatch();
+      if (room) await this._drop(room, share); else share.st.getTracks().forEach((t) => t.stop());
+      this.place();
+    },
+    // som curto quando alguém começa (sobe) ou para (desce) de assistir
+    _cue(up) {
+      if (this._deaf) return;
+      try {
+        const c = new (window.AudioContext || window.webkitAudioContext)();
+        (up ? [660, 880] : [880, 660]).forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.09; o.frequency.value = f; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12); o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.13); });
+        setTimeout(() => c.close(), 600);
+      } catch (e) {}
+    },
+    // assina tudo de todos, menos a tela (e o som dela), que só vem de quem eu assisto
+    sync() {
+      if (!room) return;
+      const S = window.LivekitClient.Track.Source;
+      room.remoteParticipants.forEach((p) => p.trackPublications.forEach((pub) => {
+        const tela = pub.source === S.ScreenShare || pub.source === S.ScreenShareAudio;
+        const want = !tela || p.identity === this._watch;
+        if (pub._want !== want) { pub._want = want; pub.setSubscribed(want); }
+      }));
+    },
+    _tell(id, on) {
+      if (!room || id === room.localParticipant.identity) return;
+      room.localParticipant.publishData(new Uint8Array([on ? 49 : 48]), { reliable: true, topic: 'watch', destinationIdentities: [id] }).catch(() => {});
+    },
+    watch(id) {
+      if (!room || this._watch === id) return;
+      if (this._watch) this.unwatch();
+      this._watch = id; this._quiet = false;
+      this.sync(); this._tell(id, true); this.place();
+      // ainda dentro do toque: libera o som no iPhone
+      room.startAudio().catch(() => {});
+    },
+    unwatch() {
+      const id = this._watch; if (!id) return;
+      this._watch = '';
+      this.sync(); this._tell(id, false); this.place();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      const s = document.getElementById('stage'); if (s) s.classList.remove('fs');
+    },
+    watching() { return this._watch; },
+    quiet(q) { this._quiet = q; this._sounds(); },
+    // tela cheia: a caixa toda onde o navegador deixa; no iPhone, o vídeo no modo do próprio aparelho
+    async full() {
+      const s = document.getElementById('stage'); if (!s) return;
+      const v = s.querySelector('video');
+      if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+      if (s.classList.contains('fs')) return s.classList.remove('fs');
+      if (s.requestFullscreen) { try { await s.requestFullscreen(); return; } catch (e) {} }
+      if (v && v.webkitEnterFullscreen) { try { v.webkitEnterFullscreen(); return; } catch (e) {} }
+      s.classList.add('fs');
+    },
+    // toque no vídeo: retoma se o celular segurou a reprodução (modo de economia de bateria)
+    resume() { const v = document.querySelector('#stage video'); if (v && v.paused) v.play().catch(() => {}); if (room) room.startAudio().catch(() => {}); },
+    // põe `track` dentro de `el` (ou tira o que havia). O Leptos deixa um comentário dentro da div
+    // vazia: por isso procura um <video>, e não o primeiro filho.
+    _put(el, track) {
+      if (!el) return;
+      const has = el.querySelector('video');
+      if (has && el._track === track) return;
+      if (has) { if (el._track) el._track.detach(has); has.remove(); }
+      el._track = track;
+      if (!track) return;
+      const v = track.attach();
+      v.muted = true; v.playsInline = true; v.autoplay = true;
+      // o iPhone pausa o vídeo ao sair da tela cheia dele
+      v.addEventListener('webkitendfullscreen', () => setTimeout(() => v.play().catch(() => {}), 50));
+      el.appendChild(v);
+    },
+    // encaixa as câmeras nos quadrinhos e a transmissão assistida no palco
+    place() {
+      if (!room) return;
+      const S = window.LivekitClient.Track.Source;
+      const track = (p, src) => { const pub = p && p.getTrackPublication(src); return pub && pub.track && !pub.isMuted ? pub.track : null; };
+      const all = [room.localParticipant, ...room.remoteParticipants.values()];
+      all.forEach((p) => {
+        const cam = track(p, S.Camera), tela = track(p, S.ScreenShare);
+        // quadrinhos que a tela redesenhou: solta os vídeos que ficaram para trás
+        [cam, tela].forEach((t) => t && [...t.attachedElements].forEach((e) => { if (!e.isConnected) t.detach(e); }));
+        this._put(document.getElementById('vid-' + p.identity), cam);
+      });
+      this._put(document.getElementById('stage-vid'), track(all.find((p) => p.identity === this._watch), S.ScreenShare));
+    },
+    // quem está falando agora (ids separados por vírgula); também confere vídeos e assinaturas
     speaking() {
       if (!room) return '';
-      const L = window.LivekitClient;
-      const ps = [room.localParticipant, ...room.remoteParticipants.values()];
-      ps.forEach((p) => {
-        const el = document.getElementById('vid-' + p.identity);
-        if (!el) return;
-        const pub = p.getTrackPublication(L.Track.Source.ScreenShare) || p.getTrackPublication(L.Track.Source.Camera);
-        const tr = pub && pub.track && !pub.isMuted ? pub.track : null;
-        const has = el.firstChild;
-        if (tr && !has) el.appendChild(tr.attach());
-        if (!tr && has) { el.innerHTML = ''; }
-      });
-      return ps.filter((p) => p.isSpeaking).map((p) => p.identity).join(',');
+      this.sync(); this.place();
+      return [room.localParticipant, ...room.remoteParticipants.values()].filter((p) => p.isSpeaking).map((p) => p.identity).join(',');
     },
-    async leave() { if (room) { const r = room; room = null; await r.disconnect(); } },
+    async leave() {
+      this.unwatch();
+      if (this._share) { this._share.st.getTracks().forEach((t) => t.stop()); this._share = null; }
+      this._watchers.clear();
+      if (room) { const r = room; room = null; await r.disconnect(); }
+    },
     who() {
       if (!room) return '';
       const names = [room.localParticipant.name || 'eu'];
