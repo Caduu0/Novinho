@@ -21,7 +21,9 @@ export component ColorPicker inherits VerticalLayout {
         "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
     ];
     property <length> gap: (6px * Theme.ui-scale);
-    property <length> cell: min((30px * Theme.ui-scale), (self.width - 9 * self.gap) / 10);
+    // mesmo tamanho em todo lugar (não depende da largura de quem usa)
+    property <length> cell: (26px * Theme.ui-scale);
+    min-width: 10 * self.cell + 9 * self.gap;
     // cor enquanto arrasta (matiz em graus, saturação e brilho de 0 a 1)
     property <float> hue;
     property <float> sat;
@@ -41,6 +43,7 @@ export component ColorPicker inherits VerticalLayout {
 
     // paleta pronta (2 linhas de 10)
     Rectangle {
+        width: 10 * root.cell + 9 * root.gap;
         height: 2 * root.cell + root.gap;
         for c[i] in root.cols : Rectangle {
             x: mod(i, 10) * (root.cell + root.gap);
