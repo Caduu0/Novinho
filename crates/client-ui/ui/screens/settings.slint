@@ -178,12 +178,14 @@ component ToggleRow inherits Rectangle {
     in property <int> icon: 5;
     in-out property <bool> checked: true;
     callback toggled();
-    height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
+    // texto longo quebra a linha (nada cortado com "…") e o bloco cresce
+    min-height: max((68px * Theme.ui-scale), tt.height + st.height + (32px * Theme.ui-scale));
+    border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-    IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
-    Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
-    Text { x: (68px * Theme.ui-scale); y: (37px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.sub; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
-    Switch { x: parent.width - (56px * Theme.ui-scale); y: (23px * Theme.ui-scale); checked <=> root.checked; toggled(v) => { root.toggled(); } }
+    IconBadge { x: (14px * Theme.ui-scale); y: (root.height - self.height) / 2; kind: root.icon; }
+    tt := Text { x: (68px * Theme.ui-scale); y: (root.height - self.height - st.height - (4px * Theme.ui-scale)) / 2; width: root.width - (142px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; wrap: word-wrap; }
+    st := Text { x: (68px * Theme.ui-scale); y: tt.y + tt.height + (4px * Theme.ui-scale); width: root.width - (142px * Theme.ui-scale); text: root.sub; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+    Switch { x: parent.width - (56px * Theme.ui-scale); y: (root.height - self.height) / 2; checked <=> root.checked; toggled(v) => { root.toggled(); } }
 }
 
 // Cor usada enquanto não há imagem: bolinhas prontas, um código próprio ou a automática.
@@ -444,7 +446,7 @@ export component SettingsPage inherits Rectangle {
                                                 border-radius: self.width / 2;
                                                 background: ph-ta.has-hover ? Theme.bg-active : Theme.bg-darkest;
                                                 border-width: (3px * Theme.ui-scale); border-color: Theme.bg-secondary;
-                                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 18; tint: Theme.text-header; }
+                                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 50; tint: Theme.text-header; }
                                             }
                                             ph-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.account-window = 2; } }
                                         }
@@ -482,7 +484,7 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             // o programa no Windows
-                            ToggleRow { icon: 5; title: "Abrir quando o computador ligar"; sub: "O Novinho abre sozinho ao entrar no Windows."; checked <=> Settings.autostart; toggled => { Settings.autostart-changed(Settings.autostart); } }
+                            ToggleRow { icon: 52; title: "Abrir quando o computador ligar"; sub: "O Novinho abre sozinho ao entrar no Windows."; checked <=> Settings.autostart; toggled => { Settings.autostart-changed(Settings.autostart); } }
                             ToggleRow { icon: 10; title: "Continuar aberto ao fechar"; sub: "O X esconde o Novinho na bandeja, perto do relógio."; checked <=> Settings.keep-in-tray; toggled => { Settings.keep-in-tray-changed(Settings.keep-in-tray); } }
                             ToggleRow { icon: 13; title: "Atualizar automaticamente"; sub: "Baixa e instala a versão nova sozinho, sem perguntar."; checked <=> Update.auto; toggled => { Update.auto-changed(Update.auto); } }
                             // espaço para a barra de "alterações não salvas" não cobrir nada
@@ -737,26 +739,26 @@ GridLayout {
         }
     }
 }
-    Card { row: area.two ? 3 : 4; col: 0; horizontal-stretch: 1; preferred-width: 0px;
+    Card { row: area.two ? 4 : 7; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Cantos"; subtitle: "Formato de botões e caixas.";
                             vip: true; locked: !Settings.vip-corners;
                             Segmented { options: ["Retos", "Normais", "Redondos"]; current: Theme.corners; picked(i) => { Theme.corners = i; Style.changed(); } }
                         }
-    Card { row: area.two ? 3 : 5; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
+    Card { row: area.two ? 3 : 4; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Mensagens"; subtitle: "Em lista ou em balões.";
                             vip: true; locked: !Settings.vip-layout;
                             Segmented { options: ["Lista", "Balões"]; current: Theme.bubbles ? 1 : 0; picked(i) => { Theme.bubbles = i == 1; Style.changed(); } }
                         }
-    Card { row: area.two ? 4 : 6; col: 0; horizontal-stretch: 1; preferred-width: 0px;
+    Card { row: area.two ? 3 : 5; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Hora"; subtitle: "Como a hora aparece nas mensagens.";
                             Segmented { options: ["24 horas", "12 horas"]; current: Theme.hour12 ? 1 : 0; picked(i) => { Theme.hour12 = i == 1; Style.changed(); } }
                         }
-    Card { row: area.two ? 4 : 7; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
+    Card { row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Fonte"; subtitle: "Fontes que já vêm no Windows.";
                             vip: true; locked: !Settings.vip-font;
                             Segmented { options: ["Padrão", "Segoe UI", "Verdana", "Georgia"]; current: Theme.font-choice; picked(i) => { Theme.font-choice-wanted = i; Style.changed(); } }
                         }
-    Card { row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px;
+    Card { row: area.two ? 4 : 6; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Densidade"; subtitle: "Espaço entre canais, membros, mensagens e tabelas.";
                             vip: true; locked: !Settings.vip-layout;
                             Segmented { options: ["Compacta", "Normal", "Confortável"]; current: Theme.density; picked(i) => { Theme.density = i; Settings.appearance-changed(); } }

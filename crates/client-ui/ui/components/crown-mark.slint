@@ -50,6 +50,8 @@ export component CrownName inherits Rectangle {
     property <length> gap: (4px * Theme.ui-scale);
     property <length> sz: root.font-size * 1.15;
     property <length> before-w: bf.shown ? root.sz + root.gap : 0px;
+    // espaço que os selos ocupam (para quem centraliza o nome)
+    out property <length> marks-w: root.before-w + (af.shown ? root.sz + root.gap : 0px);
     t := Text {
         x: root.before-w;
         width: max(0px, parent.width - root.before-w);

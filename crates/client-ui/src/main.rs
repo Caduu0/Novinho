@@ -793,6 +793,22 @@ impl Ctx {
         }
     }
 
+    /// Sai da call sem esperar o motor de voz: limpa a tela, cancela uma entrada em andamento e avisa o servidor.
+    fn abandon_voice(&self) {
+        JOIN_SEQ.fetch_add(1, Ordering::SeqCst);
+        let was_in = self.st.lock().unwrap().voice_channel != 0 || self.ui.upgrade().is_some_and(|w| w.get_in_voice());
+        self.voice_send(VoiceCmd::Leave);
+        if let Some(w) = self.ui.upgrade() {
+            w.set_in_voice(false);
+            w.set_voice_connecting(false);
+            w.global::<Call>().set_open(false);
+        }
+        self.clear_speaking();
+        if was_in {
+            self.tell_server_left_voice();
+        }
+    }
+
     fn tell_server_left_voice(&self) {
         if let Some(api) = self.api() {
             thread::spawn(move || {
@@ -1843,6 +1859,10 @@ impl Ctx {
             Event::SessionEnded => {
                 let c = self.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    // eu mesmo saí da conta: o aviso do servidor chega depois e não é erro
+                    if !c.ui.upgrade().is_some_and(|w| w.get_logged_in()) {
+                        return;
+                    }
                     c.logout();
                     if let Some(w) = c.ui.upgrade() {
                         w.set_error("Sua sessão foi encerrada. Entre de novo; se não conseguir, fale com um administrador.".into());
@@ -2583,7 +2603,14 @@ fn main() -> Result<(), slint::PlatformError> {
         let c = ctx.clone();
         window.on_set_ptt(move |p| c.set_ptt_pref(p));
         let c = ctx.clone();
-        window.on_leave_voice(move || c.voice_send(VoiceCmd::Leave));
+        window.on_leave_voice(move || {
+            // ainda conectando: sai na hora na tela e no servidor (o motor só termina a tentativa depois)
+            if c.ui.upgrade().is_some_and(|w| w.get_voice_connecting()) {
+                c.abandon_voice();
+            } else {
+                c.voice_send(VoiceCmd::Leave);
+            }
+        });
     }
     wire_share(&window, &ctx);
     wire_volume(&window, &ctx);
@@ -2950,7 +2977,12 @@ impl Ctx {
     /// tela se ele não responder. `logout` sozinho é para quando o servidor já encerrou a sessão.
     fn sign_out(&self) {
         if let Some(api) = self.api() {
+            let in_voice = self.st.lock().unwrap().voice_channel != 0 || self.ui.upgrade().is_some_and(|w| w.get_in_voice());
             thread::spawn(move || {
+                // primeiro tira da call (com a sessão ainda válida), depois encerra a sessão
+                if in_voice {
+                    let _ = api.set_voice_state(None, None);
+                }
                 let _ = api.logout();
             });
         }
@@ -2959,7 +2991,8 @@ impl Ctx {
 
     fn logout(&self) {
         remote::reset(self);
-        self.voice_send(VoiceCmd::Leave);
+        // sai da call antes de apagar a sessão: o servidor ainda aceita o aviso de saída
+        self.abandon_voice();
         self.generation.fetch_add(1, Ordering::SeqCst);
         clear_session();
         *self.st.lock().unwrap() = State::default();

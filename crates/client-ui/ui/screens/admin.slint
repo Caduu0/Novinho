@@ -81,6 +81,8 @@ export component AdminPanel inherits Rectangle {
     // altura do bloco "Precisa da sua atenção"
     property <length> attn-h: (76px + max(1, Admin.attention.length) * 58px) * Theme.ui-scale;
     property <length> body-w: self.width - (80px * Theme.ui-scale);
+    // janela estreita: abas só com o nome, para caberem todas (Lixeira e Saúde não somem)
+    property <bool> compact-tabs: root.body-w < (1060px * Theme.ui-scale);
     // posição do seletor "Válido por" e do menu ⋯ de cargo (coordenadas da janela)
     property <length> dd-x: 0px;
     property <length> dd-y: 0px;
@@ -133,28 +135,28 @@ export component AdminPanel inherits Rectangle {
                 alignment: start;
                 for p in Admin.tab-prefs : Rectangle {
                     property <bool> sel: Admin.tab == p.id;
-                    width: p.shown ? (tl.preferred-width + (50px * Theme.ui-scale)) : 0px;
+                    width: p.shown ? (tl.preferred-width + (root.compact-tabs ? (26px * Theme.ui-scale) : (50px * Theme.ui-scale))) : 0px;
                     height: parent.height;
                     visible: p.shown;
                     background: self.sel ? Theme.accent.with-alpha(0.14) : (tta.has-hover ? Theme.bg-hover : transparent);
                     border-radius: (12px * Theme.ui-scale * Theme.corner);
                     border-width: self.sel ? (1px * Theme.ui-scale) : 0px;
                     border-color: Theme.accent.with-alpha(0.7);
-                    if p.id != 3 : Icon {
+                    if p.id != 3 && !root.compact-tabs : Icon {
                         x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
                         kind: p.id == 0 ? 17 : p.id == 1 ? 6 : p.id == 2 ? 4 : p.id == 4 ? 43 : p.id == 5 ? 44 : p.id == 6 ? 45 : p.id == 7 ? 16 : p.id == 8 ? 14 : 13;
                         tint: parent.sel ? Theme.accent : Theme.text-muted;
                     }
-                    if p.id == 3 : Image {
+                    if p.id == 3 && !root.compact-tabs : Image {
                         x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
                         source: @image-url("../icons/crown.svg"); image-fit: contain;
                         colorize: parent.sel ? Theme.accent : Theme.text-muted;
                     }
                     tl := Text {
-                        x: (36px * Theme.ui-scale);
+                        x: root.compact-tabs ? (13px * Theme.ui-scale) : (36px * Theme.ui-scale);
                         height: parent.height;
                         text: p.name;
-                        font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
+                        font-size: ((root.compact-tabs ? 14px : 15px) * Theme.ui-scale) * Theme.font-scale;
                         font-weight: parent.sel ? 700 : 500;
                         color: parent.sel ? Theme.text-header : (tta.has-hover ? Theme.text-header : Theme.text-normal);
                         vertical-alignment: center;
@@ -672,7 +674,7 @@ export component AdminPanel inherits Rectangle {
                         Text { text: "Quanto espaço o banco de dados ocupa (mensagens, arquivos e imagens ficam nele) e onde ele está crescendo."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
                         HorizontalLayout {
                             spacing: (10px * Theme.ui-scale);
-                            StatCard { label: "Banco de dados"; value: Admin.health-db; icon: 6; }
+                            StatCard { label: "Banco de dados"; value: Admin.health-db; icon: 51; }
                             StatCard { label: "Tabelas"; value: Admin.health-tables-count; icon: 21; }
                             StatCard { label: "No ar há"; value: Admin.health-uptime; icon: 13; }
                         }
@@ -837,7 +839,7 @@ export component AdminPanel inherits Rectangle {
         background: #00000090;
         TouchArea { clicked => { Admin.invites-window = false; } scroll-event(e) => { return accept; } }
         Rectangle {
-            width: min((980px * Theme.ui-scale), root.width - (32px * Theme.ui-scale));
+            width: min((1080px * Theme.ui-scale), root.width - (16px * Theme.ui-scale));
             height: root.height - (32px * Theme.ui-scale);
             x: (root.width - self.width) / 2; y: (16px * Theme.ui-scale);
             border-radius: (18px * Theme.ui-scale * Theme.corner);
@@ -906,6 +908,7 @@ export component AdminPanel inherits Rectangle {
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
                                     width: (150px * Theme.ui-scale);
+                                    alignment: start;
                                     Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     dd := Rectangle {
                                         height: (40px * Theme.ui-scale);
@@ -981,6 +984,7 @@ export component AdminPanel inherits Rectangle {
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
                                     width: (150px * Theme.ui-scale);
+                                    alignment: start;
                                     Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     udd := Rectangle {
                                         height: (40px * Theme.ui-scale);
@@ -1076,11 +1080,11 @@ export component AdminPanel inherits Rectangle {
                         DataRow {
                             header: true; height: (34px * Theme.ui-scale);
                             Cell { head: true; text: "CÓDIGO"; width: (90px * Theme.ui-scale); }
-                            Cell { head: true; text: "TIPO"; width: (110px * Theme.ui-scale); }
-                            Cell { head: true; text: "PARA"; horizontal-stretch: 1; preferred-width: 0px; }
-                            Cell { head: true; text: "CRIADO POR"; width: (170px * Theme.ui-scale); }
-                            Cell { head: true; text: "SITUAÇÃO"; width: (116px * Theme.ui-scale); }
-                            Cell { head: true; text: "QUEM USOU"; horizontal-stretch: 1; preferred-width: 0px; min-width: (60px * Theme.ui-scale); }
+                            Cell { head: true; text: "TIPO"; width: (84px * Theme.ui-scale); }
+                            Cell { head: true; text: "PARA"; horizontal-stretch: 1; preferred-width: 0px; min-width: (90px * Theme.ui-scale); }
+                            Cell { head: true; text: "CRIADO POR"; width: (130px * Theme.ui-scale); }
+                            Cell { head: true; text: "SITUAÇÃO"; width: (100px * Theme.ui-scale); }
+                            Cell { head: true; text: "QUEM USOU"; horizontal-stretch: 1; preferred-width: 0px; min-width: (84px * Theme.ui-scale); }
                             if Admin.invite-tab == 1 : Cell { head: true; text: "APAGADO POR"; width: (100px * Theme.ui-scale); }
                             if Admin.invite-tab == 1 : Cell { head: true; text: "ENCERRADO EM"; width: (100px * Theme.ui-scale); }
                             if Admin.invite-tab == 0 : Rectangle { width: (184px * Theme.ui-scale); }
@@ -1089,11 +1093,11 @@ export component AdminPanel inherits Rectangle {
                             DataRow {
                                 height: (52px * Theme.ui-scale);
                                 Cell { text: i.code; width: (90px * Theme.ui-scale); }
-                                Cell { text: i.kind; muted: true; width: (110px * Theme.ui-scale); }
-                                Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; preferred-width: 0px; }
-                                TwoLines { top: i.by; bottom: i.when; width: (170px * Theme.ui-scale); link: i.by-user != ""; link-clicked => { UserCard.open-card(i.by-user); } }
+                                Cell { text: i.kind; muted: true; width: (84px * Theme.ui-scale); }
+                                Cell { text: i.email != "" ? i.email : "Qualquer pessoa"; muted: true; horizontal-stretch: 1; preferred-width: 0px; min-width: (90px * Theme.ui-scale); }
+                                TwoLines { top: i.by; bottom: i.when; width: (130px * Theme.ui-scale); link: i.by-user != ""; link-clicked => { UserCard.open-card(i.by-user); } }
                                 Rectangle {
-                                    width: (116px * Theme.ui-scale);
+                                    width: (100px * Theme.ui-scale);
                                     property <color> tone: i.tone == 1 ? Theme.green : i.tone == 2 ? Theme.red : i.tone == 3 ? Theme.yellow : Theme.text-muted;
                                     chip := Rectangle {
                                         x: 0px; y: (parent.height - self.height) / 2;
@@ -1106,7 +1110,7 @@ export component AdminPanel inherits Rectangle {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                     preferred-width: 0px;
-                                    min-width: (60px * Theme.ui-scale);
+                                    min-width: (84px * Theme.ui-scale);
                                     Text {
                                         x: 0px; width: parent.width - (4px * Theme.ui-scale); height: parent.height;
                                         text: i.used != "" ? i.used : "ninguém";

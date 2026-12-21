@@ -353,7 +353,7 @@ impl Ctx {
         // senhas erradas nas últimas 24 horas
         if self.tab_allowed(4) {
             if let Ok(l) = api.logs(Some("login_fail"), None, None, None) {
-                let recent: Vec<_> = l.iter().filter(|e| now - e.ts <= day).collect();
+                let recent: Vec<_> = l.iter().filter(|e| now - e.ts <= day && e.detail == "senha incorreta").collect();
                 if !recent.is_empty() {
                     let mut who: Vec<&str> = recent.iter().map(|e| e.target.as_str()).collect();
                     who.sort();
@@ -426,7 +426,8 @@ impl Ctx {
                     let tables: Vec<HealthTable> = h
                         .tables
                         .iter()
-                        .map(|t| HealthTable { name: t.name.clone().into(), rows: format!("{} linhas", t.rows).into(), size: human_bytes(t.bytes).into() })
+                        .map(|t| HealthTable { name: t.name.clone().into(), // o banco só estima as linhas depois da manutenção automática; antes disso mostra "—" em vez de "0"
+                        rows: if t.rows > 0 { format!("{} linhas", t.rows) } else { "—".to_string() }.into(), size: human_bytes(t.bytes).into() })
                         .collect();
                     let me = self.st.lock().unwrap().user.as_ref().map(|u| u.id);
                     let supreme = me == Some(supreme_id());

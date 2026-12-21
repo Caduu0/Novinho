@@ -1539,6 +1539,7 @@ export component MainWindow inherits Window {
                 // tela da call
                 if Call.open && root.in-voice : CallScreen {
                     room: root.voice-channel-name;
+                    connecting: root.voice-connecting;
                     muted: root.muted;
                     deafened: root.deafened;
                     sharing: Share.sharing;
@@ -1548,12 +1549,6 @@ export component MainWindow inherits Window {
                     share => { Share.msg = ""; Share.refresh(); Share.open = true; }
                     camera => { Call.toggle-camera(); }
                     leave => { root.leave-voice(); }
-                }
-                if Call.open && root.in-voice && root.voice-connecting : Rectangle {
-                    x: (parent.width - self.width) / 2; y: (14px * Theme.ui-scale);
-                    width: conn-txt.preferred-width + (36px * Theme.ui-scale); height: (34px * Theme.ui-scale);
-                    border-radius: self.height / 2; background: Theme.bg-popup; border-width: (1px * Theme.ui-scale); border-color: Theme.accent;
-                    conn-txt := Text { text: "Conectando à call… (microfone mudo até conectar)"; color: Theme.accent; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 // transmissão que estou assistindo (cobre o chat)
                 if root.stream-big : StreamView {
@@ -2319,7 +2314,7 @@ export component MainWindow inherits Window {
                     spacing: (6px * Theme.ui-scale);
                     HorizontalLayout {
                         alignment: center;
-                        CrownName { width: pnm.preferred-width + (34px * Theme.ui-scale); height: (30px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Theme.text-header; font-size: (22px) * Theme.font-scale; font-weight: 800; }
+                        pcn := CrownName { width: pnm.preferred-width + self.marks-w + (2px * Theme.ui-scale); height: (30px) * Theme.font-scale; username: Profile.username; text: Profile.name; name-color: Theme.text-header; font-size: (22px) * Theme.font-scale; font-weight: 800; }
                     }
                     pnm := Text { visible: false; height: 0px; text: Profile.name; font-size: (22px) * Theme.font-scale; font-weight: 800; }
                     HorizontalLayout {
@@ -2408,6 +2403,7 @@ export component MainWindow inherits Window {
                         alignment: center;
                         spacing: (6px * Theme.ui-scale);
                         padding-top: (6px * Theme.ui-scale);
+                        padding-bottom: (10px * Theme.ui-scale);
                         Icon { y: (2px * Theme.ui-scale); width: (13px * Theme.ui-scale); height: self.width; kind: 41; tint: Theme.text-muted; }
                         Text { text: "No Novinho desde " + Profile.since; color: Theme.text-muted; font-size: (13px) * Theme.font-scale; }
                     }

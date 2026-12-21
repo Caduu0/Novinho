@@ -809,8 +809,10 @@ impl Engine {
 
     async fn join(&mut self, url: &str, token: &str) -> Result<(), String> {
         let audio = PlatformAudio::new().map_err(|e| format!("áudio: {e}"))?;
-        let (room, rx) = Room::connect(url, token, RoomOptions::default())
+        // sem resposta do servidor de voz em 15 s: desiste (senão a call fica presa em "Conectando" e nem dá para sair)
+        let (room, rx) = tokio::time::timeout(Duration::from_secs(15), Room::connect(url, token, RoomOptions::default()))
             .await
+            .map_err(|_| "Não foi possível conectar à call: o servidor de voz não respondeu.".to_string())?
             .map_err(|e| format!("conexão de voz: {e}"))?;
         let track = LocalAudioTrack::create_audio_track("mic", audio.rtc_source());
         // Seleciona explicitamente os dispositivos padrão (índice 0 = padrão do Windows).

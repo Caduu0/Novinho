@@ -211,6 +211,8 @@ export component CallScreen inherits Rectangle {
     callback leave();
     // nome da sala de voz (aparece no topo)
     in property <string> room;
+    // ainda conectando à sala de voz
+    in property <bool> connecting;
     background: Theme.bg-primary;
     border-radius: (16px * Theme.ui-scale * Theme.corner);
     clip: true;
@@ -233,8 +235,8 @@ export component CallScreen inherits Rectangle {
             Icon { kind: 5; tint: Theme.green; width: (22px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; }
             Text { text: root.room; color: Theme.text-header; font-size: ((19px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Rectangle { width: (1px * Theme.ui-scale); height: (22px * Theme.ui-scale); y: (parent.height - self.height) / 2; background: Theme.line; }
-            Rectangle { width: (8px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; border-radius: self.width / 2; background: Theme.green; }
-            Text { text: "Conectado"; color: Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
+            Rectangle { width: (8px * Theme.ui-scale); height: self.width; y: (parent.height - self.height) / 2; border-radius: self.width / 2; background: root.connecting ? Theme.accent : Theme.green; }
+            Text { text: root.connecting ? "Conectando… (microfone mudo até conectar)" : "Conectado"; color: root.connecting ? Theme.accent : Theme.green; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
             Text { text: root.n == 1 ? "1 pessoa" : root.n + " pessoas"; color: Theme.text-muted; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
         }
         // tela cheia (F11)
