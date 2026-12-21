@@ -24,6 +24,14 @@ export component StreamView inherits Rectangle {
     property <bool> names-open: false;
     property <bool> show-ui: !Share.fullscreen || root.awake;
     property <length> top-h: (48px * Theme.ui-scale);
+    // topo sem espaço: botão curto, sem a porcentagem e, na menor janela, sem a barra de volume
+    property <bool> wide: root.width >= 720px * Theme.ui-scale;
+    property <bool> has-slider: root.width >= 460px * Theme.ui-scale;
+    property <length> stop-w: root.wide ? (180px * Theme.ui-scale) : (84px * Theme.ui-scale * max(1, Theme.font-scale));
+    property <length> slider-w: root.wide ? (150px * Theme.ui-scale) : (90px * Theme.ui-scale);
+    // distância da borda direita até o começo da barra de volume e do botão de mudo
+    property <length> slider-r: root.stop-w + root.slider-w + (root.wide ? 82px : 24px) * Theme.ui-scale;
+    property <length> mute-r: (root.has-slider ? root.slider-r : root.stop-w + (12px * Theme.ui-scale)) + (40px * Theme.ui-scale);
 
     idle := Timer {
         interval: 3s;
@@ -58,12 +66,12 @@ export component StreamView inherits Rectangle {
         background: Share.fullscreen ? #000000b0 : Theme.bg-primary;
         TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
         title := Text {
-            x: (16px * Theme.ui-scale); width: parent.width - (530px * Theme.ui-scale); height: parent.height;
+            x: (16px * Theme.ui-scale); width: max(0px, parent.width - root.mute-r - (78px * Theme.ui-scale)); height: parent.height;
             text: "Assistindo " + Share.watching; color: Share.fullscreen ? #ffffff : Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
         }
         // olho com quantos estão assistindo; os nomes aparecem ao passar o mouse (balão lá embaixo)
         if Share.viewers.length > 0 : Rectangle {
-            x: min(title.preferred-width, title.width) + (28px * Theme.ui-scale);
+            x: min(title.preferred-width, title.width) + (22px * Theme.ui-scale);
             y: (10px * Theme.ui-scale); width: (54px * Theme.ui-scale); height: (28px * Theme.ui-scale);
             border-radius: (9px * Theme.ui-scale * Theme.corner);
             background: eye-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
@@ -73,26 +81,26 @@ export component StreamView inherits Rectangle {
         }
         // som da transmissão: mudo e volume só para mim (0 a 300 %)
         Rectangle {
-            x: parent.width - (452px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
+            x: parent.width - root.mute-r; y: (8px * Theme.ui-scale); width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
             Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 5; low: Share.stream-volume < 50; slashed: Share.stream-muted || Share.stream-volume == 0; tint: Theme.text-header; }
             mta := TouchArea { clicked => { Share.stream-muted = !Share.stream-muted; Share.stream-volume-changed(); } }
         }
-        VolumeSlider {
-            x: parent.width - (412px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: (150px * Theme.ui-scale);
+        if root.has-slider : VolumeSlider {
+            x: parent.width - root.slider-r; y: (10px * Theme.ui-scale); width: root.slider-w;
             value <=> Share.stream-volume;
             changed(v) => { Share.stream-muted = false; Share.stream-volume-changed(); }
         }
-        Text {
+        if root.wide : Text {
             x: parent.width - (256px * Theme.ui-scale); y: 0px; width: (50px * Theme.ui-scale); height: parent.height;
             text: Share.stream-muted ? "Mudo" : Share.stream-volume + "%";
             color: Share.fullscreen ? #ffffff : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center;
         }
         // vermelho para ser fácil de achar
         Button {
-            x: parent.width - (192px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (180px * Theme.ui-scale); height: (34px * Theme.ui-scale);
-            kind: 2; text: "Parar de assistir";
+            x: parent.width - root.stop-w - (12px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: root.stop-w; height: (34px * Theme.ui-scale);
+            kind: 2; text: root.wide ? "Parar de assistir" : "Parar";
             clicked => { Share.unwatch(); }
         }
     }
@@ -125,6 +133,8 @@ export component StreamView inherits Rectangle {
         TouchArea { changed mouse-x => { root.awake = true; idle.restart(); } }
         sv-bar := CallBar {
             x: 0px; y: (12px * Theme.ui-scale); width: parent.width; height: (56px * Theme.ui-scale);
+            // sobra lugar para o botão de tela cheia no canto
+            room: root.width - (144px * Theme.ui-scale);
             muted: root.muted;
             deafened: root.deafened;
             sharing: Share.sharing;

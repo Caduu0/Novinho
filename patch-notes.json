@@ -1,53 +1,43 @@
 {
-  "version": "0.9.3",
-  "intro": "Visual novo do app, Novinho no navegador e o celular entrando na conversa.",
+  "version": "0.9.4",
+  "intro": "Fotos do seu jeito, transmissão de tela no site e telas que cabem em qualquer janela.",
   "news": [
     {
       "icon": 16,
-      "title": "Visual novo",
-      "text": "Todas as telas do app foram redesenhadas: janelas no meio da tela, capa do servidor e amarelo como cor padrão."
+      "title": "Ajuste de foto e capa",
+      "text": "Dê zoom, arraste e veja a prévia antes de salvar, no perfil e no servidor. Vale para PNG, JPG, SVG e GIF animado."
     },
     {
       "icon": 6,
-      "title": "Novinho no navegador",
-      "text": "Dá para usar o Novinho pelo site, no celular ou no PC, tudo sincronizado com o app."
+      "title": "Convite por e-mail no site",
+      "text": "Agora dá para mandar o convite por e-mail também pelo navegador."
     },
     {
-      "icon": 46,
-      "title": "Nova conversa",
-      "text": "O + da barra esquerda abre a lista de quem tem o chat liberado para começar uma conversa."
-    },
-    {
-      "icon": 45,
-      "title": "Melhorias de cara nova",
-      "text": "Pedidos com Bug ou Melhoria, marcação de urgente e foto, num formulário simples."
-    },
-    {
-      "icon": 16,
-      "title": "Foto e capa do servidor",
-      "text": "Dá para ajustar o enquadramento com zoom e arrastar, e usar GIF animado."
-    },
-    {
-      "icon": 8,
-      "title": "Permissão Editar servidor",
-      "text": "Uma só permissão nos cargos para mudar nome, foto e capa do servidor."
+      "icon": 10,
+      "title": "Tela no site",
+      "text": "Assista e transmita a tela pelo navegador. No iPhone, transmitir pede iOS 27 ou mais novo."
     }
   ],
   "fixes": [
     {
-      "icon": 13,
-      "title": "Call mais firme",
-      "text": "Se a call não conectar, o app desiste sozinho e avisa, sem travar em Conectando."
+      "icon": 15,
+      "title": "Código por e-mail no site",
+      "text": "A opção voltou na verificação em duas etapas."
     },
     {
-      "icon": 22,
-      "title": "Busca dos Logs",
-      "text": "Acha sem ligar para maiúsculas, acentos ou pontos, e pelo nome que aparece na tela."
+      "icon": 9,
+      "title": "Aviso quando o e-mail falha",
+      "text": "Se o convite não puder ser enviado, o Novinho avisa na hora."
     },
     {
       "icon": 8,
-      "title": "Sair sem salvar",
-      "text": "Fechar com alterações pendentes agora pergunta antes de descartar."
+      "title": "Teclado do iPhone",
+      "text": "Não corta mais o cadastro, o login e a conversa no site."
+    },
+    {
+      "icon": 25,
+      "title": "Telas cortadas",
+      "text": "Sons, Administração e outras telas do app agora cabem na janela, mesmo com letra grande."
     }
   ]
 }

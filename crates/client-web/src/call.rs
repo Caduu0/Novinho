@@ -324,7 +324,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                         <div class="tile" class:talk=move || c.speaking.get().contains(&sid)>
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=72 />
-                            <span class="nm">{name}
+                            <span class="nm"><span class="nmt">{name}</span>
                                 {crate::ui::plat_icon(&s.status.platform, "sm")}
                                 {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm" } /> })}
                                 {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm" } /> })}
