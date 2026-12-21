@@ -425,8 +425,9 @@ export component SettingsPage inherits Rectangle {
                                         height: (200px * Theme.ui-scale);
                                         background: @linear-gradient(120deg, Settings.banner-tint.brighter(0.2) 0%, Settings.banner-tint 50%, Settings.banner-tint.darker(0.35) 100%);
                                         if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
-                                        Rectangle { background: cap-ta.has-hover ? #00000066 : #00000026; }
-                                        VerticalLayout {
+                                        // "Adicionar capa" só aparece com o mouse em cima (igual ao site)
+                                        Rectangle { background: cap-ta.has-hover ? #00000066 : transparent; }
+                                        if cap-ta.has-hover : VerticalLayout {
                                             alignment: center;
                                             spacing: (6px * Theme.ui-scale);
                                             HorizontalLayout { alignment: center; Icon { width: (30px * Theme.ui-scale); height: self.width; kind: 19; tint: #ffffff; } }
@@ -446,13 +447,12 @@ export component SettingsPage inherits Rectangle {
                                                 x: (6px * Theme.ui-scale); y: self.x; width: parent.width - (12px * Theme.ui-scale); height: self.width;
                                                 username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo;
                                             }
-                                            Rectangle {
-                                                x: parent.width - self.width - (8px * Theme.ui-scale); y: parent.height - self.height - (8px * Theme.ui-scale);
-                                                width: (38px * Theme.ui-scale); height: self.width;
+                                            // câmera no meio da foto, só com o mouse em cima (igual ao site)
+                                            if ph-ta.has-hover : Rectangle {
+                                                x: (6px * Theme.ui-scale); y: self.x; width: parent.width - (12px * Theme.ui-scale); height: self.width;
                                                 border-radius: self.width / 2;
-                                                background: ph-ta.has-hover ? Theme.bg-active : Theme.bg-darkest;
-                                                border-width: (3px * Theme.ui-scale); border-color: Theme.bg-secondary;
-                                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 50; tint: Theme.text-header; }
+                                                background: #00000080;
+                                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (30px * Theme.ui-scale); height: self.width; kind: 50; tint: #ffffff; }
                                             }
                                             ph-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.account-window = 2; } }
                                         }

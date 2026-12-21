@@ -69,9 +69,10 @@ async fn run(st: AppState, user: User, session: Vec<u8>, ip: String, plat: Optio
             }
         })
     };
-    run_inner(&st, &user, &session, plat, sock, became_online).await;
+    let mut registered = None;
+    run_inner(&st, &user, &session, plat, sock, became_online, &mut registered).await;
     alive.abort();
-    on_close(&st, &user).await;
+    on_close(&st, &user, registered).await;
 }
 
 async fn guild_ids_of(st: &AppState, user_id: Id) -> Vec<Id> {
@@ -84,9 +85,18 @@ async fn guild_ids_of(st: &AppState, user_id: Id) -> Vec<Id> {
 }
 
 /// Conexão fechou: se foi a última, o usuário fica offline e sai da voz.
-async fn on_close(st: &AppState, user: &User) {
+async fn on_close(st: &AppState, user: &User, registered: Option<String>) {
     if !st.presence.disconnect(user.id) {
+        // continua online por outra conexão: se esta era a do app (ou do site), o ícone pode mudar
+        if let Some(now) = registered.and_then(|p| st.presence.drop_platform(user.id, &p)) {
+            for g in guild_ids_of(st, user.id).await {
+                st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: true, platform: now.clone() });
+            }
+        }
         return;
+    }
+    if let Some(p) = registered {
+        let _ = st.presence.drop_platform(user.id, &p);
     }
     // saiu do app: nada de controle remoto continuar de pé
     crate::remote::drop_user(st, user.id);
@@ -117,7 +127,7 @@ async fn on_close(st: &AppState, user: &User) {
     });
 }
 
-async fn run_inner(st: &AppState, user: &User, session: &[u8], plat: Option<String>, mut sock: WebSocket, became_online: bool) {
+async fn run_inner(st: &AppState, user: &User, session: &[u8], plat: Option<String>, mut sock: WebSocket, became_online: bool, registered: &mut Option<String>) {
     // Assina o barramento ANTES de ler as guilds, para não perder MemberJoin no meio.
     let mut rx = st.bus.subscribe();
 
@@ -145,9 +155,11 @@ async fn run_inner(st: &AppState, user: &User, session: &[u8], plat: Option<Stri
     let platform = plat.unwrap_or_else(|| crate::activity::platform_of_device(device.and_then(|d| d.0).as_deref()));
     let platform = if platform == "app" { String::new() } else { platform };
     let plat_changed = st.presence.set_platform(user.id, &platform);
+    *registered = Some(platform.clone());
     if became_online || plat_changed {
+        let shown = st.presence.platform_of(user.id);
         for g in &guilds {
-            st.publish(g.id, None, &Event::PresenceUpdate { user_id: user.id, online: true, platform: platform.clone() });
+            st.publish(g.id, None, &Event::PresenceUpdate { user_id: user.id, online: true, platform: shown.clone() });
         }
     }
     let gids: Vec<i64> = guilds.iter().map(|g| g.id).collect();

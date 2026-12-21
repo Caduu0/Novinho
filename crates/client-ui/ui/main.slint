@@ -972,14 +972,18 @@ export component MainWindow inherits Window {
                                         x: 0px; y: 0px; width: parent.width - (112px * Theme.ui-scale); height: parent.height;
                                         clicked => { root.open-profile(Settings.username, Settings.display-name, Settings.initials, Settings.tint, true, Settings.role-label, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
                                     }
-                                    Text {
-                                        x: (54px * Theme.ui-scale); y: (10px * Theme.ui-scale); width: parent.width - (166px * Theme.ui-scale);
-                                        text: root.username; color: Theme.text-header; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; overflow: elide;
-                                    }
-                                    Text {
-                                        x: (54px * Theme.ui-scale); y: (28px * Theme.ui-scale); width: parent.width - (166px * Theme.ui-scale);
-                                        text: root.deafened ? "Fone desligado" : root.muted ? "Microfone mudo" : "Disponível";
-                                        color: root.muted || root.deafened ? Theme.text-muted : Theme.green; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; overflow: elide;
+                                    // nome inteiro: quebra em duas linhas em vez de cortar com "…"
+                                    VerticalLayout {
+                                        x: (54px * Theme.ui-scale); y: 0px; width: parent.width - (164px * Theme.ui-scale); height: parent.height;
+                                        alignment: center;
+                                        spacing: (1px * Theme.ui-scale);
+                                        Text {
+                                            text: root.username; color: Theme.text-header; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; wrap: word-wrap;
+                                        }
+                                        Text {
+                                            text: root.deafened ? "Fone desligado" : root.muted ? "Microfone mudo" : "Disponível";
+                                            color: root.muted || root.deafened ? Theme.text-muted : Theme.green; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; wrap: word-wrap;
+                                        }
                                     }
                                     HorizontalLayout {
                                         x: parent.width - (108px * Theme.ui-scale); width: (102px * Theme.ui-scale); y: (12px * Theme.ui-scale); height: (32px * Theme.ui-scale);
