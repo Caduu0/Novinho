@@ -457,6 +457,30 @@ impl Api {
         };
         Ok(())
     }
+    /// Foto (`banner` = false) ou capa (`banner` = true) do servidor. `Ok(None)` = não tem.
+    pub fn guild_image(&self, guild: Id, banner: bool) -> Result<Option<Vec<u8>>, String> {
+        use std::io::Read;
+        let what = if banner { "banner" } else { "icon" };
+        match self.req("GET", &format!("/guilds/{guild}/{what}")).call() {
+            Ok(r) => {
+                let mut buf = Vec::new();
+                r.into_reader().take(4 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                Ok(Some(buf))
+            }
+            Err(ureq::Error::Status(404, _)) => Ok(None),
+            Err(e) => Err(err_text(e)),
+        }
+    }
+    /// Troca (Some) ou remove (None) a foto ou a capa do servidor.
+    pub fn set_guild_image(&self, guild: Id, banner: bool, data: Option<&[u8]>) -> Result<Guild, String> {
+        let what = if banner { "banner" } else { "icon" };
+        let path = format!("/guilds/{guild}/{what}");
+        let r = match data {
+            Some(b) => self.req("PUT", &path).set("Content-Type", "application/octet-stream").send_bytes(b).map_err(err_text)?,
+            None => self.req("DELETE", &path).call().map_err(err_text)?,
+        };
+        r.into_json().map_err(|e| e.to_string())
+    }
     /// Baixa a foto/banner de alguém. `Ok(None)` = a pessoa não tem.
     pub fn fetch_image(&self, what: &str, user: Id) -> Result<Option<Vec<u8>>, String> {
         use std::io::Read;

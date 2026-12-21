@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
 // Barra de título própria + áreas de redimensionamento nas bordas.
 // Edge: 0=N 1=S 2=E 3=W 4=NE 5=NW 6=SE 7=SW
 export component TitleBar inherits Rectangle {
@@ -8,6 +9,9 @@ export component TitleBar inherits Rectangle {
     callback minimize();
     callback toggle-maximize();
     callback close();
+    // caixa de busca no meio (Ctrl+K), só com a conta aberta
+    in property <bool> show-search: false;
+    callback search();
     height: (32px * Theme.ui-scale);
     background: Theme.bg-darkest;
 
@@ -20,11 +24,29 @@ export component TitleBar inherits Rectangle {
     }
     Image { x: (10px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); source: @image-url("../../../../assets/logo-96.png"); image-fit: contain; }
     Text { x: (34px * Theme.ui-scale); text: root.title; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; height: parent.height; }
+    if root.show-search : Rectangle {
+        width: min((480px * Theme.ui-scale), root.width - (420px * Theme.ui-scale));
+        height: root.height - (12px * Theme.ui-scale);
+        x: (root.width - self.width) / 2; y: (root.height - self.height) / 2;
+        visible: self.width > (160px * Theme.ui-scale);
+        border-radius: (10px * Theme.ui-scale * Theme.corner);
+        background: s-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary;
+        border-width: (1px * Theme.ui-scale); border-color: Theme.bg-hover;
+        Icon { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 22; tint: Theme.text-muted; }
+        Text { x: (34px * Theme.ui-scale); width: parent.width - (100px * Theme.ui-scale); height: parent.height; text: "Buscar mensagens, pessoas e canais"; color: Theme.text-muted; font-size: (13px * Theme.ui-scale) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+        Rectangle {
+            x: parent.width - self.width - (8px * Theme.ui-scale); y: (parent.height - self.height) / 2;
+            width: kb.preferred-width + (12px * Theme.ui-scale); height: (18px * Theme.ui-scale);
+            border-radius: (5px * Theme.ui-scale); border-width: (1px * Theme.ui-scale); border-color: Theme.bg-active;
+            kb := Text { text: "Ctrl K"; color: Theme.text-muted; font-size: (11px * Theme.ui-scale) * Theme.font-scale; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        s-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.search(); } }
+    }
     for i in 3 : Rectangle {
         x: parent.width - (46px * Theme.ui-scale) * (3 - i);
         width: (46px * Theme.ui-scale);
         height: parent.height;
-        background: ta.has-hover ? (i == 2 ? #f23f43 : Theme.bg-hover) : transparent;
+        background: ta.has-hover ? (i == 2 ? #ef4444 : Theme.bg-hover) : transparent;
         Path {
             width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale);
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;

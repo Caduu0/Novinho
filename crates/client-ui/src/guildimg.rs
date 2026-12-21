@@ -1,0 +1,135 @@
+//! Foto e capa do servidor: baixa quando mudam (icon_at / banner_at) e envia as escolhidas no painel.
+
+use std::sync::Mutex;
+use std::thread;
+
+use novinho_proto::Id;
+use slint::ComponentHandle;
+
+use super::*;
+
+/// (servidor, icon_at, banner_at) da última imagem posta na tela.
+static SHOWN: Mutex<(Id, i64, i64)> = Mutex::new((0, -1, -1));
+
+fn to_image(bytes: &[u8], max_w: u32) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let img = if img.width() > max_w { img.resize(max_w, max_w * 4, image::imageops::FilterType::Triangle) } else { img };
+    let rgba = img.to_rgba8();
+    Some(slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
+}
+
+/// Confere se a foto ou a capa do servidor atual mudou e, se mudou, baixa de novo.
+pub(crate) fn refresh(c: &Ctx) {
+    let (gid, icon_at, banner_at) = {
+        let s = c.st.lock().unwrap();
+        let g = s.guilds.iter().find(|g| g.id == s.cur_guild);
+        (s.cur_guild, g.map(|g| g.icon_at).unwrap_or(0), g.map(|g| g.banner_at).unwrap_or(0))
+    };
+    let (want_icon, want_banner) = {
+        let mut shown = SHOWN.lock().unwrap();
+        let wi = shown.0 != gid || shown.1 != icon_at;
+        let wb = shown.0 != gid || shown.2 != banner_at;
+        *shown = (gid, icon_at, banner_at);
+        (wi, wb)
+    };
+    if gid == 0 || (!want_icon && !want_banner) {
+        return;
+    }
+    let Some(api) = c.api() else { return };
+    let c = c.clone();
+    thread::spawn(move || {
+        let icon = if want_icon { Some(if icon_at == 0 { None } else { api.guild_image(gid, false).ok().flatten().and_then(|b| to_image(&b, 256)) }) } else { None };
+        let banner = if want_banner { Some(if banner_at == 0 { None } else { api.guild_image(gid, true).ok().flatten().and_then(|b| to_image(&b, 900)) }) } else { None };
+        let _ = c.ui.upgrade_in_event_loop(move |w| {
+            if let Some(i) = icon {
+                w.set_has_guild_icon(i.is_some());
+                w.set_guild_icon(i.map(slint::Image::from_rgba8).unwrap_or_default());
+            }
+            if let Some(b) = banner {
+                w.set_has_guild_banner(b.is_some());
+                w.set_guild_banner(b.map(slint::Image::from_rgba8).unwrap_or_default());
+            }
+        });
+    });
+}
+
+/// Esquece o que estava na tela (troca de conta).
+pub(crate) fn forget() {
+    *SHOWN.lock().unwrap() = (0, -1, -1);
+}
+
+/// Recorta do centro na proporção pedida e devolve PNG (foto) ou JPEG (capa).
+fn prepare(path: &std::path::Path, banner: bool) -> Result<Vec<u8>, String> {
+    use image::{imageops::FilterType, DynamicImage, ImageFormat};
+    let raw = std::fs::read(path).map_err(|_| "Não consegui ler esse arquivo.".to_string())?;
+    // SVG vai como está: o servidor converte em imagem
+    let head = String::from_utf8_lossy(&raw[..raw.len().min(512)]).to_lowercase();
+    if head.contains("<svg") || (head.contains("<?xml") && head.contains("svg")) {
+        return Ok(raw);
+    }
+    let img = image::load_from_memory(&raw).map_err(|_| "Não consegui abrir essa imagem (use PNG, JPEG ou SVG).".to_string())?;
+    let (tw, th) = if banner { (1200u32, 400u32) } else { (512, 512) };
+    let (w, h) = (img.width(), img.height());
+    let (cw, ch) = if (w as u64) * (th as u64) > (h as u64) * (tw as u64) {
+        (((h as u64) * (tw as u64) / th as u64) as u32, h)
+    } else {
+        (w, ((w as u64) * (th as u64) / tw as u64) as u32)
+    };
+    let (cw, ch) = (cw.clamp(1, w), ch.clamp(1, h));
+    let img = img.crop_imm((w - cw) / 2, (h - ch) / 2, cw, ch).resize_exact(tw, th, FilterType::Lanczos3);
+    if banner {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86)
+            .encode_image(&DynamicImage::ImageRgb8(img.to_rgb8()))
+            .map_err(|e| e.to_string())?;
+        return Ok(out);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(png.into_inner())
+}
+
+/// Botão "Trocar foto" / "Trocar capa" (Administração > Servidor > Geral).
+pub(crate) fn pick_and_upload(c: &Ctx, banner: bool) {
+    let c = c.clone();
+    thread::spawn(move || {
+        let Some(path) = pick_svg_or_image() else { return };
+        let bytes = match prepare(&path, banner) {
+            Ok(b) => b,
+            Err(e) => return c.server_msg(false, e),
+        };
+        if bytes.len() > 2 * 1024 * 1024 {
+            return c.server_msg(false, "Imagem grande demais (até 2 MB).");
+        }
+        send(&c, banner, Some(bytes));
+    });
+}
+
+/// Botão "Remover" da foto ou da capa.
+pub(crate) fn remove(c: &Ctx, banner: bool) {
+    let c = c.clone();
+    thread::spawn(move || send(&c, banner, None));
+}
+
+fn send(c: &Ctx, banner: bool, bytes: Option<Vec<u8>>) {
+    let Some(api) = c.api() else { return };
+    let gid = c.st.lock().unwrap().cur_guild;
+    let had = bytes.is_some();
+    match api.set_guild_image(gid, banner, bytes.as_deref()) {
+        Ok(g) => {
+            c.on_event(novinho_proto::Event::GuildUpdate(g));
+            let msg = match (banner, had) {
+                (false, true) => "Foto do servidor atualizada.",
+                (false, false) => "Foto do servidor removida.",
+                (true, true) => "Capa do servidor atualizada.",
+                (true, false) => "Capa do servidor removida.",
+            };
+            c.server_msg(true, msg);
+        }
+        Err(e) => c.server_msg(false, e),
+    }
+}
+
+fn pick_svg_or_image() -> Option<std::path::PathBuf> {
+    extras::open_dialog("Imagens (PNG, JPG, SVG)\0*.png;*.jpg;*.jpeg;*.svg\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
+}

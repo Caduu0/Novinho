@@ -347,6 +347,9 @@ export global Security {
 export struct OverviewTile { kind: int, span: int, rows: int, x: float, y: float, w: float, h: float }
 
 export global Admin {
+    // foto (false) ou capa (true) do servidor: escolher arquivo e enviar / remover
+    callback guild-image-pick(bool);
+    callback guild-image-remove(bool);
     // 0 visao geral, 1 membros, 2 convites, 3 cargos, 4 logs
     in-out property <int> tab: 0;
     // abas do painel na ordem escolhida (id fixo da aba, nome, visível) e o menu de personalizar

@@ -35,6 +35,7 @@ mod dm;
 mod devices;
 mod extras;
 mod gallery;
+mod guildimg;
 mod improve;
 
 mod ipc;
@@ -923,9 +924,11 @@ impl Ctx {
                 s.set_has_photo(has);
             }
             w.set_current_channel(id_text(cc));
+            w.set_guild_initial(gname.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into());
             w.set_guild_name(gname.into());
             w.set_channel_name(cname.into());
         });
+        guildimg::refresh(self);
     }
 
     /// Categorias, canais e quem está em cada canal de voz.
@@ -1145,6 +1148,10 @@ impl Ctx {
                     });
                 }
             }
+            // "7 membros · 4 online" na capa do servidor
+            let people: Vec<&MemberItem> = items.iter().filter(|m| m.header.is_empty()).collect();
+            w.set_member_total(people.len() as i32);
+            w.set_member_online(people.iter().filter(|m| m.online).count() as i32);
             w.set_members(model(items));
         });
     }
@@ -2050,6 +2057,13 @@ fn main() -> Result<(), slint::PlatformError> {
 
     {
         let c = ctx.clone();
+        window.global::<Admin>().on_guild_image_pick(move |banner| guildimg::pick_and_upload(&c, banner));
+        let c = ctx.clone();
+        window.global::<Admin>().on_guild_image_remove(move |banner| guildimg::remove(&c, banner));
+    }
+
+    {
+        let c = ctx.clone();
         window.on_check_invite(move |server, code| c.check_invite(server.to_string(), code.to_string()));
     }
 
@@ -2913,6 +2927,9 @@ impl Ctx {
             s.set_vip_sounds(false);
             s.set_vip_layout(false);
             s.set_vip_known(false);
+            guildimg::forget();
+            w.set_has_guild_icon(false);
+            w.set_has_guild_banner(false);
             style::set_sound_vip(self, &w, false);
             apply_look(&w, &Look::default());
         }

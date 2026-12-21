@@ -386,7 +386,7 @@ mod picked_tests {
     }
 }
 
-fn open_dialog(filter: &str, title: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn open_dialog(filter: &str, title: &str) -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::{
         GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,

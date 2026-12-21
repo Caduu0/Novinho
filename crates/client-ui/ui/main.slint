@@ -236,7 +236,17 @@ export component MainWindow inherits Window {
     in-out property <string> compose-text;
     // id da mensagem que estou editando ("" = escrevendo uma nova)
     in-out property <string> editing-id;
+    // altura da barra de título (mais alta com a conta aberta, por causa da busca)
+    out property <length> title-h: (root.logged-in ? 46px : 32px) * Theme.ui-scale;
     in property <string> guild-name;
+    // foto e capa do servidor (vazias = sem imagem)
+    in property <image> guild-icon;
+    in property <bool> has-guild-icon: false;
+    in property <image> guild-banner;
+    in property <bool> has-guild-banner: false;
+    in property <int> member-total: 0;
+    in property <string> guild-initial;
+    in property <int> member-online: 0;
     in property <string> channel-name;
     in property <string> current-guild;
     in property <string> current-channel;
@@ -536,9 +546,11 @@ export component MainWindow inherits Window {
     VerticalLayout {
         TitleBar {
             // transmissão em tela cheia: some a barra de título
-            height: Share.fullscreen ? 0px : (32px * Theme.ui-scale);
+            height: Share.fullscreen ? 0px : root.title-h;
             visible: !Share.fullscreen;
-            title: "Novinho " + root.app-version;
+            title: root.logged-in ? "Novinho" : "Novinho " + root.app-version;
+            show-search: root.logged-in;
+            search => { Shortcuts.help-open = false; Shortcuts.quick-open = true; }
 
             maximized: root.maximized;
             drag => { root.drag-window(); }
@@ -683,12 +695,81 @@ export component MainWindow inherits Window {
           if Settings.has-wallpaper : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: Settings.wallpaper; image-fit: cover; }
           HorizontalLayout {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
+            // painéis soltos, com um respiro entre eles (some na transmissão em tela cheia)
+            padding-left: Share.fullscreen ? 0px : (8px * Theme.ui-scale);
+            padding-right: Share.fullscreen ? 0px : (8px * Theme.ui-scale);
+            padding-bottom: Share.fullscreen ? 0px : (8px * Theme.ui-scale);
+            spacing: Share.fullscreen ? 0px : (8px * Theme.ui-scale);
+            // barra da esquerda: foto do servidor e as conversas diretas mais recentes
+            Rectangle {
+                width: Share.fullscreen ? 0px : (56px * Theme.ui-scale);
+                visible: !Share.fullscreen;
+                VerticalLayout {
+                    padding-top: (4px * Theme.ui-scale);
+                    spacing: (10px * Theme.ui-scale);
+                    alignment: start;
+                    Rectangle {
+                        height: (46px * Theme.ui-scale);
+                        // risquinho branco: é o que está aberto
+                        if !Dm.tab-open : Rectangle { x: (-8px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (4px * Theme.ui-scale); height: (24px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.text-header; }
+                        Rectangle {
+                            x: (parent.width - self.width) / 2; y: 0px;
+                            width: (46px * Theme.ui-scale); height: self.width;
+                            border-radius: (14px * Theme.ui-scale * Theme.corner);
+                            clip: true;
+                            background: @linear-gradient(145deg, Theme.accent.brighter(0.12) 0%, Theme.accent-2 100%);
+                            border-width: root.has-guild-icon ? (2px * Theme.ui-scale) : 0px;
+                            border-color: #ffffffd0;
+                            if root.has-guild-icon : Image { width: 100%; height: 100%; source: root.guild-icon; image-fit: cover; }
+                            if !root.has-guild-icon : Text { width: 100%; height: 100%; text: root.guild-name == "" ? "N" : root.guild-initial; color: Theme.on-accent; font-size: (19px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                            srv-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.show(false); } }
+                        }
+                    }
+                    if Dm.available : Rectangle { height: (2px * Theme.ui-scale); Rectangle { x: (parent.width - self.width) / 2; width: (28px * Theme.ui-scale); border-radius: (1px * Theme.ui-scale); background: Theme.bg-hover; } }
+                    for d[i] in Dm.items : Rectangle {
+                        height: Dm.available && i < 7 ? (46px * Theme.ui-scale) : 0px;
+                        visible: Dm.available && i < 7;
+                        if d.current && Dm.tab-open : Rectangle { x: (-8px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (4px * Theme.ui-scale); height: (24px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.text-header; }
+                        Avatar {
+                            x: (parent.width - self.width) / 2; y: 0px;
+                            width: (46px * Theme.ui-scale); height: self.width;
+                            username: d.username; initials: d.initials; tint: d.tint; photo: d.photo; has-photo: d.has-photo;
+                            show-status: !d.disabled; online: d.online; ring: Theme.bg-darkest;
+                            opacity: d.disabled ? 0.4 : 1;
+                        }
+                        if d.unread > 0 : Rectangle {
+                            x: parent.width / 2 + (12px * Theme.ui-scale); y: (-3px * Theme.ui-scale);
+                            width: max((18px * Theme.ui-scale), dn.preferred-width + (10px * Theme.ui-scale)); height: (18px * Theme.ui-scale);
+                            border-radius: self.height / 2; background: Theme.red;
+                            border-width: (2px * Theme.ui-scale); border-color: Theme.bg-darkest;
+                            dn := Text { width: 100%; height: 100%; text: d.unread; color: #ffffff; font-size: (10px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { if !d.disabled { Dm.open(d.username); } } }
+                    }
+                    // todas as conversas diretas (lista na coluna)
+                    if Dm.available : Rectangle {
+                        height: (46px * Theme.ui-scale);
+                        Rectangle {
+                            x: (parent.width - self.width) / 2;
+                            width: (46px * Theme.ui-scale); height: self.width;
+                            border-radius: (14px * Theme.ui-scale * Theme.corner);
+                            border-width: (1.5px * Theme.ui-scale); border-color: rdm-ta.has-hover ? Theme.accent : Theme.bg-active;
+                            background: Dm.tab-open && Dm.current == "" ? Theme.bg-hover : transparent;
+                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 46; tint: rdm-ta.has-hover ? Theme.accent : Theme.text-muted; }
+                            rdm-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Dm.show(true); } }
+                        }
+                    }
+                }
+            }
             // coluna de canais
             Rectangle {
                 width: Share.fullscreen || Theme.chan-hidden ? 0px : Theme.channel-col-width;
                 visible: !Share.fullscreen && !Theme.chan-hidden;
                 clip: true;
                 background: Theme.panel-secondary;
+                border-radius: (14px * Theme.ui-scale * Theme.corner);
+                border-width: (1px * Theme.ui-scale);
+                border-color: Theme.panel-border;
                 // arrastar a borda direita muda a largura
                 TouchArea {
                     z: 5;
@@ -699,17 +780,38 @@ export component MainWindow inherits Window {
                 }
 
                 VerticalLayout {
-                    // cabecalho do servidor
-                    Rectangle {
-                        height: (48px * Theme.ui-scale);
-                        if Dm.available : DmTabs { x: 0px; width: parent.width; height: parent.height; server-name: root.guild-name; }
-                        if !Dm.available : Text {
-                            x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: parent.height;
-                            text: root.guild-name;
-                            color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700;
-                            vertical-alignment: center; overflow: elide;
+                    // capa do servidor: imagem (ou degradê), foto, nome e quantos estão online
+                    if !Dm.tab-open : Rectangle {
+                        height: (112px * Theme.ui-scale);
+                        clip: true;
+                        background: @radial-gradient(circle, Theme.accent.darker(0.1) 0%, Theme.accent-2.darker(0.55) 55%, Theme.bg-secondary 100%);
+                        if root.has-guild-banner : Image { width: 100%; height: 100%; source: root.guild-banner; image-fit: cover; }
+                        Rectangle { background: @linear-gradient(0deg, #000000b0 0%, #00000000 75%); }
+                        Rectangle {
+                            x: (14px * Theme.ui-scale); y: parent.height - self.height - (14px * Theme.ui-scale);
+                            width: (42px * Theme.ui-scale); height: self.width;
+                            border-radius: (13px * Theme.ui-scale * Theme.corner);
+                            clip: true;
+                            background: root.has-guild-icon ? #00000000 : #ffffff;
+                            border-width: root.has-guild-icon ? (2px * Theme.ui-scale) : 0px; border-color: #ffffffd0;
+                            drop-shadow-blur: (14px * Theme.ui-scale); drop-shadow-color: #00000060;
+                            if root.has-guild-icon : Image { width: 100%; height: 100%; source: root.guild-icon; image-fit: cover; }
+                            if !root.has-guild-icon : Text { width: 100%; height: 100%; text: root.guild-name == "" ? "N" : root.guild-initial; color: Theme.accent-2.darker(0.2); font-size: (19px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
                         }
-                        Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-darkest; }
+                        Text {
+                            x: (66px * Theme.ui-scale); y: parent.height - (52px * Theme.ui-scale); width: parent.width - (80px * Theme.ui-scale);
+                            text: root.guild-name; color: #ffffff; font-size: (16px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; overflow: elide;
+                        }
+                        Text {
+                            x: (66px * Theme.ui-scale); y: parent.height - (31px * Theme.ui-scale); width: parent.width - (80px * Theme.ui-scale);
+                            text: root.member-total + (root.member-total == 1 ? " membro" : " membros") + "  ·  " + root.member-online + " online";
+                            color: #ffffffc0; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 500; overflow: elide;
+                        }
+                    }
+                    if Dm.tab-open : Rectangle {
+                        height: (52px * Theme.ui-scale);
+                        Text { x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: parent.height; text: "Conversas diretas"; color: Theme.text-header; font-size: (15px * Theme.ui-scale) * Theme.font-scale; font-weight: 800; vertical-alignment: center; }
+                        Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
                     }
                     if Dm.tab-open : DmList { vertical-stretch: 1; }
                     if !Dm.tab-open : Flickable {
@@ -1540,7 +1642,7 @@ export component MainWindow inherits Window {
     // ---------- modais ----------
 
     if Shortcuts.quick-open : QuickSwitcher {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         close => { Shortcuts.quick-open = false; }
         pick(it) => {
             Shortcuts.quick-open = false;
@@ -1552,20 +1654,20 @@ export component MainWindow inherits Window {
         }
     }
     if Share.open : ShareModal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
     if Settings.open : SettingsPage {
         visible: !Security.blocking;
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
     // depois das configurações: "Ver lista de atalhos" abre por cima delas, sem fechá-las
     if Shortcuts.help-open : ShortcutHelp {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         dismiss => { Shortcuts.help-open = false; }
     }
     // mensagens fixadas do canal (caminho A: um cartão por mensagem)
     if MsgUi.pins-open : Rectangle {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         background: Theme.scrim;
         TouchArea { clicked => { MsgUi.pins-open = false; } scroll-event(e) => { return accept; } }
         WindowCard {
@@ -1655,14 +1757,14 @@ export component MainWindow inherits Window {
 
     // arrastando um arquivo por cima do chat
     if Files.dropping : Rectangle {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         background: #000000a0;
         Text { width: 100%; height: 100%; text: "Solte para anexar (até 10 arquivos por mensagem)"; color: #ffffff; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
     }
 
     // imagem ampliada (chat, Galeria e Lixeira); clicar fora fecha
     if Files.view-open : Rectangle {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         background: #000000e6;
         TouchArea { clicked => { Files.view-open = false; } scroll-event(e) => { return accept; } }
         if !Files.view-loading : ZoomImage { x: (72px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (144px * Theme.ui-scale); height: parent.height - (104px * Theme.ui-scale); source: Files.view-image; close => { Files.view-open = false; } swipe(d) => { Files.view-step(d); } }
@@ -1703,7 +1805,7 @@ export component MainWindow inherits Window {
         TextField { placeholder: "Apelido"; text <=> Style.nick-text; accepted => { Style.save-nick(); } }
     }
     if root.modal == 1 : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         title: "Configurações do servidor";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
         ok-text: "Salvar nome"; cancel-text: "Fechar"; ok-enabled: !root.srv-busy;
@@ -1714,7 +1816,7 @@ export component MainWindow inherits Window {
         srv-name := TextField { text: root.guild-name; placeholder: "Nome do servidor"; accepted => { root.rename-guild(self.text); } }
     }
     if root.modal == 2 : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         title: "Criar canal";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
         ok-text: "Criar canal"; ok-enabled: !root.srv-busy;
@@ -1746,7 +1848,7 @@ export component MainWindow inherits Window {
         }
     }
     if root.modal == 3 : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         title: Admin.edit-ch-category ? "Editar categoria" : "Editar canal";
 
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
@@ -1769,7 +1871,7 @@ export component MainWindow inherits Window {
     }
 
     if root.modal == 4 : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         title: "Criar categoria";
         msg: root.srv-msg; msg-ok: root.srv-msg-ok;
         ok-text: "Criar categoria"; ok-enabled: !root.srv-busy;
@@ -1782,11 +1884,11 @@ export component MainWindow inherits Window {
 
     // ---------- editar conta / cargo / confirmação (usados pelo painel e pelo menu de contexto) ----------
     if UserCard.username != "" : UserCardWindow {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
 
     if Admin.edit-user != "" : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         title: "Editar conta";
         msg: Admin.msg; msg-ok: Admin.msg-ok;
         ok-text: "Salvar"; ok-enabled: !Admin.busy;
@@ -1799,7 +1901,7 @@ export component MainWindow inherits Window {
     }
 
     if Admin.role-edit != "" : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (720px * Theme.ui-scale);
         title: Admin.role-edit == "new" ? "Criar cargo" : "Editar cargo";
         msg: Admin.msg; msg-ok: Admin.msg-ok;
@@ -1863,7 +1965,7 @@ export component MainWindow inherits Window {
 
     // pessoas de um cargo (adicionar / remover)
     if Admin.role-members-id != "" : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (520px * Theme.ui-scale);
         title: Admin.role-members-name;
         ok-text: Admin.role-add-open ? "Fechar lista" : "Adicionar pessoa"; ok-enabled: !Admin.busy;
@@ -1903,7 +2005,7 @@ export component MainWindow inherits Window {
 
     // "Ver mais" de uma linha dos logs: o que foi feito, por quem, quando e como era antes
     if Admin.log-open : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (640px * Theme.ui-scale);
         title: Admin.log-view.action;
         ok-text: "Fechar"; cancel-text: "";
@@ -1924,7 +2026,7 @@ export component MainWindow inherits Window {
 
     if Admin.confirm != 0 : Modal {
 
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (480px * Theme.ui-scale);
         title: Admin.confirm-title;
         ok-text: Admin.confirm-button; ok-danger: true;
@@ -1934,7 +2036,7 @@ export component MainWindow inherits Window {
     }
 
     if Gallery.empty-open : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (480px * Theme.ui-scale);
         title: "Esvaziar Lixeira";
         ok-text: "Apagar tudo de vez"; ok-danger: true;
@@ -1952,7 +2054,7 @@ export component MainWindow inherits Window {
 
     // quem pode ver e entrar (canal ou categoria privados): só escolher cargos e pessoas
     if Access.open : Modal {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
         card-max: (560px * Theme.ui-scale);
         size-key: "acesso";
         title: "Acesso: " + Access.title;
@@ -2372,13 +2474,13 @@ export component MainWindow inherits Window {
 
     // ---------- verificação em duas etapas e senha obrigatória ----------
     if !root.logged-in && Security.login-code : LoginCodeScreen {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
     if Security.wizard != 0 : SetupWizard {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
     if root.logged-in && Security.must-change : ForcePasswordWindow {
-        x: 0; y: (32px * Theme.ui-scale); width: parent.width; height: parent.height - (32px * Theme.ui-scale);
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
 
     // item sendo arrastado
