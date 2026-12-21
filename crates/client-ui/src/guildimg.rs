@@ -41,13 +41,20 @@ pub(crate) fn refresh(c: &Ctx) {
         let icon = if want_icon { Some(if icon_at == 0 { None } else { api.guild_image(gid, false).ok().flatten().and_then(|b| to_image(&b, 256)) }) } else { None };
         let banner = if want_banner { Some(if banner_at == 0 { None } else { api.guild_image(gid, true).ok().flatten().and_then(|b| to_image(&b, 900)) }) } else { None };
         let _ = c.ui.upgrade_in_event_loop(move |w| {
+            let a = w.global::<Admin>();
             if let Some(i) = icon {
-                w.set_has_guild_icon(i.is_some());
-                w.set_guild_icon(i.map(slint::Image::from_rgba8).unwrap_or_default());
+                let img = i.map(slint::Image::from_rgba8);
+                w.set_has_guild_icon(img.is_some());
+                a.set_has_guild_icon(img.is_some());
+                a.set_guild_icon(img.clone().unwrap_or_default());
+                w.set_guild_icon(img.unwrap_or_default());
             }
             if let Some(b) = banner {
-                w.set_has_guild_banner(b.is_some());
-                w.set_guild_banner(b.map(slint::Image::from_rgba8).unwrap_or_default());
+                let img = b.map(slint::Image::from_rgba8);
+                w.set_has_guild_banner(img.is_some());
+                a.set_has_guild_banner(img.is_some());
+                a.set_guild_banner(img.clone().unwrap_or_default());
+                w.set_guild_banner(img.unwrap_or_default());
             }
         });
     });

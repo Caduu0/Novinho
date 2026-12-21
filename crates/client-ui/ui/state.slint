@@ -352,6 +352,13 @@ export struct OverviewTile { kind: int, span: int, rows: int, x: float, y: float
 export global Admin {
     // foto (false) ou capa (true) do servidor: escolher arquivo e enviar / remover
     callback guild-image-pick(bool);
+    // foto, capa e nome do servidor (para a aba Servidor > Geral) e a subaba aberta (0 Geral, 1 Canais)
+    in property <string> guild-name;
+    in property <image> guild-icon;
+    in property <bool> has-guild-icon: false;
+    in property <image> guild-banner;
+    in property <bool> has-guild-banner: false;
+    in-out property <int> server-sub: 0;
     callback guild-image-remove(bool);
     // 0 visao geral, 1 membros, 2 convites, 3 cargos, 4 logs
     in-out property <int> tab: 0;
@@ -865,6 +872,8 @@ export struct ImpItem { id: string, body: string, kind: int, area: string, time:
 export struct ImpRow { rk: int, label: string, batch: int, expanded: bool, it: ImpItem }
 
 export global Improve {
+    // sou o Dono supremo (primeira conta): só ele vê Destino, Prompt e o botão de pedir
+    in property <bool> supreme: false;
     in property <[ImpRow]> rows;
     in property <int> open-count: 0;
     in property <int> next-batch: 1;

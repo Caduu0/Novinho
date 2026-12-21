@@ -925,6 +925,7 @@ impl Ctx {
             }
             w.set_current_channel(id_text(cc));
             w.set_guild_initial(gname.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default().into());
+            w.global::<Admin>().set_guild_name(gname.clone().into());
             w.set_guild_name(gname.into());
             w.set_channel_name(cname.into());
         });
@@ -1546,7 +1547,10 @@ impl Ctx {
         // ícone do Dono supremo (servidor antigo não tem: fica com a coroa depois do nome)
         let crown = api.crown().unwrap_or(CrownDto { user_id: 0, icon: "crown".into(), pos: "after".into() });
         SUPREME.store(crown.user_id, std::sync::atomic::Ordering::Relaxed);
+        let i_am_supreme = self.st.lock().unwrap().user.as_ref().map(|u| u.id) == Some(crown.user_id);
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            // Melhorias: Destino, Prompt e "Pedir" só para o Dono supremo
+            w.global::<Improve>().set_supreme(i_am_supreme);
             let c = w.global::<Crown>();
             c.set_icon(crown.icon.into());
             c.set_pos(if crown.pos.is_empty() { "after".into() } else { crown.pos.into() });

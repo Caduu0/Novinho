@@ -617,21 +617,109 @@ export component AdminPanel inherits Rectangle {
 
             // ----- canais e servidor -----
             if Admin.tab == 5 : VerticalLayout {
-                spacing: (12px * Theme.ui-scale);
-                Text { text: "Servidor e canais"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                Text { text: "Renomear, editar, definir quem acessa ou excluir só pode ser feito aqui. Para criar canais e categorias, use o botão direito na lista de canais."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                if Perms.server : HorizontalLayout {
-                    height: (40px * Theme.ui-scale);
-                    alignment: start;
-                    Button { width: (200px * Theme.ui-scale); text: "Renomear servidor"; kind: 1; clicked => { Admin.msg = ""; Admin.modal = 1; } }
+                spacing: (14px * Theme.ui-scale);
+                SubTabs { tabs: ["Geral", "Canais"]; current: Admin.server-sub; selected(i) => { Admin.server-sub = i; } }
+                // ----- Geral: nome, foto e capa -----
+                if Admin.server-sub == 0 : HorizontalLayout {
+                    spacing: (20px * Theme.ui-scale);
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: (14px * Theme.ui-scale);
+                        alignment: start;
+                        // nome
+                        Rectangle {
+                            height: gn.preferred-height;
+                            border-radius: (16px * Theme.ui-scale * Theme.corner);
+                            background: Theme.bg-secondary; border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                            gn := VerticalLayout {
+                                padding: (20px * Theme.ui-scale);
+                                spacing: (10px * Theme.ui-scale);
+                                Text { text: "Nome do servidor"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                                HorizontalLayout {
+                                    spacing: (10px * Theme.ui-scale);
+                                    Rectangle {
+                                        horizontal-stretch: 1; height: (44px * Theme.ui-scale);
+                                        border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest; border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                                        Text { x: (14px * Theme.ui-scale); height: parent.height; text: Admin.guild-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                                    }
+                                    if Perms.server : Button { width: (130px * Theme.ui-scale); height: (44px * Theme.ui-scale); text: "Renomear"; kind: 1; clicked => { Admin.msg = ""; Admin.modal = 1; } }
+                                }
+                            }
+                        }
+                        // foto
+                        Rectangle {
+                            height: gf.preferred-height;
+                            border-radius: (16px * Theme.ui-scale * Theme.corner);
+                            background: Theme.bg-secondary; border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                            gf := HorizontalLayout {
+                                padding: (20px * Theme.ui-scale);
+                                spacing: (16px * Theme.ui-scale);
+                                Rectangle {
+                                    width: (72px * Theme.ui-scale); height: self.width;
+                                    border-radius: (18px * Theme.ui-scale * Theme.corner);
+                                    background: @linear-gradient(135deg, Theme.accent.brighter(0.15) 0%, Theme.accent-2 100%);
+                                    clip: true;
+                                    if Admin.has-guild-icon : Image { width: 100%; height: 100%; source: Admin.guild-icon; image-fit: cover; }
+                                    if !Admin.has-guild-icon : Text { width: 100%; height: 100%; text: "N"; color: Theme.on-accent; font-size: ((28px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: (6px * Theme.ui-scale);
+                                    alignment: center;
+                                    Text { text: "Foto do servidor"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                                    Text { text: "Aparece na barra da esquerda e na capa. PNG, JPG ou SVG."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                }
+                                if Perms.server : VerticalLayout {
+                                    alignment: center;
+                                    spacing: (6px * Theme.ui-scale);
+                                    Button { width: (130px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: Admin.has-guild-icon ? "Trocar" : "Escolher"; clicked => { Admin.guild-image-pick(false); } }
+                                    if Admin.has-guild-icon : Button { width: (130px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: "Remover"; kind: 2; clicked => { Admin.guild-image-remove(false); } }
+                                }
+                            }
+                        }
+                        // capa
+                        Rectangle {
+                            height: gc.preferred-height;
+                            border-radius: (16px * Theme.ui-scale * Theme.corner);
+                            background: Theme.bg-secondary; border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                            gc := VerticalLayout {
+                                padding: (20px * Theme.ui-scale);
+                                spacing: (12px * Theme.ui-scale);
+                                HorizontalLayout {
+                                    spacing: (16px * Theme.ui-scale);
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: (6px * Theme.ui-scale);
+                                        Text { text: "Capa do servidor"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
+                                        Text { text: "A imagem no topo da lista de canais. Sem capa, fica o degradê da cor principal."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                    }
+                                    if Perms.server : HorizontalLayout {
+                                        spacing: (8px * Theme.ui-scale);
+                                        alignment: center;
+                                        Button { width: (130px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: Admin.has-guild-banner ? "Trocar" : "Escolher"; clicked => { Admin.guild-image-pick(true); } }
+                                        if Admin.has-guild-banner : Button { width: (110px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: "Remover"; kind: 2; clicked => { Admin.guild-image-remove(true); } }
+                                    }
+                                }
+                                Rectangle {
+                                    height: (150px * Theme.ui-scale);
+                                    border-radius: (12px * Theme.ui-scale * Theme.corner);
+                                    background: @linear-gradient(135deg, Theme.accent.brighter(0.1) 0%, Theme.accent-2.darker(0.4) 100%);
+                                    clip: true;
+                                    if Admin.has-guild-banner : Image { width: 100%; height: 100%; source: Admin.guild-banner; image-fit: cover; }
+                                }
+                            }
+                        }
+                    }
                 }
-                DataRow {
+                // ----- Canais -----
+                if Admin.server-sub == 1 : Text { text: "Renomear, editar, definir quem acessa ou excluir é aqui. Para criar canais e categorias, use o botão direito na lista de canais."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                if Admin.server-sub == 1 : DataRow {
                     header: true; height: (34px * Theme.ui-scale);
                     Cell { head: true; text: "NOME"; horizontal-stretch: 1; }
                     Cell { head: true; text: "TIPO"; width: (90px * Theme.ui-scale); }
                     Rectangle { width: (270px * Theme.ui-scale); }
                 }
-                for c in Admin.chans : DataRow {
+                for c in Admin.server-sub == 1 ? Admin.chans : [] : DataRow {
                     Cell { text: c.category ? c.name : "      " + (c.voice ? "(voz) " : "# ") + c.name; font-weight: c.category ? 700 : 400; horizontal-stretch: 1; }
                     Cell { text: c.category ? "Categoria" : (c.voice ? "Voz" : "Texto"); muted: true; width: (90px * Theme.ui-scale); }
                     HorizontalLayout {
@@ -653,7 +741,7 @@ export component AdminPanel inherits Rectangle {
                         }
                     }
                 }
-                if Admin.chans.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum canal."; muted: true; }
+                if Admin.server-sub == 1 && Admin.chans.length == 0 : Cell { height: (46px * Theme.ui-scale); text: "Nenhum canal."; muted: true; }
             }
         }
     }
