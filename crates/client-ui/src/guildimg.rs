@@ -139,18 +139,31 @@ pub(crate) fn upload(c: &Ctx, banner: bool, path: &std::path::Path, crop: Option
     if bytes.len() > 2 * 1024 * 1024 {
         return c.settings_result(false, "Imagem grande demais (até 2 MB).");
     }
-    send(c, banner, Some(bytes));
-    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_crop_open(false));
+    // a janela de ajuste só fecha se o servidor aceitar; na recusa o aviso aparece nela
+    let result = send(c, banner, Some(bytes));
+    let _ = c.ui.upgrade_in_event_loop(move |w| {
+        let s = w.global::<Settings>();
+        match result {
+            Ok(()) => s.set_crop_open(false),
+            Err(e) => {
+                s.set_msg_ok(false);
+                s.set_msg(e.into());
+            }
+        }
+    });
 }
 
 /// Botão "Remover" da foto ou da capa.
 pub(crate) fn remove(c: &Ctx, banner: bool) {
     let c = c.clone();
-    thread::spawn(move || send(&c, banner, None));
+    thread::spawn(move || {
+        let _ = send(&c, banner, None);
+    });
 }
 
-fn send(c: &Ctx, banner: bool, bytes: Option<Vec<u8>>) {
-    let Some(api) = c.api() else { return };
+/// Manda para o servidor e mostra o aviso; devolve o erro para quem precisar dele.
+fn send(c: &Ctx, banner: bool, bytes: Option<Vec<u8>>) -> Result<(), String> {
+    let Some(api) = c.api() else { return Err("Sem conexão com o servidor.".into()) };
     let gid = c.st.lock().unwrap().cur_guild;
     let had = bytes.is_some();
     match api.set_guild_image(gid, banner, bytes.as_deref()) {
@@ -163,11 +176,15 @@ fn send(c: &Ctx, banner: bool, bytes: Option<Vec<u8>>) {
                 (true, false) => "Capa do servidor removida.",
             };
             c.server_msg(true, msg);
+            Ok(())
         }
-        Err(e) => c.server_msg(false, e),
+        Err(e) => {
+            c.server_msg(false, e.clone());
+            Err(e)
+        }
     }
 }
 
 fn pick_svg_or_image() -> Option<std::path::PathBuf> {
-    extras::open_dialog("Imagens (PNG, JPG, SVG)\0*.png;*.jpg;*.jpeg;*.svg\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
+    extras::open_dialog("Imagens (PNG, JPG, GIF, SVG)\0*.png;*.jpg;*.jpeg;*.gif;*.svg\0Todos os arquivos\0*.*\0\0", "Escolha uma imagem\0")
 }

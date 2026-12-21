@@ -839,7 +839,8 @@ export component AdminPanel inherits Rectangle {
                                     }
                                 }
                                 Rectangle {
-                                    height: (150px * Theme.ui-scale);
+                                    // 3:1, a mesma proporção do recorte: a prévia mostra a capa inteira
+                                    height: self.width / 3;
                                     border-radius: (12px * Theme.ui-scale * Theme.corner);
                                     background: @linear-gradient(135deg, Theme.accent.brighter(0.1) 0%, Theme.accent-2.darker(0.4) 100%);
                                     clip: true;
