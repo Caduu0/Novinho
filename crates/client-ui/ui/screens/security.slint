@@ -350,10 +350,11 @@ component DevicesPanel inherits Panel {
 
 export component SecurityPage inherits VerticalLayout {
     in property <bool> two;
+    // página "Dispositivos conectados": só a lista de aparelhos
+    in property <bool> devices-only: false;
     init => { Security.refresh(); }
     spacing: (14px * Theme.ui-scale);
-    Text { text: "Segurança"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-    GridLayout {
+    if !root.devices-only : GridLayout {
         spacing: (12px * Theme.ui-scale);
     Panel { row: 0; col: 0; horizontal-stretch: 1; preferred-width: 0px;
         PanelTitle { text: "Verificação em duas etapas"; }
@@ -380,8 +381,8 @@ export component SecurityPage inherits VerticalLayout {
         PasswordForm { }
     }
     }
-    PasskeysPanel { }
-    DevicesPanel { }
+    if !root.devices-only : PasskeysPanel { }
+    if root.devices-only : DevicesPanel { }
 }
 
 // confirmação (fica por cima da página inteira de configurações)

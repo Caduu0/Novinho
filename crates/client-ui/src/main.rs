@@ -3116,6 +3116,38 @@ fn wire_settings(window: &MainWindow, ctx: &Ctx) {
     }
     {
         let c = ctx.clone();
+        s.on_save_profile(move |name, bio_changed, bio| {
+            let name = name.trim().to_string();
+            let bio = bio.trim().to_string();
+            if bio_changed && bio.chars().count() > 190 {
+                c.settings_result(false, "A descrição pode ter no máximo 190 caracteres.");
+                return;
+            }
+            c.settings_task(move |c, api| {
+                if !name.is_empty() {
+                    match api.update_display_name(&name) {
+                        Ok(u) => {
+                            if let Some(me) = c.st.lock().unwrap().user.as_mut() {
+                                *me = u;
+                            }
+                            c.push_sidebar();
+                        }
+                        Err(e) => return c.settings_result(false, e),
+                    }
+                }
+                if bio_changed {
+                    if let Err(e) = api.set_bio(&bio) {
+                        return c.settings_result(false, e);
+                    }
+                    let saved = bio.clone();
+                    let _ = c.ui.upgrade_in_event_loop(move |w| w.global::<Settings>().set_bio(saved.into()));
+                }
+                c.settings_result(true, "Perfil salvo.");
+            });
+        });
+    }
+    {
+        let c = ctx.clone();
         s.on_change_password(move |cur, new| {
             let (cur, new) = (cur.to_string(), new.to_string());
             if cur.is_empty() || new.is_empty() {
@@ -3379,7 +3411,7 @@ fn wire_look(window: &MainWindow, ctx: &Ctx) {
             let Some(w) = c.ui.upgrade() else { return };
             // sem "cores", só valem a cor padrão e, com "temas", as cores dos temas VIP
             let st = w.global::<Settings>();
-            let allowed = st.get_vip_colors() || hex == "#5865f2" || (st.get_vip_themes() && ["#6366f1", "#10b981", "#ec4899"].contains(&hex.as_str()));
+            let allowed = st.get_vip_colors() || hex == "#f5b324" || (st.get_vip_themes() && ["#6366f1", "#10b981", "#ec4899"].contains(&hex.as_str()));
             if !allowed {
                 return;
             }

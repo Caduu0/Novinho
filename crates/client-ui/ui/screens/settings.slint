@@ -27,10 +27,12 @@ component Segmented inherits Rectangle {
     callback picked(int);
     // daqui em diante as opções ficam apagadas e sem clique (-1 = todas liberadas)
     in property <int> locked-from: -1;
-    height: (40px * Theme.ui-scale);
+    height: (44px * Theme.ui-scale);
     width: segl.preferred-width + (8px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale * Theme.corner);
+    border-radius: (12px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-darkest;
+    border-width: (1px * Theme.ui-scale);
+    border-color: Theme.line;
     segl := HorizontalLayout {
         padding: (4px * Theme.ui-scale);
         spacing: (2px * Theme.ui-scale);
@@ -39,7 +41,7 @@ component Segmented inherits Rectangle {
             property <bool> locked: root.locked-from >= 0 && i >= root.locked-from;
             opacity: self.locked ? 0.35 : 1;
             width: lbl.preferred-width + (28px * Theme.ui-scale);
-            border-radius: (10px * Theme.ui-scale * Theme.corner);
+            border-radius: (9px * Theme.ui-scale * Theme.corner);
             background: root.current == i ? Theme.bg-active : (ta.has-hover ? Theme.bg-hover : transparent);
             lbl := Text { text: o; color: root.current == i ? Theme.text-header : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: root.current == i ? 700 : 400; horizontal-alignment: center; vertical-alignment: center; }
             ta := TouchArea { enabled: !parent.locked; clicked => { root.picked(i); } }
@@ -50,10 +52,10 @@ component Segmented inherits Rectangle {
 component Card inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
-    border-radius: (20px * Theme.ui-scale * Theme.corner);
+    border-radius: (18px * Theme.ui-scale * Theme.corner);
     background: Theme.bg-secondary;
     border-width: (1px * Theme.ui-scale);
-    border-color: Theme.accent.with-alpha(0.22);
+    border-color: Theme.line;
     // numa linha da grade, os dois cartões ficam da mesma altura
     min-height: cl.preferred-height;
     in property <bool> fill: false;
@@ -62,21 +64,21 @@ component Card inherits Rectangle {
     in property <bool> locked: false;
     cl := VerticalLayout {
         alignment: start;
-        padding: (16px * Theme.ui-scale);
-        spacing: (10px * Theme.ui-scale);
-        Text { text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+        padding: (22px * Theme.ui-scale);
+        spacing: (8px * Theme.ui-scale);
+        Text { text: root.title; color: Theme.text-header; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
         Text { text: root.subtitle; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         body := HorizontalLayout { opacity: root.locked ? 0.35 : 1; alignment: root.fill ? LayoutAlignment.stretch : LayoutAlignment.start; @children }
     }
     if root.locked : TouchArea { x: 0px; y: body.y; width: parent.width; height: parent.height - body.y; }
     if root.vip : Rectangle {
-        x: parent.width - self.width - (14px * Theme.ui-scale);
-        y: (12px * Theme.ui-scale);
-        width: (42px * Theme.ui-scale);
-        height: (20px * Theme.ui-scale);
+        x: parent.width - self.width - (20px * Theme.ui-scale);
+        y: (20px * Theme.ui-scale);
+        width: (40px * Theme.ui-scale);
+        height: (22px * Theme.ui-scale);
         border-radius: (7px * Theme.ui-scale * Theme.corner);
-        background: Theme.yellow;
-        Text { text: "VIP"; color: #1e1f22; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+        background: Theme.accent;
+        Text { text: "VIP"; color: Theme.on-accent; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
 
@@ -94,7 +96,7 @@ component SoundCard inherits Rectangle {
     in property <int> idx;
     property <SoundRow> row-data: Style.sounds[root.idx];
     height: (84px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
-    border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
+    border-width: (1px * Theme.ui-scale); border-color: Theme.line;
     HorizontalLayout {
         padding-left: (14px * Theme.ui-scale);
         padding-right: (14px * Theme.ui-scale);
@@ -152,7 +154,7 @@ component HotkeyRow inherits Rectangle {
     in property <int> icon;
     in property <string> key-name;
     height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
-    border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
+    border-width: (1px * Theme.ui-scale); border-color: Theme.line;
     IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
     Text {
@@ -177,7 +179,7 @@ component ToggleRow inherits Rectangle {
     in-out property <bool> checked: true;
     callback toggled();
     height: (68px * Theme.ui-scale); border-radius: (20px * Theme.ui-scale * Theme.corner); background: Theme.bg-secondary;
-    border-width: (1px * Theme.ui-scale); border-color: Theme.accent.with-alpha(0.22);
+    border-width: (1px * Theme.ui-scale); border-color: Theme.line;
     IconBadge { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); kind: root.icon; }
     Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.title; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; overflow: elide; }
     Text { x: (68px * Theme.ui-scale); y: (37px * Theme.ui-scale); width: parent.width - (142px * Theme.ui-scale); text: root.sub; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
@@ -191,17 +193,6 @@ component ColorPick inherits VerticalLayout {
     spacing: (8px * Theme.ui-scale);
     Text { text: "COR SEM IMAGEM"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
     ColorPicker { current: root.current; auto-button: true; picked(h) => { Settings.set-color(root.kind, h); } }
-}
-
-// Botãozinho redondo com um lápis (editar).
-component PencilBtn inherits Rectangle {
-    callback clicked();
-    width: (26px * Theme.ui-scale);
-    height: (26px * Theme.ui-scale);
-    border-radius: (13px * Theme.ui-scale * Theme.corner);
-    background: pb-ta.has-hover ? Theme.bg-active : Theme.bg-darkest.with-alpha(0.85);
-    Icon { x: (4px * Theme.ui-scale); y: (4px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 8; tint: Theme.text-normal; }
-    pb-ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 // Ajuste de foto/banner: arrasta para escolher a parte e usa o controle (ou a rodinha) para o zoom.
@@ -254,7 +245,16 @@ component CropArea inherits VerticalLayout {
 }
 
 export component SettingsPage inherits Rectangle {
-    background: Theme.bg-primary;
+    background: #000000a6;
+    // texto em edição no Meu perfil (a barra "alterações não salvas" compara com o salvo)
+    in-out property <string> ed-name: Settings.display-name;
+    in-out property <string> ed-bio: Settings.bio;
+    // salvou (ou chegou do servidor): o campo passa a mostrar o valor gravado
+    property <string> saved-name: Settings.display-name;
+    changed saved-name => { root.ed-name = Settings.display-name; }
+    property <string> saved-bio: Settings.bio;
+    changed saved-bio => { root.ed-bio = Settings.bio; }
+    property <bool> dirty: Settings.page == 0 && (root.ed-name != Settings.display-name || root.ed-bio != Settings.bio);
     in-out property <string> pw-err: "";
     // abriu ou fechou uma janela: o erro da anterior não aparece na próxima
     property <int> window-now: Settings.account-window;
@@ -274,43 +274,114 @@ export component SettingsPage inherits Rectangle {
         Settings.devices-open = Settings.devices-open == kind ? 0 : kind;
     }
 
-    // engole os cliques para o chat que fica por baixo não reagir
-    TouchArea { }
-    Rectangle {
+    // clicar fora da janela fecha (o chat por baixo não reage)
+    TouchArea { clicked => { if !root.dirty { Settings.open = false; Settings.msg = ""; } } }
+    win := Rectangle {
+        // janela no meio da tela
+        width: min((1240px * Theme.ui-scale), root.width - (40px * Theme.ui-scale));
+        height: min((900px * Theme.ui-scale), root.height - (28px * Theme.ui-scale));
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: (20px * Theme.ui-scale * Theme.corner);
+        background: Theme.bg-primary;
+        border-width: (1px * Theme.ui-scale);
+        border-color: Theme.panel-border;
+        drop-shadow-blur: (48px * Theme.ui-scale); drop-shadow-color: #000000b0; drop-shadow-offset-y: (14px * Theme.ui-scale);
+        clip: true;
+        property <length> menu-w: (300px * Theme.ui-scale);
+        property <length> head-h: (76px * Theme.ui-scale);
+        TouchArea { }
         // menu
         Rectangle {
             x: 0px;
-            width: (260px * Theme.ui-scale);
-            background: Theme.bg-secondary;
+            width: win.menu-w;
+            background: Theme.bg-darkest;
+            Rectangle { x: parent.width - (1px * Theme.ui-scale); width: (1px * Theme.ui-scale); background: Theme.line; }
             VerticalLayout {
-                padding: (40px * Theme.ui-scale);
-                padding-right: (12px * Theme.ui-scale);
+                padding: (22px * Theme.ui-scale);
+                padding-top: (24px * Theme.ui-scale);
                 spacing: (2px * Theme.ui-scale);
-                alignment: start;
-                Label { text: "CONFIGURAÇÕES DO USUÁRIO"; }
-                Rectangle { height: (6px * Theme.ui-scale); }
-                NavItem { label: "Minha conta"; selected: Settings.page == 0; clicked => { Settings.page = 0; Settings.msg = ""; } }
-                NavItem { label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.page = 7; Settings.msg = ""; } }
-                NavItem { label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
-                NavItem { label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
-                NavItem { label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
-                NavItem { label: "Sons"; selected: Settings.page == 5; clicked => { Settings.page = 5; Settings.msg = ""; } }
-                NavItem { label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.page = 6; Settings.msg = ""; } }
+                Text { text: "Configurações"; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; }
+                Rectangle { height: (14px * Theme.ui-scale); }
+                // cartão "Ver meu perfil"
+                Rectangle {
+                    height: (68px * Theme.ui-scale);
+                    border-radius: (14px * Theme.ui-scale * Theme.corner);
+                    background: Settings.page == 0 ? Theme.accent.with-alpha(0.10) : (me-ta.has-hover ? Theme.bg-hover : Theme.bg-secondary);
+                    border-width: (1px * Theme.ui-scale);
+                    border-color: Settings.page == 0 ? Theme.accent : Theme.line;
+                    Avatar {
+                        x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (44px * Theme.ui-scale); height: self.width;
+                        username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo;
+                        show-status: true; online: true;
+                    }
+                    Text { x: (68px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
+                    Text { x: (68px * Theme.ui-scale); y: (36px * Theme.ui-scale); text: "Ver meu perfil"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                    Icon { x: parent.width - (34px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 8; tint: Theme.text-muted; }
+                    me-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.page = 0; Settings.msg = ""; } }
+                }
+                Label { text: "Conta"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                Rectangle { height: (4px * Theme.ui-scale); }
+                NavItem { icon: 35; label: "Segurança"; selected: Settings.page == 7; clicked => { Settings.page = 7; Settings.msg = ""; } }
+                NavItem { icon: 37; label: "Dispositivos conectados"; selected: Settings.page == 8; clicked => { Settings.page = 8; Settings.msg = ""; } }
+                Label { text: "App"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                Rectangle { height: (4px * Theme.ui-scale); }
+                NavItem { icon: 0; label: "Voz e vídeo"; selected: Settings.page == 1; clicked => { Settings.page = 1; Settings.msg = ""; } }
+                NavItem { icon: 23; label: "Aparência"; selected: Settings.page == 2; clicked => { Settings.page = 2; Settings.msg = ""; } }
+                NavItem { icon: 20; label: "Notificações"; selected: Settings.page == 3; clicked => { Settings.page = 3; Settings.msg = ""; } }
+                NavItem { icon: 5; label: "Sons"; selected: Settings.page == 5; clicked => { Settings.page = 5; Settings.msg = ""; } }
+                NavItem { bolt: true; label: "Atalhos"; selected: Settings.page == 6; clicked => { Settings.page = 6; Settings.msg = ""; } }
+                if Perms.panel : Label { text: "Servidor"; height: (40px * Theme.ui-scale); vertical-alignment: bottom; font-weight: 600; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                if Perms.panel : Rectangle { height: (4px * Theme.ui-scale); }
                 if Perms.panel : NavItem {
-                    label: "Administração"; selected: Settings.page == 4;
+                    crown: true; label: "Administração"; selected: Settings.page == 4;
                     clicked => { Settings.page = 4; Settings.msg = ""; Admin.msg = ""; Admin.new-link = ""; Admin.tab = 0; Admin.load(0); }
                 }
-                Rectangle { height: (14px * Theme.ui-scale); Rectangle { y: (6px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; } }
-                NavItem { label: "Sair"; danger: true; clicked => { Settings.logout(); } }
+                Rectangle { vertical-stretch: 1; }
+                NavItem { icon: 38; label: "Sair da conta"; danger: true; clicked => { Settings.logout(); } }
+            }
+        }
+        // cabeçalho: nome da página, explicação e fechar
+        Rectangle {
+            x: win.menu-w; y: 0px; width: parent.width - win.menu-w; height: win.head-h;
+            Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
+            HorizontalLayout {
+                x: (40px * Theme.ui-scale); width: parent.width - (110px * Theme.ui-scale);
+                spacing: (14px * Theme.ui-scale);
+                alignment: start;
+                Text {
+                    text: Settings.page == 0 ? "Meu perfil" : Settings.page == 7 ? "Segurança" : Settings.page == 8 ? "Dispositivos conectados"
+                        : Settings.page == 1 ? "Voz e vídeo" : Settings.page == 2 ? "Aparência" : Settings.page == 3 ? "Notificações"
+                        : Settings.page == 5 ? "Sons" : Settings.page == 6 ? "Atalhos" : "Administração";
+                    color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; vertical-alignment: center;
+                }
+                Text {
+                    text: Settings.page == 0 ? "Foto, capa, nome e Sobre mim" : Settings.page == 7 ? "Senha, verificação em duas etapas e chaves de acesso"
+                        : Settings.page == 8 ? "Onde a sua conta está aberta agora" : Settings.page == 1 ? "Microfone, fone, câmera e overlay"
+                        : Settings.page == 2 ? (Settings.vip-colors ? "Como o Novinho fica na sua tela" : "Como o Novinho fica na sua tela · opções VIP aparecem apagadas")
+                        : Settings.page == 3 ? "Do que e como avisar" : Settings.page == 5 ? "Sons da call e das mensagens"
+                        : Settings.page == 6 ? "Teclas que funcionam até com o jogo aberto" : "Tudo do servidor em um lugar";
+                    color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; horizontal-stretch: 1;
+                }
+            }
+            // fechar (com uma foto aberta nas Melhorias, o X da foto toma este lugar)
+            if !(Settings.page == 4 && (Improve.zoom-open || Improve.prompt-open)) : Rectangle {
+                x: parent.width - (64px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (40px * Theme.ui-scale); height: self.width;
+                border-radius: (12px * Theme.ui-scale * Theme.corner);
+                background: close-ta.has-hover ? Theme.bg-active : Theme.bg-secondary;
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 3; tint: Theme.text-normal; }
+                close-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.open = false; Settings.msg = ""; root.ed-name = Settings.display-name; root.ed-bio = Settings.bio; } }
             }
         }
         // conteudo
         area := Rectangle {
-            x: (260px * Theme.ui-scale);
-            width: parent.width - (260px * Theme.ui-scale);
+            x: win.menu-w;
+            y: win.head-h;
+            width: parent.width - win.menu-w;
+            height: parent.height - win.head-h;
             // o conteúdo ocupa a largura livre; com espaço, vira duas colunas
             property <length> column-w: self.width - (80px * Theme.ui-scale);
-            property <bool> two: self.column-w >= (860px * Theme.ui-scale);
+            property <bool> two: self.column-w >= (700px * Theme.ui-scale);
             if Settings.page == 4 && Perms.panel : AdminPanel {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
@@ -326,75 +397,156 @@ export component SettingsPage inherits Rectangle {
                     spacing: (14px * Theme.ui-scale);
                     alignment: start;
 
-                    // ----- minha conta -----
-                    if Settings.page == 0 : VerticalLayout {
-                        spacing: (14px * Theme.ui-scale);
-                        Text { text: "Minha conta"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-GridLayout {
-    spacing: (12px * Theme.ui-scale);
-    Rectangle { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
-                            height: (250px * Theme.ui-scale);
-                            border-radius: (14px * Theme.ui-scale * Theme.corner);
-                            background: Theme.bg-secondary;
-                            clip: true;
+                    // ----- meu perfil -----
+                    if Settings.page == 0 : HorizontalLayout {
+                        spacing: (24px * Theme.ui-scale);
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: (16px * Theme.ui-scale);
+                            alignment: start;
+                            // capa + foto + nome + Sobre mim
                             Rectangle {
-                                x: 0px; y: 0px; width: parent.width; height: (84px * Theme.ui-scale); background: Settings.banner-tint;
-                                if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
+                                height: pf.preferred-height;
+                                border-radius: (18px * Theme.ui-scale * Theme.corner);
+                                background: Theme.bg-secondary;
+                                border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                                clip: true;
+                                pf := VerticalLayout {
+                                    // capa: clicar troca
+                                    Rectangle {
+                                        height: (200px * Theme.ui-scale);
+                                        background: @linear-gradient(120deg, Settings.banner-tint.brighter(0.2) 0%, Settings.banner-tint 50%, Settings.banner-tint.darker(0.35) 100%);
+                                        if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
+                                        Rectangle { background: cap-ta.has-hover ? #00000066 : #00000026; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            spacing: (6px * Theme.ui-scale);
+                                            HorizontalLayout { alignment: center; Icon { width: (30px * Theme.ui-scale); height: self.width; kind: 19; tint: #ffffff; } }
+                                            Text { text: Settings.has-banner ? "Trocar capa" : "Adicionar capa"; color: #ffffff; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
+                                        }
+                                        cap-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.account-window = 1; } }
+                                    }
+                                    Rectangle {
+                                        height: (78px * Theme.ui-scale);
+                                        // foto por cima da capa, com câmera para trocar
+                                        Rectangle {
+                                            x: (28px * Theme.ui-scale); y: -(64px * Theme.ui-scale);
+                                            width: (136px * Theme.ui-scale); height: self.width;
+                                            border-radius: self.width / 2;
+                                            background: Theme.bg-secondary;
+                                            Avatar {
+                                                x: (6px * Theme.ui-scale); y: self.x; width: parent.width - (12px * Theme.ui-scale); height: self.width;
+                                                username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo;
+                                            }
+                                            Rectangle {
+                                                x: parent.width - self.width - (8px * Theme.ui-scale); y: parent.height - self.height - (8px * Theme.ui-scale);
+                                                width: (38px * Theme.ui-scale); height: self.width;
+                                                border-radius: self.width / 2;
+                                                background: ph-ta.has-hover ? Theme.bg-active : Theme.bg-darkest;
+                                                border-width: (3px * Theme.ui-scale); border-color: Theme.bg-secondary;
+                                                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 18; tint: Theme.text-header; }
+                                            }
+                                            ph-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Settings.account-window = 2; } }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        padding: (28px * Theme.ui-scale);
+                                        padding-top: 0px;
+                                        spacing: (8px * Theme.ui-scale);
+                                        Text { text: "Nome de exibição"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                        TextField { text <=> root.ed-name; placeholder: "Seu nome"; height: (48px * Theme.ui-scale); }
+                                        Text { text: "@" + Settings.username + "  ·  " + Settings.role-label + (Settings.email != "" ? "  ·  " + Settings.email : ""); color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
+                                        Rectangle { height: (8px * Theme.ui-scale); }
+                                        Text { text: "Sobre mim"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                                        TextField { text <=> root.ed-bio; placeholder: "Conte algo sobre você"; height: (48px * Theme.ui-scale); }
+                                        Text { text: root.ed-bio.character-count + " de 190"; color: root.ed-bio.character-count > 190 ? Theme.red : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; }
+                                    }
+                                }
                             }
-                            PencilBtn { x: parent.width - self.width - (10px * Theme.ui-scale); y: (10px * Theme.ui-scale); clicked => { Settings.account-window = 1; } }
-                            Rectangle {
-                                x: (16px * Theme.ui-scale); y: (44px * Theme.ui-scale); width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); border-radius: (44px * Theme.ui-scale * Theme.corner);
-                                Avatar { x: 0px; y: 0px; width: (88px * Theme.ui-scale); height: (88px * Theme.ui-scale); username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo; ring: Theme.bg-secondary; }
+                            // formato e moldura (VIP)
+                            Card {
+                                title: "Formato e moldura da foto"; subtitle: "Todos veem a sua foto assim.";
+                                vip: true; locked: !Settings.vip-frame;
+                                VerticalLayout {
+                                    spacing: (10px * Theme.ui-scale);
+                                    HorizontalLayout {
+                                        spacing: (12px * Theme.ui-scale);
+                                        alignment: start;
+                                        Segmented { options: ["Círculo", "Quadrado"]; current: Frames.mine-square ? 1 : 0; picked(i) => { Frames.pick(Frames.mine, Frames.mine-color, i == 1); } }
+                                        Segmented {
+                                            options: ["Nenhuma", "Cor fixa", "RGB animado"]; current: Frames.mine == 0 ? 0 : Frames.mine == 5 ? 2 : 1;
+                                            picked(i) => { Frames.pick(i == 0 ? 0 : i == 1 ? 6 : 5, Frames.mine-color, Frames.mine-square); }
+                                        }
+                                    }
+                                    if Frames.mine != 0 && Frames.mine != 5 : Swatches { current: Frames.mine-color; picked(h) => { Frames.pick(6, h, Frames.mine-square); } }
+                                }
                             }
-                            PencilBtn { x: (82px * Theme.ui-scale); y: (106px * Theme.ui-scale); clicked => { Settings.account-window = 2; } }
-                            nm := Text { x: (116px * Theme.ui-scale); y: (92px * Theme.ui-scale); text: Settings.display-name; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            PencilBtn { x: nm.x + nm.preferred-width + (8px * Theme.ui-scale); y: (91px * Theme.ui-scale); clicked => { Settings.account-window = 3; } }
-                            Text { x: (116px * Theme.ui-scale); y: (118px * Theme.ui-scale); text: "@" + Settings.username + "  ·  " + Settings.role-label; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                            Text { x: (116px * Theme.ui-scale); y: (138px * Theme.ui-scale); text: Settings.email != "" ? Settings.email : "Sem e-mail cadastrado (peça a um admin)"; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
-                            Rectangle { x: (16px * Theme.ui-scale); y: (168px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.bg-active; }
-                            Text { x: (16px * Theme.ui-scale); y: (178px * Theme.ui-scale); text: "SOBRE MIM"; color: Theme.text-muted; font-size: ((11px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; }
-                            Text {
-                                x: (16px * Theme.ui-scale); y: (198px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - (40px * Theme.ui-scale); height: (44px * Theme.ui-scale);
-                                text: Settings.bio != "" ? Settings.bio : "Sem descrição ainda.";
-                                color: Settings.bio != "" ? Theme.text-normal : Theme.text-muted;
-                                font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; overflow: elide;
-                            }
-                            PencilBtn { x: parent.width - self.width - (12px * Theme.ui-scale); y: (174px * Theme.ui-scale); clicked => { Settings.account-window = 4; } }
+                            // o programa no Windows
+                            ToggleRow { icon: 5; title: "Abrir quando o computador ligar"; sub: "O Novinho abre sozinho ao entrar no Windows."; checked <=> Settings.autostart; toggled => { Settings.autostart-changed(Settings.autostart); } }
+                            ToggleRow { icon: 10; title: "Continuar aberto ao fechar"; sub: "O X esconde o Novinho na bandeja, perto do relógio."; checked <=> Settings.keep-in-tray; toggled => { Settings.keep-in-tray-changed(Settings.keep-in-tray); } }
+                            ToggleRow { icon: 13; title: "Atualizar automaticamente"; sub: "Baixa e instala a versão nova sozinho, sem perguntar."; checked <=> Update.auto; toggled => { Update.auto-changed(Update.auto); } }
+                            // espaço para a barra de "alterações não salvas" não cobrir nada
+                            Rectangle { height: (70px * Theme.ui-scale); }
                         }
-    Card { row: area.two ? 1 : 1; col: 0; horizontal-stretch: 1; preferred-width: 0px;
-    title: "Formato da sua foto"; subtitle: "Todos veem a sua foto assim.";
-    vip: true; locked: !Settings.vip-frame;
-    Segmented { options: ["Círculo", "Quadrado"]; current: Frames.mine-square ? 1 : 0; picked(i) => { Frames.pick(Frames.mine, Frames.mine-color, i == 1); } }
-}
-    Card { row: area.two ? 1 : 2; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
-    title: "Moldura da sua foto"; subtitle: "Todos veem.";
-    vip: true; locked: !Settings.vip-frame;
-    VerticalLayout {
-        spacing: (10px * Theme.ui-scale);
-        HorizontalLayout {
-            alignment: start;
-            Segmented {
-                options: ["Nenhuma", "Cor fixa", "RGB animado"]; current: Frames.mine == 0 ? 0 : Frames.mine == 5 ? 2 : 1;
-                picked(i) => { Frames.pick(i == 0 ? 0 : i == 1 ? 6 : 5, Frames.mine-color, Frames.mine-square); }
-            }
-        }
-        if Frames.mine != 0 && Frames.mine != 5 : Swatches { current: Frames.mine-color; picked(h) => { Frames.pick(6, h, Frames.mine-square); } }
-    }
-}
-    ToggleRow { row: area.two ? 2 : 3; col: 0; horizontal-stretch: 1; preferred-width: 0px; icon: 5; title: "Abrir quando o computador ligar"; sub: "O Novinho abre sozinho ao entrar no Windows."; checked <=> Settings.autostart; toggled => { Settings.autostart-changed(Settings.autostart); } }
-    ToggleRow { row: area.two ? 2 : 4; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px; icon: 10; title: "Continuar aberto ao fechar"; sub: "O X esconde o Novinho na bandeja, perto do relógio."; checked <=> Settings.keep-in-tray; toggled => { Settings.keep-in-tray-changed(Settings.keep-in-tray); } }
-    ToggleRow { row: area.two ? 3 : 5; col: 0; horizontal-stretch: 1; preferred-width: 0px; icon: 13; title: "Atualizar automaticamente"; sub: "Baixa e instala a versão nova sozinho, sem perguntar."; checked <=> Update.auto; toggled => { Update.auto-changed(Update.auto); } }
-}
+                        // prévia: como os outros veem
+                        if area.column-w >= (860px * Theme.ui-scale) : VerticalLayout {
+                            width: (300px * Theme.ui-scale);
+                            spacing: (10px * Theme.ui-scale);
+                            alignment: start;
+                            Text { text: "Como os outros veem"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
+                            Rectangle {
+                                height: pv.preferred-height;
+                                border-radius: (18px * Theme.ui-scale * Theme.corner);
+                                background: Theme.bg-primary;
+                                border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
+                                clip: true;
+                                pv := VerticalLayout {
+                                    Rectangle {
+                                        height: (100px * Theme.ui-scale);
+                                        background: @linear-gradient(120deg, Settings.banner-tint.brighter(0.2) 0%, Settings.banner-tint 50%, Settings.banner-tint.darker(0.35) 100%);
+                                        if Settings.has-banner : Image { width: 100%; height: 100%; source: Settings.banner; image-fit: cover; }
+                                    }
+                                    Rectangle {
+                                        height: (48px * Theme.ui-scale);
+                                        Rectangle {
+                                            x: (parent.width - self.width) / 2; y: -(44px * Theme.ui-scale);
+                                            width: (88px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
+                                            background: Theme.bg-primary;
+                                            Avatar {
+                                                x: (4px * Theme.ui-scale); y: self.x; width: parent.width - (8px * Theme.ui-scale); height: self.width;
+                                                username: Settings.username; initials: Settings.initials; tint: Settings.tint; photo: Settings.photo; has-photo: Settings.has-photo;
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        padding: (18px * Theme.ui-scale);
+                                        padding-top: 0px;
+                                        spacing: (4px * Theme.ui-scale);
+                                        Text { text: root.ed-name != "" ? root.ed-name : Settings.username; color: Theme.text-header; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+                                        Text { text: "@" + Settings.username; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; }
+                                        Rectangle { height: (8px * Theme.ui-scale); }
+                                        Rectangle {
+                                            height: pvb.preferred-height;
+                                            border-radius: (12px * Theme.ui-scale * Theme.corner);
+                                            background: Theme.bg-secondary;
+                                            pvb := VerticalLayout {
+                                                padding: (12px * Theme.ui-scale);
+                                                Text { text: root.ed-bio != "" ? root.ed-bio : "Sem descrição ainda."; color: root.ed-bio != "" ? Theme.text-normal : Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     // ----- seguranca -----
-                    if Settings.page == 7 : SecurityPage { two: area.two; }
+                    if Settings.page == 7 || Settings.page == 8 : SecurityPage { two: area.two; devices-only: Settings.page == 8; }
 
                     // ----- voz e video -----
                     if Settings.page == 1 : VerticalLayout {
                         init => { Settings.devices-open = 0; Settings.refresh-devices(); }
                         spacing: (14px * Theme.ui-scale);
-                        Text { text: "Voz e vídeo"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
 GridLayout {
     spacing: (12px * Theme.ui-scale);
     Rectangle { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
@@ -487,25 +639,63 @@ GridLayout {
                     // ----- aparencia (por usuário; aplica na hora) -----
                     if Settings.page == 2 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
-                        Text { text: "Aparência"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
 GridLayout {
     spacing: (12px * Theme.ui-scale);
     Card { row: area.two ? 0 : 0; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
-    title: "Tema"; subtitle: "Escuro, claro ou o mesmo do Windows. Meia-noite, Floresta e Rosa são VIP.";
-    vip: true;
-    Segmented {
-        locked-from: Settings.vip-themes ? -1 : 3;
-        options: ["Escuro", "Claro", "Automático", "Meia-noite", "Floresta", "Rosa"]; current: Theme.preset > 0 ? Theme.preset + 2 : Theme.mode;
-        picked(i) => {
-            if i < 3 { Theme.mode = i; Theme.preset = 0; }
-            else {
-                Theme.mode = 0;
-                Theme.preset = i - 2;
-                Settings.set-accent-hex(i == 3 ? "#6366f1" : i == 4 ? "#10b981" : "#ec4899");
+    title: "Tema"; subtitle: "Escuro, claro ou o mesmo do Windows são grátis. Meia-noite, Floresta e Rosa são VIP.";
+    HorizontalLayout {
+        spacing: (14px * Theme.ui-scale);
+        alignment: start;
+        for t[i] in [
+            { name: "Escuro", bg: #0e0f13, side: #17181d, bar: #3a3d46 },
+            { name: "Claro", bg: #f4f5f7, side: #e2e4e9, bar: #c4c8d0 },
+            { name: "Automático", bg: #0e0f13, side: #50535c, bar: #8a8f9b },
+            { name: "Meia-noite", bg: #121633, side: #1b2050, bar: #3b4390 },
+            { name: "Floresta", bg: #0d1a14, side: #13281e, bar: #2c5a42 },
+            { name: "Rosa", bg: #1c0f17, side: #2c1422, bar: #6a2f50 },
+        ] : VerticalLayout {
+            property <bool> vip-t: i >= 3;
+            property <bool> locked: self.vip-t && !Settings.vip-themes;
+            property <bool> sel: (Theme.preset > 0 ? Theme.preset + 2 : Theme.mode) == i;
+            spacing: (8px * Theme.ui-scale);
+            Rectangle {
+                width: min((140px * Theme.ui-scale), (area.column-w - (114px * Theme.ui-scale)) / 6);
+                height: self.width * 0.6;
+                border-radius: (12px * Theme.ui-scale * Theme.corner);
+                background: t.bg;
+                opacity: parent.locked ? 0.4 : 1;
+                border-width: parent.sel ? (3px * Theme.ui-scale) : (1px * Theme.ui-scale);
+                border-color: parent.sel ? Theme.accent : (th-ta.has-hover && !parent.locked ? Theme.text-muted : Theme.line);
+                clip: true;
+                // metade clara no Automático
+                if i == 2 : Rectangle { x: parent.width / 2; width: parent.width / 2; background: #f4f5f7; }
+                Rectangle { x: (12px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (26px * Theme.ui-scale); height: parent.height - (24px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale); background: t.side; }
+                Rectangle { x: (48px * Theme.ui-scale); y: (16px * Theme.ui-scale); width: parent.width - (64px * Theme.ui-scale); height: (7px * Theme.ui-scale); border-radius: (3px * Theme.ui-scale); background: t.bar; }
+                Rectangle { x: (48px * Theme.ui-scale); y: (30px * Theme.ui-scale); width: (44px * Theme.ui-scale); height: (7px * Theme.ui-scale); border-radius: (3px * Theme.ui-scale); background: t.bar.with-alpha(0.6); }
+                if i >= 3 : Rectangle {
+                    x: parent.width - self.width - (6px * Theme.ui-scale); y: (6px * Theme.ui-scale);
+                    width: (32px * Theme.ui-scale); height: (17px * Theme.ui-scale);
+                    border-radius: (5px * Theme.ui-scale * Theme.corner);
+                    background: Theme.accent;
+                    Text { width: 100%; height: 100%; text: "VIP"; color: Theme.on-accent; font-size: ((10px * Theme.ui-scale)) * Theme.font-scale; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                th-ta := TouchArea {
+                    enabled: !(i >= 3 && !Settings.vip-themes);
+                    mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                    clicked => {
+                        if i < 3 { Theme.mode = i; Theme.preset = 0; }
+                        else {
+                            Theme.mode = 0;
+                            Theme.preset = i - 2;
+                            Settings.set-accent-hex(i == 3 ? "#6366f1" : i == 4 ? "#10b981" : "#ec4899");
+                        }
+                        // saiu de um tema VIP sem poder escolher cor: volta ao amarelo padrão
+                        if i < 3 && !Settings.vip-colors { Settings.set-accent-hex("#f5b324"); }
+                        Settings.appearance-changed();
+                    }
+                }
             }
-            // saiu de um tema VIP sem poder escolher cor: volta a cor padrão
-            if i < 3 && !Settings.vip-colors { Settings.set-accent-hex("#5865f2"); }
-            Settings.appearance-changed();
+            Text { text: t.name; color: parent.sel ? Theme.text-header : Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; opacity: parent.locked ? 0.5 : 1; }
         }
     }
 }
@@ -521,7 +711,7 @@ GridLayout {
 }
     Card { row: area.two ? 2 : 3; col: 0; colspan: area.two ? 2 : 1; horizontal-stretch: 1; preferred-width: 0px;
     title: "Plano de fundo";
-    subtitle: Settings.can-wallpaper ? "Uma foto sua no fundo do Novinho. Só você vê." : "Peça a um admin a permissão \"Plano de fundo personalizado\".";
+    subtitle: "Uma foto sua atrás da tela principal. Só você vê.";
     fill: true;
     vip: true; locked: !Settings.can-wallpaper;
     VerticalLayout {
@@ -554,6 +744,7 @@ GridLayout {
                         }
     Card { row: area.two ? 3 : 5; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Mensagens"; subtitle: "Em lista ou em balões.";
+                            vip: true; locked: !Settings.vip-layout;
                             Segmented { options: ["Lista", "Balões"]; current: Theme.bubbles ? 1 : 0; picked(i) => { Theme.bubbles = i == 1; Style.changed(); } }
                         }
     Card { row: area.two ? 4 : 6; col: 0; horizontal-stretch: 1; preferred-width: 0px;
@@ -567,10 +758,12 @@ GridLayout {
                         }
     Card { row: area.two ? 5 : 8; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Densidade"; subtitle: "Espaço entre canais, membros, mensagens e tabelas.";
+                            vip: true; locked: !Settings.vip-layout;
                             Segmented { options: ["Compacta", "Normal", "Confortável"]; current: Theme.density; picked(i) => { Theme.density = i; Settings.appearance-changed(); } }
                         }
     Card { row: area.two ? 5 : 9; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Tamanho da fonte"; subtitle: "Só o texto.";
+                            vip: true; locked: !Settings.vip-layout;
                             Segmented {
                                 options: ["Pequena", "Normal", "Grande", "Muito grande"];
                                 current: Theme.font-scale < 0.95 ? 0 : (Theme.font-scale < 1.05 ? 1 : (Theme.font-scale < 1.2 ? 2 : 3));
@@ -579,6 +772,7 @@ GridLayout {
                         }
     Card { row: area.two ? 6 : 10; col: 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Tamanho da interface"; subtitle: "Escala da janela inteira (textos, botões e espaços).";
+                            vip: true; locked: !Settings.vip-layout;
                             Segmented {
                                 options: ["90%", "100%", "110%", "125%", "150%"];
                                 current: Settings.ui-scale <= 90 ? 0 : (Settings.ui-scale <= 100 ? 1 : (Settings.ui-scale <= 110 ? 2 : (Settings.ui-scale <= 125 ? 3 : 4)));
@@ -587,13 +781,12 @@ GridLayout {
                         }
     Card { row: area.two ? 6 : 11; col: area.two ? 1 : 0; horizontal-stretch: 1; preferred-width: 0px;
                             title: "Barras laterais"; subtitle: "Arraste a borda delas para mudar a largura. A de canais também recolhe no topo do chat.";
-                            Button { width: (180px * Theme.ui-scale); text: "Largura padrão"; kind: 1; clicked => { Theme.chan-w = 240; Theme.mem-w = 240; Theme.chan-hidden = false; Settings.appearance-changed(); } }
+                            Rectangle { }
                         }
 }
                     }
                     if Settings.page == 3 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
-                        Text { text: "Notificações"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
 
 GridLayout {
     spacing: (12px * Theme.ui-scale);
@@ -651,7 +844,6 @@ GridLayout {
                     // ----- atalhos -----
                     if Settings.page == 6 : VerticalLayout {
                         spacing: (14px * Theme.ui-scale);
-                        Text { text: "Atalhos"; color: Theme.text-header; font-size: ((22px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                         Text { text: "Funcionam em qualquer lugar, até com o jogo aberto. Esc cancela e \"Limpar\" remove o atalho."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
 GridLayout {
     spacing: (12px * Theme.ui-scale);
@@ -706,12 +898,30 @@ GridLayout {
                     }
                 }
             }
-            // fechar (com uma foto aberta nas Melhorias, o X da foto toma este lugar)
-            if !(Settings.page == 4 && (Improve.zoom-open || Improve.prompt-open)) : Rectangle {
-                x: parent.width - (60px * Theme.ui-scale); y: (20px * Theme.ui-scale); width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale); border-radius: (18px * Theme.ui-scale * Theme.corner);
-                background: close-ta.has-hover ? Theme.bg-hover : transparent;
-                Icon { x: (9px * Theme.ui-scale); y: (9px * Theme.ui-scale); kind: 3; tint: Theme.text-normal; }
-                close-ta := TouchArea { clicked => { Settings.open = false; Settings.msg = ""; } }
+            // alterações não salvas (Meu perfil)
+            if root.dirty : Rectangle {
+                x: (24px * Theme.ui-scale); y: parent.height - self.height - (20px * Theme.ui-scale);
+                width: parent.width - (48px * Theme.ui-scale); height: (64px * Theme.ui-scale);
+                border-radius: (16px * Theme.ui-scale * Theme.corner);
+                background: Theme.bg-popup;
+                border-width: (1px * Theme.ui-scale); border-color: Theme.panel-border;
+                drop-shadow-blur: (24px * Theme.ui-scale); drop-shadow-color: #00000090; drop-shadow-offset-y: (6px * Theme.ui-scale);
+                TouchArea { }
+                Text { x: (22px * Theme.ui-scale); width: parent.width - (360px * Theme.ui-scale); height: parent.height; text: Settings.msg != "" && !Settings.msg-ok ? Settings.msg : "Você tem alterações que não foram salvas."; color: Settings.msg != "" && !Settings.msg-ok ? Theme.red : Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
+                Rectangle {
+                    x: parent.width - (330px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (110px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                    border-radius: (10px * Theme.ui-scale * Theme.corner);
+                    background: un-ta.has-hover ? Theme.bg-hover : transparent;
+                    Text { width: 100%; height: 100%; text: "Desfazer"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    un-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.ed-name = Settings.display-name; root.ed-bio = Settings.bio; Settings.msg = ""; } }
+                }
+                Button {
+                    x: parent.width - (208px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (192px * Theme.ui-scale); height: (40px * Theme.ui-scale);
+                    text: Settings.busy ? "Salvando…" : "Salvar alterações"; enabled: !Settings.busy && root.ed-bio.character-count <= 190;
+                    clicked => {
+                        Settings.save-profile(root.ed-name != Settings.display-name ? root.ed-name : "", root.ed-bio != Settings.bio, root.ed-bio);
+                    }
+                }
             }
             // clique fora (ou rolar a página) fecha a lista
             if Settings.page == 1 && Settings.devices-open != 0 : TouchArea {
@@ -807,10 +1017,10 @@ GridLayout {
                 new-pw := TextField { password: true; placeholder: "Nova senha (mínimo 8 caracteres)"; }
                 new-pw2 := TextField { password: true; placeholder: "Confirmar a nova senha"; }
             }
-            if Settings.page == 7 && Security.disable-open : DisableWindow {
+            if (Settings.page == 7 || Settings.page == 8) && Security.disable-open : DisableWindow {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
-            if Settings.page == 7 && Security.end-id != "" : EndDeviceWindow {
+            if (Settings.page == 7 || Settings.page == 8) && Security.end-id != "" : EndDeviceWindow {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
             }
         }

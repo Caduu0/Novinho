@@ -1,6 +1,5 @@
 import { Theme } from "../theme.slint";
 import { TextField } from "text-field.slint";
-import { Button } from "button.slint";
 
 // Conversões feitas no Rust (texto "#rrggbb" <-> cor).
 export global ColorUtil {
@@ -8,22 +7,23 @@ export global ColorUtil {
     pure callback hex(color) -> string;
 }
 
-// Seletor de cor próprio do Novinho (igual ao do site): paleta pronta, quadrado da cor atual
-// com o código, e ao clicar no quadrado a janelinha com a área de cor (bolinha) e a faixa de tons.
-// A cor só é gravada (picked) ao soltar a bolinha, ao clicar numa cor pronta ou ao digitar o código.
+// Seletor de cor próprio do Novinho: bolinhas de escolha rápida e, na última, a cor
+// personalizada ("+" sem cor; com cor ela vira a bolinha marcada). Clicar nela abre a janelinha
+// com a área de cor (bolinha), a faixa de tons e o código. A cor só é gravada (picked) ao soltar
+// a bolinha, ao clicar numa cor pronta ou ao digitar um código completo.
 export component ColorPicker inherits VerticalLayout {
     in property <string> current;
     in property <bool> auto-button: false;
     callback picked(string);
 
-    property <[string]> cols: [
-        "#f04747", "#e8590c", "#f5a623", "#f5c542", "#a3d65c", "#43b581", "#1abc9c", "#20c5c5", "#3ba1e6", "#5865f2",
-        "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
-    ];
+    property <[string]> cols: ["#f5b324", "#ef4444", "#ec4899", "#8b5cf6", "#6366f1", "#3b82f6", "#14b8a6", "#22c55e"];
     property <length> gap: (6px * Theme.ui-scale);
-    // mesmo tamanho em todo lugar (não depende da largura de quem usa)
     property <length> cell: (26px * Theme.ui-scale);
-    min-width: 10 * self.cell + 9 * self.gap;
+    property <string> cur-hex: ColorUtil.hex(ColorUtil.parse(root.current));
+    property <bool> custom: root.current != "" && root.cur-hex != ""
+        && root.cur-hex != root.cols[0] && root.cur-hex != root.cols[1] && root.cur-hex != root.cols[2] && root.cur-hex != root.cols[3]
+        && root.cur-hex != root.cols[4] && root.cur-hex != root.cols[5] && root.cur-hex != root.cols[6] && root.cur-hex != root.cols[7];
+    min-width: 9 * (self.cell + 6px * Theme.ui-scale) + 8 * self.gap;
     // cor enquanto arrasta (matiz em graus, saturação e brilho de 0 a 1)
     property <float> hue;
     property <float> sat;
@@ -31,7 +31,6 @@ export component ColorPicker inherits VerticalLayout {
     property <bool> dragging: false;
     property <color> live: hsv(root.hue, root.sat, root.val);
     property <string> live-hex: ColorUtil.hex(root.live);
-    property <color> now: root.dragging ? root.live : ColorUtil.parse(root.current);
 
     function load() {
         root.hue = ColorUtil.parse(root.current).to-hsv().hue;
@@ -41,49 +40,57 @@ export component ColorPicker inherits VerticalLayout {
 
     spacing: (8px * Theme.ui-scale);
 
-    // paleta pronta (2 linhas de 10)
-    // sem largura fixa aqui: uma largura fixa limitaria a coluna inteira de quem usa o seletor
-    Rectangle {
-        height: 2 * root.cell + root.gap;
+    HorizontalLayout {
+        spacing: root.gap;
+        alignment: start;
+        height: root.cell + (6px * Theme.ui-scale);
         for c[i] in root.cols : Rectangle {
-            x: mod(i, 10) * (root.cell + root.gap);
-            y: floor(i / 10) * (root.cell + root.gap);
-            width: root.cell; height: root.cell;
-            border-radius: (7px * Theme.ui-scale * Theme.corner);
-            background: ColorUtil.parse(c);
-            border-width: ColorUtil.hex(ColorUtil.parse(root.current)) == c ? (3px * Theme.ui-scale) : (sw-ta.has-hover ? (2px * Theme.ui-scale) : 0px);
+            width: root.cell + (6px * Theme.ui-scale); height: self.width;
+            border-radius: self.width / 2;
+            border-width: root.cur-hex == c ? (2px * Theme.ui-scale) : 0px;
             border-color: Theme.text-header;
+            Rectangle {
+                x: (3px * Theme.ui-scale); y: self.x; width: root.cell; height: self.width;
+                border-radius: self.width / 2;
+                background: ColorUtil.parse(c);
+                opacity: sw-ta.has-hover ? 0.85 : 1;
+            }
             sw-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(c); } }
         }
-    }
-
-    // quadrado da cor atual + código
-    HorizontalLayout {
-        spacing: (8px * Theme.ui-scale);
-        alignment: start;
+        // cor personalizada
         now-sq := Rectangle {
-            width: (36px * Theme.ui-scale); height: (36px * Theme.ui-scale);
-            border-radius: (9px * Theme.ui-scale * Theme.corner);
-            background: root.now;
-            border-width: (2px * Theme.ui-scale);
-            border-color: now-ta.has-hover ? Theme.text-header : Theme.bg-active;
+            width: root.cell + (6px * Theme.ui-scale); height: self.width;
+            border-radius: self.width / 2;
+            border-width: root.custom ? (2px * Theme.ui-scale) : 0px;
+            border-color: Theme.text-header;
+            Rectangle {
+                x: (3px * Theme.ui-scale); y: self.x; width: root.cell; height: self.width;
+                border-radius: self.width / 2;
+                background: root.custom ? ColorUtil.parse(root.current) : transparent;
+                border-width: root.custom ? 0px : (1.5px * Theme.ui-scale);
+                border-color: now-ta.has-hover ? Theme.text-header : Theme.text-muted.with-alpha(0.6);
+                if !root.custom : Text { width: 100%; height: 100%; text: "+"; color: now-ta.has-hover ? Theme.text-header : Theme.text-muted; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+            }
             now-ta := TouchArea {
                 mouse-cursor: MouseCursor.pointer;
                 clicked => { root.load(); pop.show(); }
             }
         }
-        code := TextField {
-            width: (130px * Theme.ui-scale); height: (36px * Theme.ui-scale);
-            text: root.current; placeholder: "#f5a623";
-            accepted => { root.picked(self.text); }
-            // código completo e válido: já aplica (o Rust devolve "" para código incompleto)
-            edited => { if ColorUtil.hex(ColorUtil.parse(self.text)) != "" { root.picked(ColorUtil.hex(ColorUtil.parse(self.text))); } }
-        }
-        if root.auto-button : Button { text: "Automática"; kind: 1; width: (120px * Theme.ui-scale); height: (36px * Theme.ui-scale); clicked => { root.picked(""); } }
+    }
+    if root.auto-button : HorizontalLayout {
+        alignment: start;
+            if root.auto-button : Rectangle {
+                width: at.preferred-width + (20px * Theme.ui-scale); height: root.cell;
+                border-radius: self.height / 2;
+                background: root.current == "" ? Theme.bg-active : (au-ta.has-hover ? Theme.bg-hover : transparent);
+                border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                at := Text { width: 100%; height: 100%; text: "Automática"; color: root.current == "" ? Theme.text-header : Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                au-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.picked(""); } }
+            }
     }
 
     pop := PopupWindow {
-        x: now-sq.x;
+        x: min(now-sq.x, root.width - self.width);
         y: now-sq.y + now-sq.height + (8px * Theme.ui-scale);
         width: (272px * Theme.ui-scale);
         height: (268px * Theme.ui-scale);
@@ -164,12 +171,19 @@ export component ColorPicker inherits VerticalLayout {
                 border-radius: (9px * Theme.ui-scale * Theme.corner);
                 background: root.live;
             }
-            Rectangle {
+            TextField {
                 x: sv.x + (44px * Theme.ui-scale); y: hb.y + hb.height + (14px * Theme.ui-scale);
                 width: sv.width - (44px * Theme.ui-scale); height: (36px * Theme.ui-scale);
-                border-radius: (9px * Theme.ui-scale * Theme.corner);
-                background: Theme.bg-darkest;
-                Text { x: (12px * Theme.ui-scale); text: root.live-hex; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; height: 100%; }
+                text: root.live-hex; placeholder: "#f5b324";
+                accepted => { if ColorUtil.hex(ColorUtil.parse(self.text)) != "" { root.picked(ColorUtil.hex(ColorUtil.parse(self.text))); pop.close(); } }
+                edited => {
+                    if ColorUtil.hex(ColorUtil.parse(self.text)) != "" {
+                        root.hue = ColorUtil.parse(self.text).to-hsv().hue;
+                        root.sat = ColorUtil.parse(self.text).to-hsv().saturation;
+                        root.val = ColorUtil.parse(self.text).to-hsv().value;
+                        root.picked(ColorUtil.hex(ColorUtil.parse(self.text)));
+                    }
+                }
             }
         }
     }

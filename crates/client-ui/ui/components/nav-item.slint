@@ -1,22 +1,45 @@
 import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
 
+// Item do menu lateral das Configurações: ícone + nome; o escolhido ganha o fundo da cor
+// principal e a barrinha à esquerda.
 export component NavItem inherits Rectangle {
     in property <string> label;
     in property <bool> selected: false;
     in property <bool> danger: false;
+    // ícone (-1 = nenhum); `crown` desenha a coroa no lugar
+    in property <int> icon: -1;
+    in property <bool> crown: false;
+    in property <bool> bolt: false;
     callback clicked();
-    height: (34px * Theme.ui-scale);
-    border-radius: (14px * Theme.ui-scale * Theme.corner);
-    background: root.selected ? Theme.accent.with-alpha(0.3) : (ta.has-hover ? Theme.bg-hover : transparent);
+    height: (40px * Theme.ui-scale);
+    border-radius: (10px * Theme.ui-scale * Theme.corner);
+    background: root.selected ? Theme.accent.with-alpha(0.14) : (ta.has-hover ? Theme.bg-hover : transparent);
+    if root.selected : Rectangle {
+        x: -(12px * Theme.ui-scale); y: (8px * Theme.ui-scale);
+        width: (4px * Theme.ui-scale); height: parent.height - (16px * Theme.ui-scale);
+        border-radius: (2px * Theme.ui-scale);
+        background: Theme.accent;
+    }
+    property <bool> has-icon: root.icon >= 0 || root.crown || root.bolt;
+    property <color> fg: root.danger ? Theme.red : (root.selected ? Theme.text-header : (ta.has-hover ? Theme.text-header : Theme.text-normal));
+    if root.icon >= 0 : Icon { x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: root.icon; tint: root.danger ? Theme.red : (root.selected ? Theme.accent : Theme.text-muted); }
+    if root.crown || root.bolt : Image {
+        x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width;
+        source: root.crown ? @image-url("../icons/crown.svg") : @image-url("../icons/bolt.svg");
+        image-fit: contain;
+        colorize: root.selected ? Theme.accent : Theme.text-muted;
+    }
     Text {
-        x: (10px * Theme.ui-scale);
-        width: parent.width - (20px * Theme.ui-scale);
+        x: root.has-icon ? (42px * Theme.ui-scale) : (12px * Theme.ui-scale);
+        width: parent.width - self.x - (10px * Theme.ui-scale);
         height: parent.height;
         text: root.label;
         font-size: ((15px * Theme.ui-scale)) * Theme.font-scale;
-        color: root.danger ? Theme.red : (root.selected ? Theme.text-header : Theme.text-muted);
+        font-weight: root.selected ? 600 : 500;
+        color: root.fg;
         vertical-alignment: center;
         overflow: elide;
     }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }

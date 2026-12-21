@@ -637,12 +637,14 @@ export global Settings {
 
     callback capture-ptt-key();
     callback save-name(string);
+    // Meu perfil: salva nome ("" = não mudou) e, se mudou, a descrição, numa tacada só
+    callback save-profile(string, bool, string);
     callback change-password(string, string);
     callback ptt-changed(bool);
     callback logout();
     // aparência (por usuário): o Rust salva e aplica
     in-out property <int> ui-scale: 100;
-    in-out property <string> accent-hex: "#5865f2";
+    in-out property <string> accent-hex: "#f5b324";
     callback appearance-changed();
     callback set-accent-hex(string);
 }
