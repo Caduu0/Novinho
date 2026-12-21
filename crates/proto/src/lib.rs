@@ -306,7 +306,7 @@ impl Perm {
             Perm::AdminTabGallery => "Aba Galeria",
             Perm::AdminTabTrash => "Aba Lixeira",
             Perm::AdminTabHealth => "Aba Saúde do Sistema",
-            Perm::EditServer => "Editar servidor (nome, foto e capa)",
+            Perm::EditServer => "Editar servidor",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
             Perm::RevokeInvites => "Revogar convites",
