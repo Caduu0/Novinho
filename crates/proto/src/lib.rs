@@ -170,9 +170,8 @@ pub enum Perm {
     AdminTabGallery,
     AdminTabTrash,
     AdminTabHealth,
-    ManageServer,
-    /// Trocar a foto do servidor (o dono sempre pode).
-    ManageServerIcon,
+    /// Editar o servidor: nome, foto e capa (o dono sempre pode).
+    EditServer,
     ManageChannels,
     CreateInvites,
     RevokeInvites,
@@ -207,7 +206,7 @@ pub enum Perm {
 }
 
 impl Perm {
-    pub const ALL: [Perm; 39] = [
+    pub const ALL: [Perm; 38] = [
 
         Perm::AdminPanel,
         Perm::AdminTabOverview,
@@ -220,8 +219,7 @@ impl Perm {
         Perm::AdminTabGallery,
         Perm::AdminTabTrash,
         Perm::AdminTabHealth,
-        Perm::ManageServer,
-        Perm::ManageServerIcon,
+        Perm::EditServer,
         Perm::ManageChannels,
         Perm::CreateInvites,
         Perm::RevokeInvites,
@@ -263,8 +261,7 @@ impl Perm {
             Perm::AdminTabGallery => "admin_tab_gallery",
             Perm::AdminTabTrash => "admin_tab_trash",
             Perm::AdminTabHealth => "admin_tab_health",
-            Perm::ManageServer => "manage_server",
-            Perm::ManageServerIcon => "manage_server_icon",
+            Perm::EditServer => "edit_server",
             Perm::ManageChannels => "manage_channels",
             Perm::CreateInvites => "create_invites",
             Perm::RevokeInvites => "revoke_invites",
@@ -309,8 +306,7 @@ impl Perm {
             Perm::AdminTabGallery => "Aba Galeria",
             Perm::AdminTabTrash => "Aba Lixeira",
             Perm::AdminTabHealth => "Aba Saúde do Sistema",
-            Perm::ManageServer => "Renomear o servidor",
-            Perm::ManageServerIcon => "Trocar foto do servidor",
+            Perm::EditServer => "Editar servidor (nome, foto e capa)",
             Perm::ManageChannels => "Criar, editar e excluir canais e categorias",
             Perm::CreateInvites => "Criar convites",
             Perm::RevokeInvites => "Revogar convites",

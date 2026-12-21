@@ -246,14 +246,14 @@ fn General(c: Ctx) -> impl IntoView {
     view! {
         <div class="card srvcard">
             <GuildIcon c=c size=72 />
-            <Show when=move || c.perm("manage_server_icon")>
-                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG ou SVG, até 2 MB"</small></div>
+            <Show when=move || c.perm("edit_server")>
+                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG, GIF ou SVG, até 2 MB (GIF até 4 MB)"</small></div>
             </Show>
         </div>
         <div class="card">
             <div class="label">"Capa do servidor"</div>
             <GuildBanner c=c />
-            <Show when=move || c.perm("manage_server_icon")>
+            <Show when=move || c.perm("edit_server")>
                 <div class="srvpic">
                     <button class="btn alt sm auto" on:click=change_banner><I n="image" class="sm" />"Trocar capa"</button>
                     <Show when=move || c.guild.get().is_some_and(|g| g.banner_at != 0)>
@@ -263,7 +263,7 @@ fn General(c: Ctx) -> impl IntoView {
                 </div>
             </Show>
         </div>
-        <Show when=move || c.perm("manage_server")>
+        <Show when=move || c.perm("edit_server")>
             <label class="field"><span>"Nome do servidor"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
             <button class="btn" on:click=save>"Salvar nome"</button>
         </Show>

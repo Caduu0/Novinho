@@ -1597,14 +1597,14 @@ async fn create_default_guild(
 const GUILD_ICON_MAX: usize = 2 * 1024 * 1024;
 const GUILD_GIF_MAX: usize = 4 * 1024 * 1024;
 
-/// Dono sempre pode; os demais precisam do cargo com "Trocar foto do servidor".
+/// Dono sempre pode; os demais precisam do cargo com "Editar servidor".
 async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>) -> AppResult<Json<Guild>> {
     save_guild_image(st, u, gid, data, false).await
 }
 
 /// Foto (`banner` = false) ou capa (`banner` = true) do servidor: mesma permissão e mesmos formatos.
 async fn save_guild_image(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>, banner: bool) -> AppResult<Json<Guild>> {
-    require(st, u, Perm::ManageServerIcon).await?;
+    require(st, u, Perm::EditServer).await?;
     require_member(st, gid, u.id).await?;
     let mut data = data;
     if let Some(b) = &data {
@@ -1697,7 +1697,7 @@ async fn rename_guild(
     Path(gid): Path<Id>,
     Json(req): Json<RenameGuildReq>,
 ) -> AppResult<Json<Guild>> {
-    require(&st, &u, Perm::ManageServer).await?;
+    require(&st, &u, Perm::EditServer).await?;
     require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));
