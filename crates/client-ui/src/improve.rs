@@ -1,6 +1,6 @@
 //! Aba Melhorias do painel admin: caderno de pedidos de melhoria em lotes (mesmo modelo do Bobcon).
 //! Os pedidos e os prints ficam no servidor; daqui sai o lote (textos + prints) para uma pasta do
-//! projeto e o prompt que abre o Claude.
+//! projeto e o prompt que abre o assistente.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -451,7 +451,7 @@ fn pct(s: &str) -> String {
         .collect()
 }
 
-/// O app do Claude aceita ~14 mil caracteres no link; passou disso, o resumo encurta (o lote.md continua completo).
+/// O app do assistente aceita ~14 mil caracteres no link; passou disso, o resumo encurta (o lote.md continua completo).
 fn fit_prompt(tpl: &PromptTpl, items: &[Improvement], batch: i32, with_files: bool) -> String {
     for n in [usize::MAX, 280, 120, 50] {
         let p = build_prompt(tpl, items, batch, with_files, n);
@@ -466,7 +466,7 @@ fn open_url(url: &str) {
     let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
 }
 
-/// Grava o lote, copia o prompt e (se pedido) abre o Claude.
+/// Grava o lote, copia o prompt e (se pedido) abre o assistente.
 fn ask(c: &Ctx, mode: i32) {
     let Some(api) = c.api() else { return };
     let (open, next): (Vec<Improvement>, i32) = {

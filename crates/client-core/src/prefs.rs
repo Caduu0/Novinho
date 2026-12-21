@@ -46,7 +46,7 @@ pub struct Prefs {
     /// Pasta do projeto onde a aba Melhorias grava os lotes (melhorias/lote-N).
     #[serde(default = "default_improve_path")]
     pub improve_path: String,
-    /// Prompt do Claude editado pela pessoa (vazio = padrão).
+    /// Prompt do assistente editado pela pessoa (vazio = padrão).
     #[serde(default)]
     pub prompt: PromptTpl,
     /// Push-to-talk ligado?
