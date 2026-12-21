@@ -68,11 +68,11 @@ pub fn router() -> Router<AppState> {
         .route("/guilds/{id}", axum::routing::patch(rename_guild))
         .route(
             "/guilds/{id}/icon",
-            get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+            get(get_guild_icon).put(put_guild_icon).delete(del_guild_icon).layer(axum::extract::DefaultBodyLimit::max(GUILD_GIF_MAX + 4096)),
         )
         .route(
             "/guilds/{id}/banner",
-            get(get_guild_banner).put(put_guild_banner).delete(del_guild_banner).layer(axum::extract::DefaultBodyLimit::max(GUILD_ICON_MAX + 4096)),
+            get(get_guild_banner).put(put_guild_banner).delete(del_guild_banner).layer(axum::extract::DefaultBodyLimit::max(GUILD_GIF_MAX + 4096)),
         )
         .route("/guilds/{id}/channels", get(list_channels).post(create_channel))
         .route("/guilds/{id}/members", get(list_members))
@@ -1595,22 +1595,26 @@ async fn create_default_guild(
 /// Renomeia o servidor (dono ou admin do Novinho).
 /// Foto do servidor: PNG, JPEG ou SVG (convertido para PNG), até 2 MB.
 const GUILD_ICON_MAX: usize = 2 * 1024 * 1024;
+const GUILD_GIF_MAX: usize = 4 * 1024 * 1024;
 
-/// Dono sempre pode; os demais precisam do cargo com "Trocar foto do servidor".
+/// Dono sempre pode; os demais precisam do cargo com "Editar servidor".
 async fn save_guild_icon(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>) -> AppResult<Json<Guild>> {
     save_guild_image(st, u, gid, data, false).await
 }
 
 /// Foto (`banner` = false) ou capa (`banner` = true) do servidor: mesma permissão e mesmos formatos.
 async fn save_guild_image(st: &AppState, u: &User, gid: Id, data: Option<axum::body::Bytes>, banner: bool) -> AppResult<Json<Guild>> {
-    require(st, u, Perm::ManageServerIcon).await?;
+    require(st, u, Perm::EditServer).await?;
     require_member(st, gid, u.id).await?;
     let mut data = data;
     if let Some(b) = &data {
-        if b.len() > GUILD_ICON_MAX {
-            return Err(AppError::BadRequest("imagem grande demais (até 2 MB)"));
+        let gif = b.starts_with(b"GIF8");
+        if b.len() > if gif { GUILD_GIF_MAX } else { GUILD_ICON_MAX } {
+            return Err(AppError::BadRequest(if gif { "GIF grande demais (até 4 MB)" } else { "imagem grande demais (até 2 MB)" }));
         }
-        if is_svg(b) {
+        if gif {
+            // GIF animado fica como veio (sem converter em imagem parada)
+        } else if is_svg(b) {
             // SVG vira PNG aqui no servidor: nada do arquivo (scripts, links, eventos) chega a quem vê,
             // e o app de PC mostra igual ao site
             let src = b.to_vec();
@@ -1618,7 +1622,7 @@ async fn save_guild_image(st: &AppState, u: &User, gid: Id, data: Option<axum::b
             let png = tokio::task::spawn_blocking(move || svg_to_png(&src, size)).await.ok().flatten();
             data = Some(png.ok_or(AppError::BadRequest("não consegui ler esse SVG"))?.into());
         } else if !(b.starts_with(&[0x89, b'P', b'N', b'G']) || b.starts_with(&[0xFF, 0xD8])) {
-            return Err(AppError::BadRequest("formato inválido (use PNG, JPEG ou SVG)"));
+            return Err(AppError::BadRequest("formato inválido (use PNG, JPEG, GIF ou SVG)"));
         }
     }
     let had = data.is_some();
@@ -1660,7 +1664,7 @@ async fn get_guild_icon(State(st): State<AppState>, Auth(u): Auth, Path(gid): Pa
     let r: Option<(Option<Vec<u8>>,)> = sqlx::query_as("SELECT icon_img FROM guilds WHERE id = $1").bind(gid).fetch_optional(&st.db).await?;
     match r {
         Some((Some(b),)) => {
-            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else if b.starts_with(b"GIF8") { "image/gif" } else { "image/jpeg" };
             Ok(([("content-type", ct), ("cache-control", "no-cache")], b).into_response())
         }
         _ => Err(AppError::NotFound),
@@ -1680,7 +1684,7 @@ async fn get_guild_banner(State(st): State<AppState>, Auth(u): Auth, Path(gid): 
     let r: Option<(Option<Vec<u8>>,)> = sqlx::query_as("SELECT banner_img FROM guilds WHERE id = $1").bind(gid).fetch_optional(&st.db).await?;
     match r {
         Some((Some(b),)) => {
-            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { "image/jpeg" };
+            let ct = if b.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else if b.starts_with(b"GIF8") { "image/gif" } else { "image/jpeg" };
             Ok(([("content-type", ct), ("cache-control", "no-cache")], b).into_response())
         }
         _ => Err(AppError::NotFound),
@@ -1693,7 +1697,7 @@ async fn rename_guild(
     Path(gid): Path<Id>,
     Json(req): Json<RenameGuildReq>,
 ) -> AppResult<Json<Guild>> {
-    require(&st, &u, Perm::ManageServer).await?;
+    require(&st, &u, Perm::EditServer).await?;
     require_member(&st, gid, u.id).await?;
     if !valid_name(&req.name) {
         return Err(AppError::BadRequest("nome inválido"));

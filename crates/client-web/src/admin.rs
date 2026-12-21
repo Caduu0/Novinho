@@ -104,10 +104,10 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
                         <button class:on=move || tab.get() == i on:click=move |_| guard(c, move || { tab.set(i); retab.update(|n| *n += 1) })><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
                     } />
                 </nav>
-                <button class="ib atune" class:on=move || tune.get() on:click=move |_| tune.update(|t| *t = !*t) aria-label="Personalizar painel" title="Personalizar painel"><I n="sliders" class="sm" /></button>
+                <button class="ib atune" class:on=move || tune.get() on:click=move |_| tune.update(|t| *t = !*t) aria-label="Organizar abas" title="Organizar abas"><I n="sliders" class="sm" /></button>
                 <Show when=move || tune.get()>
                     <div class="tpop">
-                        <b>"Personalizar painel"</b>
+                        <b>"Organizar abas"</b>
                         <small>"Escolha a ordem das abas e quais aparecem."</small>
                         {move || { let p = prefs.get(); let n = p.len(); p.into_iter().enumerate().map(|(k, (i, on))| view! {
                             <div class="trow" class:drag=move || drag.get() == Some(k)
@@ -246,14 +246,14 @@ fn General(c: Ctx) -> impl IntoView {
     view! {
         <div class="card srvcard">
             <GuildIcon c=c size=72 />
-            <Show when=move || c.perm("manage_server_icon")>
-                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG ou SVG, até 2 MB"</small></div>
+            <Show when=move || c.perm("edit_server")>
+                <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG, GIF ou SVG, até 2 MB (GIF até 4 MB)"</small></div>
             </Show>
         </div>
         <div class="card">
             <div class="label">"Capa do servidor"</div>
             <GuildBanner c=c />
-            <Show when=move || c.perm("manage_server_icon")>
+            <Show when=move || c.perm("edit_server")>
                 <div class="srvpic">
                     <button class="btn alt sm auto" on:click=change_banner><I n="image" class="sm" />"Trocar capa"</button>
                     <Show when=move || c.guild.get().is_some_and(|g| g.banner_at != 0)>
@@ -263,7 +263,7 @@ fn General(c: Ctx) -> impl IntoView {
                 </div>
             </Show>
         </div>
-        <Show when=move || c.perm("manage_server")>
+        <Show when=move || c.perm("edit_server")>
             <label class="field"><span>"Nome do servidor"</span><input prop:value=move || name.get() on:input=move |e| name.set(event_target_value(&e)) /></label>
             <button class="btn" on:click=save>"Salvar nome"</button>
         </Show>

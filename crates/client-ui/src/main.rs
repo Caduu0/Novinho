@@ -42,7 +42,6 @@ mod ipc;
 mod invites;
 mod msgx;
 mod overlay;
-mod overview;
 mod quit;
 mod inject;
 mod remote;
@@ -1499,7 +1498,7 @@ impl Ctx {
             let p = w.global::<Perms>();
             p.set_owner(owner);
             p.set_panel(has("admin_panel"));
-            p.set_server(has("manage_server"));
+            p.set_server(has("edit_server"));
             p.set_channels(has("manage_channels"));
             p.set_invites(has("create_invites"));
             p.set_revoke(has("revoke_invites"));
@@ -2506,6 +2505,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
     extras::start_banner_animation(&window, &ctx);
+    guildimg::start_animation(&window);
     extras::wire_compose(&window, &ctx);
     typing::wire(&window, &ctx);
     richedit::wire(&window);
@@ -2522,7 +2522,6 @@ fn main() -> Result<(), slint::PlatformError> {
             save_prefs(&p);
         }
     }
-    overview::wire(&window, &ctx);
     remote::wire(&window, &ctx);
     extras::wire_access(&window, &ctx);
     desktop::wire(&window, &ctx);

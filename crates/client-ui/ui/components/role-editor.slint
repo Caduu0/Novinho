@@ -15,7 +15,9 @@ export component PermLine inherits Rectangle {
     if root.sub-row : Rectangle { x: (14px * Theme.ui-scale); width: (2px * Theme.ui-scale); height: parent.height; background: Theme.bg-active; }
     Text { x: root.sub-row ? (30px * Theme.ui-scale) : (4px * Theme.ui-scale); y: 0px; width: parent.width - (root.sub-row ? (90px * Theme.ui-scale) : (64px * Theme.ui-scale)); height: root.sub-row ? parent.height : (40px * Theme.ui-scale); text: root.pr.label; color: root.sub-row ? Theme.text-muted : Theme.text-normal; font-size: (((root.sub-row ? 13px : 14px) * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
     if !root.sub-row : Rectangle { y: parent.height - (1px * Theme.ui-scale); height: (1px * Theme.ui-scale); background: Theme.line; }
-    Switch {
+    // o Switch muda o próprio estado ao clicar; ao trocar de cargo o valor tem que voltar a seguir a linha
+    changed pr => { sw.checked = root.pr.on; }
+    sw := Switch {
         x: parent.width - self.width - (4px * Theme.ui-scale); y: ((root.sub-row ? root.row-h : (40px * Theme.ui-scale)) - self.height) / 2;
         checked: root.pr.on;
         opacity: Admin.role-locked ? 0.5 : 1;
@@ -69,7 +71,7 @@ export component RoleEditorBody inherits VerticalLayout {
             Text { text: "Mostrar separado na lista de membros"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             Text { text: "Quem tem o cargo aparece num grupo próprio"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         }
-        VerticalLayout { alignment: center; Switch { checked: Admin.role-separate; toggled(v) => { Admin.role-separate = v; Admin.role-dirty = true; } } }
+        VerticalLayout { alignment: center; Switch { checked <=> Admin.role-separate; toggled(v) => { Admin.role-dirty = true; } } }
     }
     Rectangle { height: (1px * Theme.ui-scale); background: Theme.line; }
     HorizontalLayout {
@@ -80,7 +82,7 @@ export component RoleEditorBody inherits VerticalLayout {
             Text { text: "Pode ser mencionado (@cargo)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
             Text { text: "Qualquer pessoa pode escrever @" + (Admin.role-name != "" ? Admin.role-name : "cargo") + " para chamar todos do cargo"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
         }
-        VerticalLayout { alignment: center; Switch { checked: Admin.role-mentionable; toggled(v) => { Admin.role-mentionable = v; Admin.role-dirty = true; } } }
+        VerticalLayout { alignment: center; Switch { checked <=> Admin.role-mentionable; toggled(v) => { Admin.role-dirty = true; } } }
     }
     Rectangle { height: (4px * Theme.ui-scale); }
     // abas das permissões: Gerais, VIP, Administrativas (grupos 1, 3 e 2)

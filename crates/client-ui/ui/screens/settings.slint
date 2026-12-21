@@ -203,13 +203,15 @@ component ColorPick inherits VerticalLayout {
 // Ajuste de foto/banner: arrasta para escolher a parte e usa o controle (ou a rodinha) para o zoom.
 component CropArea inherits VerticalLayout {
     in property <bool> avatar;
+    in property <bool> round: true;
+    in property <float> ratio: 2.5;
     in property <image> img;
     in-out property <int> zp: 100;
     in-out property <float> cx: 0.5;
     in-out property <float> cy: 0.5;
     out property <float> zoom: max(root.zp, 100) / 100;
     property <length> fw: root.avatar ? min(root.width, (240px * Theme.ui-scale)) : root.width;
-    property <length> fh: root.avatar ? root.fw : root.fw / 2.5;
+    property <length> fh: root.avatar ? root.fw : root.fw / root.ratio;
     property <float> iw: max(root.img.width, 1);
     property <float> ih: max(root.img.height, 1);
     property <float> s0: max(root.fw / (root.iw * 1px), root.fh / (root.ih * 1px));
@@ -224,7 +226,7 @@ component CropArea inherits VerticalLayout {
         height: root.fh;
         Rectangle {
             x: (parent.width - root.fw) / 2; width: root.fw; height: root.fh;
-            border-radius: root.avatar ? root.fw / 2 : (6px * Theme.ui-scale);
+            border-radius: (root.avatar && root.round) ? root.fw / 2 : (6px * Theme.ui-scale);
             background: Theme.bg-darkest; clip: true;
             Image { source: root.img; image-fit: fill; width: root.dw; height: root.dh; x: root.fw / 2 - root.ecx * root.dw; y: root.fh / 2 - root.ecy * root.dh; }
             TouchArea {
@@ -1010,16 +1012,16 @@ GridLayout {
                 bio-field := TextField { text: Settings.bio; placeholder: "Conte algo sobre você"; accepted => { Settings.save-bio(self.text); } }
             }
 
-            if Settings.page == 0 && Settings.crop-open : Modal {
+            if Settings.crop-open : Modal {
                 x: 0px; y: 0px; width: parent.width; height: parent.height;
-                title: Settings.crop-what == "avatar" ? "Ajustar foto" : "Ajustar banner"; card-max: (560px * Theme.ui-scale);
+                title: (Settings.crop-what == "avatar" || Settings.crop-what == "guild-icon") ? "Ajustar foto" : (Settings.crop-what == "guild-banner" ? "Ajustar capa" : "Ajustar banner"); card-max: (560px * Theme.ui-scale);
                 ok-text: "Salvar"; ok-enabled: !Settings.busy;
                 dismiss => { Settings.crop-open = false; }
                 msg: Settings.msg; msg-ok: Settings.msg-ok;
                 ok => { Settings.crop-apply(cr.zoom, cr.ecx, cr.ecy); }
 
                 Text { text: "Arraste a imagem para posicionar e use o zoom (ou a rodinha do mouse)."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                cr := CropArea { avatar: Settings.crop-what == "avatar"; img: Settings.crop-img; }
+                cr := CropArea { avatar: Settings.crop-what == "avatar" || Settings.crop-what == "guild-icon"; round: Settings.crop-what == "avatar"; ratio: Settings.crop-what == "guild-banner" ? 3.0 : 2.5; img: Settings.crop-img; }
             }
             if Settings.page == 0 && Settings.account-window == 5 : Modal {
 

@@ -89,6 +89,18 @@ fn decode_gif(bytes: &[u8], target_w: u32) -> Option<Decoded> {
     Some(Decoded { w, h, rgba: frames[0].clone(), frames, delays })
 }
 
+/// Quadros de um GIF animado (largura, altura, RGBA de cada quadro, tempo de cada um em ms); `None` se não for animado.
+pub(crate) fn gif_anim(bytes: &[u8], max_w: u32) -> Option<(u32, u32, Vec<Vec<u8>>, Vec<u32>)> {
+    if !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let d = decode_gif(bytes, max_w)?;
+    if d.frames.len() < 2 {
+        return None;
+    }
+    Some((d.w, d.h, d.frames, d.delays))
+}
+
 thread_local! {
     /// Imagens do Slint já montadas (só vivem na thread da interface): (kind, id) -> (ponteiro, imagem).
     static IMGS: std::cell::RefCell<HashMap<(char, Id), (usize, slint::Image)>> = Default::default();
@@ -301,6 +313,10 @@ fn prepare(path: &std::path::Path, avatar: bool, can_gif: bool, gif_max: usize, 
 static CROP_SRC: OnceLock<Mutex<Option<(std::path::PathBuf, String)>>> = OnceLock::new();
 fn crop_src() -> &'static Mutex<Option<(std::path::PathBuf, String)>> {
     CROP_SRC.get_or_init(Default::default)
+}
+
+pub(crate) fn set_crop_src(path: std::path::PathBuf, what: &str) {
+    *crop_src().lock().unwrap() = Some((path, what.to_string()));
 }
 
 /// Envia a imagem. A janela de ajuste só fecha se o servidor aceitar.
@@ -698,7 +714,11 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
         let c = ctx.clone();
         window.global::<Settings>().on_crop_apply(move |zoom, cx, cy| {
             let Some((path, what)) = crop_src().lock().unwrap().clone() else { return };
-
+            if what.starts_with("guild-") {
+                let c = c.clone();
+                thread::spawn(move || guildimg::upload(&c, what == "guild-banner", &path, Some((zoom, cx, cy))));
+                return;
+            }
             let c = c.clone();
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {

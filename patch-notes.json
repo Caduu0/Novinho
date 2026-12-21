@@ -21,6 +21,16 @@
       "icon": 45,
       "title": "Melhorias de cara nova",
       "text": "Pedidos com Bug ou Melhoria, marcação de urgente e foto, num formulário simples."
+    },
+    {
+      "icon": 16,
+      "title": "Foto e capa do servidor",
+      "text": "Dá para ajustar o enquadramento com zoom e arrastar, e usar GIF animado."
+    },
+    {
+      "icon": 8,
+      "title": "Permissão Editar servidor",
+      "text": "Uma só permissão nos cargos para mudar nome, foto e capa do servidor."
     }
   ],
   "fixes": [
