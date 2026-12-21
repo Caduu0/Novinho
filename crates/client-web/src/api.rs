@@ -156,6 +156,7 @@ impl Api {
     pub async fn create_category(&self, gid: Id, name: &str) -> R<Category> { self.send("POST", &format!("/guilds/{gid}/categories"), Some(&CreateCategoryReq { name: name.into() })).await }
     pub async fn rename_category(&self, id: Id, name: &str) -> R<serde_json::Value> { self.send("PATCH", &format!("/categories/{id}"), Some(&UpdateChannelReq { name: name.into() })).await }
     pub async fn delete_category(&self, id: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/categories/{id}"), None).await }
+    pub async fn delete_guild_banner(&self, gid: Id) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/guilds/{gid}/banner"), None).await }
     pub async fn delete_channel(&self, cid: Id) -> R<()> { self.send::<_, ()>("DELETE", &format!("/channels/{cid}"), None).await }
 
     // ---- Administração (as mesmas rotas do app de PC) ----

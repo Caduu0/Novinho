@@ -216,6 +216,21 @@ fn General(c: Ctx) -> impl IntoView {
             crate::crop::pick_crop(c, format!("{}/guilds/{}/icon", c.base_url(), g.id), crate::crop::Shape::Server, Callback::new(|_| {})).await;
         });
     };
+    let change_banner = move |_| {
+        let Some(g) = c.guild.get_untracked() else { return };
+        spawn_local(async move {
+            crate::crop::pick_crop(c, format!("{}/guilds/{}/banner", c.base_url(), g.id), crate::crop::Shape::Banner, Callback::new(|_| {})).await;
+        });
+    };
+    let remove_banner = move |_| {
+        let Some(g) = c.guild.get_untracked() else { return };
+        spawn_local(async move {
+            match c.api().delete_guild_banner(g.id).await {
+                Ok(_) => c.ok("Capa removida."),
+                Err(e) => c.fail(e),
+            }
+        });
+    };
     let save = move |_| {
         let Some(g) = c.guild.get_untracked() else { return };
         spawn_local(async move {
@@ -233,6 +248,19 @@ fn General(c: Ctx) -> impl IntoView {
             <GuildIcon c=c size=72 />
             <Show when=move || c.perm("manage_server_icon")>
                 <div class="srvpic"><button class="btn alt sm auto" on:click=change><I n="camera" class="sm" />"Trocar foto"</button><small class="mute">"PNG, JPG ou SVG, até 2 MB"</small></div>
+            </Show>
+        </div>
+        <div class="card">
+            <div class="label">"Capa do servidor"</div>
+            <GuildBanner c=c />
+            <Show when=move || c.perm("manage_server_icon")>
+                <div class="srvpic">
+                    <button class="btn alt sm auto" on:click=change_banner><I n="image" class="sm" />"Trocar capa"</button>
+                    <Show when=move || c.guild.get().is_some_and(|g| g.banner_at != 0)>
+                        <button class="btn alt sm auto" on:click=remove_banner><I n="trash" class="sm" />"Remover"</button>
+                    </Show>
+                    <small class="mute">"Aparece no topo da lista de canais. Tamanho ideal 960 × 320"</small>
+                </div>
             </Show>
         </div>
         <Show when=move || c.perm("manage_server")>

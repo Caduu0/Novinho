@@ -362,6 +362,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .btn.red{background:var(--danger)!important;color:#fff!important}
 @media (max-width:560px){.ugrid{grid-template-columns:1fr}.ubanner{height:84px}.uav{top:-40px}.uav .av{width:72px!important;height:72px!important}.uhead{padding-left:112px}.tiles{flex-direction:column}}
 .srvpic{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.srvpic small{font-size:.8em}
+.srvbanner{width:100%;max-width:480px;aspect-ratio:3/1;border-radius:12px;overflow:hidden;margin:8px 0 12px;background:linear-gradient(135deg,var(--accent),#7c2d12)}.srvbanner img{width:100%;height:100%;object-fit:cover;display:block}
 .dropzone{border-radius:14px;outline:2px dashed transparent;outline-offset:2px}.dropzone.over{outline-color:var(--accent)}
 .cpos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.cpos button{height:36px;border-radius:18px;background:var(--panel);color:var(--head);font-weight:600;font-size:.88em;border:2px solid transparent}
 .cpos button:hover,.cicons button:hover{background:var(--active)}.cpos button.on,.cicons button.on{background:color-mix(in srgb,var(--accent) 25%,transparent);border-color:var(--accent)}

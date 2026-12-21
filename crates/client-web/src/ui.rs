@@ -144,6 +144,30 @@ pub fn GuildIcon(c: Ctx, #[prop(default = 48)] size: u32) -> impl IntoView {
     }
 }
 
+/// Capa do servidor (imagem larga); sem capa mostra um degradê da cor principal.
+#[component]
+pub fn GuildBanner(c: Ctx) -> impl IntoView {
+    let url = RwSignal::new(String::new());
+    Effect::new(move |_| {
+        let Some(g) = c.guild.get() else { return };
+        if g.banner_at == 0 {
+            url.set(String::new());
+            return;
+        }
+        let (tok, base) = (c.tok(), c.base_url());
+        spawn_local(async move {
+            if let Ok(v) = blob_url(&format!("{base}/guilds/{}/banner", g.id), &tok, g.banner_at as u32).await {
+                url.set(v.as_string().unwrap_or_default());
+            }
+        });
+    });
+    view! {
+        <div class="srvbanner">
+            {move || (!url.get().is_empty()).then(|| view! { <img src=url.get() alt="" /> })}
+        </div>
+    }
+}
+
 /// Barra de topo das telas/janelas. `back` = Home volta para onde estava (no PC vira o X da janela).
 #[component]
 pub fn Top(c: Ctx, title: String, #[prop(optional)] sub: Option<String>, back: Screen) -> impl IntoView {
