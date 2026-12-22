@@ -500,7 +500,10 @@ fn refresh_shortcut(lnk: &std::path::Path, exe: &std::path::Path) -> windows::co
         },
     };
     let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
-    let same = |a: &str, b: &std::path::Path| a.eq_ignore_ascii_case(&b.to_string_lossy());
+    // o mesmo arquivo pode vir escrito de dois jeitos (nome curto do Windows, como RUNNER~1)
+    let same = |a: &str, b: &std::path::Path| {
+        a.eq_ignore_ascii_case(&b.to_string_lossy()) || matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y)
+    };
     let ico = exe.with_file_name(SHORTCUT_ICON);
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
