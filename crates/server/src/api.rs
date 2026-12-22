@@ -62,7 +62,7 @@ pub fn router() -> Router<AppState> {
         .route("/invite/{code}", get(invite_page))
         .route("/download", get(download_page))
         .route("/logo.svg", get(logo_svg))
-        .route("/favicon.svg", get(logo_svg))
+        .route("/favicon.svg", get(favicon_svg))
         .route("/logo.png", get(logo_png))
         .route("/guilds", get(list_guilds))
         .route("/guilds/{id}", axum::routing::patch(rename_guild))
@@ -1270,10 +1270,16 @@ pub(crate) fn esc(s: &str) -> String {
 }
 
 const LOGO_SVG: &[u8] = include_bytes!("../../../assets/logo.svg");
+/// Desenho próprio para tamanhos pequenos (aba do navegador).
+const FAVICON_SVG: &[u8] = include_bytes!("../../../assets/favicon.svg");
 const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-256.png");
 
 async fn logo_svg() -> impl IntoResponse {
     ([("content-type", "image/svg+xml"), ("cache-control", "public, max-age=86400")], LOGO_SVG)
+}
+
+async fn favicon_svg() -> impl IntoResponse {
+    ([("content-type", "image/svg+xml"), ("cache-control", "public, max-age=86400")], FAVICON_SVG)
 }
 
 async fn logo_png() -> impl IntoResponse {
@@ -1290,7 +1296,7 @@ fn html_page(body: &str) -> Html<String> {
          text-align:center}}h1{{color:#f2f3f5;margin:0 0 8px;font-size:22px}}p{{color:#949ba4}}\
          a.b{{display:inline-block;margin-top:16px;padding:10px 20px;border-radius:4px;background:#FFC21A;\
          color:#1e1f22;text-decoration:none;font-weight:600}}a.l{{display:block;margin-top:14px;color:#949ba4}}\
-         img.logo{{width:72px;height:72px;border-radius:16px;margin-bottom:16px}}\
+         img.logo{{width:72px;height:72px;margin-bottom:16px}}\
          </style></head><body><main><img class=\"logo\" src=\"/logo.svg\" alt=\"Novinho\">{body}</main></body></html>"
     ))
 }
@@ -1306,7 +1312,7 @@ pub(crate) fn email_html(base: &str, titulo: &str, intro: &str, botao: &str, lin
          <table role=\"presentation\" width=\"480\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;width:100%;\
          background:#ffffff;border-radius:10px;overflow:hidden\">\
          <tr><td style=\"background:#1e1f22;padding:16px 28px\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\"><tr>\
-         <td><img src=\"{base}/logo.png\" width=\"40\" height=\"40\" alt=\"\" style=\"display:block;border-radius:10px\"></td>\
+         <td><img src=\"{base}/logo.png\" width=\"40\" height=\"40\" alt=\"\" style=\"display:block\"></td>\
          <td style=\"padding-left:12px;color:#ffffff;font-size:20px;font-weight:700;font-family:Segoe UI,Arial,sans-serif\">Novinho</td>\
          </tr></table></td></tr>\
          <tr><td style=\"padding:28px\">\
