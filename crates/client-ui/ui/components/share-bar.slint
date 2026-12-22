@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
 import { Share } from "../state.slint";
 import { Button } from "button.slint";
 
@@ -15,13 +16,7 @@ component Row inherits Rectangle {
         text: root.title; overflow: elide; vertical-alignment: center;
         color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
     }
-    // o caractere "✓" não aparece no desenho por CPU
-    if root.live : Path {
-        x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
-        width: (12px * Theme.ui-scale); height: (9px * Theme.ui-scale);
-        viewbox-width: 12; viewbox-height: 9; commands: "M 1 5 L 4 8 L 11 1";
-        stroke: Theme.accent; stroke-width: (2px * Theme.ui-scale); fill: transparent;
-    }
+    if root.live : Icon { x: parent.width - (26px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 53; tint: Theme.accent; }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
 
@@ -75,12 +70,7 @@ export component ShareBar inherits Rectangle {
                     text: Share.current-title; color: Theme.text-header; font-weight: 700; vertical-alignment: center;
                     font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
                 }
-                Path {
-                    x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
-                    width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
-                    viewbox-width: 10; viewbox-height: 6; commands: Share.bar-open ? "M 1 1 L 5 5 L 9 1" : "M 1 5 L 5 1 L 9 5";
-                    stroke: Theme.text-muted; stroke-width: (1.5px * Theme.ui-scale); fill: transparent;
-                }
+                Icon { x: parent.width - (26px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: Share.bar-open ? 54 : 55; tint: Theme.text-muted; }
                 pick-ta := TouchArea {
                     mouse-cursor: MouseCursor.pointer;
                     clicked => {

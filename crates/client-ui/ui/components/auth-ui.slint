@@ -32,12 +32,7 @@ export component AuthCheck inherits Rectangle {
         background: root.checked ? Theme.accent : Theme.bg-darkest;
         border-width: (1px * Theme.ui-scale);
         border-color: root.checked ? Theme.accent : Theme.bg-active;
-        if root.checked : Path {
-            x: (box.width - self.width) / 2; y: (box.height - self.height) / 2;
-            width: (11px * Theme.ui-scale); height: (9px * Theme.ui-scale);
-            viewbox-width: 12; viewbox-height: 10; commands: "M 1 5 L 4.5 8.5 L 11 1.5";
-            stroke: Theme.on-accent; stroke-width: (2px * Theme.ui-scale); fill: transparent;
-        }
+        if root.checked : Icon { x: (box.width - self.width) / 2; y: (box.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 53; tint: Theme.on-accent; }
     }
     lbl := Text {
         x: (30px * Theme.ui-scale); height: parent.height;

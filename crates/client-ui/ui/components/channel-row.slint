@@ -24,7 +24,7 @@ export component ChannelRow inherits Rectangle {
         // risquinho na cor principal à esquerda do canal aberto
         if root.selected : Rectangle { x: (-8px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (3px * Theme.ui-scale); height: parent.height - (16px * Theme.ui-scale); border-radius: (2px * Theme.ui-scale); background: Theme.accent; }
         if root.voice : Icon {
-            kind: 5;
+            kind: root.restricted ? 66 : 5;
             x: (8px * Theme.ui-scale);
             y: (7px * Theme.ui-scale);
             width: (18px * Theme.ui-scale);
@@ -32,21 +32,12 @@ export component ChannelRow inherits Rectangle {
             tint: root.selected ? Theme.text-header : Theme.text-muted;
         }
         if !root.voice : Icon {
-            kind: 21;
+            kind: root.restricted ? 65 : 21;
             x: (9px * Theme.ui-scale);
             y: (parent.height - self.height) / 2;
             width: (16px * Theme.ui-scale);
             height: (16px * Theme.ui-scale);
             tint: root.selected || root.unread ? Theme.text-header : Theme.text-muted;
-        }
-        if root.restricted : Rectangle {
-            x: (18px * Theme.ui-scale);
-            y: (4px * Theme.ui-scale);
-            width: (12px * Theme.ui-scale);
-            height: (12px * Theme.ui-scale);
-            border-radius: (6px * Theme.ui-scale * Theme.corner);
-            background: Theme.bg-secondary;
-            Icon { x: (1px * Theme.ui-scale); y: (1px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: self.width; kind: 15; tint: Theme.text-muted; }
         }
         if root.unread && !root.selected : Rectangle {
             x: (-6px * Theme.ui-scale);

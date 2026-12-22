@@ -425,12 +425,9 @@ export component UserCardWindow inherits Rectangle {
                                         spacing: (8px * Theme.ui-scale);
                                         Text { text: "Pessoas que convidou"; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; horizontal-stretch: 1; }
                                         Text { text: UserCard.invited.length; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                                        if UserCard.invited.length > 0 : Path {
-                                            y: (parent.height - self.height) / 2;
-                                            width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
-                                            viewbox-width: 10; viewbox-height: 6;
-                                            commands: UserCard.invited-open ? "M 1 5 L 5 1 L 9 5" : "M 1 1 L 5 5 L 9 1";
-                                            stroke: Theme.text-muted; stroke-width: (1.5px * Theme.ui-scale); fill: transparent;
+                                        if UserCard.invited.length > 0 : Rectangle {
+                                            width: (18px * Theme.ui-scale);
+                                            Icon { width: 100%; height: self.width; y: (parent.height - self.height) / 2; kind: UserCard.invited-open ? 55 : 54; tint: Theme.text-muted; }
                                         }
                                     }
                                     TouchArea { enabled: UserCard.invited.length > 0; mouse-cursor: MouseCursor.pointer; clicked => { UserCard.invited-open = !UserCard.invited-open; } }

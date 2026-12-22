@@ -4,6 +4,7 @@ import { Icon } from "icon.slint";
 // Botão de ícone da barra que aparece ao passar o mouse numa mensagem.
 export component BarBtn inherits Rectangle {
     in property <int> icon;
+    in property <bool> filled: false;
     in property <color> tint: Theme.text-muted;
     in property <color> hover-tint: Theme.text-header;
     callback clicked();
@@ -12,6 +13,6 @@ export component BarBtn inherits Rectangle {
     height: (28px * Theme.ui-scale);
     border-radius: (10px * Theme.ui-scale * Theme.corner);
     background: ta.has-hover ? Theme.bg-hover : transparent;
-    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: root.icon; tint: ta.has-hover ? root.hover-tint : root.tint; }
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: root.icon; filled: root.filled; tint: ta.has-hover ? root.hover-tint : root.tint; }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }

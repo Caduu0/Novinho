@@ -1,4 +1,5 @@
 import { Theme } from "../theme.slint";
+import { Icon } from "icon.slint";
 import { TextField } from "text-field.slint";
 
 // Conversões feitas no Rust (texto "#rrggbb" <-> cor).
@@ -71,7 +72,7 @@ export component ColorPicker inherits VerticalLayout {
                 background: root.custom ? ColorUtil.parse(root.current) : transparent;
                 border-width: root.custom ? 0px : (1.5px * Theme.ui-scale);
                 border-color: now-ta.has-hover ? Theme.text-header : Theme.text-muted.with-alpha(0.6);
-                if !root.custom : Text { width: 100%; height: 100%; text: "+"; color: now-ta.has-hover ? Theme.text-header : Theme.text-muted; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                if !root.custom : Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 4; tint: now-ta.has-hover ? Theme.text-header : Theme.text-muted; }
             }
             now-ta := TouchArea {
                 mouse-cursor: MouseCursor.pointer;

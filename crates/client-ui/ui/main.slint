@@ -949,21 +949,21 @@ export component MainWindow inherits Window {
                                         Rectangle {
                                             border-radius: (8px * Theme.ui-scale * Theme.corner);
                                             background: Call.camera-on ? Theme.green.with-alpha(0.22) : (cam-ta.has-hover ? Theme.bg-active : Theme.bg-hover);
-                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 18; slashed: !Call.camera-on; tint: Call.camera-on ? Theme.green : Theme.text-normal; }
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 18; slashed: !Call.camera-on; filled: true; tint: Call.camera-on ? Theme.green : Theme.text-normal; }
                                             cam-ta := TouchArea { clicked => { Call.toggle-camera(); } }
                                         }
                                         // transmitir tela (já ao vivo: abre o mesmo modal para trocar a tela)
                                         Rectangle {
                                             border-radius: (8px * Theme.ui-scale * Theme.corner);
                                             background: Share.sharing ? Theme.red.with-alpha(0.25) : (shr-ta.has-hover ? Theme.bg-active : Theme.bg-hover);
-                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 10; tint: Share.sharing ? Theme.red : Theme.text-normal; }
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 10; filled: Share.sharing; tint: Share.sharing ? Theme.red : Theme.text-normal; }
                                             shr-ta := TouchArea { clicked => { Share.msg = ""; Share.refresh(); Share.open = true; } }
                                         }
                                         // sair da call
                                         Rectangle {
                                             border-radius: (8px * Theme.ui-scale * Theme.corner);
                                             background: hang-ta.has-hover ? Theme.red.darker(0.15) : Theme.red;
-                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 11; solid: true; tint: #ffffff; }
+                                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (15px * Theme.ui-scale); height: self.width; kind: 11; tint: #ffffff; }
                                             hang-ta := TouchArea { clicked => { root.leave-voice(); } }
                                         }
                                     }
@@ -1043,14 +1043,14 @@ export component MainWindow inherits Window {
                             x: (8px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (30px * Theme.ui-scale); height: (30px * Theme.ui-scale);
                             border-radius: (10px * Theme.ui-scale * Theme.corner);
                             background: col-ta.has-hover ? Theme.bg-hover : transparent;
-                            Text { width: 100%; height: 100%; text: Theme.chan-hidden ? "»" : "«"; color: Theme.text-muted; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: Theme.chan-hidden ? 68 : 67; tint: Theme.text-muted; }
                             col-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Theme.chan-hidden = !Theme.chan-hidden; Settings.appearance-changed(); } }
                         }
                         if root.current-guild != "" && root.current-channel != "" : Rectangle {
                             x: parent.width - (96px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
                             background: MsgUi.pins-open ? Theme.bg-active : (pin-ta.has-hover ? Theme.bg-hover : transparent);
-                            Icon { kind: 31; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: Theme.text-normal; }
+                            Icon { kind: 31; filled: MsgUi.pins-open; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: Theme.text-normal; }
                             pin-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
                         }
                         if root.current-guild != "" && !Dm.tab-open : Rectangle {
@@ -1058,7 +1058,7 @@ export component MainWindow inherits Window {
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
                             // aceso só quando a lista está mesmo na tela
                             background: root.members-visible ? Theme.bg-active : (mem-ta.has-hover ? Theme.bg-hover : transparent);
-                            Icon { kind: 6; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: root.members-visible ? Theme.text-header : Theme.text-normal; }
+                            Icon { kind: 6; filled: root.members-visible; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: root.members-visible ? Theme.text-header : Theme.text-normal; }
                             mem-ta := TouchArea {
                                 clicked => {
                                     if root.wide { root.show-members = !root.show-members; }
@@ -1087,7 +1087,7 @@ export component MainWindow inherits Window {
                         Rectangle {
                             clip: true;
                             x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale) - pinbar.nav-w;
-                            Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
+                            Icon { x: 0px; y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 31; filled: true; tint: Theme.yellow; }
                             Text { x: (26px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: "Fixada · " + pinbar.cur.author + (pinbar.cur.clip == "" ? "" : "  ·  " + pinbar.cur.clip); color: pinbar.cur.name-color; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; overflow: elide; }
                             Text { x: (26px * Theme.ui-scale); y: (24px * Theme.ui-scale); width: parent.width - (26px * Theme.ui-scale); text: pinbar.cur.flat; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; overflow: elide; }
                             TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.load-pins(); MsgUi.pins-open = true; } }
@@ -1107,7 +1107,7 @@ export component MainWindow inherits Window {
                                 width: (28px * Theme.ui-scale); height: (28px * Theme.ui-scale); y: (11px * Theme.ui-scale);
                                 border-radius: (9px * Theme.ui-scale * Theme.corner);
                                 background: nx-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
-                                Text { text: "›"; color: Theme.text-header; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                Icon { kind: 57; tint: Theme.text-header; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
                                 nx-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { MsgUi.pin-idx = Math.mod(pinbar.idx + 1, MsgUi.pins.length); } }
                             }
                         }
@@ -1239,7 +1239,7 @@ export component MainWindow inherits Window {
                                         }
                                         if m.edited : Text { text: "(editada)"; color: Theme.text-muted.with-alpha(0.55); font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
                                         Text { text: m.time; color: Theme.text-muted; font-size: (12px) * Theme.font-scale; vertical-alignment: bottom; }
-                                        if m.pinned : Icon { y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
+                                        if m.pinned : Icon { y: (parent.height - self.height) / 2; width: (14px * Theme.ui-scale); height: self.width; kind: 31; filled: true; tint: Theme.yellow; }
                                     }
                                     // citação da mensagem respondida
                                     if m.reply : Rectangle {
@@ -1338,7 +1338,7 @@ export component MainWindow inherits Window {
                                       BarBtn { icon: 30; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.picker-target = m.id; MsgUi.picker-x = self.absolute-position.x + self.width; MsgUi.picker-y = self.absolute-position.y + self.height; MsgUi.picker-open = true; } }
                                       BarBtn { icon: 29; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.replying-id = m.id; MsgUi.replying-author = m.author; MsgUi.replying-text = m.text; root.editing-id = ""; Files.focus-tick += 1; } }
                                       if m.mine : BarBtn { icon: 8; changed hovered => { mrx.hv(self.hovered); } clicked => { root.editing-id = m.id; root.compose-text = m.text; Compose.text-changed(""); MsgUi.replying-id = ""; Files.focus-tick += 1; } }
-                                      if Perms.messages : BarBtn { icon: 31; tint: m.pinned ? Theme.yellow : Theme.text-muted; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.pin(m.id, !m.pinned); } }
+                                      if Perms.messages : BarBtn { icon: 31; filled: m.pinned; tint: m.pinned ? Theme.yellow : Theme.text-muted; changed hovered => { mrx.hv(self.hovered); } clicked => { MsgUi.pin(m.id, !m.pinned); } }
                                       if mrx.shift && m.can-delete : BarBtn { icon: 14; tint: Theme.red; hover-tint: Theme.red; changed hovered => { mrx.hv(self.hovered); } clicked => { if root.editing-id == m.id { root.editing-id = ""; root.compose-text = ""; } root.delete-message(m.id); } }
                                   }
                               }
@@ -1696,7 +1696,7 @@ export component MainWindow inherits Window {
                     spacing: (12px * Theme.ui-scale);
                     Rectangle {
                         width: (34px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.yellow.with-alpha(0.2);
-                        Icon { x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.yellow; }
+                        Icon { x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 31; filled: true; tint: Theme.yellow; }
                     }
                     VerticalLayout {
                         alignment: center;
@@ -1783,14 +1783,14 @@ export component MainWindow inherits Window {
             x: (16px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (44px * Theme.ui-scale); height: self.width;
             border-radius: self.width / 2;
             background: prev-ta.has-hover ? #ffffff40 : #ffffff20;
-            Text { width: 100%; height: 100%; text: "‹"; color: #ffffff; font-size: (30px * Theme.ui-scale); horizontal-alignment: center; vertical-alignment: center; }
+            Icon { kind: 56; tint: #ffffff; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (26px * Theme.ui-scale); height: self.width; }
             prev-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.view-step(-1); } }
         }
         if Files.view-place != "" : Rectangle {
             x: parent.width - self.width - (16px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (44px * Theme.ui-scale); height: self.width;
             border-radius: self.width / 2;
             background: next-ta.has-hover ? #ffffff40 : #ffffff20;
-            Text { width: 100%; height: 100%; text: "›"; color: #ffffff; font-size: (30px * Theme.ui-scale); horizontal-alignment: center; vertical-alignment: center; }
+            Icon { kind: 57; tint: #ffffff; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (26px * Theme.ui-scale); height: self.width; }
             next-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Files.view-step(1); } }
         }
         HorizontalLayout {
@@ -2275,7 +2275,7 @@ export component MainWindow inherits Window {
                 if Menus.kind == 5 : VerticalLayout {
                     spacing: (2px * Theme.ui-scale);
                     MenuItem { icon: 29; label: "Responder"; hint: "R"; clicked => { root.reply-to-menu(); } }
-                    MenuItem { icon: 30; label: "Reagir"; hint: "›"; clicked => { MsgUi.picker-target = Menus.target; MsgUi.picker-x = Menus.x + (230px * Theme.ui-scale); MsgUi.picker-y = Menus.y + (60px * Theme.ui-scale); Menus.kind = 0; MsgUi.picker-open = true; } }
+                    MenuItem { icon: 30; label: "Reagir"; arrow: true; clicked => { MsgUi.picker-target = Menus.target; MsgUi.picker-x = Menus.x + (230px * Theme.ui-scale); MsgUi.picker-y = Menus.y + (60px * Theme.ui-scale); Menus.kind = 0; MsgUi.picker-open = true; } }
                     if Menus.msg-mine : MenuItem { icon: 8; label: "Editar mensagem"; hint: "E"; clicked => { root.edit-from-menu(); } }
                     if Menus.msg-text != "" : MenuItem { icon: 32; label: "Copiar texto"; hint: "Ctrl+C"; clicked => { MsgUi.copy(Menus.msg-text); Menus.kind = 0; } }
                     if Menus.msg-can-pin : MenuItem { icon: 31; label: Menus.msg-pinned ? "Desafixar mensagem" : "Fixar mensagem"; hint: "P"; clicked => { MsgUi.pin(Menus.target, !Menus.msg-pinned); Menus.kind = 0; } }
@@ -2605,7 +2605,7 @@ export component MainWindow inherits Window {
                         alignment: center;
                         spacing: (12px * Theme.ui-scale);
                         Text { text: Update.current; color: Theme.red; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                        Text { text: "→"; color: Theme.text-muted; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                        Rectangle { width: (20px * Theme.ui-scale); Icon { kind: 58; tint: Theme.text-muted; width: 100%; height: self.width; y: (parent.height - self.height) / 2; } }
                         Text { text: "v" + Update.version; color: Theme.green; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                     }
                 }
@@ -2629,7 +2629,7 @@ export component MainWindow inherits Window {
                     alignment: center;
                     spacing: (12px * Theme.ui-scale);
                     Text { text: Update.current; color: Theme.red; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
-                    Text { text: "→"; color: Theme.text-muted; font-size: ((20px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
+                    Rectangle { width: (20px * Theme.ui-scale); Icon { kind: 58; tint: Theme.text-muted; width: 100%; height: self.width; y: (parent.height - self.height) / 2; } }
                     Text { text: "v" + Update.version; color: Theme.green; font-size: ((18px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
                 }
                 if Update.intro != "" : Text { text: Update.intro; color: Theme.text-normal; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; wrap: word-wrap; }
@@ -2728,7 +2728,7 @@ export component MainWindow inherits Window {
                     width: (32px * Theme.ui-scale); height: (32px * Theme.ui-scale);
                     border-radius: (16px * Theme.ui-scale * Theme.corner);
                     background: t.ok ? Theme.green : Theme.red;
-                    if t.ok : Icon { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: (20px * Theme.ui-scale); kind: 9; tint: #ffffff; }
+                    if t.ok : Icon { x: (6px * Theme.ui-scale); y: (6px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: (20px * Theme.ui-scale); kind: 53; tint: #ffffff; }
                     if !t.ok : Text { text: "!"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: (18px * Theme.ui-scale); font-weight: 800; }
                 }
                 tl := Text {

@@ -189,12 +189,13 @@ export component AdminPanel inherits Rectangle {
                     if p.id != 3 && !root.compact-tabs : Icon {
                         x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
                         kind: p.id == 0 ? 17 : p.id == 1 ? 6 : p.id == 2 ? 4 : p.id == 4 ? 43 : p.id == 5 ? 44 : p.id == 6 ? 45 : p.id == 7 ? 16 : p.id == 8 ? 14 : 13;
+                        filled: parent.sel;
                         tint: parent.sel ? Theme.accent : Theme.text-muted;
                     }
-                    if p.id == 3 && !root.compact-tabs : Image {
+                    if p.id == 3 && !root.compact-tabs : Icon {
                         x: (12px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width;
-                        source: @image-url("../icons/crown.svg"); image-fit: contain;
-                        colorize: parent.sel ? Theme.accent : Theme.text-muted;
+                        kind: 63; filled: parent.sel;
+                        tint: parent.sel ? Theme.accent : Theme.text-muted;
                     }
                     tl := Text {
                         x: root.compact-tabs ? (13px * Theme.ui-scale) : (36px * Theme.ui-scale);
@@ -225,12 +226,7 @@ export component AdminPanel inherits Rectangle {
             width: (32px * Theme.ui-scale); height: self.width;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: mta.has-hover ? Theme.bg-active : Theme.bg-hover;
-            Path {
-                width: (6px * Theme.ui-scale); height: (10px * Theme.ui-scale);
-                viewbox-width: 6; viewbox-height: 10;
-                commands: parent.at-end ? "M 5 1 L 1 5 L 5 9" : "M 1 1 L 5 5 L 1 9";
-                stroke: Theme.text-header; stroke-width: (2px * Theme.ui-scale);
-            }
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: parent.at-end ? 56 : 57; tint: Theme.text-header; }
             mta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { tabs-flick.go(parent.at-end ? tabs-flick.left-over : -tabs-flick.width * 0.6); } }
         }
         // personalizar painel: ordem e quais abas aparecem
@@ -345,7 +341,7 @@ export component AdminPanel inherits Rectangle {
                             width: (34px * Theme.ui-scale);
                             border-radius: (10px * Theme.ui-scale * Theme.corner);
                             background: Theme.accent.with-alpha(0.14);
-                            Image { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; source: @image-url("../icons/bolt.svg"); colorize: Theme.accent; image-fit: contain; width: (18px * Theme.ui-scale); height: self.width; }
+                            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 64; tint: Theme.accent; width: (18px * Theme.ui-scale); height: self.width; }
                         }
                         Text { text: "Atividade recente"; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
                         Text { text: "Ver logs"; color: rlta.has-hover ? Theme.accent.brighter(0.2) : Theme.accent; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; rlta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Admin.tab = 4; Admin.msg = ""; Admin.load(4); } } }
@@ -594,13 +590,7 @@ export component AdminPanel inherits Rectangle {
                         border-width: (1px * Theme.ui-scale); border-color: Theme.accent;
                         Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (12px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale * Theme.corner); background: Admin.default-color; }
                         dname := Text { x: (30px * Theme.ui-scale); height: parent.height; text: Admin.default-name; color: Theme.text-header; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; }
-                        // a setinha é desenhada: o caractere "▾" não aparece no desenho por CPU
-                        Path {
-                            x: parent.width - (22px * Theme.ui-scale); y: (parent.height - self.height) / 2;
-                            width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale);
-                            commands: "M 0 0 L 5 5 L 10 0";
-                            stroke: Theme.text-muted; stroke-width: (1.8px * Theme.ui-scale);
-                        }
+                        Icon { x: parent.width - (26px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
                         dta := TouchArea {
                             enabled: Perms.roles;
                             clicked => {
@@ -1046,7 +1036,7 @@ export component AdminPanel inherits Rectangle {
                                             }
                                             Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                         }
-                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        Icon { x: parent.width - (28px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
                                         TouchArea {
                                             x: Admin.single-preset == 4 ? parent.width - (34px * Theme.ui-scale) : 0px;
                                             width: Admin.single-preset == 4 ? (34px * Theme.ui-scale) : parent.width;
@@ -1123,7 +1113,7 @@ export component AdminPanel inherits Rectangle {
                                             }
                                             Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                         }
-                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        Icon { x: parent.width - (28px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
                                         TouchArea {
                                             x: Admin.uni-preset == 5 ? parent.width - (34px * Theme.ui-scale) : 0px;
                                             width: Admin.uni-preset == 5 ? (34px * Theme.ui-scale) : parent.width;
@@ -1402,7 +1392,7 @@ export component AdminPanel inherits Rectangle {
                     opacity: r.can-edit ? 1 : 0.5;
                     Rectangle { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (12px * Theme.ui-scale); height: (12px * Theme.ui-scale); border-radius: (6px * Theme.ui-scale * Theme.corner); background: r.color; }
                     Text { x: (30px * Theme.ui-scale); width: parent.width - (60px * Theme.ui-scale); height: parent.height; text: r.name; color: Theme.text-normal; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                    if r.is-default : Text { x: parent.width - (26px * Theme.ui-scale); height: parent.height; text: "✓"; color: Theme.accent; font-weight: 700; vertical-alignment: center; }
+                    if r.is-default : Icon { x: parent.width - (28px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: 53; tint: Theme.accent; }
                     dpa := TouchArea { enabled: r.can-edit; clicked => { Admin.set-default-role(r.id); Admin.default-menu-open = false; } }
                 }
             }
@@ -1531,7 +1521,7 @@ export component AdminPanel inherits Rectangle {
             width: (44px * Theme.ui-scale); height: self.width;
             border-radius: self.width / 2;
             background: step-ta.has-hover ? #ffffff40 : #ffffff20;
-            Text { width: 100%; height: 100%; text: d < 0 ? "‹" : "›"; color: #ffffff; font-size: (30px * Theme.ui-scale); horizontal-alignment: center; vertical-alignment: center; }
+            Icon { kind: d < 0 ? 56 : 57; tint: #ffffff; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (26px * Theme.ui-scale); height: self.width; }
             step-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Improve.zoom-step(d); } }
         }
         // este X fecha só a foto; o das configurações fica escondido enquanto ela está aberta

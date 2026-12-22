@@ -361,7 +361,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                         <div class="tile" class:tk=move || c.speaking.get().contains(&sid) class:wtt=move || sharing && c.watch.get() != Some(id) style=move || format!("--t:{}", color_of(c, id))>
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=84 />
-                            <span class="cm"><I n="camera" class="sm" /></span>
+                            <span class="cm"><I n="camera-fill" class="sm" /></span>
                             <span class="nm"><span class="nmt" style=format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
                                 {crate::ui::plat_icon(&s.status.platform, "xs")}
                                 {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class="xs redt" /> })}
@@ -381,8 +381,8 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
             <div class="bar">
                 <button class:off=move || c.mic_off.get() on:click=move |_| toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
                 <button class:off=move || c.deaf.get() on:click=move |_| toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
-                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera" title="Câmera"><I n="camera" /></button>
-                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" /></button> })}
+                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera" title="Câmera"><IOn n="camera" on=c.cam /></button>
+                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><IOn n="screen" on=c.scr /></button> })}
                 <u></u>
                 <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" /></button>
             </div>

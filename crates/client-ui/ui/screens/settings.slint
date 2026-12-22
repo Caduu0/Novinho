@@ -626,7 +626,7 @@ GridLayout {
                                 x: parent.pad; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
                                 border-width: Settings.devices-open == 1 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.mic == "" ? "Padrão do Windows" : Settings.mic; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                                Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                Icon { x: parent.width - (28px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
                                 TouchArea { clicked => { root.open-devices(1, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
                             Text { x: parent.pad; y: (128px * Theme.ui-scale); width: parent.cw - (62px * Theme.ui-scale); overflow: elide; text: "Volume do microfone"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; }
@@ -643,7 +643,7 @@ GridLayout {
                                 x: 2 * parent.pad + parent.cw; y: (74px * Theme.ui-scale); width: parent.cw; height: (40px * Theme.ui-scale); border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
                                 border-width: Settings.devices-open == 2 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
                                 Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.speaker == "" ? "Padrão do Windows" : Settings.speaker; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-                                Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                Icon { x: parent.width - (28px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
                                 TouchArea { clicked => { root.open-devices(2, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
                             }
                             Text { x: 2 * parent.pad + parent.cw; y: (128px * Theme.ui-scale); text: parent.cw < 300px * Theme.ui-scale * max(1, Theme.font-scale) ? "Volume geral" : "Volume geral (tudo que você ouve)"; color: Theme.text-header; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; width: parent.cw - (60px * Theme.ui-scale); overflow: elide; }
@@ -678,7 +678,7 @@ GridLayout {
         height: (40px * Theme.ui-scale); horizontal-stretch: 1; border-radius: (10px * Theme.ui-scale * Theme.corner); background: Theme.bg-darkest;
         border-width: Settings.devices-open == 3 ? (1px * Theme.ui-scale) : 0px; border-color: Theme.accent;
         Text { x: (12px * Theme.ui-scale); width: parent.width - (40px * Theme.ui-scale); height: parent.height; text: Settings.camera == "" ? "Padrão (a primeira que o Windows achar)" : Settings.camera; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; overflow: elide; }
-        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+        Icon { x: parent.width - (28px * Theme.ui-scale); y: (11px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 54; tint: Theme.text-muted; }
         TouchArea { clicked => { root.open-devices(3, parent.absolute-position.x, parent.absolute-position.y + parent.height, parent.width); } }
     }
 }

@@ -25,7 +25,7 @@ component DmRow inherits Rectangle {
             color: root.d.unread > 0 || root.d.current ? Theme.text-header : Theme.text-muted;
             font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: root.d.unread > 0 ? 700 : 500;
         }
-        if root.d.pinned : Icon { x: parent.width - (68px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (13px * Theme.ui-scale); height: self.width; kind: 31; tint: Theme.accent; }
+        if root.d.pinned : Icon { x: parent.width - (68px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (13px * Theme.ui-scale); height: self.width; kind: 31; filled: true; tint: Theme.accent; }
         if root.d.unread > 0 : Rectangle {
             x: parent.width - self.width - (8px * Theme.ui-scale); y: (parent.height - self.height) / 2;
             width: max((18px * Theme.ui-scale), n.preferred-width + (10px * Theme.ui-scale)); height: (18px * Theme.ui-scale);

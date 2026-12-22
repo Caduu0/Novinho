@@ -101,7 +101,7 @@ component Tile inherits Rectangle {
         x: root.width - self.width - (12px * Theme.ui-scale); y: (12px * Theme.ui-scale);
         width: (36px * Theme.ui-scale); height: (30px * Theme.ui-scale);
         border-radius: (9px * Theme.ui-scale * Theme.corner); background: #000000a0;
-        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 18; tint: #ffffff; width: (18px * Theme.ui-scale); height: self.width; }
+        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 18; filled: true; tint: #ffffff; width: (18px * Theme.ui-scale); height: self.width; }
     }
     // a minha própria transmissão: selo AO VIVO no canto
     if u.has-screen : Rectangle {
@@ -165,7 +165,6 @@ export component BarButton inherits Rectangle {
     in property <bool> slashed: false;
     in property <bool> red: false;
     in property <bool> active: false;
-    in property <bool> solid: false;
     // encolhe os botões quando a barra não cabe
     in property <float> k: 1;
     callback clicked();
@@ -180,7 +179,7 @@ export component BarButton inherits Rectangle {
         y: (parent.height - self.height) / 2;
         kind: root.icon;
         slashed: root.slashed;
-        solid: root.solid;
+        filled: root.active;
         width: (24px * Theme.ui-scale); height: self.width;
         tint: root.red ? #ffffff : (root.active ? Theme.green : Theme.text-header);
     }
@@ -208,7 +207,7 @@ export component CallBar inherits HorizontalLayout {
     BarButton { k: root.k; icon: 18; active: Call.camera-on; slashed: !Call.camera-on; clicked => { root.camera(); } }
     BarButton { k: root.k; icon: 10; active: root.sharing; clicked => { root.share(); } }
     Rectangle { width: (1px * Theme.ui-scale); background: Theme.line; }
-    BarButton { k: root.k; icon: 11; red: true; solid: true; clicked => { root.leave(); } }
+    BarButton { k: root.k; icon: 11; red: true; clicked => { root.leave(); } }
 }
 
 export component CallScreen inherits Rectangle {
