@@ -40,6 +40,8 @@ extern "C" {
     fn speaking() -> String;
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
     fn state(mute: bool, deaf: bool);
+    #[wasm_bindgen(js_namespace = NovinhoVoice)]
+    fn hush(ids: &str);
     #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = micCut)]
     fn mic_cut() -> bool;
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
@@ -65,7 +67,17 @@ pub fn enter(c: Ctx, id: Id, name: String) {
             let _ = leave().await;
         }
         let a = c.api();
-        match a.voice_token(id).await {
+        // quem silenciei só para mim no app de PC também fica mudo aqui
+        let (token, _) = futures_util::future::join(a.voice_token(id), crate::look::load(c)).await;
+        c.hushed.set(c.look_raw.with_untracked(local_mutes));
+        apply_hush(c, id);
+        if let Ok(v) = &token {
+            // voltei com o mudo de moderador ainda valendo: já entro mudo
+            if c.voice.get_untracked().is_none() && (v.forced_mic || v.forced_deaf) {
+                apply_forced(c, v.forced_mic, v.forced_deaf);
+            }
+        }
+        match token {
             Ok(v) => match join(&v.url, &v.token, !c.mic_off.get_untracked()).await {
                 Ok(mic) => {
                     if mic.as_bool() == Some(false) {
@@ -77,15 +89,22 @@ pub fn enter(c: Ctx, id: Id, name: String) {
                     c.watch.set(None);
                     c.voice_since.set(now());
                     c.voice.set(Some(id));
-                    if c.deaf.get_untracked() {
-                        deaf(true);
-                    }
+                    deaf(c.deaf.get_untracked());
                     send_status(c);
                     poll(c, id);
                     heartbeat(c, id);
+                    // algum mudo "só para mim": confere na hora se ainda vale
+                    if let (false, Some(g)) = (c.hushed.with_untracked(|h| h.0.is_empty()), c.guild.get_untracked()) {
+                        if let Ok(vs) = a.voice_states(g.id).await {
+                            fresh_states(c, vs);
+                        }
+                    }
                 }
                 Err(e) => {
                     c.fail(format!("Não consegui entrar na call: {}", e.as_string().unwrap_or_default()));
+                    if c.voice.get_untracked().is_none() {
+                        forget_forced(c);
+                    }
                     leave_call_screen(c);
                 }
             },
@@ -105,7 +124,10 @@ fn poll(c: Ctx, id: Id) {
         while c.voice.get_untracked() == Some(id) {
             sync_mic(c, &mut away);
             let s = speaking();
-            c.speaking.set(s.split(',').filter(|x| !x.is_empty()).map(String::from).collect());
+            apply_hush(c, id);
+            // quem o moderador mutou não é ouvido: também não aparece "falando"
+            let cut = c.vstates.with_untracked(|v| silenced_in(v, id));
+            c.speaking.set(s.split(',').filter(|x| !x.is_empty() && !cut.iter().any(|m| m == x)).map(String::from).collect());
             sync_share(c);
             TimeoutFuture::new(400).await;
         }
@@ -191,7 +213,7 @@ fn heartbeat(c: Ctx, id: Id) {
             send_status(c);
             let Some(g) = c.guild.get_untracked() else { continue };
             if let Ok(vs) = c.api().voice_states(g.id).await {
-                c.vstates.set(vs.clone());
+                fresh_states(c, vs.clone());
                 let me = c.user.get_untracked().map(|u| u.id);
                 if let Some(v) = vs.iter().find(|v| v.channel_id == id && Some(v.user.id) == me) {
                     if (v.forced_mic, v.forced_deaf) != c.forced.get_untracked() {
@@ -203,9 +225,52 @@ fn heartbeat(c: Ctx, id: Id) {
     });
 }
 
+/// Quem um moderador mutou na call `channel` (como no app de PC, cada um silencia do seu lado: vale
+/// mesmo que o aparelho da pessoa não obedeça).
+fn silenced_in(states: &[VoiceState], channel: Id) -> Vec<String> {
+    states.iter().filter(|v| v.channel_id == channel && (v.forced_mic || v.forced_deaf)).map(|v| v.user.id.to_string()).collect()
+}
+
+/// Quem silenciei "só para mim", lido das configurações da conta que o app de PC guarda.
+fn local_mutes(look: &serde_json::Map<String, serde_json::Value>) -> (Vec<String>, MuteMarks) {
+    let get = |k: &str| look.get("app").and_then(|a| a.get(k)).cloned().unwrap_or_default();
+    (serde_json::from_value(get("muted_peers")).unwrap_or_default(), serde_json::from_value(get("muted_marks")).unwrap_or_default())
+}
+
+fn apply_hush(c: Ctx, channel: Id) {
+    let mut ids = c.vstates.with_untracked(|v| silenced_in(v, channel));
+    ids.extend(c.hushed.with_untracked(|h| h.0.clone()));
+    hush(&ids.join(","));
+}
+
+/// Quem está em cada call, recém-chegado do servidor. Aproveita e solta os mudos "só para mim" que
+/// passaram de 5 minutos fora da call.
+pub fn fresh_states(c: Ctx, vs: Vec<VoiceState>) {
+    if let Some(me) = c.user.get_untracked().map(|u| u.id) {
+        c.hushed.update(|(muted, marks)| {
+            let gone = drop_old_mutes(muted.iter(), marks, &vs, me);
+            muted.retain(|id| !gone.contains(id));
+        });
+    }
+    c.vstates.set(vs);
+}
+
+/// Saí da call: os botões voltam a ser meus, como estavam antes do moderador. Quem diz se o mudo dele
+/// continua valendo na volta é o servidor (na chave da call).
+pub fn forget_forced(c: Ctx) {
+    if c.forced.get_untracked() != (false, false) {
+        c.forced.set((false, false));
+        let (mic_off, deafened) = c.own_mute.get_untracked();
+        set_voice_raw(c, mic_off, deafened);
+    }
+}
+
 /// Um moderador mutou ou liberou meu microfone / fone (igual ao app de PC).
 pub fn apply_forced(c: Ctx, mic: bool, deafen: bool) {
     let (was_mic, was_deaf) = c.forced.get_untracked();
+    if !was_mic && !was_deaf && (mic || deafen) {
+        c.own_mute.set((c.mic_off.get_untracked(), c.deaf.get_untracked()));
+    }
     c.forced.set((mic, deafen));
     if deafen {
         set_voice_raw(c, true, true);
@@ -318,7 +383,7 @@ pub fn hangup(c: Ctx) {
         let _ = leave().await;
         let _ = c.api().voice_state(None).await;
         c.voice.set(None);
-        c.forced.set((false, false));
+        forget_forced(c);
         c.cam.set(false);
         c.scr.set(false);
         c.watch.set(None);
@@ -451,5 +516,32 @@ pub fn platform() -> String {
         "web".into()
     } else {
         "pc".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_os_mudos_que_o_app_de_pc_guardou() {
+        let raw = |t: &str| local_mutes(serde_json::from_str::<serde_json::Value>(t).unwrap().as_object().unwrap());
+        let (muted, marks) = raw(r#"{"theme":1,"app":{"muted_peers":["7"],"muted_marks":{"7":[10,20]}}}"#);
+        assert_eq!((muted, marks["7"]), (vec!["7".to_string()], (10, 20)));
+        assert_eq!(raw(r#"{"app":{"muted_peers":["7"]}}"#).0, ["7"], "app antigo: sem a estadia");
+        assert_eq!(raw(r#"{"theme":1}"#), Default::default());
+    }
+
+    #[test]
+    fn silencia_so_quem_o_moderador_mutou_na_minha_call() {
+        let v = |id, channel_id, forced_mic, forced_deaf| VoiceState {
+            channel_id,
+            user: User { id, username: String::new(), display_name: String::new(), role: Role::Member, avatar: None },
+            forced_mic,
+            forced_deaf,
+            status: Default::default(),
+            since: 0,
+        };
+        assert_eq!(silenced_in(&[v(1, 5, true, false), v(2, 5, false, false), v(3, 6, true, true), v(4, 5, false, true)], 5), ["1", "4"]);
     }
 }

@@ -477,6 +477,7 @@ mod tests {
             user: User { id, username: String::new(), display_name: String::new(), role: Default::default(), avatar: None },
             forced_mic: mic,
             forced_deaf: deaf,
+            since: 0,
             status: Default::default(),
         };
         let states = [v(1, 7, true, false), v(2, 7, false, false), v(3, 8, true, true), v(4, 7, false, true)];

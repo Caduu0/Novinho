@@ -1937,7 +1937,7 @@ async fn voice_states(
             .filter_map(|(channel_id, uid)| {
                 users.get(&uid).map(|user| {
                     let (forced_mic, forced_deaf) = st.presence.forced_of(uid);
-                    VoiceState { channel_id, user: user.clone(), forced_mic, forced_deaf, status: st.presence.status_of(uid) }
+                    VoiceState { channel_id, user: user.clone(), forced_mic, forced_deaf, status: st.presence.status_of(uid), since: st.presence.stay_of(uid) }
                 })
             })
             .collect(),
@@ -2076,7 +2076,8 @@ async fn voice_token(
     }
     crate::extras::require_view(&st, &u, cid).await?;
     let token = livekit_token(&lk, &cid.to_string(), u.id, &u.display_name)?;
-    Ok(Json(VoiceTokenResp { url: lk.url.clone(), token }))
+    let (forced_mic, forced_deaf) = st.presence.forced_of(u.id);
+    Ok(Json(VoiceTokenResp { url: lk.url.clone(), token, forced_mic, forced_deaf }))
 }
 
 /// Chave (JWT HS256) para entrar numa sala do LiveKit.

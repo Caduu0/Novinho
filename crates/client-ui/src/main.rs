@@ -69,6 +69,8 @@ use admin_ui::*;
 static JOIN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FORCED_MIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static FORCED_DEAF: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Como a própria pessoa tinha deixado (microfone, fone) mudos antes de o moderador mutar.
+static OWN_MUTE: Mutex<(bool, bool)> = Mutex::new((false, false));
 
 const DEFAULT_SERVER: &str = "https://novinho.caduu.com.br";
 
@@ -565,8 +567,7 @@ impl Ctx {
                     VoiceEvent::Left => {
                         extras::play(Sound::Leave);
                         extras::stop_mic_test(&me);
-                        FORCED_MIC.store(false, Ordering::SeqCst);
-                        FORCED_DEAF.store(false, Ordering::SeqCst);
+                        me.forget_forced();
                         let _ = me.ui.upgrade_in_event_loop(|w| {
                             w.set_in_voice(false);
                             w.set_voice_connecting(false);
@@ -662,6 +663,7 @@ impl Ctx {
                             w.set_in_voice(false);
                             w.set_voice_connecting(false);
                         });
+                        me.forget_forced();
                         me.clear_speaking();
                         me.tell_server_left_voice();
                     }
@@ -715,6 +717,7 @@ impl Ctx {
             return;
         }
         if let Ok(vs) = api.voice_states(guild) {
+            self.drop_old_mutes(&vs);
             let changed = {
                 let mut s = self.st.lock().unwrap();
                 let key = |v: &[VoiceState]| {
@@ -758,6 +761,29 @@ impl Ctx {
         }
     }
 
+    /// Quem silenciei só para mim volta a ser ouvido se eu ou a pessoa ficamos mais de 5 minutos fora
+    /// da call. `vs` tem que ter acabado de vir do servidor.
+    fn drop_old_mutes(&self, vs: &[VoiceState]) {
+        let Some(me) = self.st.lock().unwrap().user.as_ref().map(|u| u.id) else { return };
+        let back: Vec<(String, u32)> = {
+            let mut p = self.prefs.lock().unwrap();
+            let before = p.muted_marks.clone();
+            let Prefs { muted_peers, muted_marks, volumes, .. } = &mut *p;
+            let gone = novinho_proto::drop_old_mutes(muted_peers.iter(), muted_marks, vs, me);
+            for id in &gone {
+                muted_peers.remove(id);
+            }
+            let back = gone.into_iter().map(|id| (id.clone(), volumes.get(&id).copied().unwrap_or(100))).collect();
+            if p.muted_marks != before {
+                save_prefs(&p);
+            }
+            back
+        };
+        for (peer, pct) in back {
+            self.voice_send(VoiceCmd::SetVolume { peer, pct });
+        }
+    }
+
     fn sync_silenced(&self) {
         let map = {
             let s = self.st.lock().unwrap();
@@ -766,12 +792,32 @@ impl Ctx {
         self.voice_send(VoiceCmd::SetSilenced(map));
     }
 
+    /// Saí da call: os botões voltam a ser meus, como estavam antes do moderador. Quem diz se o mudo
+    /// dele continua valendo na volta é o servidor (na chave da call).
+    fn forget_forced(&self) {
+        let (mic, deaf) = (FORCED_MIC.swap(false, Ordering::SeqCst), FORCED_DEAF.swap(false, Ordering::SeqCst));
+        if !mic && !deaf {
+            return;
+        }
+        let c = self.clone();
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let (muted, deafened) = *OWN_MUTE.lock().unwrap();
+            w.set_deafened(deafened);
+            w.set_muted(muted);
+            c.voice_send(VoiceCmd::SetDeafened(deafened));
+            c.voice_send(VoiceCmd::SetMuted(muted));
+        });
+    }
+
     /// Um moderador mutou ou liberou meu microfone / fone.
     fn apply_forced(&self, mic: bool, deaf: bool) {
         let (was_mic, was_deaf) = (FORCED_MIC.swap(mic, Ordering::SeqCst), FORCED_DEAF.swap(deaf, Ordering::SeqCst));
         self.voice_send(VoiceCmd::SetForced { mic, deaf });
         let c = self.clone();
         let _ = self.ui.upgrade_in_event_loop(move |w| {
+            if !was_mic && !was_deaf && (mic || deaf) {
+                *OWN_MUTE.lock().unwrap() = (w.get_muted(), w.get_deafened());
+            }
             // fone mutado = não ouve (e o mic vai junto); mic mutado = só o mic
             if deaf {
                 w.set_deafened(true);
@@ -817,6 +863,7 @@ impl Ctx {
             w.set_voice_connecting(false);
             w.global::<Call>().set_open(false);
         }
+        self.forget_forced();
         self.clear_speaking();
         if was_in {
             self.tell_server_left_voice();
@@ -1952,6 +1999,8 @@ impl Ctx {
                 }
             }
             Event::VoiceUpdate { guild_id, channel_id, user, status } => {
+                let who = user.id;
+                let mut entered = false;
                 let changed = {
                     let mut s = self.st.lock().unwrap();
                     if guild_id == s.cur_guild {
@@ -1964,14 +2013,15 @@ impl Ctx {
                             .unwrap_or_default();
                         // a lista fica na ordem de entrada: quem só mudou de estado não sai do lugar
                         let at = s.voice_states.iter().position(|v| v.user.id == user.id);
+                        entered = at.is_none() && channel_id.is_some();
                         match (at, channel_id) {
                             (Some(i), Some(channel_id)) if s.voice_states[i].channel_id == channel_id => {
-                                s.voice_states[i] = VoiceState { channel_id, user, forced_mic, forced_deaf, status };
+                                s.voice_states[i] = VoiceState { channel_id, user, forced_mic, forced_deaf, status, since: 0 };
                             }
                             _ => {
                                 s.voice_states.retain(|v| v.user.id != user.id);
                                 if let Some(channel_id) = channel_id {
-                                    s.voice_states.push(VoiceState { channel_id, user, forced_mic, forced_deaf, status });
+                                    s.voice_states.push(VoiceState { channel_id, user, forced_mic, forced_deaf, status, since: 0 });
                                 }
                             }
                         }
@@ -1981,6 +2031,11 @@ impl Ctx {
                         false
                     }
                 };
+                // voltou alguém que silenciei só para mim: pergunta ao servidor se ainda vale
+                if entered && self.prefs.lock().unwrap().muted_peers.contains(&who.to_string()) {
+                    let c = self.clone();
+                    thread::spawn(move || c.sync_voice());
+                }
                 if changed {
                     self.push_channels();
                     self.sync_silenced();
@@ -2271,6 +2326,11 @@ fn main() -> Result<(), slint::PlatformError> {
                                 (p.mic.clone(), p.speaker.clone())
                             };
                             c.voice().send(VoiceCmd::SetDevices { mic, speaker });
+                            // voltei com o mudo de moderador ainda valendo: já entro mudo
+                            let forced = (FORCED_MIC.load(Ordering::SeqCst), FORCED_DEAF.load(Ordering::SeqCst));
+                            if (t.forced_mic || t.forced_deaf) && (t.forced_mic, t.forced_deaf) != forced {
+                                c.apply_forced(t.forced_mic, t.forced_deaf);
+                            }
                             c.voice().send(VoiceCmd::Join { url: t.url, token: t.token });
                             // garantia: 20 s depois ainda "Conectando" (o motor de voz travou), sai sozinho e avisa
                             let wd = c.clone();
@@ -3279,6 +3339,7 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
             };
             let pct = {
                 let mut p = c.prefs.lock().unwrap();
+                p.muted_marks.remove(&id);
                 let pct = if p.muted_peers.remove(&id) {
                     p.volumes.get(&id).copied().unwrap_or(100)
                 } else {
@@ -3289,6 +3350,9 @@ fn wire_menus(window: &MainWindow, ctx: &Ctx) {
                 pct
             };
             c.voice_send(VoiceCmd::SetVolume { peer: id, pct });
+            // anota no mudo novo em que estadia na call ele foi ligado
+            let c = c.clone();
+            thread::spawn(move || c.sync_voice());
         });
     }
     let open = std::rc::Rc::new(move |c: Ctx, username: String, x: f32, y: f32, admin: bool| {

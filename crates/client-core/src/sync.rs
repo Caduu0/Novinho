@@ -46,6 +46,9 @@ pub struct AccountPrefs {
     pub overlay_opacity: u8,
     pub volumes: BTreeMap<String, u32>,
     pub muted_peers: std::collections::BTreeSet<String>,
+    /// Ausente no que foi salvo antes da 0.9.5.
+    #[serde(default)]
+    pub muted_marks: novinho_proto::MuteMarks,
 }
 
 impl AccountPrefs {
@@ -81,6 +84,7 @@ impl AccountPrefs {
             // em ordem, para o mesmo conteúdo gerar sempre o mesmo texto
             volumes: p.volumes.iter().map(|(k, v)| (k.clone(), *v)).collect(),
             muted_peers: p.muted_peers.iter().cloned().collect(),
+            muted_marks: p.muted_marks.clone(),
         }
     }
 
@@ -114,6 +118,7 @@ impl AccountPrefs {
         p.overlay_opacity = self.overlay_opacity;
         p.volumes = self.volumes.iter().map(|(k, v)| (k.clone(), *v)).collect();
         p.muted_peers = self.muted_peers.iter().cloned().collect();
+        p.muted_marks = self.muted_marks.clone();
         if self.defaults < crate::prefs::DEFAULTS {
             (p.keep_in_tray, p.keep_volume, p.notify_mentions, p.notify_messages, p.notify_sound, p.notify_popup) = kept;
         }
@@ -257,6 +262,20 @@ mod tests {
         got.app.as_ref().unwrap().apply_to(&mut b);
         assert_eq!((b.mic.as_str(), b.key_mic, b.notify_messages, b.volumes["9"]), ("Mic do PC B", 70, true, 150));
         assert_eq!((got.look.scale, got.autostart), (90, Some(true)), "o tamanho da interface é o deste PC");
+    }
+
+    #[test]
+    fn mudo_so_para_mim_viaja_com_o_prazo_e_aceita_o_que_o_app_antigo_salvou() {
+        let mut a = Prefs::default();
+        a.muted_peers.insert("9".into());
+        a.muted_marks.insert("9".into(), (100, 200));
+        let mut v = serde_json::to_value(AccountPrefs::from_prefs(&a)).unwrap();
+        let mut b = Prefs::default();
+        serde_json::from_value::<AccountPrefs>(v.clone()).unwrap().apply_to(&mut b);
+        assert_eq!((&b.muted_peers, &b.muted_marks), (&a.muted_peers, &a.muted_marks));
+        v.as_object_mut().unwrap().remove("muted_marks");
+        serde_json::from_value::<AccountPrefs>(v).unwrap().apply_to(&mut b);
+        assert!(b.muted_peers.contains("9") && b.muted_marks.is_empty());
     }
 
     #[test]

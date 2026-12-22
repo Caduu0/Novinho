@@ -154,6 +154,9 @@ pub struct Prefs {
     /// Pessoas silenciadas só para mim (ids dos usuários); o volume guardado em `volumes` volta ao desfazer.
     #[serde(default)]
     pub muted_peers: std::collections::HashSet<String>,
+    /// Em que estadia na call cada um foi silenciado: passou de 5 minutos fora, o mudo acaba.
+    #[serde(default)]
+    pub muted_marks: novinho_proto::MuteMarks,
     /// De qual conta são as preferências deste PC (a última que sincronizou).
     #[serde(default)]
     pub sync_owner: String,
@@ -163,7 +166,7 @@ pub struct Prefs {
 impl Default for Prefs {
     fn default() -> Self {
         Self { camera: String::new(), keep_in_tray: true, win_place: None, last_read: Default::default(), wallpaper_opacity: 100, notify_sound: true, notify_badge: true, notify_popup: true, notify_preview: true, notify_mentions: true, notify_messages: true, keep_volume: true, ducking_before: None, update_cache: String::new(), auto_update: false,
- admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, sound_variants: Vec::new(), autostart_set: false, defaults: DEFAULTS, window_sizes: Default::default(), overview_blocks: Vec::new(), overview_grid: 1, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), sync_owner: String::new() }
+ admin_tab_order: Vec::new(), admin_tab_hidden: Vec::new(), improve_path: default_improve_path(), prompt: Default::default(), ptt: false, ptt_vk: default_vk(), mic: String::new(), speaker: String::new(), key_mic: 0, key_deaf: 0, key_overlay: 0, key_leave: 0, sounds_off: 0, sounds_muted: None, sound_variants: Vec::new(), autostart_set: false, defaults: DEFAULTS, window_sizes: Default::default(), overview_blocks: Vec::new(), overview_grid: 1, mic_volume: 100, speaker_volume: 70, overlay: true, overlay_corner: 0, overlay_opacity: 100, volumes: Default::default(), muted_peers: Default::default(), muted_marks: Default::default(), sync_owner: String::new() }
     }
 }
 

@@ -121,7 +121,8 @@ fn leave_voice_if_gone(st: &AppState, user: &User) {
         if st.presence.still_in_voice(user.id, closed) {
             return;
         }
-        if let Some(ch) = st.presence.set_voice(user.id, None) {
+        // a saída conta de quando a conexão caiu, não do fim da espera (prazo dos mudos)
+        if let Some(ch) = st.presence.set_voice_at(user.id, None, closed) {
             crate::audit::record(&st, Some(&user), "voice_leave", &crate::api::channel_label(&st, ch).await, "conexão encerrada").await;
             let gid: Option<(i64,)> = sqlx::query_as("SELECT guild_id FROM channels WHERE id = $1")
                 .bind(ch)

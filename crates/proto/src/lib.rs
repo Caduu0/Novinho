@@ -549,6 +549,39 @@ pub struct VoiceState {
     pub forced_deaf: bool,
     #[serde(default)]
     pub status: VoiceStatus,
+    /// Início da estadia na call (ms). Sair e voltar em até 5 minutos não muda; é por ele que cada
+    /// app sabe se o mudo "só para mim" ainda vale (ver `drop_old_mutes`). 0 = não dá para saber
+    /// (servidor antigo ou recém-ligado). Só vem na consulta REST.
+    #[serde(default)]
+    pub since: i64,
+}
+
+/// Mudo "só para mim": pessoa (id) → (início da minha estadia, início da estadia dela) quando foi ligado.
+pub type MuteMarks = std::collections::BTreeMap<String, (i64, i64)>;
+
+/// Confere os mudos "só para mim" com quem está na call agora. Um mudo acaba quando eu ou a pessoa
+/// voltamos depois de mais de 5 minutos fora (o servidor começa outra estadia). Devolve quem deixou
+/// de estar mudo; `marks` passa a ter a estadia dos que continuam.
+pub fn drop_old_mutes<'a>(muted: impl IntoIterator<Item = &'a String>, marks: &mut MuteMarks, states: &[VoiceState], me: Id) -> Vec<String> {
+    let since = |id: Id| states.iter().find(|v| v.user.id == id).map(|v| v.since);
+    let muted: Vec<&String> = muted.into_iter().collect();
+    marks.retain(|id, _| muted.contains(&id));
+    let Some(mine) = since(me) else { return Vec::new() };
+    let mut gone = Vec::new();
+    for id in muted {
+        let Some(theirs) = id.parse().ok().and_then(since) else { continue };
+        match marks.get(id) {
+            None => {
+                marks.insert(id.clone(), (mine, theirs));
+            }
+            Some(&(m, t)) if (mine != 0 && mine != m) || (theirs != 0 && theirs != t) => {
+                marks.remove(id);
+                gone.push(id.clone());
+            }
+            Some(_) => {}
+        }
+    }
+    gone
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -967,6 +1000,11 @@ pub struct VoiceTokenResp {
     /// wss://rtc.novinho.caduu.com.br
     pub url: String,
     pub token: String,
+    /// Mudo de moderador (microfone / fone) que continua valendo: quem volta para a call já entra mudo.
+    #[serde(default)]
+    pub forced_mic: bool,
+    #[serde(default)]
+    pub forced_deaf: bool,
 }
 
 /// Contagens do painel admin.
@@ -1468,5 +1506,61 @@ mod tab_perm_tests {
         let r: LoginReq = serde_json::from_str(r#"{"username":"a","password":"b"}"#).unwrap();
         assert!(r.remember);
         assert!(!r.two_factor, "app antigo não diz que entende 2FA");
+    }
+
+    fn na_call(id: Id, since: i64) -> VoiceState {
+        VoiceState {
+            channel_id: 5,
+            user: User { id, username: String::new(), display_name: String::new(), role: Role::Member, avatar: None },
+            forced_mic: false,
+            forced_deaf: false,
+            status: Default::default(),
+            since,
+        }
+    }
+
+    /// Mudei o 2 (eu = 1) com nós dois na call; depois confere com as estadias `agora`.
+    fn ainda_mudo(agora: (i64, i64)) -> bool {
+        let muted = ["2".to_string()];
+        let mut marks = MuteMarks::new();
+        assert!(drop_old_mutes(&muted, &mut marks, &[na_call(1, 100), na_call(2, 200)], 1).is_empty());
+        let gone = drop_old_mutes(&muted, &mut marks, &[na_call(1, agora.0), na_call(2, agora.1)], 1);
+        assert_eq!(gone.is_empty(), marks.contains_key("2"));
+        gone.is_empty()
+    }
+
+    #[test]
+    fn mudo_so_para_mim_acaba_quando_um_dos_dois_comeca_outra_estadia() {
+        assert!(ainda_mudo((100, 200)));
+        assert!(!ainda_mudo((900, 200)), "eu fiquei mais de 5 minutos fora");
+        assert!(!ainda_mudo((100, 900)), "a pessoa ficou mais de 5 minutos fora");
+    }
+
+    #[test]
+    fn mudo_so_para_mim_continua_quando_o_servidor_nao_sabe_a_estadia() {
+        assert!(ainda_mudo((0, 0)));
+    }
+
+    #[test]
+    fn mudo_so_para_mim_espera_os_dois_estarem_na_call() {
+        let muted = ["2".to_string()];
+        let mut marks = MuteMarks::from([("2".to_string(), (100, 200))]);
+        assert!(drop_old_mutes(&muted, &mut marks, &[na_call(1, 900)], 1).is_empty());
+        assert!(drop_old_mutes(&muted, &mut marks, &[na_call(2, 900)], 1).is_empty());
+        assert_eq!(marks["2"], (100, 200));
+        assert_eq!(drop_old_mutes(&muted, &mut marks, &[na_call(1, 900), na_call(2, 200)], 1), ["2"]);
+    }
+
+    #[test]
+    fn quem_nao_esta_mais_mudo_nao_deixa_marca() {
+        let mut marks = MuteMarks::from([("2".to_string(), (100, 200))]);
+        assert!(drop_old_mutes(&[], &mut marks, &[], 1).is_empty());
+        assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn respostas_de_voz_de_um_servidor_antigo_continuam_lidas() {
+        let t: VoiceTokenResp = serde_json::from_str(r#"{"url":"u","token":"t"}"#).unwrap();
+        assert!(!t.forced_mic && !t.forced_deaf);
     }
 }

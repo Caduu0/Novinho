@@ -91,6 +91,10 @@ pub struct Ctx {
     pub mic_cut: RwSignal<bool>,
     /// Mudo imposto por um moderador: (microfone, fone). Enquanto valer, não dá para desmutar.
     pub forced: RwSignal<(bool, bool)>,
+    /// Como eu tinha deixado (microfone, fone) mudos antes de o moderador mutar.
+    pub own_mute: RwSignal<(bool, bool)>,
+    /// Quem silenciei "só para mim" (no app de PC) e em que estadia na call.
+    pub hushed: RwSignal<(Vec<String>, MuteMarks)>,
     /// Quem está digitando: (canal, nome, até quando em ms).
     pub typing: RwSignal<Vec<(Id, Id, String, f64)>>,
     /// Sobe a cada aviso que muda dados do painel: as abas abertas recarregam sozinhas.
@@ -211,6 +215,8 @@ impl Ctx {
             mic_off: RwSignal::new(false),
             mic_cut: RwSignal::new(false),
             forced: RwSignal::new((false, false)),
+            own_mute: RwSignal::new((false, false)),
+            hushed: RwSignal::new(Default::default()),
             typing: RwSignal::new(vec![]),
             admin_tick: RwSignal::new(0),
             dirty: RwSignal::new(false),
@@ -379,6 +385,8 @@ pub fn logout(c: Ctx) {
     c.token.set(None);
     c.user.set(None);
     c.voice.set(None);
+    crate::call::forget_forced(c);
+    c.hushed.set(Default::default());
     c.channels.set(vec![]);
     c.msgs.set(vec![]);
     c.cur.set(None);
@@ -464,7 +472,7 @@ async fn boot(c: Ctx) {
     load_dms(c).await;
     if let Some(g) = c.guild.get_untracked() {
         if let Ok(v) = a.voice_states(g.id).await {
-            c.vstates.set(v);
+            crate::call::fresh_states(c, v);
         }
     }
 }
@@ -644,7 +652,7 @@ async fn on_event(c: Ctx, ev: Event) {
             // o mudo de moderador também chega por aqui: atualiza quem está em cada call
             if let Some(g) = c.guild.get_untracked() {
                 if let Ok(v) = c.api().voice_states(g.id).await {
-                    c.vstates.set(v);
+                    crate::call::fresh_states(c, v);
                 }
             }
             c.admin_tick.update(|t| *t += 1);
@@ -663,23 +671,35 @@ async fn on_event(c: Ctx, ev: Event) {
             load_dms(c).await;
             c.admin_tick.update(|t| *t += 1);
         }
-        Event::VoiceUpdate { channel_id, user, status, .. } => c.vstates.update(|v| {
-            // o mudo de moderador acompanha a pessoa; quem só mudou de estado não sai do lugar
-            let (fm, fd) = v.iter().find(|x| x.user.id == user.id).map(|x| (x.forced_mic, x.forced_deaf)).unwrap_or_default();
-            match (v.iter().position(|x| x.user.id == user.id), channel_id) {
-                (Some(i), Some(ch)) if v[i].channel_id == ch => v[i] = VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status },
-                _ => {
-                    v.retain(|x| x.user.id != user.id);
-                    if let Some(ch) = channel_id {
-                        v.push(VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status });
+        Event::VoiceUpdate { channel_id, user, status, .. } => {
+            let who = user.id;
+            let entered = channel_id.is_some() && c.vstates.with_untracked(|v| v.iter().all(|x| x.user.id != who));
+            c.vstates.update(|v| {
+                // o mudo de moderador acompanha a pessoa; quem só mudou de estado não sai do lugar
+                let (fm, fd) = v.iter().find(|x| x.user.id == user.id).map(|x| (x.forced_mic, x.forced_deaf)).unwrap_or_default();
+                match (v.iter().position(|x| x.user.id == user.id), channel_id) {
+                    (Some(i), Some(ch)) if v[i].channel_id == ch => v[i] = VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status, since: 0 },
+                    _ => {
+                        v.retain(|x| x.user.id != user.id);
+                        if let Some(ch) = channel_id {
+                            v.push(VoiceState { channel_id: ch, user, forced_mic: fm, forced_deaf: fd, status, since: 0 });
+                        }
+                    }
+                }
+            });
+            // voltou alguém que silenciei só para mim: pergunta ao servidor se ainda vale
+            if entered && c.hushed.with_untracked(|h| h.0.contains(&who.to_string())) {
+                if let Some(g) = c.guild.get_untracked() {
+                    if let Ok(v) = c.api().voice_states(g.id).await {
+                        crate::call::fresh_states(c, v);
                     }
                 }
             }
-        }),
+        }
         Event::VoiceForce { channel_id: None } => {
             let _ = leave().await;
             c.voice.set(None);
-            c.forced.set((false, false));
+            crate::call::forget_forced(c);
             leave_call_screen(c);
             c.info("Você foi desconectado da call por um moderador.");
         }

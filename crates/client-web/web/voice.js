@@ -25,9 +25,9 @@
       this._session(true);
       const E = L.RoomEvent;
       room = new L.Room({ adaptiveStream: true, dynacast: true });
-      room.on(E.TrackSubscribed, (track, pub) => {
+      room.on(E.TrackSubscribed, (track, pub, p) => {
         // o SDK reaproveita os <audio> soltos: a marca de "som da transmissão" é sempre refeita
-        if (track.kind === 'audio') { const a = track.attach(); a._track = track; if (pub.source === L.Track.Source.ScreenShareAudio) a.dataset.tela = '1'; else delete a.dataset.tela; this._sound(a); sink().appendChild(a); }
+        if (track.kind === 'audio') { const a = track.attach(); a._track = track; a._who = p.identity; if (pub.source === L.Track.Source.ScreenShareAudio) a.dataset.tela = '1'; else delete a.dataset.tela; this._sound(a); sink().appendChild(a); }
         this.place();
       });
       room.on(E.TrackUnsubscribed, (track) => {
@@ -123,8 +123,11 @@
       } catch (e) {}
       this._metaBusy = false;
     },
+    // pessoas (ids separados por vírgula) que não devo ouvir: mutadas por moderador ou "só para mim"
+    hush(ids) { if (ids !== this._hushed) { this._hushed = ids; this._sounds(); } },
+    _isHushed(a) { return !a.dataset.tela && !!this._hushed && this._hushed.split(',').includes(a._who); },
     // volume e mudo de cada som: o da transmissão tem um mudo só dele
-    _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
+    _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet) || this._isHushed(a); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
     _sounds() { sink().querySelectorAll('audio').forEach((a) => this._sound(a)); },
     async camera(on) { const c = window.NovinhoUI.pref('cam', ''); if (room) await room.localParticipant.setCameraEnabled(on, on && c ? { deviceId: c } : undefined); },
     // ---- transmissão de tela ----
