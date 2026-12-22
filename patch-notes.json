@@ -26,6 +26,11 @@
       "icon": 22,
       "title": "Busca e fixadas no site",
       "text": "Ache pessoas e canais com Ctrl+K e veja as mensagens fixadas no topo da conversa."
+    },
+    {
+      "icon": 10,
+      "title": "Página inicial nova",
+      "text": "Com as telas de hoje, no computador e no celular."
     }
   ],
   "fixes": [
@@ -68,6 +73,11 @@
       "icon": 6,
       "title": "Lista da call",
       "text": "Quem recarrega o site no meio da call não fica mais preso na lista."
+    },
+    {
+      "icon": 0,
+      "title": "Mute continua na volta",
+      "text": "Saiu da call e voltou em até 5 minutos? O mute do servidor e o \"só para mim\" continuam valendo."
     }
   ]
 }
