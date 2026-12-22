@@ -365,6 +365,7 @@ input:-webkit-autofill{-webkit-text-fill-color:var(--head);transition:background
 .comp{position:relative}.comp input{flex:1;height:42px;padding-left:6px;font-size:calc(16px*var(--fs));color:var(--head)}.comp .send{flex:none}
 .comp .fmt,.sugg,.epick{background:var(--pop);border:1px solid var(--active);border-radius:calc(12px*var(--k));box-shadow:0 8px 24px #0006}
 .mpage .srch{margin:10px 12px}
+.top0 picture{display:contents}.top0 source{display:none}
 .top0 img,.art .br img,.art.s .br img{border-radius:0}
 .fmt button{width:34px;height:30px;border-radius:8px;display:grid;place-items:center;color:var(--text)}.fmt button:hover{background:var(--hover)}
 .comp .fmt{display:none;gap:2px;position:absolute;bottom:calc(100% + 6px);left:2px;padding:3px}.comp:focus-within .fmt{display:flex}

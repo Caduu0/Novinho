@@ -74,11 +74,16 @@ pub async fn check_code(c: Ctx, code: String) {
 /// A logo do site. Para trocar, basta trocar as imagens `web/icon-*.png` (este é o único lugar que aponta para ela).
 pub const LOGO: &str = "/app/icon-512.png";
 
+/// Logo da barra do topo (18 px): em tela comum usa o desenho próprio para tamanho pequeno; em alta densidade, o grande.
+pub fn logo_topo() -> impl IntoView {
+    view! { <picture><source media="(max-resolution: 1.75dppx)" srcset="/app/favicon-32.png" /><img src=LOGO alt="" /></picture> }
+}
+
 /// Moldura das telas de entrada: a arte do app de um lado e o formulário do outro (no celular, em cima e embaixo).
 #[component]
 fn Frame(#[prop(optional, into)] small: Signal<bool>, children: Children) -> impl IntoView {
     view! {
-        <div class="top0"><img src=LOGO alt="" />"Novinho"</div>
+        <div class="top0">{logo_topo()}"Novinho"</div>
         <div class="auth">
             <div class="art" class:s=move || small.get()><span class="ver">{concat!("versão ", env!("CARGO_PKG_VERSION"))}</span>
                 <div class="br"><img src=LOGO alt="" /><b>"Novinho"</b><p>"Conversa, call e transmissão com a sua turma, num servidor que é só de vocês."</p></div></div>

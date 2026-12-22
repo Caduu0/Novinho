@@ -50,7 +50,7 @@ pub fn HomeShell(c: Ctx) -> impl IntoView {
 #[component]
 fn Top0(c: Ctx) -> impl IntoView {
     view! {
-        <div class="top0"><img src=crate::auth::LOGO alt="" />"Novinho"
+        <div class="top0">{crate::auth::logo_topo()}"Novinho"
             <button class="q" on:click=move |_| c.quick.set(true)><I n="search" class="xs" />"Buscar pessoas e canais"<kbd>"Ctrl K"</kbd></button></div>
     }
 }
