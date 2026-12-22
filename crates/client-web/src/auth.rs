@@ -106,7 +106,7 @@ fn Input(ic: &'static str, v: RwSignal<String>, #[prop(default = "text")] kind: 
     view! {
         <span class="in" class:bad=move || bad.is_some_and(|b| b.get())><I n=ic class="sm" />
             <input type=move || if pass && shown.get() { "text" } else { kind } placeholder=ph autocapitalize="none" autocomplete=auto prop:value=move || v.get() on:input=move |e| v.set(event_target_value(&e)) />
-            {pass.then(|| view! { <button type="button" class="eye" class:on=move || shown.get() on:click=move |_| shown.update(|s| *s = !*s) aria-label="Mostrar a senha" title="Mostrar a senha"><I n="eye" class="sm" /></button> })}
+            {pass.then(|| view! { <button type="button" class="eye" class:on=move || shown.get() on:click=move |_| shown.update(|s| *s = !*s) aria-label="Mostrar a senha" title="Mostrar a senha">{move || view! { <I n=if shown.get() { "eye-off" } else { "eye" } class="sm" /> }}</button> })}
         </span>
     }
 }
@@ -180,7 +180,7 @@ pub fn Login(c: Ctx) -> impl IntoView {
                     <label><span class="lb" style="margin-top:0">"Usuário ou e-mail"</span><Input ic="id" v=name auto="username" /></label>
                     <label><span class="lb">"Senha"</span><Input ic="lock" v=pass kind="password" auto="current-password" /></label>
                     <ErrMsg c=c />
-                    <div class="rw"><button type="button" class="kp" role="checkbox" aria-checked=move || keep.get().to_string() on:click=move |_| keep.update(|k| *k = !*k)><i class="ck" class:off=move || !keep.get()><I n="check" class="xs" /></i>"Manter logado (30 dias)"</button>
+                    <div class="rw"><button type="button" class="kp" role="checkbox" aria-checked=move || keep.get().to_string() on:click=move |_| keep.update(|k| *k = !*k)><i class="ck" class:off=move || !keep.get()><I n="check-mark" class="xs" /></i>"Manter logado (30 dias)"</button>
                         <button type="button" class="lk" on:click=move |_| { c.err.set(String::new()); forgot.set(true) }>"Esqueci a senha"</button></div>
                     <button class="btn" type="submit" disabled=move || busy.get()>{move || if busy.get() { "Entrando…" } else { "Entrar" }}</button>
                 </form>

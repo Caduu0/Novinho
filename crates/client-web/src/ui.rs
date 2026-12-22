@@ -58,7 +58,7 @@ extern "C" {
     pub fn set_volume(v: f64);
 }
 
-pub use crate::icons::I;
+pub use crate::icons::{I, IOn};
 
 /// Tela larga (computador): a partir daqui as telas viram janelas no meio.
 pub fn wide() -> bool {
@@ -277,7 +277,8 @@ pub fn crown_of(c: Ctx, id: Id, pos: &str) -> Option<&'static str> {
     if k.user_id != id || k.pos != pos {
         return None;
     }
-    ["crown", "star", "diamond", "bolt", "heart"].into_iter().find(|x| *x == k.icon)
+    // a coroa do dono é sempre a cheia, como as outras formas
+    ["crown", "star", "diamond", "bolt", "heart"].into_iter().find(|x| *x == k.icon).map(|x| if x == "crown" { "crown-fill" } else { x })
 }
 
 /// Nome com a coroa do Dono supremo antes ou depois, como no app de PC.

@@ -485,3 +485,5 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 @media(pointer:coarse){input,textarea{font-size:max(16px,calc(16px*var(--fs)))!important}}
 @media(hover:hover){.ib:hover{background:var(--hover);color:var(--head)}.shead .ib:hover{background:#ffffff33;color:#fff}.ib.hang:hover{background:var(--red);filter:brightness(1.1)}.ch:hover:not(.sel),.vp:hover,.mm:hover,button.li:hover,.cg:hover:not(.on){background:var(--hover);color:var(--head)}.sbt:hover:not(:disabled),.btn:hover:not(:disabled){filter:brightness(1.08)}.lk:hover{text-decoration:underline}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ícones: no meio da linha, e na cor de ligado ou escolhido (igual ao app de PC) */
+.callh>.green{display:flex}.wi.sel .i:first-child{color:var(--accent)}.vconn .ib.on{color:var(--green)}

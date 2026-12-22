@@ -80,7 +80,7 @@ fn Rail(c: Ctx) -> impl IntoView {
                     <button class="it" class:sel=move || c.cur_dm.get().is_some_and(|x| x.id == id) on:click=move |_| open_dm_with(c, u2.clone()) title=u.display_name.clone() aria-label=u.display_name.clone()>
                         <Av c=c id=u.id name=u.display_name.clone() size=46 status=true />
                         {d.channel_id.map(|cid| badge(c, cid))}
-                        {d.pinned.then(|| view! { <span class="pinm"><I n="pin" class="xs" /></span> })}
+                        {d.pinned.then(|| view! { <span class="pinm"><I n="pin-fill" class="xs" /></span> })}
                     </button>
                 }
             } />
@@ -162,7 +162,7 @@ fn DmList(c: Ctx) -> impl IntoView {
                     <button class="ch dmr" class:sel=move || c.cur_dm.get().is_some_and(|x| x.id == id) class:un=move || d.channel_id.is_some_and(|x| c.unread.get().contains(&x)) on:click=move |_| open_dm_with(c, u.clone())>
                         <Av c=c id=id name=d.user.display_name.clone() size=32 status=true />
                         <span class="n"><CName c=c id=id name=d.user.display_name.clone() /></span>
-                        {d.pinned.then(|| view! { <I n="pin" class="xs" /> })}
+                        {d.pinned.then(|| view! { <I n="pin-fill" class="xs" /> })}
                         {d.channel_id.map(|cid| badge(c, cid))}
                         {d.last_at.filter(|t| *t > 0).map(|t| view! { <time>{move || short_when(t as f64, !c.look.get().hour12)}</time> })}
                     </button>
@@ -235,8 +235,8 @@ fn Dock(c: Ctx) -> impl IntoView {
             {move || voice_name(c).map(|n| view! {
                 <div class="vconn"><i class="dot"></i>
                     <button class="vc" on:click=move |_| c.screen.set(Screen::Call) aria-label="Abrir a call"><b>"Voz conectada"</b><small>{n}</small></button>
-                    <button class="ib box" class:on=move || c.cam.get() on:click=move |_| call::toggle_cam(c) aria-label="Câmera" title="Câmera"><I n="camera" class="sm" /></button>
-                    {call::can_share().then(|| view! { <button class="ib box" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" class="sm" /></button> })}
+                    <button class="ib box" class:on=move || c.cam.get() on:click=move |_| call::toggle_cam(c) aria-label="Câmera" title="Câmera"><IOn n="camera" on=c.cam class="sm" /></button>
+                    {call::can_share().then(|| view! { <button class="ib box" class:on=move || c.scr.get() on:click=move |_| call::toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><IOn n="screen" on=c.scr class="sm" /></button> })}
                     <button class="ib hang" on:click=move |_| call::hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" class="sm" /></button>
                 </div>
             })}
@@ -449,7 +449,7 @@ fn Msg(c: Ctx, m: Message, at: Place) -> impl IntoView {
             <div class="bd">
                 {head}
                 {quote}
-                {pinned.then(|| view! { <span class="pinned"><I n="pin" class="xs" />"Fixada"</span> })}
+                {pinned.then(|| view! { <span class="pinned"><I n="pin-fill" class="xs" />"Fixada"</span> })}
                 <div class="tx">{crate::rich::view(&m.content, &my_name)}</div>
                 {atts.into_iter().map(|a| if a.removed {
                     // a imagem (ou o arquivo) foi para a Lixeira: avisa em vez de ficar vazio
@@ -653,14 +653,14 @@ pub fn Chat(c: Ctx) -> impl IntoView {
                 None => view! { <I n="hash" /><h2>{title}</h2> }.into_any(),
             }}
             <span class="sp"></span>
-            <button class="ib" class:on=move || c.pins_open.get() on:click=move |_| { load_pins(c); c.pins_open.set(true) } aria-label="Mensagens fixadas" title="Mensagens fixadas"><I n="pin" /></button>
+            <button class="ib" class:on=move || c.pins_open.get() on:click=move |_| { load_pins(c); c.pins_open.set(true) } aria-label="Mensagens fixadas" title="Mensagens fixadas"><IOn n="pin" on=c.pins_open /></button>
             <Show when=move || c.cur_dm.get().is_none()>
-                <button class="ib mbtn" class:on=move || c.show_members.get() on:click=members_btn aria-label="Membros" title="Membros"><I n="users" /></button>
+                <button class="ib mbtn" class:on=move || c.show_members.get() on:click=members_btn aria-label="Membros" title="Membros"><IOn n="users" on=c.show_members /></button>
             </Show>
         </header>
         <CallStrip c=c />
         {move || c.pins.with(|v| v.first().map(|m| (m.id, plain(m)))).map(|(_, t)| view! {
-            <button class="pinbar" on:click=move |_| c.pins_open.set(true)><I n="pin" class="sm" /><b>"Fixada"</b><span class="tx">{t}</span></button>
+            <button class="pinbar" on:click=move |_| c.pins_open.set(true)><I n="pin-fill" class="sm" /><b>"Fixada"</b><span class="tx">{t}</span></button>
         })}
         <div id="msgs" class="msgs">
             <div class="msgs-top"></div>
@@ -893,7 +893,7 @@ fn EmojiPick(on_pick: Callback<String>) -> impl IntoView {
     let esc = window_event_listener(leptos::ev::keydown, move |e| { if open.get_untracked() && e.key() == "Escape" { open.set(false) } });
     on_cleanup(move || { outside.remove(); esc.remove() });
     view! {
-        <button type="button" class="ib ebtn" class:on=move || open.get() on:click=move |_| open.update(|o| *o = !*o) aria-label="Emoji" title="Emoji"><I n="smile" /></button>
+        <button type="button" class="ib ebtn" class:on=move || open.get() on:click=move |_| open.update(|o| *o = !*o) aria-label="Emoji" title="Emoji"><IOn n="smile" on=open /></button>
         <Show when=move || open.get()>
             <div class="epick">
                 {EMOJIS.iter().enumerate().map(|(i, e)| view! {
