@@ -527,9 +527,13 @@
     if (vv && vv.scale > 1.01) return; // zoom com os dedos: não mexe no tamanho
     const h = vv ? vv.height : window.innerHeight;
     const open = !!vv && d.clientHeight - h > 60;
+    // conversa que estava no fim continua no fim: as últimas mensagens ficam acima do teclado
+    const m = document.getElementById('msgs'), end = !!m && m.scrollHeight - m.scrollTop - m.clientHeight < 60;
     d.style.setProperty('--vvh', h + 'px');
     // sem teclado o deslocamento é zero (há iPhone que esquece um resto ao fechar)
     d.style.setProperty('--vvt', (open ? vv.offsetTop : 0) + 'px');
+    d.classList.toggle('kb', open);
+    if (end) m.scrollTop = m.scrollHeight;
     if (open && !keys) showField();
     keys = open;
   };

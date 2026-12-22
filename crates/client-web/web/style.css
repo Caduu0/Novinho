@@ -125,6 +125,8 @@ h1,h2,h3,p{margin:0}
 .sugg button{display:flex;gap:10px;align-items:baseline;padding:10px 14px;text-align:left}.sugg button:hover{background:var(--hover)}.sugg small{color:var(--mute)}
 .ctx-bar{display:flex;align-items:center;gap:8px;padding:4px 8px 4px 14px;background:var(--footer);font-size:.85em;color:var(--mute)}.ctx-bar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .comp{display:flex;flex-direction:column;gap:6px;margin:4px 10px calc(10px + env(safe-area-inset-bottom));position:relative}
+/* teclado aberto: a borda de baixo do iPhone fica atrás dele, não precisa de folga */
+.kb .comp{margin-bottom:10px}
 .comp .row-in{display:flex;align-items:center;gap:4px;background:var(--panel);border-radius:14px;padding:4px 6px}
 .comp .fmt{display:none;gap:6px;position:absolute;bottom:100%;left:2px;margin-bottom:6px;background:var(--pop);border-radius:10px;padding:4px;box-shadow:0 4px 14px rgba(0,0,0,.35)}.comp:focus-within .fmt{display:flex}
 .comp .fmt button{width:36px;height:30px;border-radius:8px;background:var(--panel);color:var(--text)}
