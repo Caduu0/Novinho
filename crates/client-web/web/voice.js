@@ -51,12 +51,18 @@
         else if (this._watchers.delete(p.identity)) this._cue(false);
       });
       // a transmissão só é baixada quando a pessoa pede para assistir; o resto entra sozinho (sync)
-      await room.connect(url, token, { autoSubscribe: false });
+      try { await room.connect(url, token, { autoSubscribe: false }); } catch (e) {
+        // não ligou: não deixa nada aberto por trás
+        try { await this.leave(); } catch (_) {}
+        throw 'o servidor de voz não respondeu.';
+      }
       this.sync();
       const P = window.NovinhoUI.pref, out = P('out', '');
       if (out) { try { await room.switchActiveDevice('audiooutput', out); } catch (e) {} }
       this._mic = !!withMic;
-      if (withMic) await room.localParticipant.setMicrophoneEnabled(true, this.micOpts());
+      // sem microfone (permissão negada, por exemplo) a pessoa entra só para ouvir
+      if (withMic) try { await room.localParticipant.setMicrophoneEnabled(true, this.micOpts()); } catch (e) { this._mic = false; return false; }
+      return true;
     },
     // opções do microfone escolhidas em Configurações > Voz e vídeo
     micOpts() {
@@ -102,6 +108,21 @@
     visible() { return document.visibilityState !== 'hidden'; },
     async mute(m) { this._mic = !m; if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
     deaf(d) { this._deaf = d; this._sounds(); },
+    // recado na sala de voz que o app de PC lê para mostrar quem está mudo ("m") ou sem som ("d").
+    // Um envio por vez, sempre com o valor mais novo; se falhar, o aviso de 8 em 8 s tenta de novo.
+    async state(m, d) {
+      this._meta = (m ? 'm' : '') + (d ? 'd' : '') || '-'; // a sala ignora recado vazio, por isso o traço
+      if (this._metaBusy) return;
+      this._metaBusy = true;
+      try {
+        while (room && (room._recado || '-') !== this._meta) {
+          const r = room, v = this._meta;
+          await r.localParticipant.setMetadata(v);
+          r._recado = v;
+        }
+      } catch (e) {}
+      this._metaBusy = false;
+    },
     // volume e mudo de cada som: o da transmissão tem um mudo só dele
     _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
     _sounds() { sink().querySelectorAll('audio').forEach((a) => this._sound(a)); },

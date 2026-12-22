@@ -38,6 +38,8 @@ extern "C" {
     fn resume();
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
     fn speaking() -> String;
+    #[wasm_bindgen(js_namespace = NovinhoVoice)]
+    fn state(mute: bool, deaf: bool);
     #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = micCut)]
     fn mic_cut() -> bool;
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
@@ -65,7 +67,10 @@ pub fn enter(c: Ctx, id: Id, name: String) {
         let a = c.api();
         match a.voice_token(id).await {
             Ok(v) => match join(&v.url, &v.token, !c.mic_off.get_untracked()).await {
-                Ok(_) => {
+                Ok(mic) => {
+                    if mic.as_bool() == Some(false) {
+                        no_mic(c);
+                    }
                     let _ = a.voice_state(Some(id)).await;
                     c.cam.set(false);
                     c.scr.set(false);
@@ -225,6 +230,7 @@ fn send_status(c: Ctx) {
     let Some(id) = c.voice.get_untracked() else { return };
     let watching = c.watch.get_untracked().map(|w| name_in_call(c, w)).unwrap_or_default();
     let st = VoiceStatus { self_mute: c.mic_off.get_untracked() || c.mic_cut.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), watching, platform: platform(), ..Default::default() };
+    state(st.self_mute, st.self_deaf);
     spawn_local(async move {
         let _ = c.api().voice_status(id, st).await;
     });
@@ -256,6 +262,12 @@ fn set_voice(c: Ctx, mic_off: bool, deafened: bool) {
     set_voice_raw(c, mic_off, deafened);
 }
 
+/// O navegador não entregou o microfone: fica mudo de verdade (na tela e para os outros) e avisa.
+fn no_mic(c: Ctx) {
+    c.mic_off.set(true);
+    c.info("Seu microfone não está liberado para o Novinho, então os outros não ouvem você. Libere o microfone nas permissões do navegador e toque nele de novo.");
+}
+
 fn set_voice_raw(c: Ctx, mic_off: bool, deafened: bool) {
     let (m0, d0) = (c.mic_off.get_untracked(), c.deaf.get_untracked());
     c.mic_off.set(mic_off);
@@ -263,7 +275,10 @@ fn set_voice_raw(c: Ctx, mic_off: bool, deafened: bool) {
     if c.voice.get_untracked().is_some() {
         if m0 != mic_off {
             spawn_local(async move {
-                let _ = mute(mic_off).await;
+                if mute(mic_off).await.is_err() && !mic_off && c.voice.get_untracked().is_some() {
+                    no_mic(c);
+                    send_status(c);
+                }
             });
         }
         if d0 != deafened {
@@ -362,7 +377,7 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=84 />
                             <span class="cm"><I n="camera-fill" class="sm" /></span>
-                            <span class="nm"><span class="nmt" style=format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
+                            <span class="nm"><span class="nmt" style=move || format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
                                 {crate::ui::plat_icon(&s.status.platform, "xs")}
                                 {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class="xs redt" /> })}
                                 {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class="xs redt" /> })}

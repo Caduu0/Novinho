@@ -267,7 +267,8 @@ pub fn member_name_color(c: Ctx, id: Id) -> String {
         .iter()
         .find(|m| m.user.id == id)
         .and_then(|m| top_role(c, m))
-        .map(|r| r.color)
+        // no tema claro a cor do cargo escurece um pouco, para dar para ler no fundo branco (--nmp)
+        .map(|r| format!("color-mix(in srgb,{},#000 var(--nmp,0%))", r.color))
         .unwrap_or_else(|| "inherit".into())
 }
 

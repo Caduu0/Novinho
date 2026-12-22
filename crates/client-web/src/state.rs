@@ -62,6 +62,10 @@ pub struct Ctx {
     /// Se a conversa aberta é uma DM: o outro usuário.
     pub cur_dm: RwSignal<Option<User>>,
     pub msgs: RwSignal<Vec<Message>>,
+    /// As mensagens da conversa aberta já chegaram? (para só então dizer que está vazia)
+    pub msgs_ok: RwSignal<bool>,
+    /// A lista de canais já chegou?
+    pub chans_ok: RwSignal<bool>,
     /// Mensagem com o menu de ações aberto, a que está sendo respondida e a que está sendo editada.
     pub menu: RwSignal<Option<Message>>,
     pub reply: RwSignal<Option<Message>>,
@@ -184,6 +188,8 @@ impl Ctx {
             cur_title: n(""),
             cur_dm: RwSignal::new(None),
             msgs: RwSignal::new(vec![]),
+            msgs_ok: RwSignal::new(false),
+            chans_ok: RwSignal::new(false),
             online: RwSignal::new(HashSet::new()),
             members: RwSignal::new(vec![]),
             roles: RwSignal::new(vec![]),
@@ -399,6 +405,7 @@ pub async fn load_channels(c: Ctx) {
         Ok(mut v) => {
             v.sort_by_key(|ch| (ch.position, ch.id));
             c.channels.set(v);
+            c.chans_ok.set(true);
             recompute_unread(c);
         }
         Err(e) => c.fail(e),
@@ -696,6 +703,7 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
     c.cur_dm.set(dm);
     c.cur.set(Some(ch.clone()));
     c.msgs.set(vec![]);
+    c.msgs_ok.set(false);
     c.reply.set(None);
     c.editing.set(None);
     c.menu.set(None);
@@ -706,6 +714,10 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
     spawn_local(async move {
         match c.api().messages(ch.id).await {
             Ok(mut v) => {
+                // trocou de conversa antes de chegar: não mistura
+                if c.cur.get_untracked().is_none_or(|x| x.id != ch.id) {
+                    return;
+                }
                 v.sort_by_key(|m| m.id);
                 if let Some(l) = v.last() {
                     mark_seen(c, ch.id, l.id);
@@ -713,6 +725,7 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
                     clear_unread(c, ch.id);
                 }
                 c.msgs.set(v);
+                c.msgs_ok.set(true);
                 TimeoutFuture::new(30).await;
                 bottom("msgs");
             }
