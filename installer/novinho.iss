@@ -22,7 +22,7 @@ SetupIconFile=..\assets\logo.ico
 ; a logo no lugar da caixinha padrão do Inno (vários tamanhos: ele escolhe pela escala da tela)
 WizardSmallImageFile=canto-55.bmp,canto-83.bmp,canto-110.bmp,canto-138.bmp
 WizardImageFile=lateral-164.bmp,lateral-328.bmp
-UninstallDisplayIcon={app}\Novinho.exe
+UninstallDisplayIcon={app}\novinho-2.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -38,10 +38,12 @@ Name: "desktopicon"; Description: "Criar um atalho na área de trabalho"; GroupD
 
 [Files]
 Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "Novinho.exe"; Flags: ignoreversion
+; ícone dos atalhos: o nome muda junto com a marca (ver SHORTCUT_ICON em crates/client-ui/src/win.rs)
+Source: "..\assets\logo.ico"; DestDir: "{app}"; DestName: "novinho-2.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Novinho"; Filename: "{app}\Novinho.exe"
-Name: "{autodesktop}\Novinho"; Filename: "{app}\Novinho.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Novinho"; Filename: "{app}\Novinho.exe"; IconFilename: "{app}\novinho-2.ico"
+Name: "{autodesktop}\Novinho"; Filename: "{app}\Novinho.exe"; IconFilename: "{app}\novinho-2.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Novinho.exe"; Description: "Abrir o Novinho"; Flags: nowait postinstall skipifsilent

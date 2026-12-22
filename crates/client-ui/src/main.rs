@@ -2018,6 +2018,7 @@ fn main() -> Result<(), slint::PlatformError> {
         novinho_client_core::update::cleanup_old(&exe);
     }
     let Some(ipc_rx) = ipc::claim(&arg) else { return Ok(()) };
+    win::refresh_shortcuts();
     ipc::register_protocol();
 
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.

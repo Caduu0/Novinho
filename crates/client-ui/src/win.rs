@@ -460,6 +460,71 @@ pub fn installed() -> bool {
     std::env::current_exe().is_ok_and(|e| e.parent().is_some_and(|d| d.ends_with("Programs/Novinho")))
 }
 
+/// Arquivo do ícone usado pelos atalhos, ao lado do app. O Windows guarda o ícone de um programa pelo caminho
+/// e não troca quando o app é atualizado: mudou a marca, mude o nome deste arquivo (aqui e no instalador).
+const SHORTCUT_ICON: &str = "novinho-2.ico";
+
+/// Depois de uma atualização, faz os atalhos da pessoa (área de trabalho, menu Iniciar e barra de tarefas)
+/// mostrarem a marca atual. Só mexe em atalho que abre este app e que não tem um ícone escolhido pela pessoa.
+pub fn refresh_shortcuts() {
+    if !installed() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let Ok(exe) = std::env::current_exe() else { return };
+        for lnk in shortcut_paths() {
+            let _ = refresh_shortcut(&lnk, &exe);
+        }
+    });
+}
+
+fn shortcut_paths() -> Vec<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_RoamingAppData, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let folder = |id| unsafe {
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let s = p.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as _));
+        s.map(std::path::PathBuf::from)
+    };
+    let pinned = folder(&FOLDERID_RoamingAppData).map(|d| d.join(r"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"));
+    [folder(&FOLDERID_Desktop), folder(&FOLDERID_Programs), pinned].into_iter().flatten().map(|d| d.join("Novinho.lnk")).filter(|p| p.exists()).collect()
+}
+
+/// Devolve se o atalho mudou.
+fn refresh_shortcut(lnk: &std::path::Path, exe: &std::path::Path) -> windows::core::Result<bool> {
+    use windows::{
+        core::{Interface, HSTRING, PCWSTR},
+        Win32::{
+            System::Com::{CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READWRITE},
+            UI::Shell::{IShellLinkW, SHChangeNotify, ShellLink, SHCNE_UPDATEITEM, SHCNF_PATHW, SLGP_RAWPATH},
+        },
+    };
+    let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
+    let same = |a: &str, b: &std::path::Path| a.eq_ignore_ascii_case(&b.to_string_lossy());
+    let ico = exe.with_file_name(SHORTCUT_ICON);
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file: IPersistFile = link.cast()?;
+        let path = HSTRING::from(lnk);
+        file.Load(&path, STGM_READWRITE)?;
+        let (mut target, mut icon, mut index) = ([0u16; 1024], [0u16; 1024], 0);
+        link.GetPath(&mut target, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)?;
+        link.GetIconLocation(&mut icon, &mut index)?;
+        let icon = text(&icon);
+        if !same(&text(&target), exe) || !(icon.is_empty() || same(&icon, exe)) {
+            return Ok(false);
+        }
+        if !ico.exists() {
+            std::fs::write(&ico, include_bytes!("../../../assets/logo.ico")).map_err(|_| windows::core::Error::from_thread())?;
+        }
+        link.SetIconLocation(&HSTRING::from(ico.as_path()), 0)?;
+        file.Save(PCWSTR::null(), true)?;
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(path.as_ptr() as _), None);
+    }
+    Ok(true)
+}
+
 /// Liga/desliga a abertura junto com o Windows (só para esta conta do Windows). Devolve se deu certo.
 pub fn set_autostart(on: bool) -> bool {
     use windows_sys::Win32::System::Registry::{RegDeleteKeyValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
@@ -495,4 +560,39 @@ pub fn unmaximize_now(w: &slint::Window) {
 
 pub fn toggle_maximize(w: &slint::Window) {
     w.set_maximized(!w.is_maximized());
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    /// Cria um atalho de verdade numa pasta temporária.
+    fn make(lnk: &std::path::Path, target: &std::path::Path, icon: &str) {
+        use windows::{core::{Interface, HSTRING}, Win32::{System::Com::*, UI::Shell::{IShellLinkW, ShellLink}}};
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            link.SetPath(&HSTRING::from(target)).unwrap();
+            if !icon.is_empty() {
+                link.SetIconLocation(&HSTRING::from(icon), 0).unwrap();
+            }
+            link.cast::<IPersistFile>().unwrap().Save(&HSTRING::from(lnk), true).unwrap();
+        }
+    }
+
+    #[test]
+    fn atalho_ganha_a_marca_nova_uma_vez_e_o_da_pessoa_fica() {
+        let d = std::env::temp_dir().join(format!("novinho-atalho-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (exe, other, lnk) = (d.join("Novinho.exe"), d.join("Outro.exe"), d.join("Novinho.lnk"));
+        std::fs::write(&exe, b"x").unwrap();
+        std::fs::write(&other, b"x").unwrap();
+        make(&lnk, &exe, "");
+        assert_eq!(super::refresh_shortcut(&lnk, &exe), Ok(true));
+        assert!(d.join(super::SHORTCUT_ICON).exists());
+        assert_eq!(super::refresh_shortcut(&lnk, &exe), Ok(false)); // já está com a marca atual
+        make(&lnk, &exe, r"C:\meu-icone.ico");
+        assert_eq!(super::refresh_shortcut(&lnk, &exe), Ok(false)); // ícone escolhido pela pessoa
+        make(&lnk, &other, "");
+        assert_eq!(super::refresh_shortcut(&lnk, &exe), Ok(false)); // abre outro programa
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }
