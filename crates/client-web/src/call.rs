@@ -40,6 +40,13 @@ extern "C" {
     fn speaking() -> String;
 }
 
+#[wasm_bindgen]
+extern "C" {
+    /// Põe a call inteira em tela cheia (ou tira).
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = fullCall)]
+    async fn full_call();
+}
+
 /// Tocou num canal de voz: abre a tela da call (entra se ainda não estiver nela).
 pub fn enter(c: Ctx, id: Id, name: String) {
     c.vname.set(name);
@@ -70,12 +77,12 @@ pub fn enter(c: Ctx, id: Id, name: String) {
                 }
                 Err(e) => {
                     c.fail(format!("Não consegui entrar na call: {}", e.as_string().unwrap_or_default()));
-                    close_win(c);
+                    leave_call_screen(c);
                 }
             },
             Err(e) => {
                 c.fail(e);
-                close_win(c);
+                leave_call_screen(c);
             }
         }
     });
@@ -278,22 +285,18 @@ pub fn hangup(c: Ctx) {
         c.cam.set(false);
         c.scr.set(false);
         c.watch.set(None);
-        if c.screen.get_untracked() == Screen::Call {
-            close_win(c);
-        }
+        leave_call_screen(c);
     });
 }
 
+/// A call aberta: no PC ocupa o meio (canais e membros continuam ao lado); no celular, a tela toda.
 #[component]
 pub fn CallScreen(c: Ctx) -> impl IntoView {
     let ticks = RwSignal::new(0u32);
     spawn_local(async move {
-        loop {
+        // para sozinho quando a tela da call sai
+        while ticks.try_update(|t| *t += 1).is_some() {
             TimeoutFuture::new(1000).await;
-            if c.screen.get_untracked() != Screen::Call {
-                break;
-            }
-            ticks.update(|t| *t += 1);
         }
     });
     let clock = move || {
@@ -305,14 +308,24 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
         let Some(id) = c.voice.get().or_else(|| c.cur.get().map(|x| x.id)) else { return vec![] };
         c.vstates.get().into_iter().filter(|s| s.channel_id == id).collect::<Vec<_>>()
     };
+    let state = move || {
+        if c.voice.get().is_none() {
+            return view! { <b class="wait">"Conectando…"</b> }.into_any();
+        }
+        view! { <b>"Conectado"</b>{move || { let n = people().len(); format!(" {n} {} · {}", if n == 1 { "pessoa" } else { "pessoas" }, clock()) }} }.into_any()
+    };
     let me = c.user.get_untracked().map(|u| u.id);
+    let big = move |_| spawn_local(async move { full_call().await });
     view! {
-        <div class="screen call" class:watching=move || c.watch.get().is_some()>
-            <div class="top">
-                <button class="ib" on:click=move |_| close_win(c) aria-label="Minimizar"><I n="shrink" /></button>
-                <I n="volume" class="mute" />
-                <h2>{move || c.vname.get()}<small class="ok">{move || if c.voice.get().is_some() { format!("Voz conectada · {}", clock()) } else { "Conectando…".to_string() }}</small></h2>
-            </div>
+        <main class="call" id="call" class:watching=move || c.watch.get().is_some() style=move || format!("--n:{}", people().len())>
+            <header class="callh">
+                <button class="ib back" on:click=move |_| close_win(c) aria-label="Minimizar a call"><I n="angle-small-down" /></button>
+                <span class="green"><I n="volume" /></span>
+                <h2>{move || c.vname.get()}<small>{state}</small></h2>
+                <span class="pc"><i class="dot"></i>{state}</span>
+                <span class="sp"></span>
+                <button class="ib box" on:click=big aria-label="Tela cheia" title="Tela cheia"><I n="expand" class="sm" /></button>
+            </header>
             {move || c.watch.get().map(|id| view! { <Stage c=c id=id /> })}
             <div class="grid">
                 <For each=people key=|s| (s.user.id, s.status.self_mute, s.status.self_deaf, s.status.sharing, !s.status.watching.is_empty(), s.forced_mic, s.forced_deaf, s.status.platform.clone()) children=move |s| {
@@ -320,35 +333,39 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                     let sid = id.to_string();
                     let sid2 = sid.clone();
                     let name = s.user.display_name.clone();
+                    let name2 = name.clone();
+                    let sharing = s.status.sharing;
                     view! {
-                        <div class="tile" class:talk=move || c.speaking.get().contains(&sid)>
+                        <div class="tile" class:tk=move || c.speaking.get().contains(&sid) class:wtt=move || sharing && c.watch.get() != Some(id) style=move || format!("--t:{}", color_of(c, id))>
                             <div class="vid" id=format!("vid-{sid2}")></div>
-                            <Av c=c id=id name=name.clone() size=72 />
-                            <span class="nm"><span class="nmt">{name}</span>
-                                {crate::ui::plat_icon(&s.status.platform, "sm")}
-                                {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class=if s.forced_mic { "sm red" } else { "sm" } /> })}
-                                {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class=if s.forced_deaf { "sm red" } else { "sm" } /> })}
-                                {(!s.status.watching.is_empty()).then(|| view! { <I n="eye" class="sm" /> })}
+                            <Av c=c id=id name=name.clone() size=84 />
+                            <span class="cm"><I n="camera" class="sm" /></span>
+                            <span class="nm"><span class="nmt" style=format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
+                                {crate::ui::plat_icon(&s.status.platform, "xs")}
+                                {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class="xs redt" /> })}
+                                {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class="xs redt" /> })}
+                                {(!s.status.watching.is_empty()).then(|| view! { <I n="eye" class="xs" /> })}
                             </span>
                             // quem está transmitindo: o quadro inteiro convida a assistir (igual ao app de PC)
-                            {s.status.sharing.then(|| view! {
-                                <Show when=move || c.watch.get() != Some(id) fallback=|| view! { <b class="live lcorner">"AO VIVO"</b> }>
-                                    <button class="watch" on:click=move |_| watch(c, id)><b class="live">"AO VIVO"</b><span>{if me == Some(id) { "Ver a minha tela" } else { "Assistir" }}</span></button>
+                            {sharing.then(|| view! {
+                                <Show when=move || c.watch.get() != Some(id) fallback=|| view! { <span class="live">"AO VIVO"</span> }>
+                                    <button class="wt" on:click=move |_| watch(c, id)><Av c=c id=id name=name2.clone() size=68 /><span class="live">"AO VIVO"</span>{if me == Some(id) { "Ver a minha tela" } else { "Assistir" }}</button>
                                 </Show>
                             })}
                         </div>
                     }
                 } />
             </div>
-            <div class="ctrl">
-                <button class:off=move || c.mic_off.get() on:click=move |_| toggle_mic(c) aria-label="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
-                <button class:off=move || c.deaf.get() on:click=move |_| toggle_deaf(c) aria-label="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
-                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera"><I n="camera" /></button>
-                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela"><I n="screen" /></button> })}
-                <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call"><I n="hangup" /></button>
+            <div class="bar">
+                <button class:off=move || c.mic_off.get() on:click=move |_| toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
+                <button class:off=move || c.deaf.get() on:click=move |_| toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
+                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera" title="Câmera"><I n="camera" /></button>
+                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" /></button> })}
+                <u></u>
+                <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" /></button>
             </div>
             {(!can_share()).then(|| view! { <p class="noshare">"Este navegador não deixa transmitir a tela, só assistir."</p> })}
-        </div>
+        </main>
     }
 }
 
@@ -369,14 +386,14 @@ fn Stage(c: Ctx, id: Id) -> impl IntoView {
             <span class="load">"Carregando transmissão…"</span>
             <div class="svid" id="stage-vid" on:click=move |_| resume()></div>
             <div class="shead" on:dblclick=|e| e.stop_propagation()>
-                {move || view! { <Av c=c id=id name=name.get() size=32 /> }}
-                <span class="sname"><b>{if mine { view! { "Minha tela" }.into_any() } else { view! { <i>"Transmissão de "</i>{move || name.get()} }.into_any() }}</b><small>"Clique duas vezes para tela cheia"</small></span>
-                <b class="live">"AO VIVO"</b>
+                {move || view! { <Av c=c id=id name=name.get() size=34 /> }}
+                <span class="t">{if mine { view! { "Minha tela" }.into_any() } else { view! { <i>"Transmissão de "</i>{move || name.get()} }.into_any() }}<small>"Clique duas vezes para tela cheia"</small></span>
+                <span class="live">"AO VIVO"</span>
                 <Show when=move || !viewers.get().is_empty()><span class="eyes" title=move || viewers.get().join(", ")><I n="eye" class="sm" />{move || viewers.get().len()}</span></Show>
-                <span class="ssp"></span>
-                {(!mine).then(|| view! { <button class="ib" on:click=move |_| { muted.update(|m| *m = !*m); quiet(muted.get_untracked()) } aria-label="Som da transmissão" title="Som da transmissão">{move || view! { <I n=if muted.get() { "volume-off" } else { "volume" } /> }}</button> })}
-                <button class="ib" on:click=move |_| go_full() aria-label="Tela cheia" title="Tela cheia"><I n="expand" /></button>
-                <button class="ib" on:click=move |_| unwatch(c) aria-label="Parar de assistir" title="Parar de assistir"><I n="close" /></button>
+                <span class="sp"></span>
+                {(!mine).then(|| view! { <button class="ib" on:click=move |_| { muted.update(|m| *m = !*m); quiet(muted.get_untracked()) } aria-label="Som da transmissão" title="Som da transmissão">{move || view! { <I n=if muted.get() { "volume-off" } else { "volume" } class="sm" /> }}</button> })}
+                <button class="ib" on:click=move |_| go_full() aria-label="Tela cheia" title="Tela cheia"><I n="expand" class="sm" /></button>
+                <button class="ib" on:click=move |_| unwatch(c) aria-label="Parar de assistir" title="Parar de assistir"><I n="close" class="xs" /></button>
             </div>
         </div>
     }

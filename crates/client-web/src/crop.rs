@@ -152,7 +152,7 @@ pub fn CropWin(c: Ctx, req: CropReq) -> impl IntoView {
         Shape::Avatar => vec![(96.0, "Perfil"), (56.0, "Lista"), (34.0, "Chat")],
     };
     view! {
-        <div class="mshade in top9 cropsh" on:click=move |_| close()>
+        <div class="mshade top9 cropsh" on:click=move |_| close()>
             <div class="modal crop" class:sheet=!pc on:click=|e| e.stop_propagation()>
                 <div class="crh"><h3>{title}<small>"Escolha a parte da imagem que vai aparecer."</small></h3>
                     <button class="ib" on:click=move |_| close() aria-label="Fechar"><I n="close" class="sm" /></button></div>

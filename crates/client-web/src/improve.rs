@@ -30,11 +30,6 @@ extern "C" {
     async fn post_grabbed(url: &str, token: &str) -> JsValue;
 }
 
-const KINDS: [(&str, &str); 5] = [("bug", "Bug"), ("melhoria", "Melhoria"), ("urgente", "Urgente"), ("bug_urgente", "Bug urgente"), ("melhoria_urgente", "Melhoria urgente")];
-fn kind_label(k: &str) -> &'static str {
-    KINDS.iter().find(|x| x.0 == k).map(|x| x.1).unwrap_or("Melhoria")
-}
-
 /// Lista de prints ainda não enviados (id, endereço local da imagem).
 fn pend_vec(v: JsValue) -> Vec<(u32, String)> {
     serde_json::from_str(&v.as_string().unwrap_or_default()).unwrap_or_default()
@@ -49,7 +44,7 @@ fn fmt_key(e: &leptos::ev::KeyboardEvent, id: &str) {
 }
 
 #[component]
-fn Thumb(c: Ctx, f: ImprovementFile, #[prop(optional)] small: bool, zoom: RwSignal<String>, #[prop(optional)] remove: Option<Callback<()>>) -> impl IntoView {
+fn Thumb(c: Ctx, f: ImprovementFile, zoom: RwSignal<String>, #[prop(optional)] remove: Option<Callback<()>>) -> impl IntoView {
     let url = RwSignal::new(String::new());
     let (tok, base, id) = (c.tok(), c.base_url(), f.id);
     spawn_local(async move {
@@ -58,7 +53,7 @@ fn Thumb(c: Ctx, f: ImprovementFile, #[prop(optional)] small: bool, zoom: RwSign
         }
     });
     view! {
-        <div class="ithumb" class:sm=small>
+        <div class="ithumb">
             <button class="ith" on:click=move |_| zoom.set(url.get_untracked()) aria-label="Ampliar print">
                 <Show when=move || !url.get().is_empty() fallback=|| view! { <span class="ph">"…"</span> }><img src=move || url.get() alt="" /></Show>
             </button>
@@ -67,14 +62,24 @@ fn Thumb(c: Ctx, f: ImprovementFile, #[prop(optional)] small: bool, zoom: RwSign
     }
 }
 
+/// Bug ou Melhoria, com o interruptor de Urgente ao lado (os mesmos cinco tipos do app de PC).
 #[component]
-fn Chips(v: RwSignal<String>) -> impl IntoView {
+fn Kind(v: RwSignal<String>) -> impl IntoView {
+    let bug = move || v.get().starts_with("bug");
+    let urg = move || v.get().contains("urgente");
+    let set = move |bug: bool, urg: bool| v.set(match (bug, urg) { (true, true) => "bug_urgente", (true, false) => "bug", (false, true) => "urgente", _ => "melhoria" }.to_string());
     view! {
-        <div class="kchips">
-            {KINDS.into_iter().map(|(k, l)| view! {
-                <button type="button" class=format!("kchip k-{k}") class:on=move || v.get() == k on:click=move |_| v.set(k.to_string())>{l}</button>
-            }).collect_view()}
-        </div>
+        <div class="row knd"><Seg opts=opts(["Bug", "Melhoria"]) v=Signal::derive(move || !bug() as usize) on=Callback::new(move |i| set(i == 0, untrack(urg))) />
+            <span class="row urg">"Urgente"<button type="button" class="sw" class:on=urg aria-label="Urgente" on:click=move |_| set(untrack(bug), !untrack(urg))></button></span></div>
+    }
+}
+
+/// Etiquetas do pedido: tipo e, se for o caso, Urgente.
+fn tags(k: &str) -> impl IntoView {
+    let urg = k.contains("urgente");
+    view! {
+        {if k.starts_with("bug") { view! { <span class="tg">"Bug"</span> } } else { view! { <span class="tg b">"Melhoria"</span> } }}
+        {urg.then(|| view! { <span class="tg">"Urgente"</span> })}
     }
 }
 
@@ -98,15 +103,15 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
     let area = RwSignal::new(String::new());
     let pend = RwSignal::new(pend_vec(pend_list()));
     let busy = RwSignal::new(false);
-    let expanded = RwSignal::new(Vec::<i32>::new());
+    let tab = RwSignal::new(0usize); // 0 abertos, 1 aplicados
     let zoom = RwSignal::new(String::new());
     // edição de um pedido já enviado
     let edit_id = RwSignal::new(0 as Id);
     let e_body = RwSignal::new(String::new());
     let e_kind = RwSignal::new(String::new());
     let e_area = RwSignal::new(String::new());
-    // confirmações: (título, texto, botão, ação: 0 apagar pedido / 1 marcar lote como aplicado, id)
-    let ask = RwSignal::new(None::<(&'static str, String, &'static str, u8, Id)>);
+    // pedido que espera a confirmação para excluir
+    let ask = RwSignal::new(0 as Id);
     let reload = move || spawn_local(async move {
         match c.api().improvements().await { Ok(v) => data.set(Some(v)), Err(e) => c.fail(e) }
     });
@@ -164,17 +169,8 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
             busy.set(false);
         });
     };
-    let run = move |a: u8, id: Id| {
-        ask.set(None);
-        spawn_local(async move {
-            match a {
-                0 => match c.api().delete_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) },
-                _ => {}
-            }
-        });
-    };
     let items = move || data.get().map(|d| d.items).unwrap_or_default();
-    let open_items = move || { let mut v: Vec<Improvement> = items().into_iter().filter(|i| i.batch.is_none()).collect(); v.sort_by_key(|i| (i.created_at, i.id)); v };
+    let open_items = move || { let mut v: Vec<Improvement> = items().into_iter().filter(|i| i.batch.is_none()).collect(); v.sort_by_key(|i| std::cmp::Reverse((i.created_at, i.id))); v };
     let batches = move || {
         let mut out: Vec<(i32, Vec<Improvement>)> = vec![];
         for i in items().into_iter().filter(|i| i.batch.is_some()) {
@@ -182,141 +178,117 @@ pub fn ImproveTab(c: Ctx) -> impl IntoView {
             match out.iter_mut().find(|x| x.0 == b) { Some(x) => x.1.push(i), None => out.push((b, vec![i])) }
         }
         for b in out.iter_mut() { b.1.sort_by_key(|i| (i.created_at, i.id)) }
-        out.sort_by_key(|x| x.0);
+        out.sort_by_key(|x| -x.0); // o mais novo em cima
         out
     };
     let me = move || c.user.get().map(|u| u.username).unwrap_or_default();
 
-    let bubble = move |it: Improvement| {
+    let card = move |it: Improvement| {
         let id = it.id;
         let closed = it.batch.is_some();
-        let it2 = it.clone();
-        let it3 = it.clone();
+        let (it2, it3) = (it.clone(), it.clone());
         let editing = move || edit_id.get() == id;
+        let sub = { let mut v = vec![]; if let Some(a) = it.area.clone().filter(|a| !a.is_empty()) { v.push(a) } v.push(format!("{} {}", day_name(it.created_at as f64).to_lowercase(), hm(it.created_at as f64, !c.look.get_untracked().hour12))); v.join(" · ") };
         view! {
-            <div class="ibub-w" class:muted=closed>
-                <div class="ibub">
-                    <Show when=move || !editing() fallback={
-                        let files = it3.files.clone();
-                        move || {
-                            let fid = format!("imp-edit-{id}");
-                            let files = files.clone();
-                            view! {
-                                <textarea id=fid.clone() class="iarea" rows="4" placeholder="Texto do pedido" prop:value=move || e_body.get() on:input=move |e| e_body.set(event_target_value(&e))
-                                    on:keydown={ let f = fid.clone(); move |e| fmt_key(&e, &f) }
-                                    on:paste=move |e: leptos::ev::ClipboardEvent| { if grab_clip(&JsValue::from(e)) > 0 { spawn_local(async move {
-                                        let r = post_grabbed(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
-                                        if r.is_empty() { reload() } else { c.fail(r) }
-                                    }) } }></textarea>
-                                <div class="irow"><Chips v=e_kind /><span class="grow"></span><FmtBar target=fid /></div>
-                                <input class="ifield" placeholder="Área (opcional)" prop:value=move || e_area.get() on:input=move |e| e_area.set(event_target_value(&e)) />
-                                {(!files.is_empty()).then(|| view! {
-                                    <div class="istrip">{files.into_iter().map(|f| { let fid = f.id; view! {
-                                        <Thumb c=c f=f small=true zoom=zoom remove=Callback::new(move |_| spawn_local(async move { match c.api().delete_improvement_file(id, fid).await { Ok(_) => reload(), Err(e) => c.fail(e) } })) />
-                                    } }).collect_view()}</div>
-                                })}
-                                <div class="irow">
-                                    <button class="ibtn" on:click=move |_| spawn_local(async move {
-                                        let r = pick_and_post(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
-                                        match r.as_str() { "cancel" => {} "" => reload(), e => c.fail(e.to_string()) }
-                                    })><I n="image-add" class="sm" />"Adicionar print"</button>
-                                    <span class="grow"></span>
-                                    <button class="ibtn" on:click=move |_| edit_id.set(0)>"Cancelar"</button>
-                                    <button class="ibtn pri" disabled=move || busy.get() on:click=move |_| save_edit()>"Salvar"</button>
-                                </div>
-                            }
+            <div class="bx">
+                <Show when=move || !editing() fallback={
+                    let files = it3.files.clone();
+                    move || {
+                        let fid = format!("imp-edit-{id}");
+                        let files = files.clone();
+                        view! {
+                            <Kind v=e_kind />
+                            <div class="lbr"><label class="lb" for=fid.clone()>"Texto do pedido"</label><FmtBar target=fid.clone() /></div>
+                            <textarea id=fid.clone() class="ta" rows="4" placeholder="Texto do pedido" prop:value=move || e_body.get() on:input=move |e| e_body.set(event_target_value(&e))
+                                on:keydown={ let f = fid.clone(); move |e| fmt_key(&e, &f) }
+                                on:paste=move |e: leptos::ev::ClipboardEvent| { if grab_clip(&JsValue::from(e)) > 0 { spawn_local(async move {
+                                    let r = post_grabbed(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
+                                    if r.is_empty() { reload() } else { c.fail(r) }
+                                }) } }></textarea>
+                            <span class="lb">"Área (opcional)"</span>
+                            <div class="fld"><input placeholder="Ex.: Chat, Call, Perfil" prop:value=move || e_area.get() on:input=move |e| e_area.set(event_target_value(&e)) /></div>
+                            {(!files.is_empty()).then(|| view! {
+                                <div class="istrip">{files.into_iter().map(|f| { let fid = f.id; view! {
+                                    <Thumb c=c f=f zoom=zoom remove=Callback::new(move |_| spawn_local(async move { match c.api().delete_improvement_file(id, fid).await { Ok(_) => reload(), Err(e) => c.fail(e) } })) />
+                                } }).collect_view()}</div>
+                            })}
+                            <div class="row iact">
+                                <button type="button" class="sbt" on:click=move |_| spawn_local(async move {
+                                    let r = pick_and_post(&files_url(id), &c.tok()).await.as_string().unwrap_or_default();
+                                    match r.as_str() { "cancel" => {} "" => reload(), e => c.fail(e.to_string()) }
+                                })><I n="image-add" class="xs" />"Adicionar print"</button>
+                                <span class="f1"></span>
+                                <button type="button" class="sbt pl" on:click=move |_| edit_id.set(0)>"Cancelar"</button>
+                                <button type="button" class="sbt y" disabled=move || busy.get() on:click=move |_| save_edit()>"Salvar"</button>
+                            </div>
                         }
-                    }>
-                        {(!it.files.is_empty()).then(|| { let one = it.files.len() == 1; view! {
-                            <div class="istrip" class:one=one>{it.files.clone().into_iter().map(|f| view! { <Thumb c=c f=f zoom=zoom /> }).collect_view()}</div>
-                        } })}
-                        {(it.removed_prints > 0).then(|| view! {
-                            <div class="istrip">{(0..it.removed_prints.min(4)).map(|_| view! { <div class="imiss">"Print removido"</div> }).collect_view()}</div>
-                        })}
-                        {(!it.body.is_empty()).then(|| view! { <div class="itext">{crate::rich::view(&it.body, &me())}</div> })}
-                        <div class="imeta">
-                            <span class=format!("kchip on k-{}", it.kind)>{kind_label(&it.kind)}</span>
-                            {it.area.clone().filter(|a| !a.is_empty()).map(|a| view! { <span class="iar">{a}</span> })}
-                            <span class="mute">{hm(it.created_at as f64, true)}</span>
-                        </div>
-                    </Show>
-                </div>
-                <Show when=move || !editing()>
-                    <div class="iacts">
-                        {closed.then(|| view! { <button class="ibtn" on:click=move |_| spawn_local(async move { match c.api().reopen_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })>"Reabrir"</button> })}
-                        <button class="ibtn" on:click={ let b = it2.body.clone(); move |_| { copy_text(&b); c.info("Texto copiado.".to_string()) } }>"Copiar"</button>
-                        <button class="ibtn" on:click={ let it = it2.clone(); move |_| start_edit(&it) }><I n="pencil" class="sm" />"Editar"</button>
-                        <button class="ibtn red" on:click=move |_| ask.set(Some(("Excluir pedido", "O pedido e os prints dele somem. Não dá para desfazer.".to_string(), "Excluir", 0, id)))><I n="trash" class="sm" />"Excluir"</button>
+                    }
+                }>
+                    <div class="itop">{tags(&it.kind)}<small class="mute">{sub.clone()}</small></div>
+                    {(!it.body.is_empty()).then(|| view! { <div class="itext">{crate::rich::view(&it.body, &me())}</div> })}
+                    {(!it.files.is_empty() || it.removed_prints > 0).then(|| view! {
+                        <div class="istrip">{it.files.clone().into_iter().map(|f| view! { <Thumb c=c f=f zoom=zoom /> }).collect_view()}
+                            {(0..it.removed_prints.min(4)).map(|_| view! { <div class="imiss">"Print removido"</div> }).collect_view()}</div>
+                    })}
+                    <div class="row iact end">
+                        {closed.then(|| view! { <button type="button" class="sbt" on:click=move |_| spawn_local(async move { match c.api().reopen_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } })>"Reabrir"</button> })}
+                        <button type="button" class="sbt" on:click={ let b = it2.body.clone(); move |_| { copy_text(&b); c.info("Texto copiado.".to_string()) } }><I n="copy" class="xs" />"Copiar"</button>
+                        <button type="button" class="sbt" on:click={ let it = it2.clone(); move |_| start_edit(&it) }><I n="pencil" class="xs" />"Editar"</button>
+                        <button type="button" class="sbt r" on:click=move |_| ask.set(id)><I n="trash" class="xs" />"Excluir"</button>
                     </div>
                 </Show>
             </div>
         }
     };
-
-    // dia de cada pedido (separador), como na conversa do app de PC
-    let with_days = move |v: Vec<Improvement>| {
-        let mut last = String::new();
-        v.into_iter().map(|it| {
-            let d = date(it.created_at as f64);
-            let sep = (d != last).then(|| { last = d.clone(); view! { <div class="iday"><span>{d}</span></div> } });
-            view! { {sep}{bubble(it)} }
-        }).collect_view()
-    };
+    let n_open = move || data.with(|d| d.as_ref().map(|d| d.items.iter().filter(|i| i.batch.is_none()).count()).unwrap_or(0));
+    let n_done = move || data.with(|d| d.as_ref().map(|d| d.items.iter().filter(|i| i.batch.is_some()).count()).unwrap_or(0));
 
     view! {
-        <div class="improve">
-            <div class="ihead">
-                <h2><I n="bulb" class="acc" />"Melhorias Internas"</h2>
-                <p class="mute">"Anote o que melhorar no Novinho, com prints. Os pedidos são aplicados pelo app de PC."</p>
-            </div>
-            <div class="ifeed">
-                {move || batches().into_iter().map(|(b, its)| {
-                    let n = its.len();
-                    let open = move || expanded.get().contains(&b);
-                    view! {
-                        <button class="ilote" on:click=move |_| expanded.update(|v| if let Some(i) = v.iter().position(|x| *x == b) { v.remove(i); } else { v.push(b) })>
-                            <span class="okdot"><I n="check" class="xs" /></span>
-                            <b>{format!("Aplicados · {n} pedido(s)")}</b>
-                            <I n=if open() { "angle-small-up" } else { "angle-small-down" } class="sm mute" />
-                        </button>
-                        {open().then(|| with_days(its.clone()))}
-                    }
-                }).collect_view()}
-                {move || with_days(open_items())}
-                {move || (open_items().is_empty() && data.get().is_some()).then(|| view! {
-                    <div class="iempty"><b>"Nenhum pedido aberto"</b><span class="mute">"Escreva a primeira melhoria abaixo. Cole prints com Ctrl+V."</span></div>
-                })}
-            </div>
-            <div class="icomp">
-                {move || (!pend.get().is_empty()).then(|| view! {
-                    <div class="istrip">{pend.get().into_iter().map(|(pid, url)| { let u = url.clone(); view! {
-                        <div class="ithumb sm"><button class="ith" on:click=move |_| zoom.set(u.clone())><img src=url alt="" /></button>
-                            <button class="ix" on:click=move |_| { drop_pending(pid); pend.set(pend_vec(pend_list())) } aria-label="Tirar print"><I n="close" class="xs" /></button></div>
-                    } }).collect_view()}</div>
-                })}
-                <textarea id="imp-new" class="iarea" rows="3" placeholder="O que melhorar no Novinho? Cole um print com Ctrl+V." prop:value=move || body.get()
-                    on:input=move |e| body.set(event_target_value(&e))
-                    on:keydown=move |e| if e.key() == "Enter" && !e.shift_key() { e.prevent_default(); send() } else { fmt_key(&e, "imp-new") }
-                    on:paste=move |e: leptos::ev::ClipboardEvent| { let ev = JsValue::from(e); if paste_pending(&ev) { pend.set(pend_vec(pend_list())) } }></textarea>
-                <div class="irow"><Chips v=kind /><span class="grow"></span><FmtBar target="imp-new" /></div>
-                <div class="irow">
-                    <input class="ifield grow" placeholder="Área (opcional)" prop:value=move || area.get() on:input=move |e| area.set(event_target_value(&e)) />
-                    <button class="ibtn" on:click=move |_| spawn_local(async move { pend.set(pend_vec(pick_pending().await)) })><I n="image-add" class="sm" />"Print"</button>
-                    <button class="ibtn pri" disabled=move || busy.get() on:click=move |_| send()><I n="send" class="sm" />"Enviar"</button>
-                </div>
-                <p class="hint">"Enter envia · Shift+Enter quebra a linha · Ctrl+V cola print · Ctrl+B negrito, Ctrl+I itálico, Ctrl+U sublinhado"</p>
-            </div>
-            {move || (!zoom.get().is_empty()).then(|| view! {
-                <div class="mshade izoom" on:click=move |_| zoom.set(String::new())><img src=zoom.get() alt="Print" /></div>
-            })}
-            {move || ask.get().map(|(t, txt, b, a, id)| view! {
-                <div class="mshade" on:click=move |_| ask.set(None)>
-                    <div class="modal confirm" on:click=|e| e.stop_propagation()>
-                        <h3>{t}</h3><p>{txt}</p>
-                        <div class="ufoot"><button class="btn alt" on:click=move |_| ask.set(None)>"Cancelar"</button><button class=if a == 0 { "btn red" } else { "btn" } on:click=move |_| run(a, id)>{b}</button></div>
+        <div class="wc">
+            <Seg opts=Signal::derive(move || vec![format!("Abertos ({})", n_open()), format!("Aplicados ({})", n_done())]) v=tab on=Callback::new(move |i| tab.set(i)) />
+            <div class="mlg" class:one=move || tab.get() == 1>
+                <div class="bx" style=move || if tab.get() == 1 { "display:none" } else { "" }><h4>"Novo pedido"</h4><div class="c">
+                    <Kind v=kind />
+                    <div class="lbr"><label class="lb" for="imp-new">"Texto do pedido"</label><FmtBar target="imp-new" /></div>
+                    <textarea id="imp-new" class="ta" rows="3" placeholder="O que melhorar no Novinho?" prop:value=move || body.get()
+                        on:input=move |e| body.set(event_target_value(&e))
+                        on:keydown=move |e| if e.key() == "Enter" && !e.shift_key() && wide() { e.prevent_default(); send() } else { fmt_key(&e, "imp-new") }
+                        on:paste=move |e: leptos::ev::ClipboardEvent| { let ev = JsValue::from(e); if paste_pending(&ev) { pend.set(pend_vec(pend_list())) } }></textarea>
+                    {move || (!pend.get().is_empty()).then(|| view! {
+                        <div class="istrip">{pend.get().into_iter().map(|(pid, url)| { let u = url.clone(); view! {
+                            <div class="ithumb"><button type="button" class="ith" on:click=move |_| zoom.set(u.clone()) aria-label="Ampliar print"><img src=url alt="" /></button>
+                                <button type="button" class="ix" on:click=move |_| { drop_pending(pid); pend.set(pend_vec(pend_list())) } aria-label="Tirar print"><I n="close" class="xs" /></button></div>
+                        } }).collect_view()}</div>
+                    })}
+                    <label class="lb" for="imp-area">"Área (opcional)"</label>
+                    <div class="fld"><input id="imp-area" placeholder="Ex.: Chat, Call, Perfil" prop:value=move || area.get() on:input=move |e| area.set(event_target_value(&e)) /></div>
+                    <div class="row iact">
+                        <button type="button" class="sbt" on:click=move |_| spawn_local(async move { pend.set(pend_vec(pick_pending().await)) })><I n="image-add" class="xs" />"Adicionar print"</button><span class="f1"></span>
+                        <button type="button" class="sbt y" disabled=move || busy.get() on:click=move |_| send()><I n="send" class="xs" />{move || if busy.get() { "Enviando…" } else { "Enviar" }}</button>
                     </div>
+                </div></div>
+                <div class="pcol">
+                    {move || if tab.get() == 0 { open_items().into_iter().map(card).collect_view().into_any() } else {
+                        batches().into_iter().map(|(b, its)| { let n = its.len(); view! {
+                            <div class="day"><span>{format!("Lote {b} · {n} {}", if n == 1 { "pedido" } else { "pedidos" })}</span></div>
+                            {its.into_iter().map(card).collect_view()}
+                        } }).collect_view().into_any()
+                    }}
+                    {move || (data.get().is_some() && if tab.get() == 0 { n_open() == 0 } else { n_done() == 0 }).then(|| view! {
+                        <p class="hb">{if tab.get() == 0 { "Nenhum pedido aberto. Dá para colar prints com Ctrl+V." } else { "Nenhum pedido aplicado ainda." }}</p>
+                    })}
                 </div>
-            })}
+            </div>
+            <p class="hb">"Aqui você manda e edita pedidos. Aplicar continua sendo só no app de PC."</p>
         </div>
+        {move || (!zoom.get().is_empty()).then(|| view! {
+            <div class="mshade izoom" on:click=move |_| zoom.set(String::new())><img src=zoom.get() alt="Print" /></div>
+        })}
+        {move || (ask.get() != 0).then(|| { let id = ask.get(); view! {
+            <crate::admin::Ask title="Excluir pedido" text="O pedido e os prints dele somem. Não dá para desfazer." yes="Excluir" on=Callback::new(move |y: bool| {
+                ask.set(0);
+                if y { spawn_local(async move { match c.api().delete_improvement(id).await { Ok(_) => reload(), Err(e) => c.fail(e) } }) }
+            }) />
+        } })}
     }
 }

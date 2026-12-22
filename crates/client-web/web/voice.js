@@ -509,13 +509,51 @@
     date(ms) { return new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }); },
     bottom(id) { const go = () => { const e = document.getElementById(id); if (e) e.scrollTop = e.scrollHeight; }; go(); requestAnimationFrame(go); setTimeout(go, 120); setTimeout(go, 500); },
     copy(t) { return navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false); },
-    theme(mode, accent, scale, round) {
-      const d = document.documentElement;
-      const dark = mode === 'auto' ? !window.matchMedia('(prefers-color-scheme: light)').matches : mode !== 'light';
+    dayName(ms) {
+      const d = new Date(ms), n = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      const k = Math.round((day(n) - day(d)) / 864e5);
+      if (k === 0) return 'Hoje';
+      if (k === 1) return 'Ontem';
+      return d.toLocaleDateString('pt-BR', d.getFullYear() === n.getFullYear() ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+    },
+    shortWhen(ms, h24) {
+      const k = this.dayName(ms);
+      if (k === 'Hoje') return this.hm(ms, h24);
+      return k === 'Ontem' ? 'ontem' : new Date(ms).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    },
+    // call inteira em tela cheia (no iPhone, que não deixa, não faz nada)
+    async fullCall() {
+      const e = document.getElementById('call');
+      if (document.fullscreenElement) return document.exitFullscreen().catch(() => {});
+      if (e && e.requestFullscreen) await e.requestFullscreen().catch(() => {});
+    },
+    // aparência da conta (mesmas contas de cor do app de PC: theme.slint)
+    theme(txt) {
+      const l = this._look = JSON.parse(txt), d = document.documentElement, st = d.style;
+      const mq = this._mq || (this._mq = window.matchMedia('(prefers-color-scheme: light)'));
+      if (!mq._nov) { mq._nov = true; mq.addEventListener('change', () => { if (this._look && this._look.theme === 2) this.theme(JSON.stringify(this._look)); }); }
+      const dark = l.theme === 2 ? !mq.matches : l.theme !== 1;
+      const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+      const hex = (c) => '#' + c.map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+      const mix = (a, b, k) => hex(rgb(a).map((v, i) => v * k + rgb(b)[i] * (1 - k)));
+      const bg = dark
+        ? { bg: '#0e0f13', panel: '#17181d', panel2: '#1a1c22', hover: '#23252d', active: '#2a2d36', footer: '#1c1e24', line: '#262830', pb: '#1f2128', wnav: '#111217', wbody: '#131419', mbox: '#15161b' }
+        : { bg: '#e9eaee', panel: '#f6f7f9', panel2: '#ffffff', hover: '#eceef1', active: '#dfe2e7', footer: '#ffffff', line: '#e1e3e8', pb: '#e4e6ea', wnav: '#f0f1f4', wbody: '#f6f7f9', mbox: '#f6f7f9' };
+      const tinge = [null, '#1e2a78', '#14663a', '#b02668'][l.preset];
+      for (const k in bg) st.setProperty('--' + k, tinge ? mix(bg[k], tinge, dark ? 0.84 : 0.93) : bg[k]);
+      // cor principal e o degradê dos botões (a outra ponta: a secundária ou a principal mais escura)
+      const a = l.accent, c = rgb(a), def = a === '#f5b324' && !l.accent2;
+      const mx = Math.max(...c), mn = Math.min(...c), D = mx - mn;
+      const hue = !D ? 0 : ((mx === c[0] ? (c[1] - c[2]) / D : mx === c[1] ? (c[2] - c[0]) / D + 2 : (c[0] - c[1]) / D + 4) * 60 + 360) % 360;
+      st.setProperty('--accent', a);
+      st.setProperty('--g1', def ? '#ffc94a' : a);
+      st.setProperty('--g2', def ? '#e39a0b' : l.accent2 || hex(c.map((v) => v * 0.86)));
+      st.setProperty('--ink', mx / 255 > 0.72 && hue > 30 && hue < 200 ? '#1b1200' : '#ffffff');
+      st.setProperty('--fs', l.font);
+      st.setProperty('--k', [0.25, 1, 1.6][l.corners]);
+      st.setProperty('--dd', l.density - 1);
       d.dataset.theme = dark ? 'dark' : 'light';
-      d.style.setProperty('--accent', accent);
-      d.style.setProperty('--scale', scale);
-      d.dataset.round = round ? '1' : '0';
+      const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = getComputedStyle(d).getPropertyValue('--bg').trim();
     },
   };
   // Parte visível da tela com o teclado aberto. O iPhone encolhe a área visível e também a desliza
@@ -537,13 +575,18 @@
     if (open && !keys) showField();
     keys = open;
   };
+  // ao tocar na caixa de mensagem aparece a barra de negrito/itálico: a conversa que estava no fim sobe junto
+  document.addEventListener('focusin', (e) => {
+    const m = document.getElementById('msgs');
+    if (m && e.target.closest('.comp') && m.scrollHeight - m.scrollTop - m.clientHeight < 110) m.scrollTop = m.scrollHeight;
+  });
   // deixa o campo em uso inteiro à vista dentro da área que rola
   const showField = () => requestAnimationFrame(() => {
     const e = document.activeElement;
     if (!e || !e.matches('input,textarea')) return;
-    const box = e.closest('.scroll,.modal');
+    const box = e.closest('.wc,.bdy,.auth,.scr,.modal');
     if (!box) return;
-    const f = (e.closest('.field') || e).getBoundingClientRect(), b = box.getBoundingClientRect();
+    const f = (e.closest('.in,.fld,.code,.ta') || e).getBoundingClientRect(), b = box.getBoundingClientRect();
     if (f.top < b.top + 8) box.scrollTop -= b.top + 8 - f.top;
     else if (f.bottom > b.bottom - 8) box.scrollTop += Math.min(f.bottom - b.bottom + 8, f.top - b.top - 8);
   });

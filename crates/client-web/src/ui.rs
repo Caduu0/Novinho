@@ -12,6 +12,12 @@ extern "C" {
     async fn blob_url(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_namespace = NovinhoUI)]
     pub fn hm(ms: f64, h24: bool) -> String;
+    /// "Hoje", "Ontem" ou "12 de dezembro" (para separar os dias da conversa).
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = dayName)]
+    pub fn day_name(ms: f64) -> String;
+    /// Hora se foi hoje, "ontem" ou a data curta (lista de conversas).
+    #[wasm_bindgen(js_namespace = NovinhoUI, js_name = shortWhen)]
+    pub fn short_when(ms: f64, h24: bool) -> String;
     #[wasm_bindgen(js_namespace = NovinhoUI)]
     pub fn date(ms: f64) -> String;
     #[wasm_bindgen(js_namespace = NovinhoUI)]
@@ -59,10 +65,13 @@ pub fn wide() -> bool {
     web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|v| v.as_f64()).unwrap_or(0.0) >= 900.0
 }
 
-const PALETTE: [&str; 8] = ["#e0a82e", "#e24d3f", "#1fb58a", "#9b59b6", "#3b9ae1", "#17b4cf", "#ec4899", "#6366f1"];
+/// Mesma paleta e mesma conta do app de PC, para a pessoa ter a mesma cor nos dois.
+const PALETTE: [&str; 8] = ["#5865f2", "#3ba55d", "#eb459e", "#faa81a", "#ed4245", "#1abc9c", "#9b59b6", "#e67e22"];
 
-pub fn color_of(id: Id) -> &'static str {
-    PALETTE[(id.unsigned_abs() as usize / 7) % PALETTE.len()]
+/// Cor da foto sem imagem: a que a pessoa escolheu no app ou a automática.
+pub fn color_of(c: Ctx, id: Id) -> String {
+    let chosen = c.colors.with(|v| v.iter().find(|x| x.user_id == id).map(|x| x.avatar.clone()));
+    chosen.filter(|h| !h.is_empty()).unwrap_or_else(|| PALETTE[((id as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 61) as usize].into())
 }
 
 pub fn initials(name: &str) -> String {
@@ -98,7 +107,7 @@ pub fn Av(c: Ctx, id: Id, name: String, #[prop(default = 40)] size: u32, #[prop(
     };
     let style = move || {
         let sq = look().is_some_and(|f| f.square);
-        format!("width:{size}px;height:{size}px;font-size:{}px;background:{};border-radius:{}", size * 2 / 5, color_of(id), if sq { "22%" } else { "50%" })
+        format!("width:{size}px;height:{size}px;font-size:{}px;background:{};border-radius:{}", size * 2 / 5, color_of(c, id), if sq { "22%" } else { "50%" })
     };
     let ring = move || look().filter(|f| f.frame > 0).map(|f| {
         let col = match f.frame { 1 => "#f0b232".to_string(), 2 => "#22d3ee".into(), 3 => "#ff5c9d".into(), 4 => "#23a559".into(), _ => f.color.clone() };
@@ -106,7 +115,7 @@ pub fn Av(c: Ctx, id: Id, name: String, #[prop(default = 40)] size: u32, #[prop(
         (f.frame == 5, format!("border-width:{w:.1}px;border-color:{col};border-radius:{}", if f.square { "22%" } else { "50%" }))
     });
     view! {
-        <span class="avw">
+        <span class="avw" style=move || if look().is_some_and(|f| f.square) { "border-radius:22%" } else { "" }>
             <span class="av" style=style>
                 {move || if url.get().is_empty() { init.clone().into_any() } else { view! { <img src=url.get() alt="" /> }.into_any() }}
             </span>
@@ -134,9 +143,9 @@ pub fn GuildIcon(c: Ctx, #[prop(default = 48)] size: u32) -> impl IntoView {
             }
         });
     });
-    let style = format!("width:{size}px;height:{size}px;font-size:{}px;background:linear-gradient(135deg,var(--accent),#f97316)", size * 2 / 5);
+    let style = format!("width:{size}px;height:{size}px;font-size:{}px;border-radius:calc({}px*var(--k))", size * 2 / 5, size * 3 / 10);
     view! {
-        <span class="av sq" style=style>
+        <span class="gi" style=style>
             {move || if url.get().is_empty() {
                 c.guild.get().map(|g| initials(&g.name)).unwrap_or_else(|| "N".into()).into_any()
             } else { view! { <img src=url.get() alt="" /> }.into_any() }}
@@ -168,23 +177,78 @@ pub fn GuildBanner(c: Ctx) -> impl IntoView {
     }
 }
 
-/// Barra de topo das telas/janelas. `back` = Home volta para onde estava (no PC vira o X da janela).
+/// Topo das páginas da janela de Configurações: título, uma frase e o X.
+/// No celular aparece a seta de voltar (`back`: por padrão, a lista das Configurações).
 #[component]
-pub fn Top(c: Ctx, title: String, #[prop(optional)] sub: Option<String>, back: Screen) -> impl IntoView {
-    let root = matches!(back, Screen::Home | Screen::Chat);
+pub fn WinHead(c: Ctx, #[prop(into)] title: Signal<String>, #[prop(into)] sub: Signal<String>, #[prop(optional)] back: Option<Callback<()>>, #[prop(optional)] children: Option<Children>) -> impl IntoView {
+    let go = move |_| match back {
+        Some(b) => b.run(()),
+        None => crate::state::guard(c, move || c.screen.set(Screen::Settings)),
+    };
     view! {
-        <div class="top" class:root=root>
-            <button class="ib back" on:click=move |_| if root { close_win(c) } else { crate::state::guard(c, move || c.screen.set(back)) } aria-label="Voltar"><I n="arrow-left" /></button>
-            <h2>{title}{sub.map(|s| view! { <small>{s}</small> })}</h2>
-            {root.then(|| view! { <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="sm" /></button> })}
-        </div>
+        <header class="wh">
+            <button class="ib back" on:click=go aria-label="Voltar"><I n="arrow-left" /></button>
+            <h2>{move || title.get()}<small>{move || sub.get()}</small></h2>
+            {children.map(|ch| ch())}
+            <button class="ib x" on:click=move |_| close_win(c) aria-label="Fechar"><I n="close" class="xs" /></button>
+        </header>
     }
 }
 
 #[component]
 pub fn Toggle(on: RwSignal<bool>, #[prop(optional)] after: Option<Callback<()>>) -> impl IntoView {
     view! {
-        <button class="toggle" class:on=move || on.get() on:click=move |_| { on.update(|v| *v = !*v); if let Some(a) = after { a.run(()) } } aria-pressed=move || on.get().to_string()></button>
+        <button type="button" class="sw" class:on=move || on.get() on:click=move |_| { on.update(|v| *v = !*v); if let Some(a) = after { a.run(()) } } aria-pressed=move || on.get().to_string()></button>
+    }
+}
+
+/// Linha com texto à esquerda e interruptor à direita.
+#[component]
+pub fn SwRow(#[prop(into)] t: String, #[prop(optional, into)] d: String, on: RwSignal<bool>, #[prop(optional)] after: Option<Callback<()>>) -> impl IntoView {
+    view! {
+        <div class="tr"><span>{t}{(!d.is_empty()).then(|| view! { <small>{d}</small> })}</span>
+            {match after { Some(a) => view! { <Toggle on=on after=a /> }.into_any(), None => view! { <Toggle on=on /> }.into_any() }}</div>
+    }
+}
+
+/// Botões lado a lado, um escolhido por vez.
+#[component]
+pub fn Seg(#[prop(into)] opts: Signal<Vec<String>>, #[prop(into)] v: Signal<usize>, on: Callback<usize>) -> impl IntoView {
+    view! {
+        <div class="seg">{move || opts.get().into_iter().enumerate().map(|(i, t)| view! {
+            <button type="button" class:on=move || v.get() == i on:click=move |_| on.run(i)>{t}</button>
+        }).collect_view()}</div>
+    }
+}
+
+/// Atalho para listas fixas do `Seg`.
+pub fn opts<const N: usize>(o: [&str; N]) -> Vec<String> {
+    o.iter().map(|s| s.to_string()).collect()
+}
+
+/// Caixa com título e uma frase curta. `vip` = a permissão que libera (sem ela, fica travada).
+#[component]
+pub fn Bx(c: Ctx, #[prop(into)] t: String, #[prop(optional, into)] d: String, #[prop(optional)] vip: &'static str, children: Children) -> impl IntoView {
+    let locked = move || !vip.is_empty() && !c.perm(vip);
+    view! {
+        <div class="bx" class:locked=locked>
+            <h4>{t}{(!vip.is_empty()).then(|| view! { <span class="vip">"VIP"</span> })}</h4>
+            {(!d.is_empty()).then(|| view! { <p class="d">{d}</p> })}
+            <div class="c" inert=locked>{children()}</div>
+            {move || locked().then(|| view! { <p class="d lk1"><I n="lock" class="xs" />"Vantagem VIP: peça a um admin."</p> })}
+        </div>
+    }
+}
+
+/// Barra que aparece embaixo quando há mudanças por salvar.
+#[component]
+pub fn SaveBar(c: Ctx, on_undo: Callback<()>, on_save: Callback<()>) -> impl IntoView {
+    view! {
+        <Show when=move || c.dirty.get()>
+            <div class="save"><span><span class="lg">"Você tem alterações que não foram salvas."</span><span class="sm1">"Alterações não salvas"</span></span>
+                <button type="button" class="sbt pl" on:click=move |_| on_undo.run(())>"Desfazer"</button>
+                <button type="button" class="sbt y" on:click=move |_| on_save.run(())><span class="lg">"Salvar alterações"</span><span class="sm1">"Salvar"</span></button></div>
+        </Show>
     }
 }
 
@@ -235,8 +299,8 @@ pub fn Stepper(#[prop(into)] label: String, v: RwSignal<String>, min: i64, max: 
     let at_min = move || v.get().trim().parse::<i64>().unwrap_or(min) <= min;
     let at_max = move || v.get().trim().parse::<i64>().unwrap_or(min) >= max;
     view! {
-        <div class="field stepper">
-            <span>{label}</span>
+        <div class="stepper">
+            <span class="lbx">{label}</span>
             <div class="stp">
                 <button type="button" on:click=move |_| step(-1) aria-label="Diminuir" disabled=at_min>"−"</button>
                 <input inputmode="numeric" prop:value=move || v.get()
@@ -275,14 +339,11 @@ fn rel_pos(e: &leptos::ev::PointerEvent, capture: bool) -> (f64, f64) {
     (((e.client_x() as f64 - r.left()) / r.width()).clamp(0.0, 1.0), ((e.client_y() as f64 - r.top()) / r.height()).clamp(0.0, 1.0))
 }
 
-/// Escolha de cor do Novinho: paleta pronta, código da cor e, tocando no quadrado da cor atual,
-/// a área de cor com bolinha arrastável e a faixa de tons (sem a janela de cores do Windows).
+/// Escolha de cor do Novinho: cores prontas e "outra cor", que abre a área com bolinha arrastável,
+/// a faixa de tons e o código (sem a janela de cores do sistema). `compact` = só um "+" no fim da fila.
 #[component]
-pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoView {
-    const COLS: [&str; 20] = [
-        "#f04747", "#e8590c", "#f5a623", "#f5c542", "#a3d65c", "#43b581", "#1abc9c", "#20c5c5", "#3ba1e6", "#5865f2",
-        "#7c5cff", "#9b59b6", "#e056c4", "#ff6b9a", "#c27c4a", "#99aab5", "#ffffff", "#b9bbbe", "#72767d", "#2f3136",
-    ];
+pub fn ColorPick(v: RwSignal<String>, #[prop(optional)] compact: bool, #[prop(optional)] children: Option<Children>) -> impl IntoView {
+    const COLS: [&str; 8] = ["#f5b324", "#ef4444", "#ec4899", "#8b5cf6", "#6366f1", "#0ea5e9", "#14b8a6", "#22c55e"];
     let hex = RwSignal::new(v.get_untracked());
     let open = RwSignal::new(false);
     // cor em HSV enquanto arrasta; só grava (v) quando solta
@@ -307,27 +368,30 @@ pub fn ColorPick(#[prop(into)] label: String, v: RwSignal<String>) -> impl IntoV
         if !inside { open.set(false) }
     });
     on_cleanup(move || outside.remove());
+    let toggle = move |e: leptos::ev::MouseEvent| {
+        // a janelinha fica por cima de tudo (fixa na tela), logo abaixo do botão, sem ser cortada
+        if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
+            let r = el.get_bounding_client_rect();
+            let (vw, vh) = web_sys::window().map(|w| (w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0), w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0))).unwrap_or((1280.0, 800.0));
+            let x = r.left().min(vw - 296.0).max(8.0);
+            let y = if r.bottom() + 290.0 > vh { (r.top() - 290.0).max(8.0) } else { r.bottom() + 8.0 };
+            at.set((x, y));
+        }
+        open.update(|o| *o = !*o)
+    };
+    let other = move || { let x = v.get(); !x.is_empty() && !COLS.iter().any(|c| c.eq_ignore_ascii_case(&x)) };
     view! {
-        <div class="field cpick">
-            <span>{label}</span>
-            <div class="cgrid">
+        <div class="cpick">
+            <div class="cols">
                 {COLS.into_iter().map(|c| view! {
-                    <button type="button" style=format!("background:{c}") class:on=move || v.get().eq_ignore_ascii_case(c) on:click=move |_| v.set(c.to_string()) aria-label=c></button>
+                    <button type="button" style=format!("--c:{c}") class:on=move || v.get().eq_ignore_ascii_case(c) on:click=move |_| v.set(c.to_string()) aria-label=c></button>
                 }).collect_view()}
+                {compact.then(|| view! { <button type="button" class="pl cnow" class:on=other style=move || if other() { format!("--c:{}", v.get()) } else { "--c:transparent".into() } on:click=toggle aria-label="Escolher outra cor" title="Escolher outra cor"><I n="plus" class="xs" /></button> })}
             </div>
             <div class="chex">
-                <button type="button" class="cnow" style=move || format!("background:{}", live()) on:click=move |e| {
-                    // a janelinha fica por cima de tudo (fixa na tela), logo abaixo do quadrado, sem ser cortada
-                    if let Some(el) = e.current_target().and_then(|t| t.dyn_into::<web_sys::Element>().ok()) {
-                        let r = el.get_bounding_client_rect();
-                        let (vw, vh) = web_sys::window().map(|w| (w.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1280.0), w.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(800.0))).unwrap_or((1280.0, 800.0));
-                        let x = r.left().min(vw - 296.0).max(8.0);
-                        let y = if r.bottom() + 290.0 > vh { (r.top() - 290.0).max(8.0) } else { r.bottom() + 8.0 };
-                        at.set((x, y));
-                    }
-                    open.update(|o| *o = !*o)
-                } aria-label="Escolher outra cor" title="Escolher outra cor"></button>
-                <input maxlength="7" prop:value=move || hex.get() placeholder="#f5a623" on:input=move |e| set_hex(event_target_value(&e)) />
+                {(!compact).then(|| view! { <button type="button" class="sbt cnow" on:click=toggle>
+                    {move || if other() { view! { <i class="cdot" style=format!("background:{}", v.get())></i> }.into_any() } else { view! { <I n="palette" class="xs" /> }.into_any() }}"Escolher outra cor"</button> })}
+                {children.map(|ch| ch())}
                 <Show when=move || open.get()>
                     <div class="cpop" style=move || { let (x, y) = at.get(); format!("left:{x:.0}px;top:{y:.0}px") }>
                         <div class="sv" style=move || format!("--h:{}", hsv.get().0)

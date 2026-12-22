@@ -100,3 +100,48 @@ pub fn describe_log(action: &str, target: &str, detail: &str) -> (String, String
     }
 }
 
+
+/// Todas as ações do log (mesma lista do app de PC), para a busca por nome.
+pub const LOG_ACTIONS: [&str; 68] = ["password_reset_request", "password_reset", "invite_use", "register", "login_fail", "login_ok", "user_update", "backup_export", "backup_import", "user_delete", "user_disable", "user_enable", "invite_create", "invite_revoke", "role_change", "role_create", "role_update", "role_delete", "role_reorder", "role_default", "session_end", "session_end_others", "role_assign", "role_unassign", "guild_rename", "channel_create", "channel_update", "channel_delete", "category_delete", "access_update", "voice_join", "voice_leave", "voice_disconnect", "voice_move", "voice_mute", "me_update", "password_change", "two_factor_enable", "two_factor_disable", "password_admin_reset", "two_factor_admin_reset", "channel_move", "category_create", "category_update", "category_move", "message_edit", "dm_access", "dm_block", "dm_unblock", "dm_pin", "dm_unpin", "dm_reset", "message_delete", "improvement_add", "improvement_batch", "improvement_delete", "media_trash", "media_restore", "media_purge", "media_purge_all", "media_purge_all_fail", "remote_access", "passkey_add", "passkey_remove", "remote_start", "remote_end", "message_pin", "message_unpin"];
+
+/// Deixa o texto só com letras e números minúsculos, sem acento: "Eduardo.Teste" vira "eduardoteste".
+pub fn search_key(s: &str) -> String {
+    s.chars()
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect()
+}
+
+/// Busca de ação dos Logs: o que a pessoa digitou ("falha no login", "Login", "login_fail") vira a
+/// lista de códigos que combinam, separados por vírgula. Cada palavra (de 3 letras ou mais) tem que
+/// aparecer no nome que a tela mostra ou no código. Nada combina: devolve o texto como veio.
+pub fn log_action_query(typed: &str) -> String {
+    let words: Vec<String> = typed
+        .split(|c: char| c.is_whitespace() || c == '_' || c == '-' || c == '.' || c == '/')
+        .map(search_key)
+        .filter(|w| w.len() >= 3)
+        // tira a última vogal das palavras longas: "falha" acha "falhou"
+        .map(|w| if w.len() > 4 && w.ends_with(['a', 'e', 'o']) { w[..w.len() - 1].to_string() } else { w })
+        .collect();
+    if words.is_empty() {
+        return String::new();
+    }
+    let hits: Vec<&str> = LOG_ACTIONS
+        .iter()
+        .copied()
+        .filter(|code| {
+            let hay = format!("{} {}", search_key(&describe_log(code, "", "").0), search_key(code));
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .collect();
+    if hits.is_empty() { typed.trim().to_string() } else { hits.join(",") }
+}

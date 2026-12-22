@@ -10,6 +10,7 @@ use novinho_proto::*;
 use wasm_bindgen::prelude::*;
 
 use crate::api::{self, Api};
+use crate::look::Look;
 
 /// Quanto tempo um aviso fica na tela (o CSS da linha de tempo usa o mesmo valor).
 pub const TOAST_MS: u32 = 4000;
@@ -25,7 +26,7 @@ extern "C" {
     #[wasm_bindgen(js_namespace = NovinhoUI)]
     pub fn bottom(id: &str);
     #[wasm_bindgen(js_namespace = NovinhoUI)]
-    pub fn theme(mode: &str, accent: &str, scale: f64, round: bool);
+    pub fn theme(look: &str);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -33,7 +34,6 @@ pub enum Screen {
     Home,
     Chat,
     Call,
-    Profile,
     Settings,
     Appearance,
     Security,
@@ -93,6 +93,8 @@ pub struct Ctx {
     pub dirty: RwSignal<bool>,
     /// Molduras e fotos quadradas (VIP) de quem tem.
     pub frames: RwSignal<Vec<AvatarFrame>>,
+    /// Cor da foto e da capa escolhidas por cada pessoa (no app de PC).
+    pub colors: RwSignal<Vec<ProfileColors>>,
     pub leave: RwSignal<Option<Callback<()>>>,
     pub deaf: RwSignal<bool>,
     pub cam: RwSignal<bool>,
@@ -100,8 +102,8 @@ pub struct Ctx {
     pub screen: RwSignal<Screen>,
     /// Tela de baixo (início ou conversa) enquanto uma janela está aberta por cima.
     pub under: RwSignal<Screen>,
-    /// tela de Configurações de onde a Administração foi aberta (o X volta para ela)
-    pub admin_from: RwSignal<Option<Screen>>,
+    /// A conversa (ou o início) para onde voltar ao minimizar a call.
+    pub prev: RwSignal<Screen>,
     /// Coluna de membros à direita (só no PC).
     pub show_members: RwSignal<bool>,
     /// Categorias recolhidas na lista de canais.
@@ -110,18 +112,24 @@ pub struct Ctx {
     /// janela de recorte de imagem aberta
     pub crop: RwSignal<Option<crate::crop::CropReq>>,
     pub sheet: RwSignal<bool>,
+    /// Busca rápida de pessoas e canais (Ctrl+K).
+    pub quick: RwSignal<bool>,
+    /// Mensagens fixadas da conversa aberta e a lista delas aberta.
+    pub pins: RwSignal<Vec<Message>>,
+    pub pins_open: RwSignal<bool>,
     /// avisos flutuantes (o mais novo por último)
     pub toasts: RwSignal<Vec<Toast>>,
     pub av_ver: RwSignal<u32>,
     pub unread: RwSignal<HashSet<Id>>,
+    /// Quantas chegaram com o site aberto, para o número na bolinha.
+    pub unread_n: RwSignal<HashMap<Id, u32>>,
     pub generation: RwSignal<u32>,
     // aparência
-    pub th_mode: RwSignal<String>,
-    pub th_accent: RwSignal<String>,
-    pub th_scale: RwSignal<f64>,
-    pub th_bubbles: RwSignal<bool>,
-    pub th_h24: RwSignal<bool>,
-    pub th_round: RwSignal<bool>,
+    /// O texto da conta como veio do servidor (com os campos que só o app usa).
+    pub look_raw: RwSignal<serde_json::Map<String, serde_json::Value>>,
+    pub look_ready: RwSignal<bool>,
+    /// A aparência que vale: a da conta, sem o que o VIP não libera.
+    pub look: Memo<Look>,
     // entrada
     pub ticket: RwSignal<Option<String>>,
     pub signup: RwSignal<bool>,
@@ -153,10 +161,20 @@ pub fn origin() -> String {
 impl Ctx {
     pub fn new() -> Self {
         let n = |v: &str| RwSignal::new(v.to_string());
+        let (user, perms) = (RwSignal::new(None::<User>), RwSignal::new(Vec::<String>::new()));
+        let (look_raw, look_ready) = (RwSignal::new(serde_json::Map::new()), RwSignal::new(false));
+        let first = crate::look::cached();
+        let look = Memo::new(move |_| {
+            if !look_ready.get() {
+                return first.clone();
+            }
+            let owner = user.with(|u| u.as_ref().is_some_and(|u| u.role == Role::Owner));
+            look_raw.with(Look::read).strip(|p| owner || perms.with(|v| v.iter().any(|x| x == p)))
+        });
         Ctx {
             base: n(&origin()),
             token: RwSignal::new(None),
-            user: RwSignal::new(None),
+            user,
             me: RwSignal::new(None),
             guild: RwSignal::new(None),
             channels: RwSignal::new(vec![]),
@@ -174,7 +192,7 @@ impl Ctx {
             menu: RwSignal::new(None),
             reply: RwSignal::new(None),
             editing: RwSignal::new(None),
-            perms: RwSignal::new(vec![]),
+            perms,
             vstates: RwSignal::new(vec![]),
             voice: RwSignal::new(None),
             vname: RwSignal::new(String::new()),
@@ -188,28 +206,30 @@ impl Ctx {
             admin_tick: RwSignal::new(0),
             dirty: RwSignal::new(false),
             frames: RwSignal::new(vec![]),
+            colors: RwSignal::new(vec![]),
             leave: RwSignal::new(None),
             deaf: RwSignal::new(false),
             cam: RwSignal::new(false),
             scr: RwSignal::new(false),
             screen: RwSignal::new(Screen::Home),
             under: RwSignal::new(Screen::Home),
-            admin_from: RwSignal::new(None),
+            prev: RwSignal::new(Screen::Home),
             show_members: RwSignal::new(sget("show_members").is_none_or(|v| v == "1")),
             collapsed: RwSignal::new(sget("collapsed").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()),
             card: RwSignal::new(None),
             crop: RwSignal::new(None),
             sheet: RwSignal::new(false),
+            quick: RwSignal::new(false),
+            pins: RwSignal::new(vec![]),
+            pins_open: RwSignal::new(false),
             toasts: RwSignal::new(Vec::new()),
             av_ver: RwSignal::new(0),
             unread: RwSignal::new(HashSet::new()),
+            unread_n: RwSignal::new(HashMap::new()),
             generation: RwSignal::new(0),
-            th_mode: n(&sget("th_mode").unwrap_or_else(|| "dark".into())),
-            th_accent: n(&sget("th_accent").unwrap_or_else(|| "#f59e0b".into())),
-            th_scale: RwSignal::new(sget("th_scale").and_then(|v| v.parse().ok()).unwrap_or(1.0)),
-            th_bubbles: RwSignal::new(sget("th_bubbles").is_none_or(|v| v == "1")),
-            th_h24: RwSignal::new(sget("th_h24").is_none_or(|v| v == "1")),
-            th_round: RwSignal::new(sget("th_round").is_none_or(|v| v == "1")),
+            look_raw,
+            look_ready,
+            look,
             ticket: RwSignal::new(None),
             signup: RwSignal::new(false),
             invite: RwSignal::new(None),
@@ -261,17 +281,9 @@ impl Ctx {
         let u = self.user.get();
         u.is_some_and(|u| u.role == Role::Owner) || self.perms.get().iter().any(|x| x == p)
     }
-    pub fn apply_theme(&self) {
-        theme(&self.th_mode.get_untracked(), &self.th_accent.get_untracked(), self.th_scale.get_untracked(), self.th_round.get_untracked());
-    }
-    pub fn save_theme(&self) {
-        sset("th_mode", &self.th_mode.get_untracked());
-        sset("th_accent", &self.th_accent.get_untracked());
-        sset("th_scale", &self.th_scale.get_untracked().to_string());
-        sset("th_bubbles", if self.th_bubbles.get_untracked() { "1" } else { "0" });
-        sset("th_h24", if self.th_h24.get_untracked() { "1" } else { "0" });
-        sset("th_round", if self.th_round.get_untracked() { "1" } else { "0" });
-        self.apply_theme();
+    /// O mesmo que `perm`, sem ficar de olho em mudanças (para usar em cliques).
+    pub fn perm_now(&self, p: &str) -> bool {
+        untrack(|| self.perm(p))
     }
 }
 
@@ -287,14 +299,18 @@ pub fn mark_seen(c: Ctx, cid: Id, last: Id) {
             sset("novinho_seen", &s);
         }
     }
+    clear_unread(c, cid);
+}
+fn clear_unread(c: Ctx, cid: Id) {
     c.unread.update(|u| {
+        u.remove(&cid);
+    });
+    c.unread_n.update(|u| {
         u.remove(&cid);
     });
 }
 fn recompute_unread(c: Ctx) {
     let seen = seen_map();
-    let mine = c.user.get_untracked().map(|u| u.id).unwrap_or(0);
-    let _ = mine;
     let cur = c.cur.get_untracked().map(|x| x.id);
     let set: HashSet<Id> = c
         .channels
@@ -303,6 +319,12 @@ fn recompute_unread(c: Ctx) {
         .filter(|ch| ch.kind == ChannelKind::Text && Some(ch.id) != cur)
         .filter(|ch| matches!((ch.last_message_id, seen.get(&ch.id)), (Some(l), Some(s)) if l > *s))
         .map(|ch| ch.id)
+        .chain(c.dms.get_untracked().items.iter().filter_map(|d| {
+            let id = d.channel_id.filter(|id| Some(*id) != cur)?;
+            matches!((d.last_message_id, seen.get(&id)), (Some(l), Some(s)) if l > *s).then_some(id)
+        }))
+        // o que já estava marcado com o site aberto continua marcado
+        .chain(c.unread_n.get_untracked().keys().copied())
         .collect();
     c.unread.set(set);
 }
@@ -351,6 +373,15 @@ pub fn logout(c: Ctx) {
     c.channels.set(vec![]);
     c.msgs.set(vec![]);
     c.cur.set(None);
+    c.cur_dm.set(None);
+    c.pins.set(vec![]);
+    c.unread.set(Default::default());
+    c.unread_n.set(Default::default());
+    // a próxima conta deste aparelho não herda a aparência desta
+    c.look_raw.set(Default::default());
+    c.perms.set(vec![]);
+    c.look_ready.set(true);
+    c.prev.set(Screen::Home);
     c.screen.set(Screen::Home);
 }
 
@@ -375,6 +406,7 @@ pub async fn load_dms(c: Ctx) {
     let a = c.api();
     if let Ok(h) = a.dms().await {
         c.dms.set(h);
+        recompute_unread(c);
     }
     if let Ok(p) = a.dm_people().await {
         c.people.set(p);
@@ -402,6 +434,9 @@ pub async fn load_members(c: Ctx) {
     if let Ok(f) = a.avatar_frames().await {
         c.frames.set(f);
     }
+    if let Ok(v) = a.profile_colors().await {
+        c.colors.set(v);
+    }
 }
 
 async fn boot(c: Ctx) {
@@ -415,6 +450,7 @@ async fn boot(c: Ctx) {
     }
     load_channels(c).await;
     load_members(c).await;
+    crate::look::load(c).await;
     load_dms(c).await;
     if let Some(g) = c.guild.get_untracked() {
         if let Ok(v) = a.voice_states(g.id).await {
@@ -511,29 +547,46 @@ async fn on_event(c: Ctx, ev: Event) {
                     mark_seen(c, cid, id);
                     bottom("msgs");
                 }
-            } else if known && c.user.get_untracked().is_some_and(|u| u.id != m.author.id) {
+            } else if c.user.get_untracked().is_some_and(|u| u.id != m.author.id) {
                 notify_msg(c, &m);
                 c.unread.update(|u| {
                     u.insert(m.channel_id);
                 });
+                c.unread_n.update(|u| *u.entry(m.channel_id).or_default() += 1);
             }
             if !known {
                 // conversa direta: a ordem da lista muda
                 load_dms(c).await;
             }
         }
-        Event::MessageDelete { message_id, .. } => c.msgs.update(|v| v.retain(|m| m.id != message_id)),
-        Event::MessageUpdate(m) => c.msgs.update(|v| {
-            if let Some(x) = v.iter_mut().find(|x| x.id == m.id) {
-                *x = m
+        Event::MessageDelete { message_id, .. } => {
+            c.msgs.update(|v| v.retain(|m| m.id != message_id));
+            if c.pins.with_untracked(|v| v.iter().any(|m| m.id == message_id)) {
+                c.pins.update(|v| v.retain(|m| m.id != message_id));
             }
-        }),
-        Event::MessageMeta { message_id, reactions, pinned, .. } => c.msgs.update(|v| {
-            if let Some(x) = v.iter_mut().find(|x| x.id == message_id) {
-                x.reactions = reactions;
-                x.pinned = pinned;
+        }
+        Event::MessageUpdate(m) => {
+            if c.pins.with_untracked(|v| v.iter().any(|x| x.id == m.id)) {
+                load_pins(c);
             }
-        }),
+            c.msgs.update(|v| {
+                if let Some(x) = v.iter_mut().find(|x| x.id == m.id) {
+                    *x = m
+                }
+            })
+        }
+        Event::MessageMeta { channel_id, message_id, reactions, pinned, .. } => {
+            c.msgs.update(|v| {
+                if let Some(x) = v.iter_mut().find(|x| x.id == message_id) {
+                    x.reactions = reactions;
+                    x.pinned = pinned;
+                }
+            });
+            let had = c.pins.with_untracked(|v| v.iter().any(|x| x.id == message_id));
+            if had != pinned && c.cur.get_untracked().is_some_and(|x| x.id == channel_id) {
+                load_pins(c);
+            }
+        }
         Event::UserRenamed { user } => {
             // alguém trocou o nome (ou o @): troca em tudo na hora, sem recarregar
             let id = user.id;
@@ -617,9 +670,7 @@ async fn on_event(c: Ctx, ev: Event) {
             let _ = leave().await;
             c.voice.set(None);
             c.forced.set((false, false));
-            if c.screen.get_untracked() == Screen::Call {
-                c.screen.set(Screen::Home);
-            }
+            leave_call_screen(c);
             c.info("Você foi desconectado da call por um moderador.");
         }
         Event::VoiceForce { channel_id: Some(id) } => {
@@ -645,7 +696,10 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
     c.reply.set(None);
     c.editing.set(None);
     c.menu.set(None);
+    c.pins.set(vec![]);
+    c.pins_open.set(false);
     c.screen.set(Screen::Chat);
+    load_pins(c);
     spawn_local(async move {
         match c.api().messages(ch.id).await {
             Ok(mut v) => {
@@ -653,15 +707,25 @@ pub fn open_channel(c: Ctx, ch: Channel, title: String, dm: Option<User>) {
                 if let Some(l) = v.last() {
                     mark_seen(c, ch.id, l.id);
                 } else {
-                    c.unread.update(|u| {
-                        u.remove(&ch.id);
-                    });
+                    clear_unread(c, ch.id);
                 }
                 c.msgs.set(v);
                 TimeoutFuture::new(30).await;
                 bottom("msgs");
             }
             Err(e) => c.fail(e),
+        }
+    });
+}
+
+/// Mensagens fixadas da conversa aberta.
+pub fn load_pins(c: Ctx) {
+    let Some(ch) = c.cur.get_untracked() else { return };
+    spawn_local(async move {
+        if let Ok(v) = c.api().pins(ch.id).await {
+            if c.cur.get_untracked().is_some_and(|x| x.id == ch.id) {
+                c.pins.set(v);
+            }
         }
     });
 }
@@ -711,14 +775,26 @@ pub fn back_to_server(c: Ctx) {
     }
 }
 
-/// Fecha a janela aberta e volta para a tela de baixo (início ou conversa).
+/// Fecha a janela aberta e volta para a tela de baixo (início, conversa ou call).
+/// Na própria call, minimiza; na lista de membros do celular, volta para a conversa.
 pub fn close_win(c: Ctx) {
     guard(c, move || {
-        // a Administração aberta pelas Configurações volta para a tela de Configurações em que estava
-        let from = c.admin_from.get_untracked().filter(|_| c.screen.get_untracked() == Screen::AdminServer);
-        c.admin_from.set(None);
-        c.screen.set(from.unwrap_or_else(|| c.under.get_untracked()))
+        c.screen.set(match c.screen.get_untracked() {
+            Screen::Call => c.prev.get_untracked(),
+            Screen::Members => Screen::Chat,
+            _ => c.under.get_untracked(),
+        })
     });
+}
+
+/// A call acabou: quem estava na tela dela volta para a conversa (mesmo com uma janela por cima).
+pub fn leave_call_screen(c: Ctx) {
+    if c.under.get_untracked() == Screen::Call {
+        c.under.set(c.prev.get_untracked());
+    }
+    if c.screen.get_untracked() == Screen::Call {
+        c.screen.set(c.prev.get_untracked());
+    }
 }
 
 /// Faz `f` na hora, ou pergunta "Sair sem salvar?" antes, se houver alteração não salva.
