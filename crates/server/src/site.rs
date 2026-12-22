@@ -12,18 +12,32 @@ use crate::app::AppState;
 
 const PAGE: &str = include_str!("../web/index.html");
 
-/// Telas do app usadas na página (nome do arquivo, tipo, bytes).
+/// Telas, artes da marca e letras usadas na página (nome do arquivo -> tipo e bytes).
 fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
     let bytes: &'static [u8] = match name {
-        "chat.png" => include_bytes!("../web/chat.png"),
-        "celular.png" => include_bytes!("../web/celular.png"),
-        "call.png" => include_bytes!("../web/call.png"),
-        "transmissao.png" => include_bytes!("../web/transmissao.png"),
-        "cargos.png" => include_bytes!("../web/cargos.png"),
-        "fundo.png" => include_bytes!("../web/fundo.png"),
+        "plateia.svg" => include_bytes!("../web/plateia.svg"),
+        "nome.svg" => include_bytes!("../web/nome.svg"),
+        "capa.png" => include_bytes!("../web/capa.png"),
+        "transmissao.webp" => include_bytes!("../web/transmissao.webp"),
+        "call.webp" => include_bytes!("../web/call.webp"),
+        "cargos.webp" => include_bytes!("../web/cargos.webp"),
+        "aparencia.webp" => include_bytes!("../web/aparencia.webp"),
+        "cel-transmissao.webp" => include_bytes!("../web/cel-transmissao.webp"),
+        "cel-call.webp" => include_bytes!("../web/cel-call.webp"),
+        "cel-inicio.webp" => include_bytes!("../web/cel-inicio.webp"),
+        "cel-conversa.webp" => include_bytes!("../web/cel-conversa.webp"),
+        "figtree-500.woff2" => include_bytes!("../web/figtree-500.woff2"),
+        "figtree-700.woff2" => include_bytes!("../web/figtree-700.woff2"),
+        "figtree-800.woff2" => include_bytes!("../web/figtree-800.woff2"),
         _ => return None,
     };
-    Some(("image/png", bytes))
+    let mime = match name.rsplit('.').next() {
+        Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
+        Some("woff2") => "font/woff2",
+        _ => "image/png",
+    };
+    Some((mime, bytes))
 }
 
 pub fn router() -> Router<AppState> {
@@ -59,8 +73,13 @@ mod tests {
         for path in used {
             let name = path.rsplit('/').next().unwrap();
             let (mime, bytes) = asset(name).unwrap_or_else(|| panic!("falta a imagem {name}"));
-            assert_eq!(mime, "image/png");
-            assert!(bytes.starts_with(&[0x89, b'P', b'N', b'G']), "{name} não é PNG");
+            let ok = match mime {
+                "image/svg+xml" => bytes.starts_with(b"<svg"),
+                "image/webp" => bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP",
+                "font/woff2" => bytes.starts_with(b"wOF2"),
+                _ => bytes.starts_with(&[0x89, b'P', b'N', b'G']),
+            };
+            assert!(ok, "{name} não é do tipo {mime}");
         }
         assert!(asset("../main.rs").is_none());
     }
