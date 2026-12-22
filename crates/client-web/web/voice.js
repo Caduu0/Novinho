@@ -22,6 +22,7 @@
       await loadSdk();
       const L = window.LivekitClient;
       if (room) await this.leave();
+      this._session(true);
       const E = L.RoomEvent;
       room = new L.Room({ adaptiveStream: true, dynacast: true });
       room.on(E.TrackSubscribed, (track, pub) => {
@@ -54,6 +55,7 @@
       this.sync();
       const P = window.NovinhoUI.pref, out = P('out', '');
       if (out) { try { await room.switchActiveDevice('audiooutput', out); } catch (e) {} }
+      this._mic = !!withMic;
       if (withMic) await room.localParticipant.setMicrophoneEnabled(true, this.micOpts());
     },
     // opções do microfone escolhidas em Configurações > Voz e vídeo
@@ -67,7 +69,38 @@
     async switchDevice(kind, id) { if (room && id) { try { await room.switchActiveDevice(kind, id); } catch (e) {} } },
     setVolume(v) { this._vol = v; this._sounds(); },
     inCall() { return !!room; },
-    async mute(m) { if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
+    // iPhone: mantém o som em modo de ligação do começo ao fim da call, mesmo com o microfone mudo
+    _session(on) { try { if (navigator.audioSession) navigator.audioSession.type = on ? 'play-and-record' : 'auto'; } catch (e) {} },
+    // o aparelho (e não a pessoa) cortou o microfone? O iPhone faz isso quando se troca de app.
+    // Só vale depois de 1 s, para um corte rápido não piscar o ícone de mudo.
+    micCut() {
+      if (!room || !this._mic || this._micOk()) { this._cutAt = 0; return false; }
+      this._cutAt = this._cutAt || Date.now();
+      return Date.now() - this._cutAt >= 1000;
+    },
+    _micPub() { return room.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone); },
+    _micOk() {
+      const p = this._micPub(), t = p && p.track && !p.track.isMuted ? p.track.mediaStreamTrack : null;
+      return !!t && !t.muted && t.readyState === 'live';
+    },
+    // voltou para o Novinho e o aparelho não devolveu o microfone sozinho: pede de novo.
+    // O SDK só faz isso com vídeo, não com o microfone.
+    async _micBack() {
+      for (const ms of [1200, 3000]) {
+        await new Promise((ok) => setTimeout(ok, ms));
+        if (!room || !this._mic || !this.visible() || this._micOk()) return;
+        const p = this._micPub();
+        try {
+          if (p && p.track && !p.track.isMuted) await p.track.restartTrack(this.micOpts());
+          else await room.localParticipant.setMicrophoneEnabled(true, this.micOpts());
+          // devolve o envio que o SDK pausa depois de 5 s sem microfone
+          const t = this._micPub(); if (t && t.track) await t.track.resumeUpstream();
+        } catch (e) {}
+      }
+    },
+    // a página está à vista? (a pessoa voltou para o Novinho)
+    visible() { return document.visibilityState !== 'hidden'; },
+    async mute(m) { this._mic = !m; if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
     deaf(d) { this._deaf = d; this._sounds(); },
     // volume e mudo de cada som: o da transmissão tem um mudo só dele
     _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
@@ -229,6 +262,7 @@
       if (this._share) { this._share.st.getTracks().forEach((t) => t.stop()); this._share = null; }
       this._watchers.clear();
       if (room) { const r = room; room = null; await r.disconnect(); }
+      this._cutAt = 0; this._session(false);
     },
     who() {
       if (!room) return '';
@@ -237,6 +271,7 @@
       return names.join(', ');
     },
   };
+  document.addEventListener('visibilitychange', () => { const v = window.NovinhoVoice; if (v.visible()) v._micBack(); });
   // Ajudas da interface: imagens com login (cache), escolher e enviar arquivo, teclado do celular, rolagem.
   const blobs = new Map();
   window.NovinhoUI = {

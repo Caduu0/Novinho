@@ -38,6 +38,10 @@ extern "C" {
     fn resume();
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
     fn speaking() -> String;
+    #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = micCut)]
+    fn mic_cut() -> bool;
+    #[wasm_bindgen(js_namespace = NovinhoVoice)]
+    fn visible() -> bool;
 }
 
 /// Tocou num canal de voz: abre a tela da call (entra se ainda não estiver nela).
@@ -85,19 +89,37 @@ pub fn enter(c: Ctx, id: Id, name: String) {
 /// acabar por fora: "Parar de compartilhar" do navegador, ou quem eu assistia saiu).
 fn poll(c: Ctx, id: Id) {
     spawn_local(async move {
+        let mut away = false;
         while c.voice.get_untracked() == Some(id) {
+            sync_mic(c, &mut away);
             let s = speaking();
             c.speaking.set(s.split(',').filter(|x| !x.is_empty()).map(String::from).collect());
             sync_share(c);
             TimeoutFuture::new(400).await;
         }
         c.speaking.set(Default::default());
+        c.mic_cut.set(false);
         if c.voice.get_untracked().is_none() {
             c.cam.set(false);
             c.scr.set(false);
             c.watch.set(None);
         }
     });
+}
+
+/// O aparelho cortou ou devolveu o microfone: os outros veem o ícone de mudo enquanto durar, e quem
+/// voltou para o Novinho fica sabendo que não foi ouvido. `away` = o corte pegou a página escondida.
+fn sync_mic(c: Ctx, away: &mut bool) {
+    let cut = mic_cut();
+    *away |= cut && !visible();
+    if cut != c.mic_cut.get_untracked() {
+        c.mic_cut.set(cut);
+        send_status(c);
+    }
+    if *away && !cut && visible() {
+        *away = false;
+        c.info("Seu microfone ficou pausado enquanto você estava fora do Novinho. Já voltou.");
+    }
 }
 
 /// Copia da parte de vídeo o que estou transmitindo e assistindo; se mudou, avisa o servidor.
@@ -195,7 +217,7 @@ pub fn apply_forced(c: Ctx, mic: bool, deafen: bool) {
 fn send_status(c: Ctx) {
     let Some(id) = c.voice.get_untracked() else { return };
     let watching = c.watch.get_untracked().map(|w| name_in_call(c, w)).unwrap_or_default();
-    let st = VoiceStatus { self_mute: c.mic_off.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), watching, platform: platform(), ..Default::default() };
+    let st = VoiceStatus { self_mute: c.mic_off.get_untracked() || c.mic_cut.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), watching, platform: platform(), ..Default::default() };
     spawn_local(async move {
         let _ = c.api().voice_status(id, st).await;
     });
