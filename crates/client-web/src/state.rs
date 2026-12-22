@@ -83,6 +83,8 @@ pub struct Ctx {
     /// De quem é a transmissão que estou assistindo na call.
     pub watch: RwSignal<Option<Id>>,
     pub mic_off: RwSignal<bool>,
+    /// O aparelho cortou o microfone sozinho (iPhone com o Novinho em segundo plano).
+    pub mic_cut: RwSignal<bool>,
     /// Mudo imposto por um moderador: (microfone, fone). Enquanto valer, não dá para desmutar.
     pub forced: RwSignal<(bool, bool)>,
     /// Quem está digitando: (canal, nome, até quando em ms).
@@ -201,6 +203,7 @@ impl Ctx {
             speaking: RwSignal::new(HashSet::new()),
             watch: RwSignal::new(None),
             mic_off: RwSignal::new(false),
+            mic_cut: RwSignal::new(false),
             forced: RwSignal::new((false, false)),
             typing: RwSignal::new(vec![]),
             admin_tick: RwSignal::new(0),
