@@ -86,6 +86,7 @@ async fn guild_ids_of(st: &AppState, user_id: Id) -> Vec<Id> {
 
 /// Conexão fechou: se foi a última, o usuário fica offline e sai da voz.
 async fn on_close(st: &AppState, user: &User, registered: Option<String>) {
+    leave_voice_if_gone(st, user);
     if !st.presence.disconnect(user.id) {
         // continua online por outra conexão: se esta era a do app (ou do site), o ícone pode mudar
         if let Some(now) = registered.and_then(|p| st.presence.drop_platform(user.id, &p)) {
@@ -104,12 +105,20 @@ async fn on_close(st: &AppState, user: &User, registered: Option<String>) {
     for g in guilds {
         st.publish(g, None, &Event::PresenceUpdate { user_id: user.id, online: false, platform: String::new() });
     }
-    // A voz (LiveKit) é outra conexão: uma queda rápida do gateway não pode tirar a pessoa da
-    // lista da call. Espera um pouco; se ela reconectou, o cliente reafirma onde está.
+}
+
+/// A voz (LiveKit) é outra conexão: uma queda rápida do gateway não pode tirar a pessoa da
+/// lista da call. Espera um pouco; quem continua na call repete isso a cada 8 s. Sem aviso novo,
+/// a pessoa saiu (fechou, ou recarregou o site no meio da call) e não pode ficar na lista.
+fn leave_voice_if_gone(st: &AppState, user: &User) {
+    if st.presence.voice_of(user.id).is_none() {
+        return;
+    }
+    let closed = Instant::now();
     let (st, user) = (st.clone(), user.clone());
     tokio::spawn(async move {
         tokio::time::sleep(VOICE_GRACE).await;
-        if st.presence.online_ids().contains(&user.id) {
+        if st.presence.still_in_voice(user.id, closed) {
             return;
         }
         if let Some(ch) = st.presence.set_voice(user.id, None) {

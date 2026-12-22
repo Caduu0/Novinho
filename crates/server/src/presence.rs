@@ -13,6 +13,8 @@ struct Inner {
     conns: HashMap<Id, u32>,
     /// user_id -> (canal de voz atual, ordem de entrada nele).
     voice: HashMap<Id, (Id, u64)>,
+    /// user_id -> último aviso de "estou nesta call" (o app e o site repetem a cada 8 s).
+    voice_at: HashMap<Id, Instant>,
     /// Contador das entradas em call.
     joins: u64,
     /// user_id -> desde quando o tempo em chamada ainda não foi somado.
@@ -105,11 +107,13 @@ impl Presence {
                     }
                 };
                 g.voice.insert(user_id, (c, order));
+                g.voice_at.insert(user_id, Instant::now());
                 g.since.entry(user_id).or_insert_with(Instant::now);
                 old.map(|(c, _)| c)
             }
             // o mudo de moderador fica: sair e voltar para a call não livra ninguém
             None => {
+                g.voice_at.remove(&user_id);
                 g.status.remove(&user_id);
                 if let Some(t) = g.since.remove(&user_id) {
                     *g.finished.entry(user_id).or_insert(0) += t.elapsed().as_millis() as i64;
@@ -117,6 +121,12 @@ impl Presence {
                 g.voice.remove(&user_id).map(|(c, _)| c)
             }
         }
+    }
+
+    /// Depois de `when`, alguma conexão aberta da pessoa repetiu que ela está na call?
+    pub fn still_in_voice(&self, user_id: Id, when: Instant) -> bool {
+        let g = self.inner.lock().unwrap();
+        g.conns.contains_key(&user_id) && g.voice_at.get(&user_id).is_some_and(|t| *t > when)
     }
 
     /// Tempo em chamada ainda não gravado (ms), das encerradas e das que continuam.
@@ -213,6 +223,23 @@ mod tests {
         assert_eq!(p.set_voice(1, Some(6)), Some(5));
         assert_eq!(p.set_voice(1, None), Some(6));
         assert_eq!(p.voice_of(1), None);
+    }
+
+    #[test]
+    fn recarregar_o_site_no_meio_da_call_nao_deixa_fantasma() {
+        let p = Presence::default();
+        p.connect(1);
+        p.set_voice(1, Some(5));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let closed = Instant::now();
+        p.disconnect(1);
+        p.connect(1);
+        assert!(!p.still_in_voice(1, closed)); // voltou, mas sem dizer que está na call
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        p.set_voice(1, Some(5));
+        assert!(p.still_in_voice(1, closed)); // só a conexão caiu: o aviso chegou de novo
+        p.disconnect(1);
+        assert!(!p.still_in_voice(1, closed)); // saiu de vez
     }
 
     #[test]
