@@ -120,9 +120,9 @@ component Tile inherits Rectangle {
     if root.invite : Rectangle {
         background: live-ta.has-hover ? #000000b0 : #00000085;
         VerticalLayout {
-            y: 0px; height: root.small ? parent.height : parent.height - (44px * Theme.ui-scale);
+            y: 0px; height: parent.height - ((root.small ? 36px : 44px) * Theme.ui-scale);
             alignment: center;
-            spacing: (root.short && !root.small ? 3px : 8px) * Theme.ui-scale;
+            spacing: (root.short ? 3px : 8px) * Theme.ui-scale;
             if !u.has-cam && !root.small && root.height >= (190px * Theme.ui-scale) * max(1, Theme.font-scale) : HorizontalLayout {
                 alignment: center;
                 Avatar {
