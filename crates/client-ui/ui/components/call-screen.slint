@@ -34,7 +34,9 @@ component Tile inherits Rectangle {
         border-radius: (10px * Theme.ui-scale * Theme.corner); clip: true;
         Image { width: 100%; height: 100%; source: u.cam; image-fit: cover; }
     }
-    if !u.has-cam && !u.has-screen : Avatar {
+    // convite para assistir por cima: a foto vai para dentro dele, em cima do selo
+    property <bool> invite: u.live && Share.watching != u.name;
+    if !u.has-cam && !u.has-screen && !root.invite : Avatar {
         width: min(root.width, root.height) * (root.small ? 0.5 : 0.36);
         height: self.width;
         x: (root.width - self.width) / 2;
@@ -48,6 +50,7 @@ component Tile inherits Rectangle {
         has-photo: u.has-photo;
     }
     Rectangle {
+        z: 1;
         x: (14px * Theme.ui-scale);
         y: root.height - self.height - (14px * Theme.ui-scale);
         width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) + (u.plat != 0 ? (20px * Theme.ui-scale) : 0px), max((40px * Theme.ui-scale), root.width - (28px * Theme.ui-scale) - (root.has-state ? root.state-w + (6px * Theme.ui-scale) : 0px)));
@@ -80,6 +83,7 @@ component Tile inherits Rectangle {
     }
     // ícones de mudo no canto inferior direito (microfone cortado; fone cortado se ensurdecido)
     if root.has-state : Rectangle {
+        z: 1;
         x: root.width - self.width - (14px * Theme.ui-scale);
         y: root.height - self.height - (14px * Theme.ui-scale);
         width: root.state-w;
@@ -113,12 +117,19 @@ component Tile inherits Rectangle {
     // quadro baixo: o convite fica menor e acima do nome, sem o selo repetido no canto
     property <bool> short: root.small || root.height < (150px * Theme.ui-scale);
     // Quem está transmitindo: a foto inteira vira um convite "AO VIVO · clique para assistir".
-    if u.live && Share.watching != u.name : Rectangle {
+    if root.invite : Rectangle {
         background: live-ta.has-hover ? #000000b0 : #00000085;
         VerticalLayout {
-            y: 0px; height: root.short && !root.small ? parent.height - (44px * Theme.ui-scale) : parent.height;
+            y: 0px; height: root.small ? parent.height : parent.height - (44px * Theme.ui-scale);
             alignment: center;
             spacing: (root.short && !root.small ? 3px : 8px) * Theme.ui-scale;
+            if !u.has-cam && !root.small && root.height >= (190px * Theme.ui-scale) * max(1, Theme.font-scale) : HorizontalLayout {
+                alignment: center;
+                Avatar {
+                    width: min(root.width, root.height) * 0.3; height: self.width;
+                    username: u.username; speaking: u.speaking; initials: u.initials; tint: u.tint; photo: u.photo; has-photo: u.has-photo;
+                }
+            }
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
@@ -145,8 +156,8 @@ component Tile inherits Rectangle {
             }
         }
     }
-    // selo pequeno (mantido): também leva a assistir
-    if u.live && !(root.short && !root.small && Share.watching != u.name) : Rectangle {
+    // já assistindo: o selo pequeno fica no canto
+    if u.live && !root.invite : Rectangle {
         x: root.width - self.width - (10px * Theme.ui-scale);
         y: (10px * Theme.ui-scale);
         width: (58px * Theme.ui-scale) * max(1, Theme.font-scale);

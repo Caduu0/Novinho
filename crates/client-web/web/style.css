@@ -152,7 +152,7 @@ h1,h2,p{margin:0}b{font-weight:700}
 .stage{position:relative;margin:12px 12px 0;border-radius:calc(16px*var(--k));overflow:hidden;background:#000;flex:none;border:1px solid #ffffff14}
 .stage .v{position:relative;height:206px}
 .shead{display:flex;align-items:center;gap:9px;padding:7px 6px 7px 11px;background:var(--footer);color:var(--head);position:relative;z-index:2}
-.shead>span.t{line-height:1.2;min-width:0;font-size:calc(14.5px*var(--fs));font-weight:700}.shead>span.t small{display:block;color:var(--mute);font-weight:500;font-size:calc(12.5px*var(--fs))}.shead .sp{flex:1}.shead .ib{width:40px;height:40px}
+.shead>span.t{line-height:1.2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(14.5px*var(--fs));font-weight:700}.shead>span.t small{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--mute);font-weight:500;font-size:calc(12.5px*var(--fs))}.shead .sp{flex:1}.shead .ib{width:40px;height:40px}
 .eyes{display:flex;gap:5px;align-items:center;font-size:calc(13px*var(--fs));font-weight:700}
 .land .stage{margin:0;border:0;border-radius:0;position:absolute;inset:0}.land .stage .v{position:absolute;inset:0;height:auto}
 .land .shead{background:linear-gradient(180deg,#000000c0,#0000);padding:10px 14px 24px}
