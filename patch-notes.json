@@ -1,43 +1,68 @@
 {
-  "version": "0.9.4",
-  "intro": "Fotos do seu jeito, transmissão de tela no site e telas que cabem em qualquer janela.",
+  "version": "0.9.5",
+  "intro": "O site ficou igual ao app, com marca nova e ícones próprios.",
   "news": [
     {
-      "icon": 16,
-      "title": "Ajuste de foto e capa",
-      "text": "Dê zoom, arraste e veja a prévia antes de salvar, no perfil e no servidor. Vale para PNG, JPG, SVG e GIF animado."
+      "icon": 47,
+      "title": "Site com visual novo",
+      "text": "O Novinho no navegador agora tem a mesma cara do app, no celular e no computador."
     },
     {
-      "icon": 6,
-      "title": "Convite por e-mail no site",
-      "text": "Agora dá para mandar o convite por e-mail também pelo navegador."
+      "icon": 41,
+      "title": "Marca nova",
+      "text": "Símbolo novo no app, no site e nos e-mails."
     },
     {
-      "icon": 10,
-      "title": "Tela no site",
-      "text": "Assista e transmita a tela pelo navegador. No iPhone, transmitir pede iOS 27 ou mais novo."
+      "icon": 64,
+      "title": "Ícones do Novinho",
+      "text": "Desenhos próprios, iguais no app e no site. O que está ligado aparece preenchido."
+    },
+    {
+      "icon": 46,
+      "title": "Linhas ou balões no site",
+      "text": "Quem é VIP escolhe como ver as mensagens em Configurações > Aparência."
+    },
+    {
+      "icon": 22,
+      "title": "Busca e fixadas no site",
+      "text": "Ache pessoas e canais com Ctrl+K e veja as mensagens fixadas no topo da conversa."
     }
   ],
   "fixes": [
     {
-      "icon": 15,
-      "title": "Código por e-mail no site",
-      "text": "A opção voltou na verificação em duas etapas."
+      "icon": 48,
+      "title": "Teclado do iPhone",
+      "text": "As últimas mensagens ficam à vista enquanto você digita."
+    },
+    {
+      "icon": 40,
+      "title": "Microfone no iPhone",
+      "text": "Se o iPhone pausar o microfone fora do Novinho, os outros veem você mudo. Na volta ele religa e avisa."
+    },
+    {
+      "icon": 0,
+      "title": "Mudo de quem está no site",
+      "text": "Quem se muta pelo navegador agora aparece mudo para quem está no app."
+    },
+    {
+      "icon": 1,
+      "title": "Entrar sem microfone",
+      "text": "Sem permissão de microfone no navegador, você entra na call só para ouvir."
+    },
+    {
+      "icon": 26,
+      "title": "Telas pequenas",
+      "text": "Call, nomes longos e letra grande cabem na tela do celular, inclusive deitado."
     },
     {
       "icon": 9,
-      "title": "Aviso quando o e-mail falha",
-      "text": "Se o convite não puder ser enviado, o Novinho avisa na hora."
+      "title": "Tema claro no site",
+      "text": "Nomes e links ficaram mais fáceis de ler."
     },
     {
-      "icon": 8,
-      "title": "Teclado do iPhone",
-      "text": "Não corta mais o cadastro, o login e a conversa no site."
-    },
-    {
-      "icon": 25,
-      "title": "Telas cortadas",
-      "text": "Sons, Administração e outras telas do app agora cabem na janela, mesmo com letra grande."
+      "icon": 10,
+      "title": "Transmissão no app",
+      "text": "Quem entra na call depois, ou assiste de novo, não fica mais preso em Carregando."
     }
   ]
 }
