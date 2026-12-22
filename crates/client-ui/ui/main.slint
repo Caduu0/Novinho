@@ -158,7 +158,8 @@ component MentionText inherits Rectangle {
 export component MainWindow inherits Window {
     title: "Novinho";
     default-font-family: Theme.font-family;
-    icon: @image-url("../../../assets/logo-256.png");
+    // desenho próprio para tamanhos pequenos (barra de título e de tarefas)
+    icon: @image-url("../../../assets/logo-96.png");
     no-frame: true;
     changed in-voice => { if !root.in-voice { Call.open = false; Call.focus = ""; } }
     Timer { interval: 80ms; running: Frames.any-rgb; triggered => { Frames.hue = Math.mod(Frames.hue + 5, 360); } }

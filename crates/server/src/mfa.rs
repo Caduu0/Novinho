@@ -292,7 +292,7 @@ pub(crate) fn email_code_html(base: &str, code: &str) -> String {
          <table role=\"presentation\" width=\"480\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:480px;width:100%;\
          background:#ffffff;border-radius:10px;overflow:hidden\">\
          <tr><td align=\"center\" style=\"padding:28px 28px 0\"><img src=\"{base}/logo.png\" width=\"56\" height=\"56\" alt=\"Novinho\" \
-         style=\"display:block;border-radius:14px\"></td></tr>\
+         style=\"display:block\"></td></tr>\
          <tr><td align=\"center\" style=\"padding:18px 28px 0\">\
          <p style=\"margin:0 0 6px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#80848e\">Verificação em duas etapas</p>\
          <h1 style=\"margin:0;font-size:26px;line-height:1.25;color:#1e1f22\">Seu <span style=\"color:#d99a00\">código</span> de acesso</h1>\
