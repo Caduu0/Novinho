@@ -22,7 +22,7 @@ export component TitleBar inherits Rectangle {
         }
         double-clicked => { root.toggle-maximize(); }
     }
-    Image { x: (10px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); source: @image-url("../../../../assets/logo-96.png"); image-fit: contain; }
+    Image { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); source: @image-url("../../../../assets/logo-96.png"); image-fit: contain; }
     Text { x: (34px * Theme.ui-scale); text: root.title; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; height: parent.height; }
     if root.show-search : Rectangle {
         width: min((480px * Theme.ui-scale), root.width - (420px * Theme.ui-scale));
@@ -47,13 +47,11 @@ export component TitleBar inherits Rectangle {
         width: (46px * Theme.ui-scale);
         height: parent.height;
         background: ta.has-hover ? (i == 2 ? #ef4444 : Theme.bg-hover) : transparent;
-        Path {
-            width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale);
+        Icon {
+            width: (18px * Theme.ui-scale); height: self.width;
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            stroke: Theme.text-normal; stroke-width: (1px * Theme.ui-scale);
-            commands: i == 0 ? "M 0 5 L 10 5"
-                : (i == 1 ? (root.maximized ? "M 2 0 L 10 0 L 10 8 M 0 2 L 8 2 L 8 10 L 0 10 Z" : "M 0 0 L 10 0 L 10 10 L 0 10 Z")
-                : "M 0 0 L 10 10 M 10 0 L 0 10");
+            kind: i == 0 ? 59 : (i == 1 ? (root.maximized ? 61 : 60) : 62);
+            tint: ta.has-hover && i == 2 ? #ffffff : Theme.text-normal;
         }
         ta := TouchArea {
             clicked => {

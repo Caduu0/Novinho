@@ -58,7 +58,7 @@ extern "C" {
     pub fn set_volume(v: f64);
 }
 
-pub use crate::icons::I;
+pub use crate::icons::{I, IOn};
 
 /// Tela larga (computador): a partir daqui as telas viram janelas no meio.
 pub fn wide() -> bool {
@@ -267,7 +267,8 @@ pub fn member_name_color(c: Ctx, id: Id) -> String {
         .iter()
         .find(|m| m.user.id == id)
         .and_then(|m| top_role(c, m))
-        .map(|r| r.color)
+        // no tema claro a cor do cargo escurece um pouco, para dar para ler no fundo branco (--nmp)
+        .map(|r| format!("color-mix(in srgb,{},#000 var(--nmp,0%))", r.color))
         .unwrap_or_else(|| "inherit".into())
 }
 
@@ -277,7 +278,8 @@ pub fn crown_of(c: Ctx, id: Id, pos: &str) -> Option<&'static str> {
     if k.user_id != id || k.pos != pos {
         return None;
     }
-    ["crown", "star", "diamond", "bolt", "heart"].into_iter().find(|x| *x == k.icon)
+    // a coroa do dono é sempre a cheia, como as outras formas
+    ["crown", "star", "diamond", "bolt", "heart"].into_iter().find(|x| *x == k.icon).map(|x| if x == "crown" { "crown-fill" } else { x })
 }
 
 /// Nome com a coroa do Dono supremo antes ou depois, como no app de PC.

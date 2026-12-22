@@ -67,7 +67,10 @@ pub fn enter(c: Ctx, id: Id, name: String) {
         let a = c.api();
         match a.voice_token(id).await {
             Ok(v) => match join(&v.url, &v.token, !c.mic_off.get_untracked()).await {
-                Ok(_) => {
+                Ok(mic) => {
+                    if mic.as_bool() == Some(false) {
+                        no_mic(c);
+                    }
                     let _ = a.voice_state(Some(id)).await;
                     c.cam.set(false);
                     c.scr.set(false);
@@ -259,6 +262,12 @@ fn set_voice(c: Ctx, mic_off: bool, deafened: bool) {
     set_voice_raw(c, mic_off, deafened);
 }
 
+/// O navegador não entregou o microfone: fica mudo de verdade (na tela e para os outros) e avisa.
+fn no_mic(c: Ctx) {
+    c.mic_off.set(true);
+    c.info("Seu microfone não está liberado para o Novinho, então os outros não ouvem você. Libere o microfone nas permissões do navegador e toque nele de novo.");
+}
+
 fn set_voice_raw(c: Ctx, mic_off: bool, deafened: bool) {
     let (m0, d0) = (c.mic_off.get_untracked(), c.deaf.get_untracked());
     c.mic_off.set(mic_off);
@@ -266,7 +275,10 @@ fn set_voice_raw(c: Ctx, mic_off: bool, deafened: bool) {
     if c.voice.get_untracked().is_some() {
         if m0 != mic_off {
             spawn_local(async move {
-                let _ = mute(mic_off).await;
+                if mute(mic_off).await.is_err() && !mic_off && c.voice.get_untracked().is_some() {
+                    no_mic(c);
+                    send_status(c);
+                }
             });
         }
         if d0 != deafened {
@@ -364,8 +376,8 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
                         <div class="tile" class:tk=move || c.speaking.get().contains(&sid) class:wtt=move || sharing && c.watch.get() != Some(id) style=move || format!("--t:{}", color_of(c, id))>
                             <div class="vid" id=format!("vid-{sid2}")></div>
                             <Av c=c id=id name=name.clone() size=84 />
-                            <span class="cm"><I n="camera" class="sm" /></span>
-                            <span class="nm"><span class="nmt" style=format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
+                            <span class="cm"><I n="camera-fill" class="sm" /></span>
+                            <span class="nm"><span class="nmt" style=move || format!("color:{}", member_name_color(c, id))><CName c=c id=id name=name.clone() /></span>
                                 {crate::ui::plat_icon(&s.status.platform, "xs")}
                                 {(s.status.self_mute || s.forced_mic).then(|| view! { <I n="mic-off" class="xs redt" /> })}
                                 {(s.status.self_deaf || s.forced_deaf).then(|| view! { <I n="headphones-off" class="xs redt" /> })}
@@ -384,8 +396,8 @@ pub fn CallScreen(c: Ctx) -> impl IntoView {
             <div class="bar">
                 <button class:off=move || c.mic_off.get() on:click=move |_| toggle_mic(c) aria-label="Microfone" title="Microfone">{move || view! { <I n=if c.mic_off.get() { "mic-off" } else { "mic" } /> }}</button>
                 <button class:off=move || c.deaf.get() on:click=move |_| toggle_deaf(c) aria-label="Fone" title="Fone">{move || view! { <I n=if c.deaf.get() { "headphones-off" } else { "headphones" } /> }}</button>
-                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera" title="Câmera"><I n="camera" /></button>
-                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><I n="screen" /></button> })}
+                <button class:on=move || c.cam.get() on:click=move |_| toggle_cam(c) aria-label="Câmera" title="Câmera"><IOn n="camera" on=c.cam /></button>
+                {can_share().then(|| view! { <button class:on=move || c.scr.get() on:click=move |_| toggle_screen(c) aria-label="Transmitir tela" title="Transmitir tela"><IOn n="screen" on=c.scr /></button> })}
                 <u></u>
                 <button class="end" on:click=move |_| hangup(c) aria-label="Sair da call" title="Sair da call"><I n="hangup" /></button>
             </div>

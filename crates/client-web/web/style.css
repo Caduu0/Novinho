@@ -522,3 +522,34 @@ input{text-overflow:ellipsis}
 /* listas vazias */
 .vz{display:none!important}
 .nada{text-align:center;padding:18px 14px}
+
+/* ícones: no meio da linha, e na cor de ligado ou escolhido (igual ao app de PC) */
+.callh>.green{display:flex}.wi.sel .i:first-child{color:var(--accent)}.vconn .ib.on{color:var(--green)}
+
+/* call: muita gente, tela pequena e celular deitado */
+.grid{grid-auto-rows:minmax(108px,1fr);overflow:hidden auto;overscroll-behavior:contain;padding-bottom:4px;scrollbar-width:thin}
+.tile{container-type:size}.tile .nm .i,.tile .nm .plat{flex:none}
+@container(max-height:145px){.tile .avw{zoom:.66;margin-bottom:38px}.tile .wt>.avw{display:none}.tile .wt{padding-bottom:34px;gap:6px}}
+.watching .grid{grid-auto-rows:minmax(0,1fr)}.watching .tile .avw{margin-bottom:0}
+.callh h2{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.callh h2 small{overflow:hidden}.callh .pc{white-space:nowrap;min-width:0;overflow:hidden}.callh .ib,.callh>.green{flex:none}
+@media(max-height:500px) and (max-width:1000px){.grid{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.callh{height:48px}.bar{margin-top:8px;padding:6px}.bar>button{height:44px}}
+@media(max-width:360px){.bar{gap:5px;padding:7px}.bar>button{width:47px}.bar .end{width:54px}.callh{gap:6px}}
+@media(min-width:900px) and (max-width:1100px){.bar{gap:7px;padding:9px}.bar>button{width:50px}.bar .end{width:62px}.callh{padding:0 12px}}
+@media(max-width:360px){.callh h2 small b{display:none}}
+@media(min-width:900px) and (max-width:1100px){.callh .pc b{display:none}.callh h2{min-width:5em}}
+.row:has(>.sbt.r){flex-wrap:wrap}
+.card:empty,.tb:empty,.bx:empty{display:none}
+
+/* entrada em tela baixa: arte menor, para o formulário caber; e área de toque maior nos links */
+@media(max-width:899px) and (max-height:640px){.art{height:150px;background-position:60% 66%}.art.s{height:112px}.art .br,.art.s .br{display:flex;align-items:center;gap:12px;bottom:38px}.art .br img,.art.s .br img{width:42px;height:42px;border-radius:calc(13px*var(--k))}.art .br b{margin:0;font-size:calc(24px*var(--fs))}.art .br p{display:none}.form .rw .lk{white-space:nowrap}}
+.lk,.kp,.eye{position:relative}.lk:after,.kp:after,.eye:after{content:"";position:absolute;inset:-10px -8px}
+
+/* tema claro: nomes, links e marcas legíveis no fundo branco */
+[data-theme=light]{--nmp:36%}.tile,.bz .m.me{--nmp:0%}
+[data-theme=light] :is(.lk,.lnk,.ddl button.on,.warn){color:color-mix(in srgb,var(--accent) 66%,#000)}[data-theme=light] .bz .me .lnk{color:inherit}
+[data-theme=light] .men,[data-theme=light] .m .mn{color:color-mix(in srgb,var(--accent) 60%,#000)}[data-theme=light] .bz .m.me :is(.men,.mn){color:var(--ink)}
+[data-theme=light] .mm.off{opacity:.62}
+.pav .cam{color:var(--head)}.bh .badge{color:var(--head)}
+/* balões: nome comprido quebra a linha; e nomes das conversas liberadas não espremem */
+.bz .bd{min-width:0}.bz .bd>.nm{display:block;overflow-wrap:anywhere}
+.rw1.wr .who{min-width:130px}

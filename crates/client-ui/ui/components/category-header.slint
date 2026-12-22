@@ -35,17 +35,13 @@ export component CategoryHeader inherits Rectangle {
         tapped => { root.toggled(); }
         context(x, y) => { root.context(x, y); }
     }
-    Path {
-        x: (6px * Theme.ui-scale);
-        y: (10px * Theme.ui-scale);
-        width: (8px * Theme.ui-scale);
-        height: (8px * Theme.ui-scale);
-        viewbox-width: 8;
-        viewbox-height: 8;
-        stroke: ta.has-hover ? Theme.text-header : Theme.text-muted;
-        stroke-width: (1.4px * Theme.ui-scale);
-        fill: transparent;
-        commands: root.collapsed ? "M 2 0 L 6 4 L 2 8" : "M 0 2 L 4 6 L 8 2";
+    Icon {
+        x: (2px * Theme.ui-scale);
+        y: (parent.height - self.height) / 2;
+        width: (16px * Theme.ui-scale);
+        height: self.width;
+        kind: root.collapsed ? 57 : 54;
+        tint: ta.has-hover ? Theme.text-header : Theme.text-muted;
     }
     Text {
         x: (20px * Theme.ui-scale);

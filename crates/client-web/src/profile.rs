@@ -173,7 +173,7 @@ pub fn EditProfile(c: Ctx) -> impl IntoView {
 /// Item do menu das Configurações.
 #[component]
 fn Item(c: Ctx, icon: &'static str, title: &'static str, to: Screen) -> impl IntoView {
-    view! { <button type="button" class="wi" class:sel=move || c.screen.get() == to on:click=move |_| go(c, to)><I n=icon />{title}<I n="angle-right" class="sm go" /></button> }
+    view! { <button type="button" class="wi" class:sel=move || c.screen.get() == to on:click=move |_| go(c, to)><IOn n=icon on=Signal::derive(move || c.screen.get() == to) />{title}<I n="angle-right" class="sm go" /></button> }
 }
 
 fn go(c: Ctx, to: Screen) {

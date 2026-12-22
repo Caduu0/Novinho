@@ -147,7 +147,7 @@ component GBtn inherits Rectangle {
     opacity: root.enabled ? 1 : 0.55;
     background: @linear-gradient(135deg, (gta.has-hover && root.enabled ? Theme.accent.brighter(0.2) : Theme.accent.brighter(0.08)) 0%, Theme.accent-2 100%);
     if root.icon >= 0 : Icon { x: (20px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: root.icon; tint: Theme.on-accent; }
-    if root.bolt : Image { x: (20px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; source: @image-url("../icons/bolt.svg"); colorize: Theme.on-accent; image-fit: contain; }
+    if root.bolt : Icon { x: (20px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 64; tint: Theme.on-accent; }
     gl := Text { x: root.icon >= 0 || root.bolt ? (44px * Theme.ui-scale) : (22px * Theme.ui-scale); height: parent.height; text: root.text; color: Theme.on-accent; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; }
     gta := TouchArea { enabled: root.enabled; mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
@@ -370,9 +370,9 @@ export component ImprovePanel inherits Rectangle {
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
                             background: bh.has-hover ? Theme.bg-hover : Theme.bg-secondary;
                             border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-                            Rectangle { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.green.with-alpha(0.25); Icon { x: (2px * Theme.ui-scale); y: (2px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: self.width; kind: 9; tint: Theme.green; } }
+                            Rectangle { x: (14px * Theme.ui-scale); y: (14px * Theme.ui-scale); width: (20px * Theme.ui-scale); height: self.width; border-radius: self.width / 2; background: Theme.green.with-alpha(0.25); Icon { x: (2px * Theme.ui-scale); y: (2px * Theme.ui-scale); width: (16px * Theme.ui-scale); height: self.width; kind: 53; tint: Theme.green; } }
                             Text { x: (46px * Theme.ui-scale); width: parent.width - (80px * Theme.ui-scale); height: parent.height; text: r.label; color: Theme.text-header; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600; vertical-alignment: center; wrap: word-wrap; }
-                            Text { x: parent.width - (30px * Theme.ui-scale); height: parent.height; text: r.expanded ? "▴" : "▾"; color: Theme.text-muted; vertical-alignment: center; }
+                            Icon { x: parent.width - (34px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; kind: r.expanded ? 55 : 54; tint: Theme.text-muted; }
                             bh := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Improve.toggle-batch(r.batch); } }
                         }
                         if root.view == 1 && r.rk == 1 && r.it.batch > 0 : Card { it: r.it; view-h: root.height - (70px * Theme.ui-scale); }
@@ -474,7 +474,7 @@ export component PromptModal inherits Rectangle {
                     PlainBox { title: "Texto da chave {onde}"; text <=> Improve.prompt-place; }
                     PlainBox { title: "Cada pedido da lista"; text <=> Improve.prompt-item; }
                     PlainBox { title: "Depois da lista (sufixo)"; text <=> Improve.prompt-suffix; }
-                    HorizontalLayout { alignment: start; Btn { text: root.preview ? "▾ Ver como vai ficar" : "▸ Ver como vai ficar"; clicked => { root.preview = !root.preview; } } }
+                    HorizontalLayout { alignment: start; Btn { icon: root.preview ? 54 : 57; text: "Ver como vai ficar"; clicked => { root.preview = !root.preview; } } }
                     if root.preview : Text { text: Improve.preview-prompt(Improve.prompt-prefix, Improve.prompt-place, Improve.prompt-item, Improve.prompt-suffix); color: Theme.text-normal; wrap: word-wrap; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; }
                 }
             }

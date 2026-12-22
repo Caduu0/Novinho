@@ -9,6 +9,8 @@ export component MenuItem inherits Rectangle {
     in property <int> icon: -1;
     in property <bool> danger: false;
     in property <bool> check: false;
+    // setinha à direita: abre outra janelinha
+    in property <bool> arrow: false;
     in property <color> dot: transparent;
     callback clicked();
     height: (34px * Theme.ui-scale);
@@ -18,7 +20,7 @@ export component MenuItem inherits Rectangle {
     if root.dot != transparent : Rectangle { x: (10px * Theme.ui-scale); y: (12px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (10px * Theme.ui-scale); border-radius: (5px * Theme.ui-scale * Theme.corner); background: root.dot; }
     Text {
         x: (34px * Theme.ui-scale);
-        width: parent.width - (34px * Theme.ui-scale) - (root.check ? (30px * Theme.ui-scale) : (root.hint != "" ? (62px * Theme.ui-scale) : (8px * Theme.ui-scale)));
+        width: parent.width - (34px * Theme.ui-scale) - (root.check || root.arrow ? (30px * Theme.ui-scale) : (root.hint != "" ? (62px * Theme.ui-scale) : (8px * Theme.ui-scale)));
         height: parent.height;
         text: root.label;
         color: root.danger ? Theme.red : Theme.text-normal;
@@ -27,6 +29,7 @@ export component MenuItem inherits Rectangle {
         overflow: elide;
     }
     if root.hint != "" : Text { x: parent.width - self.width - (10px * Theme.ui-scale); width: (70px * Theme.ui-scale); height: parent.height; text: root.hint; color: Theme.text-muted.with-alpha(0.8); font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: right; vertical-alignment: center; }
-    if root.check : Icon { x: parent.width - (26px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 9; tint: Theme.accent; }
+    if root.check : Icon { x: parent.width - (26px * Theme.ui-scale); y: (8px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); kind: 53; tint: Theme.accent; }
+    if root.arrow : Icon { x: parent.width - (24px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: self.width; kind: 57; tint: Theme.text-muted; }
     ta := TouchArea { clicked => { root.clicked(); } }
 }

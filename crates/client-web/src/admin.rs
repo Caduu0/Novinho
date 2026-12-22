@@ -165,7 +165,7 @@ pub fn AdminServer(c: Ctx) -> impl IntoView {
         <WinHead c=c title="Administração" sub=sub back=on_back><button type="button" class="ib orgm" on:click=move |_| tune.set(true) aria-label="Organizar abas"><I n="sliders" class="sm" /></button></WinHead>
         <nav class="tabs">
             <For each=shown key=|i| *i children=move |i| view! {
-                <button type="button" class:on=move || tab.get() == i on:click=move |_| go.run(i)><I n=TABS[i].2 class="sm" />{TABS[i].0}</button>
+                <button type="button" class:on=move || tab.get() == i on:click=move |_| go.run(i)><IOn n=TABS[i].2 on=Signal::derive(move || tab.get() == i) class="sm" />{TABS[i].0}</button>
             } />
             <button type="button" class="org" on:click=move |_| tune.set(true) aria-label="Organizar abas" title="Organizar abas"><I n="sliders" class="sm" /></button>
         </nav>
@@ -1113,7 +1113,7 @@ fn CrownTab(c: Ctx, crown: RwSignal<Option<CrownDto>>) -> impl IntoView {
             <Seg opts=opts(["Depois do nome", "Antes do nome", "Na foto"]) v=Signal::derive(move || POS.iter().position(|p| *p == pos()).unwrap_or(0)) on=Callback::new(move |i: usize| save(untrack(icon), POS[i.min(2)].to_string())) /></Bx>
         <Bx c=c t="Ícone">
             <div class="cicons">
-                {["crown", "star", "diamond", "bolt", "heart"].into_iter().map(|k| view! { <button type="button" class:on=move || icon() == k on:click=move |_| save(k.to_string(), untrack(pos)) aria-label=k><I n=k /></button> }).collect_view()}
+                {["crown", "star", "diamond", "bolt", "heart"].into_iter().map(|k| view! { <button type="button" class:on=move || icon() == k on:click=move |_| save(k.to_string(), untrack(pos)) aria-label=k><I n=if k == "crown" { "crown-fill" } else { k } /></button> }).collect_view()}
                 <button type="button" class="hide" class:on=move || icon().is_empty() on:click=move |_| save(String::new(), untrack(pos))>"Ocultar"</button>
             </div></Bx>
     }

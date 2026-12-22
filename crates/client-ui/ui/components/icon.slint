@@ -1,59 +1,61 @@
 import { Theme } from "../theme.slint";
 
-// Ícones desenhados à mão no estilo "cartoon": traço grosso e arredondado, formas com um
-// preenchimento suave por dentro. A fonte do sistema não tem todos os glifos, então tudo é Path.
+// Ícones próprios do Novinho, os mesmos do site: traço grosso com pontas redondas, em ui/icons
+// (grade de 24). O que está ligado ou escolhido usa a versão preenchida (`filled`).
 // kind: 0 mic, 1 fone, 2 engrenagem, 3 fechar (X), 4 mais, 5 alto-falante, 6 pessoas, 7 reticências,
-// 8 lápis, 9 check, 10 monitor (tela), 11 desligar (telefone), 12 ondas de som, 13 sinal (voz conectada),
+// 8 lápis, 9 certo no círculo, 10 monitor (tela), 11 desligar (telefone), 12 ondas de som, 13 sinal (voz conectada),
 // 14 lixeira, 15 cadeado, 16 imagem, 17 olho, 18 câmera, 19 imagem+, 20 sino, 21 #, 22 lupa,
 // 23 ajustes, 24 enviar, 25 tela cheia, 26 sair da tela cheia, 27 clipe (anexar), 28 arquivo,
-// 29 responder, 30 carinha (emoji), 31 alfinete (fixar), 32 copiar, 33 ID,
-// 42 brilhos, 43 documento, 44 pasta com engrenagem, 45 lâmpada, 46 balão de conversa, 47 acesso remoto, 48 celular,
-// 50 câmera de foto, 51 banco de dados, 52 ligar/desligar
+// 29 responder, 30 carinha (emoji), 31 alfinete (fixar), 32 copiar, 33 ID, 34 chave, 35 escudo, 36 banir,
+// 37 e 47 notebook, 38 sair, 39 fone com aviso, 40 microfone com aviso, 41 estrela, 43 documento,
+// 44 pasta com engrenagem, 45 lâmpada, 46 balão de conversa, 48 celular, 50 câmera de foto,
+// 51 banco de dados, 52 ligar/desligar, 53 certo sem círculo, 54 a 57 setinhas (baixo, cima, esquerda, direita),
+// 58 seta para a direita, 59 a 62 botões da janela (minimizar, maximizar, restaurar, fechar), 63 coroa, 64 raio,
+// 65 e 66 canal de texto e de voz com cadeado, 67 e 68 recolher e mostrar a barra
 
 export component Icon inherits Rectangle {
     in property <int> kind;
     in property <color> tint: Theme.text-muted;
+    // desligado: microfone, fone, alto-falante, olho e câmera têm o desenho riscado
     in property <bool> slashed: false;
-    // preenche a forma inteira com a cor (ex.: telefone de desligar)
-    in property <bool> solid: false;
+    // ligado ou escolhido: a forma cheia, nos desenhos que têm uma
+    in property <bool> filled: false;
     // volume baixo (só vale para o alto-falante, kind 5)
     in property <bool> low: false;
     width: (18px * Theme.ui-scale);
     height: (18px * Theme.ui-scale);
-    // engrenagem e lápis ainda são desenhados à mão; o resto vem dos SVGs (Flaticon Uicons) em ui/icons
-    property <bool> hand: root.kind == 2;
 
-    if !root.hand : Image {
-        width: 78%;
-        height: 78%;
+    Image {
+        width: 88%;
+        height: 88%;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         image-fit: contain;
         colorize: root.tint;
-        source: root.kind == 0 ? (root.slashed ? @image-url("../icons/mic-off.svg") : @image-url("../icons/mic.svg"))
+        source: root.kind == 0 ? (root.slashed ? @image-url("../icons/mic-off.svg") : (root.filled ? @image-url("../icons/mic-fill.svg") : @image-url("../icons/mic.svg")))
             : root.kind == 1 ? (root.slashed ? @image-url("../icons/headphones-off.svg") : @image-url("../icons/headphones.svg"))
+            : root.kind == 2 ? @image-url("../icons/gear.svg")
             : root.kind == 3 ? @image-url("../icons/close.svg")
             : root.kind == 4 ? @image-url("../icons/plus.svg")
-            : root.kind == 5 ? (root.slashed ? @image-url("../icons/volume-off.svg") : (root.low ? @image-url("../icons/volume-low.svg") : @image-url("../icons/volume.svg")))
-            : root.kind == 6 ? @image-url("../icons/users.svg")
+            : root.kind == 5 ? (root.slashed ? @image-url("../icons/volume-off.svg") : (root.filled ? @image-url("../icons/volume-fill.svg") : (root.low ? @image-url("../icons/volume-low.svg") : @image-url("../icons/volume.svg"))))
+            : root.kind == 6 ? (root.filled ? @image-url("../icons/users-fill.svg") : @image-url("../icons/users.svg"))
             : root.kind == 7 ? @image-url("../icons/dots.svg")
-            : root.kind == 47 ? @image-url("../icons/laptop.svg")
             : root.kind == 8 ? @image-url("../icons/pencil.svg")
             : root.kind == 9 ? @image-url("../icons/check.svg")
-            : root.kind == 10 ? @image-url("../icons/screen.svg")
+            : root.kind == 10 ? (root.filled ? @image-url("../icons/screen-fill.svg") : @image-url("../icons/screen.svg"))
             : root.kind == 11 ? @image-url("../icons/hangup.svg")
             : root.kind == 12 ? @image-url("../icons/wave.svg")
             : root.kind == 13 ? @image-url("../icons/signal.svg")
-            : root.kind == 14 ? @image-url("../icons/trash.svg")
+            : root.kind == 14 ? (root.filled ? @image-url("../icons/trash-fill.svg") : @image-url("../icons/trash.svg"))
             : root.kind == 15 ? @image-url("../icons/lock.svg")
-            : root.kind == 16 ? @image-url("../icons/image.svg")
-            : root.kind == 17 ? @image-url("../icons/eye.svg")
-            : root.kind == 18 ? @image-url("../icons/camera.svg")
+            : root.kind == 16 ? (root.filled ? @image-url("../icons/image-fill.svg") : @image-url("../icons/image.svg"))
+            : root.kind == 17 ? (root.slashed ? @image-url("../icons/eye-off.svg") : (root.filled ? @image-url("../icons/eye-fill.svg") : @image-url("../icons/eye.svg")))
+            : root.kind == 18 ? (root.slashed ? @image-url("../icons/camera-off.svg") : (root.filled ? @image-url("../icons/camera-fill.svg") : @image-url("../icons/camera.svg")))
             : root.kind == 19 ? @image-url("../icons/image-add.svg")
-            : root.kind == 20 ? @image-url("../icons/bell.svg")
-            : root.kind == 23 ? @image-url("../icons/sliders.svg")
+            : root.kind == 20 ? (root.filled ? @image-url("../icons/bell-fill.svg") : @image-url("../icons/bell.svg"))
             : root.kind == 21 ? @image-url("../icons/hash.svg")
             : root.kind == 22 ? @image-url("../icons/search.svg")
+            : root.kind == 23 ? (root.filled ? @image-url("../icons/sliders-fill.svg") : @image-url("../icons/sliders.svg"))
             : root.kind == 24 ? @image-url("../icons/send.svg")
             : root.kind == 25 ? @image-url("../icons/expand.svg")
             : root.kind == 26 ? @image-url("../icons/shrink.svg")
@@ -61,92 +63,42 @@ export component Icon inherits Rectangle {
             : root.kind == 28 ? @image-url("../icons/file.svg")
             : root.kind == 29 ? @image-url("../icons/reply.svg")
             : root.kind == 30 ? @image-url("../icons/smile.svg")
-            : root.kind == 31 ? @image-url("../icons/pin.svg")
+            : root.kind == 31 ? (root.filled ? @image-url("../icons/pin-fill.svg") : @image-url("../icons/pin.svg"))
             : root.kind == 32 ? @image-url("../icons/copy.svg")
             : root.kind == 33 ? @image-url("../icons/id.svg")
             : root.kind == 34 ? @image-url("../icons/key.svg")
-            : root.kind == 35 ? @image-url("../icons/shield.svg")
+            : root.kind == 35 ? (root.filled ? @image-url("../icons/shield-fill.svg") : @image-url("../icons/shield.svg"))
             : root.kind == 36 ? @image-url("../icons/ban.svg")
-            : root.kind == 37 ? @image-url("../icons/laptop.svg")
+            : root.kind == 37 ? (root.filled ? @image-url("../icons/laptop-fill.svg") : @image-url("../icons/laptop.svg"))
             : root.kind == 38 ? @image-url("../icons/logout.svg")
             : root.kind == 39 ? @image-url("../icons/headset-x.svg")
             : root.kind == 40 ? @image-url("../icons/mic-alert.svg")
             : root.kind == 41 ? @image-url("../icons/star.svg")
-            : root.kind == 43 ? @image-url("../icons/file-text.svg")
-            : root.kind == 44 ? @image-url("../icons/folder-cog.svg")
-            : root.kind == 45 ? @image-url("../icons/bulb.svg")
+            : root.kind == 43 ? (root.filled ? @image-url("../icons/file-text-fill.svg") : @image-url("../icons/file-text.svg"))
+            : root.kind == 44 ? (root.filled ? @image-url("../icons/folder-cog-fill.svg") : @image-url("../icons/folder-cog.svg"))
+            : root.kind == 45 ? (root.filled ? @image-url("../icons/bulb-fill.svg") : @image-url("../icons/bulb.svg"))
             : root.kind == 46 ? @image-url("../icons/message.svg")
+            : root.kind == 47 ? (root.filled ? @image-url("../icons/laptop-fill.svg") : @image-url("../icons/laptop.svg"))
             : root.kind == 48 ? @image-url("../icons/mobile.svg")
             : root.kind == 50 ? @image-url("../icons/camera-photo.svg")
             : root.kind == 51 ? @image-url("../icons/database.svg")
             : root.kind == 52 ? @image-url("../icons/power.svg")
-
+            : root.kind == 53 ? @image-url("../icons/check-mark.svg")
+            : root.kind == 54 ? @image-url("../icons/angle-small-down.svg")
+            : root.kind == 55 ? @image-url("../icons/angle-small-up.svg")
+            : root.kind == 56 ? @image-url("../icons/angle-left.svg")
+            : root.kind == 57 ? @image-url("../icons/angle-right.svg")
+            : root.kind == 58 ? @image-url("../icons/arrow-right.svg")
+            : root.kind == 59 ? @image-url("../icons/win-min.svg")
+            : root.kind == 60 ? @image-url("../icons/win-max.svg")
+            : root.kind == 61 ? @image-url("../icons/win-restore.svg")
+            : root.kind == 62 ? @image-url("../icons/win-close.svg")
+            : root.kind == 63 ? (root.filled ? @image-url("../icons/crown-fill.svg") : @image-url("../icons/crown.svg"))
+            : root.kind == 64 ? @image-url("../icons/bolt.svg")
+            : root.kind == 65 ? @image-url("../icons/hash-lock.svg")
+            : root.kind == 66 ? @image-url("../icons/volume-lock.svg")
+            : root.kind == 67 ? @image-url("../icons/angles-left.svg")
+            : root.kind == 68 ? @image-url("../icons/angles-right.svg")
             : @image-url("../icons/volume.svg");
-    }
-
-    // Preenchimento suave das formas fechadas
-    if root.hand : Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        fill: root.solid ? root.tint : root.tint.with-alpha(0.22);
-        stroke: transparent;
-        commands: root.kind == 0 ? "M 5.5 3.5 A 2.5 2.5 0 0 1 10.5 3.5 L 10.5 7.5 A 2.5 2.5 0 0 1 5.5 7.5 Z"
-            : root.kind == 1 ? "M 2 9 L 4.6 9 L 4.6 13.6 L 2 13.6 Z M 14 9 L 11.4 9 L 11.4 13.6 L 14 13.6 Z"
-            : root.kind == 2 ? "M 13.03 6.03 L 15.03 6.46 L 15.03 9.54 L 13.03 9.97 L 12.95 10.16 L 14.06 11.88 L 11.88 14.06 L 10.16 12.95 L 9.97 13.03 L 9.54 15.03 L 6.46 15.03 L 6.03 13.03 L 5.84 12.95 L 4.12 14.06 L 1.94 11.88 L 3.05 10.16 L 2.97 9.97 L 0.97 9.54 L 0.97 6.46 L 2.97 6.03 L 3.05 5.84 L 1.94 4.12 L 4.12 1.94 L 5.84 3.05 L 6.03 2.97 L 6.46 0.97 L 9.54 0.97 L 9.97 2.97 L 10.16 3.05 L 11.88 1.94 L 14.06 4.12 L 12.95 5.84 Z"
-            : root.kind == 5 ? "M 2 6 L 5 6 L 9 3 L 9 13 L 5 10 L 2 10 Z"
-            : root.kind == 6 ? "M 6 2.5 A 2.5 2.5 0 1 0 6.01 2.5 Z M 11.5 5 A 2 2 0 1 0 11.51 5 Z"
-            : root.kind == 8 ? "M 2 14 L 3 10.5 L 11 2.5 L 13.5 5 L 5.5 13 Z"
-            : root.kind == 10 ? "M 1.5 2.5 L 14.5 2.5 L 14.5 10.5 L 1.5 10.5 Z"
-            : root.kind == 11 ? "M 1.3 9.9 C 1.3 6.6 14.7 6.6 14.7 9.9 L 14.7 10.8 C 14.7 11.3 14.3 11.6 13.8 11.5 L 11.8 11.1 C 11.3 11 11 10.6 11 10.1 L 11 9 C 9.1 8.4 6.9 8.4 5 9 L 5 10.1 C 5 10.6 4.7 11 4.2 11.1 L 2.2 11.5 C 1.7 11.6 1.3 11.3 1.3 10.8 Z"
-            : root.kind == 14 ? "M 4.4 4.8 L 5.2 13 C 5.25 13.6 5.7 14 6.3 14 L 9.7 14 C 10.3 14 10.75 13.6 10.8 13 L 11.6 4.8 Z"
-            : root.kind == 15 ? "M 3.5 7.5 L 12.5 7.5 L 12.5 13.5 L 3.5 13.5 Z"
-            : root.kind == 16 ? "M 2 3 L 14 3 L 14 13 L 2 13 Z"
-            : root.kind == 17 ? "M 1.5 8 C 3.5 4.5 12.5 4.5 14.5 8 C 12.5 11.5 3.5 11.5 1.5 8 Z"
-            : root.kind == 18 ? "M 1.5 4.5 L 10 4.5 L 10 11.5 L 1.5 11.5 Z M 10 7 L 14.5 4.5 L 14.5 11.5 L 10 9 Z"
-            : "";
-    }
-    // Contorno grosso e arredondado
-    if root.hand : Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: root.tint;
-        stroke-width: (1.8px * Theme.ui-scale);
-        stroke-line-cap: round;
-        stroke-line-join: round;
-        fill: transparent;
-        commands: root.kind == 0 ? "M 5.5 3.5 A 2.5 2.5 0 0 1 10.5 3.5 L 10.5 7.5 A 2.5 2.5 0 0 1 5.5 7.5 Z M 3 7.5 A 5 5 0 0 0 13 7.5 M 8 12.5 L 8 14.5 M 5.5 14.5 L 10.5 14.5"
-            : root.kind == 1 ? "M 2.2 9 L 2.2 8 A 5.8 5.8 0 0 1 13.8 8 L 13.8 9 M 2 9 L 4.6 9 L 4.6 13.6 L 2 13.6 Z M 14 9 L 11.4 9 L 11.4 13.6 L 14 13.6 Z"
-            : root.kind == 2 ? "M 13.03 6.03 L 15.03 6.46 L 15.03 9.54 L 13.03 9.97 L 12.95 10.16 L 14.06 11.88 L 11.88 14.06 L 10.16 12.95 L 9.97 13.03 L 9.54 15.03 L 6.46 15.03 L 6.03 13.03 L 5.84 12.95 L 4.12 14.06 L 1.94 11.88 L 3.05 10.16 L 2.97 9.97 L 0.97 9.54 L 0.97 6.46 L 2.97 6.03 L 3.05 5.84 L 1.94 4.12 L 4.12 1.94 L 5.84 3.05 L 6.03 2.97 L 6.46 0.97 L 9.54 0.97 L 9.97 2.97 L 10.16 3.05 L 11.88 1.94 L 14.06 4.12 L 12.95 5.84 Z M 8 5.8 A 2.2 2.2 0 1 0 8.01 5.8 Z"
-            : root.kind == 3 ? "M 3.5 3.5 L 12.5 12.5 M 12.5 3.5 L 3.5 12.5"
-            : root.kind == 4 ? "M 8 3 L 8 13 M 3 8 L 13 8"
-            : root.kind == 5 ? "M 2 6 L 5 6 L 9 3 L 9 13 L 5 10 L 2 10 Z M 11.5 5.5 A 3.5 3.5 0 0 1 11.5 10.5 M 13 3.5 A 6 6 0 0 1 13 12.5"
-            : root.kind == 6 ? "M 6 2.5 A 2.5 2.5 0 1 0 6.01 2.5 Z M 1.5 14 A 4.5 4.5 0 0 1 10.5 14 M 11.5 5 A 2 2 0 1 0 11.51 5 Z M 11.5 9.5 A 4 4 0 0 1 15 14"
-            : root.kind == 7 ? "M 3 8 L 3.01 8 M 8 8 L 8.01 8 M 13 8 L 13.01 8"
-            : root.kind == 8 ? "M 2 14 L 3 10.5 L 11 2.5 L 13.5 5 L 5.5 13 Z M 9.5 4 L 12 6.5"
-            : root.kind == 9 ? "M 3 8.5 L 6.5 12 L 13 4.5"
-            : root.kind == 10 ? "M 1.5 2.5 L 14.5 2.5 L 14.5 10.5 L 1.5 10.5 Z M 5.5 14 L 10.5 14 M 8 10.5 L 8 14"
-            : root.kind == 11 ? "M 1.3 9.9 C 1.3 6.6 14.7 6.6 14.7 9.9 L 14.7 10.8 C 14.7 11.3 14.3 11.6 13.8 11.5 L 11.8 11.1 C 11.3 11 11 10.6 11 10.1 L 11 9 C 9.1 8.4 6.9 8.4 5 9 L 5 10.1 C 5 10.6 4.7 11 4.2 11.1 L 2.2 11.5 C 1.7 11.6 1.3 11.3 1.3 10.8 Z"
-            : root.kind == 12 ? "M 3 6.5 L 3 9.5 M 6 3.5 L 6 12.5 M 9 5.5 L 9 10.5 M 12 2.5 L 12 13.5"
-            : root.kind == 13 ? "M 1.8 6.6 A 9 9 0 0 1 14.2 6.6 M 4 9 A 6 6 0 0 1 12 9 M 6.2 11.3 A 3 3 0 0 1 9.8 11.3 M 8 13.8 L 8.01 13.8"
-            : root.kind == 14 ? "M 3 4.8 L 13 4.8 M 6.2 4.8 L 6.2 3.3 C 6.2 3 6.4 2.8 6.7 2.8 L 9.3 2.8 C 9.6 2.8 9.8 3 9.8 3.3 L 9.8 4.8 M 4.4 4.8 L 5.2 13 C 5.25 13.6 5.7 14 6.3 14 L 9.7 14 C 10.3 14 10.75 13.6 10.8 13 L 11.6 4.8 M 7 7.4 L 7 11.4 M 9 7.4 L 9 11.4"
-            : root.kind == 15 ? "M 3.5 7.5 L 12.5 7.5 L 12.5 13.5 L 3.5 13.5 Z M 5.5 7.5 L 5.5 5.5 A 2.5 2.5 0 0 1 10.5 5.5 L 10.5 7.5 M 8 10 L 8.01 10"
-            : root.kind == 16 ? "M 2 3 L 14 3 L 14 13 L 2 13 Z M 2.5 11.5 L 6 8 L 8.5 10.5 L 10.5 8.5 L 13.5 11.5 M 10.5 5.7 L 10.51 5.7"
-            : root.kind == 17 ? "M 1.5 8 C 3.5 4.5 12.5 4.5 14.5 8 C 12.5 11.5 3.5 11.5 1.5 8 Z M 8 8 L 8.01 8"
-            : root.kind == 18 ? "M 1.5 4.5 L 10 4.5 L 10 11.5 L 1.5 11.5 Z M 10 7 L 14.5 4.5 L 14.5 11.5 L 10 9 Z"
-            : "M 2 6 L 5 6 L 9 3 L 9 13 L 5 10 L 2 10 Z M 11.5 5.5 A 3.5 3.5 0 0 1 11.5 10.5";
-    }
-    if root.slashed && (root.hand || root.kind == 18) : Path {
-        width: 100%;
-        height: 100%;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        stroke: Theme.red;
-        stroke-width: (2px * Theme.ui-scale);
-        stroke-line-cap: round;
-        commands: "M 2.5 14 L 13.5 2";
     }
 }
