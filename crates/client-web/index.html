@@ -27,7 +27,9 @@
   <link rel="apple-touch-icon" href="/app/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Novinho">
-  <script src="/app/voice.js"></script>
+  <!-- dentro da página: assim o voice.js é sempre da mesma versão do resto. O arquivo solto acima fica
+       para quem ainda tem a página antiga guardada no navegador. -->
+  <link data-trunk rel="inline" type="js" href="web/voice.js">
   <script>if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" }).catch(() => {}));</script>
 </head>
 <body><div id="audio-sink" hidden></div></body>
