@@ -112,7 +112,7 @@ component SoundVoices inherits HorizontalLayout {
         border-radius: (8px * Theme.ui-scale * Theme.corner);
         opacity: Settings.vip-sounds || root.row-data.variant == v ? 1 : 0.35;
         background: root.row-data.variant == v ? Theme.accent : (vta.has-hover && Settings.vip-sounds ? Theme.bg-hover : Theme.bg-darkest);
-        vl := Text { text: name; color: root.row-data.variant == v ? #ffffff : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+        vl := Text { text: name; color: root.row-data.variant == v ? Theme.on-accent : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
         vta := TouchArea { enabled: Settings.vip-sounds; mouse-cursor: MouseCursor.pointer; clicked => { Style.set-variant(root.idx, v); } }
     }
 }

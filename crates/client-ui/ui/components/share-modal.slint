@@ -20,7 +20,7 @@ component Seg inherits Rectangle {
             Text {
                 text: o; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center;
                 font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; font-weight: 600;
-                color: root.current == i ? #ffffff : Theme.text-header;
+                color: root.current == i ? Theme.on-accent : Theme.text-header;
             }
             ta := TouchArea { clicked => { root.current = i; } }
         }

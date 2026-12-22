@@ -22,7 +22,8 @@ export component TitleBar inherits Rectangle {
         }
         double-clicked => { root.toggle-maximize(); }
     }
-    Image { x: (10px * Theme.ui-scale); y: (7px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: (18px * Theme.ui-scale); source: @image-url("../../../../assets/logo-96.png"); image-fit: contain; }
+    // a logo pequena tem desenho próprio (o traço da grande some neste tamanho) e fica no meio da barra, com ou sem a busca
+    Image { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (18px * Theme.ui-scale); height: self.width; source: @image-url("../../../../assets/favicon.svg"); image-fit: contain; }
     Text { x: (34px * Theme.ui-scale); text: root.title; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; height: parent.height; }
     if root.show-search : Rectangle {
         width: min((480px * Theme.ui-scale), root.width - (420px * Theme.ui-scale));

@@ -12,6 +12,9 @@ component Tile inherits Rectangle {
     callback clicked();
     callback right(length, length);
     callback watch();
+    // largura do selo de mudo/assistindo no canto (0 = sem selo): o nome encolhe para não passar por baixo dele
+    property <bool> has-state: u.muted || u.deaf || u.no-speaker || u.watching;
+    property <length> state-w: !root.has-state ? 0px : (8px + ((u.muted || u.deaf) ? 24px : 0px) + ((u.deaf || u.no-speaker) ? 24px : 0px) + (u.watching ? 24px : 0px)) * Theme.ui-scale;
     border-radius: (16px * Theme.ui-scale * Theme.corner);
     background: @linear-gradient(160deg, u.tint.darker(0.9) 0%, u.tint.darker(2.2) 100%);
     border-width: u.speaking ? (3px * Theme.ui-scale) : 0px;
@@ -35,7 +38,8 @@ component Tile inherits Rectangle {
         width: min(root.width, root.height) * (root.small ? 0.5 : 0.36);
         height: self.width;
         x: (root.width - self.width) / 2;
-        y: (root.height - self.height) / 2 - (root.small ? 0px : (6px * Theme.ui-scale));
+        // em quadro baixo a foto sobe, para o nome não cobrir o rosto
+        y: max((4px * Theme.ui-scale), min((root.height - self.height) / 2 - (root.small ? 0px : (6px * Theme.ui-scale)), root.height - self.height - (root.small ? 42px : 50px) * Theme.ui-scale));
         username: u.username;
         speaking: u.speaking;
         initials: u.initials;
@@ -46,7 +50,7 @@ component Tile inherits Rectangle {
     Rectangle {
         x: (14px * Theme.ui-scale);
         y: root.height - self.height - (14px * Theme.ui-scale);
-        width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) + (u.plat != 0 ? (20px * Theme.ui-scale) : 0px), root.width - (20px * Theme.ui-scale));
+        width: min(lbl.preferred-width + (20px * Theme.ui-scale) + (cm.shown ? cm.width + (4px * Theme.ui-scale) : 0px) + (cb.shown ? cb.width + (4px * Theme.ui-scale) : 0px) + (u.plat != 0 ? (20px * Theme.ui-scale) : 0px), max((40px * Theme.ui-scale), root.width - (28px * Theme.ui-scale) - (root.has-state ? root.state-w + (6px * Theme.ui-scale) : 0px)));
         height: root.small ? (24px * Theme.ui-scale) : (32px * Theme.ui-scale);
         border-radius: (10px * Theme.ui-scale * Theme.corner);
         background: #000000b0;
@@ -75,13 +79,13 @@ component Tile inherits Rectangle {
         }
     }
     // ícones de mudo no canto inferior direito (microfone cortado; fone cortado se ensurdecido)
-    if u.muted || u.deaf || u.no-speaker || u.watching : Rectangle {
-        x: root.width - self.width - (10px * Theme.ui-scale);
-        y: root.height - self.height - (10px * Theme.ui-scale);
-        width: (8px + ((u.muted || u.deaf) ? 24px : 0px) + ((u.deaf || u.no-speaker) ? 24px : 0px) + (u.watching ? 24px : 0px)) * Theme.ui-scale;
-        height: root.small ? (22px * Theme.ui-scale) : (28px * Theme.ui-scale);
+    if root.has-state : Rectangle {
+        x: root.width - self.width - (14px * Theme.ui-scale);
+        y: root.height - self.height - (14px * Theme.ui-scale);
+        width: root.state-w;
+        height: root.small ? (24px * Theme.ui-scale) : (32px * Theme.ui-scale);
         border-radius: (10px * Theme.ui-scale * Theme.corner);
-        background: #000000a0;
+        background: #000000b0;
         HorizontalLayout {
             alignment: center;
             spacing: (6px * Theme.ui-scale);
@@ -106,26 +110,29 @@ component Tile inherits Rectangle {
         border-radius: (5px * Theme.ui-scale * Theme.corner); background: Theme.red;
         Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 10px : 12px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
     }
+    // quadro baixo: o convite fica menor e acima do nome, sem o selo repetido no canto
+    property <bool> short: root.small || root.height < (150px * Theme.ui-scale);
     // Quem está transmitindo: a foto inteira vira um convite "AO VIVO · clique para assistir".
     if u.live && Share.watching != u.name : Rectangle {
         background: live-ta.has-hover ? #000000b0 : #00000085;
         VerticalLayout {
+            y: 0px; height: root.short && !root.small ? parent.height - (44px * Theme.ui-scale) : parent.height;
             alignment: center;
-            spacing: (8px * Theme.ui-scale);
+            spacing: (root.short && !root.small ? 3px : 8px) * Theme.ui-scale;
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: (root.small ? 64px : 84px) * Theme.ui-scale;
-                    height: (root.small ? 20px : 26px) * Theme.ui-scale;
+                    width: (root.short ? 64px : 84px) * Theme.ui-scale * max(1, Theme.font-scale);
+                    height: (root.short ? 20px : 26px) * Theme.ui-scale * max(1, Theme.font-scale);
                     border-radius: (10px * Theme.ui-scale * Theme.corner);
                     background: Theme.red;
-                    Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.small ? 11px : 14px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
+                    Text { text: "AO VIVO"; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; color: #ffffff; font-size: ((root.short ? 11px : 14px) * Theme.ui-scale) * Theme.font-scale; font-weight: 800; }
                 }
             }
             Text {
-                text: root.small ? "Assistir" : "Clique para assistir";
+                text: root.short ? "Assistir" : "Clique para assistir";
                 color: #ffffff; horizontal-alignment: center;
-                font-size: ((root.small ? 11px : 15px) * Theme.ui-scale) * Theme.font-scale; font-weight: 600;
+                font-size: ((root.short ? 11px : 15px) * Theme.ui-scale) * Theme.font-scale; font-weight: 600;
             }
         }
         live-ta := TouchArea {
@@ -139,10 +146,10 @@ component Tile inherits Rectangle {
         }
     }
     // selo pequeno (mantido): também leva a assistir
-    if u.live : Rectangle {
+    if u.live && !(root.short && !root.small && Share.watching != u.name) : Rectangle {
         x: root.width - self.width - (10px * Theme.ui-scale);
         y: (10px * Theme.ui-scale);
-        width: (58px * Theme.ui-scale);
+        width: (58px * Theme.ui-scale) * max(1, Theme.font-scale);
         height: (20px * Theme.ui-scale);
         border-radius: (14px * Theme.ui-scale * Theme.corner);
         background: bta.has-hover ? #d83c3e : Theme.red;

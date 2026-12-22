@@ -330,7 +330,7 @@ impl Ctx {
                 let mut c = phrase.chars();
                 let phrase = c.next().map(|f| f.to_lowercase().collect::<String>() + c.as_str()).unwrap_or_default();
                 let id = s.members.iter().find(|m| m.user.display_name == l.actor_name || m.user.username == l.actor_name).map(|m| m.user.id);
-                let when = ago(now, l.ts).replace("há ", "").replace("agora há pouco", "agora");
+                let when = ago(now, l.ts).replace("agora há pouco", "agora").replace("há ", "");
                 (id, l.actor_name.clone(), phrase, when)
             })
             .collect()
@@ -757,6 +757,7 @@ pub(super) fn ago(now: i64, then: i64) -> String {
         0..=59 => "agora há pouco".into(),
         60..=3599 => format!("há {} min", s / 60),
         3600..=86399 => format!("há {} h", s / 3600),
+        86400..=172_799 => "há 1 dia".into(),
         _ => format!("há {} dias", s / 86400),
     }
 }
@@ -766,6 +767,7 @@ pub(super) fn uptime_text(s: i64) -> String {
         0..=59 => format!("{s} s"),
         60..=3599 => format!("{} min", s / 60),
         3600..=86399 => format!("{} h", s / 3600),
+        86400..=172_799 => "1 dia".into(),
         _ => format!("{} dias", s / 86400),
     }
 }

@@ -33,6 +33,8 @@ export component VolumeSlider inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: (14px * Theme.ui-scale); height: self.width; border-radius: self.width / 2;
         background: #ffffff;
+        // no tema claro a bolinha branca sumia no fundo branco
+        border-width: Theme.dark ? 0px : (2px * Theme.ui-scale); border-color: Theme.accent;
     }
     // balão com o valor enquanto arrasta
     if ta.pressed : Rectangle {

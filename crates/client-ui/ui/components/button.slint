@@ -5,6 +5,8 @@ export component Button inherits Rectangle {
     in property <string> text;
     in property <int> kind: 0;
     in property <bool> enabled: true;
+    // texto escolhido por alguém (nome de categoria): se não couber, termina em "…" em vez de ser cortado
+    in property <bool> cut: false;
     callback clicked();
     height: (40px * Theme.ui-scale);
     // cantos arredondados; o principal é em degradê com sombra da própria cor
@@ -25,8 +27,10 @@ export component Button inherits Rectangle {
         color: !root.enabled ? Theme.text-muted : (root.kind == 1 ? Theme.text-header : root.kind == 0 ? Theme.on-accent : #ffffff);
         horizontal-alignment: center;
         vertical-alignment: center;
-        width: 100%;
+        x: root.cut ? (10px * Theme.ui-scale) : 0px;
+        width: root.cut ? parent.width - (20px * Theme.ui-scale) : parent.width;
         height: 100%;
+        overflow: root.cut ? TextOverflow.elide : TextOverflow.clip;
     }
     ta := TouchArea {
         enabled: root.enabled;

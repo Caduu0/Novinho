@@ -23,7 +23,7 @@ component Btn inherits Rectangle {
         : (ta.has-hover ? Theme.bg-active : Theme.bg-hover);
     border-width: root.kind == 2 ? (1px * Theme.ui-scale) : 0px;
     border-color: Theme.red;
-    if root.icon >= 0 : Icon { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: root.icon; tint: root.kind == 1 ? #ffffff : Theme.text-normal; }
+    if root.icon >= 0 : Icon { x: (10px * Theme.ui-scale); y: (parent.height - self.height) / 2; width: (16px * Theme.ui-scale); height: (16px * Theme.ui-scale); kind: root.icon; tint: root.kind == 1 ? Theme.on-accent : Theme.text-normal; }
     lbl := Text {
         // sem ícone o texto fica no meio, também quando o botão é mais largo que ele
         x: root.icon >= 0 ? (32px * Theme.ui-scale) : (parent.width - self.preferred-width) / 2;
@@ -32,7 +32,7 @@ component Btn inherits Rectangle {
         font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
         font-weight: 600;
         vertical-alignment: center;
-        color: !root.enabled ? Theme.text-muted : (root.kind == 1 ? #ffffff : (root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header));
+        color: !root.enabled ? Theme.text-muted : (root.kind == 1 ? Theme.on-accent : (root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : Theme.text-header));
     }
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
@@ -361,6 +361,17 @@ export component ImprovePanel inherits Rectangle {
                     alignment: start;
                     spacing: (14px * Theme.ui-scale);
                     if Improve.loading : Text { text: "Carregando…"; color: Theme.text-muted; }
+                    if root.view == 0 && Improve.open-count == 0 && !Improve.loading : Rectangle {
+                        height: (140px * Theme.ui-scale);
+                        border-radius: (16px * Theme.ui-scale * Theme.corner);
+                        border-width: (1px * Theme.ui-scale); border-color: Theme.line;
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: (6px * Theme.ui-scale);
+                            Text { text: "Nenhum pedido no lote " + Improve.next-batch; color: Theme.text-header; font-weight: 700; horizontal-alignment: center; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; }
+                            Text { text: root.narrow ? "Escreva o primeiro pedido aí em cima." : "Escreva o primeiro pedido ao lado."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
+                        }
+                    }
                     for r in Improve.rows : VerticalLayout {
                         // lote aberto: só os pedidos sem lote
                         if root.view == 0 && r.rk == 1 && r.it.batch == 0 : Card { it: r.it; view-h: root.height - (70px * Theme.ui-scale); }
@@ -376,17 +387,6 @@ export component ImprovePanel inherits Rectangle {
                             bh := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Improve.toggle-batch(r.batch); } }
                         }
                         if root.view == 1 && r.rk == 1 && r.it.batch > 0 : Card { it: r.it; view-h: root.height - (70px * Theme.ui-scale); }
-                    }
-                    if root.view == 0 && Improve.open-count == 0 && !Improve.loading : Rectangle {
-                        height: (140px * Theme.ui-scale);
-                        border-radius: (16px * Theme.ui-scale * Theme.corner);
-                        border-width: (1px * Theme.ui-scale); border-color: Theme.line;
-                        VerticalLayout {
-                            alignment: center;
-                            spacing: (6px * Theme.ui-scale);
-                            Text { text: "Nenhum pedido no lote " + Improve.next-batch; color: Theme.text-header; font-weight: 700; horizontal-alignment: center; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; }
-                            Text { text: root.narrow ? "Escreva o primeiro pedido aí em cima." : "Escreva o primeiro pedido ao lado."; color: Theme.text-muted; horizontal-alignment: center; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; }
-                        }
                     }
                     // fechar o lote: os pedidos saem desta lista e vão para "Lotes aplicados"
                     if root.view == 0 && Improve.open-count > 0 : HorizontalLayout {

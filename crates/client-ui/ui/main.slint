@@ -1848,6 +1848,7 @@ export component MainWindow inherits Window {
             // o grupo sem título é o próprio "Sem categoria" de cima
             if cat.id != "" : Button {
                 text: cat.title;
+                cut: true;
                 height: (32px * Theme.ui-scale);
                 kind: root.new-ch-cat == cat.id ? 0 : 1;
                 clicked => { root.new-ch-cat = cat.id; }

@@ -151,6 +151,21 @@ fn fresh_or_keep<T>(fresh: Result<Vec<T>, String>, old: Vec<T>) -> Vec<T> {
 }
 
 #[cfg(test)]
+mod site_mute_tests {
+    use super::{site_mute, VoiceStatus};
+
+    #[test]
+    fn site_mute_counts_but_desktop_app_does_not() {
+        let st = |platform: &str, self_mute, self_deaf| VoiceStatus { platform: platform.into(), self_mute, self_deaf, ..Default::default() };
+        assert_eq!(site_mute(&st("mobile", true, false)), (true, false));
+        assert_eq!(site_mute(&st("pc", false, true)), (true, true));
+        assert_eq!(site_mute(&st("web", false, false)), (false, false));
+        // app de PC: quem manda é a sala de voz
+        assert_eq!(site_mute(&st("", true, true)), (false, false));
+    }
+}
+
+#[cfg(test)]
 mod keep_tests {
     #[test]
     fn network_failure_keeps_what_we_knew() {
@@ -976,6 +991,13 @@ impl Ctx {
         // Na minha call vale o que o LiveKit diz (na hora); nas outras, o que o servidor repassa.
         for v in vs.iter_mut() {
             if vch != 0 && v.channel_id == vch {
+                let (mic, fone) = site_mute(&v.status);
+                if mic {
+                    muted.insert(v.user.display_name.clone());
+                }
+                if fone {
+                    deaf.insert(v.user.display_name.clone());
+                }
                 continue;
             }
             let name = v.user.display_name.clone();
@@ -3788,6 +3810,14 @@ fn wire_call(window: &MainWindow) {
             w.global::<Menus>().invoke_open_user(username, x, y);
         }
     });
+}
+
+/// (microfone, fone) mudos de quem está na call pelo site, segundo o servidor. Quem entra já mudo ou tem o
+/// microfone cortado pelo iPhone não aparece mudo na sala de voz. App de PC (`platform` vazio) nunca conta
+/// aqui: o aviso dele pode chegar atrasado e mostrar mudo quem está falando.
+fn site_mute(s: &VoiceStatus) -> (bool, bool) {
+    let site = !s.platform.is_empty();
+    (site && (s.self_mute || s.self_deaf), site && s.self_deaf)
 }
 
 /// Ícone de onde a pessoa está na call (igual ao site): app de PC não mostra nada,

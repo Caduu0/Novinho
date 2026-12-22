@@ -52,7 +52,7 @@ component SmallButton inherits Rectangle {
             text: root.text;
             font-size: ((13px * Theme.ui-scale)) * Theme.font-scale;
             font-weight: 600;
-            color: root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : (root.kind == 3 ? #ffffff : Theme.text-header);
+            color: root.kind == 2 ? (ta.has-hover ? #ffffff : Theme.red) : (root.kind == 3 ? Theme.on-accent : Theme.text-header);
             horizontal-alignment: center;
             vertical-alignment: center;
             width: 100%;
@@ -890,7 +890,7 @@ export component AdminPanel inherits Rectangle {
                                     }
                                     if Perms.server : HorizontalLayout {
                                         spacing: (8px * Theme.ui-scale);
-                                        alignment: center;
+                                        alignment: end;
                                         Button { width: (130px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: Admin.has-guild-banner ? "Trocar" : "Escolher"; clicked => { Admin.guild-image-pick(true); } }
                                         if Admin.has-guild-banner : Button { width: (110px * Theme.ui-scale); height: (38px * Theme.ui-scale); text: "Remover"; kind: 2; clicked => { Admin.guild-image-remove(true); } }
                                     }
@@ -916,7 +916,7 @@ export component AdminPanel inherits Rectangle {
                     Rectangle { width: (270px * Theme.ui-scale); }
                 }
                 for c in Admin.server-sub == 1 ? Admin.chans : [] : DataRow {
-                    Cell { text: c.category ? c.name : "      " + (c.voice ? "(voz) " : "# ") + c.name; font-weight: c.category ? 700 : 400; horizontal-stretch: 1; }
+                    HorizontalLayout { horizontal-stretch: 1; padding-left: c.category ? 0px : (20px * Theme.ui-scale); Cell { text: c.category ? c.name : (c.voice ? "(voz) " : "# ") + c.name; font-weight: c.category ? 700 : 400; horizontal-stretch: 1; } }
                     Cell { text: c.category ? "Categoria" : (c.voice ? "Voz" : "Texto"); muted: true; width: (90px * Theme.ui-scale); }
                     HorizontalLayout {
                         width: (270px * Theme.ui-scale);
@@ -1024,7 +1024,7 @@ export component AdminPanel inherits Rectangle {
                                     alignment: start;
                                     Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     dd := Rectangle {
-                                        height: (40px * Theme.ui-scale);
+                                        height: (42px * Theme.ui-scale);
                                         border-radius: (14px * Theme.ui-scale * Theme.corner);
                                         background: Theme.bg-darkest;
                                         border-width: Admin.single-menu-open ? (1px * Theme.ui-scale) : 0px;
@@ -1046,7 +1046,7 @@ export component AdminPanel inherits Rectangle {
                                             }
                                             Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                         }
-                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
                                         TouchArea {
                                             x: Admin.single-preset == 4 ? parent.width - (34px * Theme.ui-scale) : 0px;
                                             width: Admin.single-preset == 4 ? (34px * Theme.ui-scale) : parent.width;
@@ -1061,8 +1061,9 @@ export component AdminPanel inherits Rectangle {
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
                                     width: (130px * Theme.ui-scale);
+                                    alignment: start;
                                     Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                    Button { text: "Convidar"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
+                                    Button { height: (42px * Theme.ui-scale); text: "Convidar"; enabled: !Admin.busy; clicked => { Admin.create-single(Admin.single-email, Admin.single-days, Admin.smtp); } }
                                 }
                             }
                         }
@@ -1089,7 +1090,7 @@ export component AdminPanel inherits Rectangle {
                                             height: (26px * Theme.ui-scale); width: ul.preferred-width + (14px * Theme.ui-scale);
                                             border-radius: self.height / 2;
                                             background: uses.text == u ? Theme.accent.with-alpha(0.2) : (uta.has-hover ? Theme.bg-hover : Theme.bg-darkest);
-                                            ul := Text { width: 100%; height: 100%; text: u == "100" ? "Sem limite" : u; color: uses.text == u ? Theme.accent : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
+                                            ul := Text { width: 100%; height: 100%; text: u == "100" ? "Sem limite" : u; color: uses.text == u ? Theme.text-header : Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; horizontal-alignment: center; vertical-alignment: center; }
                                             uta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { uses.text = u; } }
                                         }
                                     }
@@ -1100,7 +1101,7 @@ export component AdminPanel inherits Rectangle {
                                     alignment: start;
                                     Text { text: "Válido por"; color: Theme.text-normal; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
                                     udd := Rectangle {
-                                        height: (40px * Theme.ui-scale);
+                                        height: (42px * Theme.ui-scale);
                                         border-radius: (14px * Theme.ui-scale * Theme.corner);
                                         background: Theme.bg-darkest;
                                         border-width: Admin.uni-menu-open ? (1px * Theme.ui-scale) : 0px;
@@ -1122,7 +1123,7 @@ export component AdminPanel inherits Rectangle {
                                             }
                                             Text { x: parent.width - (44px * Theme.ui-scale); height: parent.height; text: "dias"; color: Theme.text-muted; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; vertical-alignment: center; }
                                         }
-                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (17px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
+                                        Path { x: parent.width - (24px * Theme.ui-scale); y: (18px * Theme.ui-scale); width: (10px * Theme.ui-scale); height: (6px * Theme.ui-scale); viewbox-width: 10; viewbox-height: 6; commands: "M 1 1 L 5 5 L 9 1"; stroke: Theme.text-muted; stroke-width: (1.6px * Theme.ui-scale); fill: transparent; }
                                         TouchArea {
                                             x: Admin.uni-preset == 5 ? parent.width - (34px * Theme.ui-scale) : 0px;
                                             width: Admin.uni-preset == 5 ? (34px * Theme.ui-scale) : parent.width;
@@ -1137,8 +1138,9 @@ export component AdminPanel inherits Rectangle {
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
                                     width: (130px * Theme.ui-scale);
+                                    alignment: start;
                                     Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                    Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text, Admin.uni-days); } }
+                                    Button { height: (42px * Theme.ui-scale); text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-invite(uses.text, Admin.uni-days); } }
                                 }
                             }
                         }
@@ -1172,8 +1174,9 @@ export component AdminPanel inherits Rectangle {
                                 VerticalLayout {
                                     spacing: (6px * Theme.ui-scale);
                                     width: (130px * Theme.ui-scale);
+                                    alignment: start;
                                     Text { text: " "; font-size: ((14px * Theme.ui-scale)) * Theme.font-scale; }
-                                    Button { text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-temp(tuses.text, tdays.text, thours.text); } }
+                                    Button { height: (42px * Theme.ui-scale); text: "Gerar link"; enabled: !Admin.busy; clicked => { Admin.create-temp(tuses.text, tdays.text, thours.text); } }
                                 }
                             }
                         }

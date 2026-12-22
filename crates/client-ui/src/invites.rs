@@ -24,7 +24,7 @@ fn status(i: &AdminInvite) -> (String, i32, i32) {
     if i.revoked_at.is_some() {
         (format!("Apagado {used}/{max}"), 2, 2)
     } else if i.uses_left == 0 {
-        if max == 1 { ("Usado 1/1".into(), 1, 1) } else { (format!("Esgotado {used}/{max}"), 3, 1) }
+        if max <= 1 { ("Usado 1/1".into(), 1, 1) } else { (format!("Esgotado {used}/{max}"), 3, 1) }
     } else {
         (format!("Venceu {used}/{max}"), 0, 3)
     }

@@ -11,7 +11,7 @@ export component CheckBox inherits Rectangle {
     border-width: root.checked ? 0px : (2px * Theme.ui-scale);
     border-color: Theme.text-muted;
     if root.checked : Text {
-        text: "✓"; color: #ffffff; font-weight: 700;
+        text: "✓"; color: Theme.on-accent; font-weight: 700;
         font-size: (16px * Theme.ui-scale);
         horizontal-alignment: center; vertical-alignment: center;
         width: parent.width; height: parent.height;

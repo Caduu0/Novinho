@@ -35,7 +35,7 @@ component Check inherits Rectangle {
     background: root.on ? Theme.accent : (ta.has-hover ? #000000d0 : #00000090);
     border-width: (2px * Theme.ui-scale);
     border-color: root.on ? Theme.accent : #ffffffd0;
-    if root.on : Icon { x: (3px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 9; tint: #ffffff; }
+    if root.on : Icon { x: (3px * Theme.ui-scale); y: (3px * Theme.ui-scale); width: (18px * Theme.ui-scale); height: self.width; kind: 9; tint: Theme.on-accent; }
     ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.clicked(); } }
 }
 
