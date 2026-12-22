@@ -100,7 +100,7 @@ fn voice_people(c: Ctx, id: Id) -> impl IntoView {
                 let uid = s.user.id;
                 let sid = uid.to_string();
                 view! {
-                    <button class="vp" on:click=move |_| c.card.set(Some(uid))>
+                    <button class="vp" title=s.user.display_name.clone() on:click=move |_| c.card.set(Some(uid))>
                         <span class="vpa" class:talk=move || c.speaking.get().contains(&sid)><Av c=c id=uid name=s.user.display_name.clone() size=24 /></span>
                         <span class="vpn" style=move || format!("color:{}", member_name_color(c, uid))>{s.user.display_name.clone()}</span>
                         {plat_icon(&s.status.platform, "xs")}
@@ -297,11 +297,11 @@ pub fn MemberList(c: Ctx, #[prop(optional)] q: Option<ReadSignal<String>>) -> im
             let title = format!("{} — {}", g.0, g.1.len());
             let off = g.0 == "Offline";
             view! {
-                <div class="mg">{title}</div>
+                <div class="mg" title=title.clone()>{title.clone()}</div>
                 {g.1.into_iter().map(|m| {
                     let id = m.user.id;
                     view! {
-                        <button class="mm" class:off=off on:click=move |_| c.card.set(Some(id))>
+                        <button class="mm" class:off=off title=m.user.display_name.clone() on:click=move |_| c.card.set(Some(id))>
                             <Av c=c id=id name=m.user.display_name.clone() size=34 status=true />
                             <span class="mn" style=move || format!("color:{}", member_name_color(c, id))><CName c=c id=m.user.id name=m.user.display_name.clone() /></span>
                             {(!off).then(|| crate::ui::plat_icon(&m.platform, "xs"))}

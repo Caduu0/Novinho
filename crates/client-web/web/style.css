@@ -555,3 +555,4 @@ input{text-overflow:ellipsis}
 .rw1.wr .who{min-width:130px}
 @media(min-width:900px) and (max-width:1100px){.callh .pc{display:block;text-overflow:ellipsis;font-size:calc(13px*var(--fs))}.callh .pc:before{display:none}.callh h2{min-width:3.4em}}
 @media(min-width:900px) and (max-width:1100px){.callh .pc i,.callh .pc .dot{display:none}}
+.mem .mg,.mem .mg~.mg{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
