@@ -19,6 +19,9 @@ PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=Novinho-Setup
 SetupIconFile=..\assets\logo.ico
+; a logo no lugar da caixinha padrão do Inno (vários tamanhos: ele escolhe pela escala da tela)
+WizardSmallImageFile=canto-55.bmp,canto-83.bmp,canto-110.bmp,canto-138.bmp
+WizardImageFile=lateral-164.bmp,lateral-328.bmp
 UninstallDisplayIcon={app}\Novinho.exe
 Compression=lzma2
 SolidCompression=yes

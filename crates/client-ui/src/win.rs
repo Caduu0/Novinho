@@ -109,7 +109,7 @@ fn tray_icon(add: bool) {
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Shell::{Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW},
-            WindowsAndMessaging::{LoadIconW, IDI_APPLICATION},
+            WindowsAndMessaging::{GetSystemMetrics, LoadIconW, LoadImageW, IDI_APPLICATION, IMAGE_ICON, SM_CXSMICON, SM_CYSMICON},
         },
     };
     let hwnd = MAIN_HWND.load(Ordering::SeqCst);
@@ -121,7 +121,10 @@ fn tray_icon(add: bool) {
     data.hWnd = hwnd as *mut core::ffi::c_void;
     data.uID = 2;
     if add {
-        data.hIcon = unsafe { LoadIconW(GetModuleHandleW(std::ptr::null()), 1 as *const u16) };
+        // no tamanho exato da bandeja: o LoadIconW traz o de 32 e o Windows encolhe, borrado
+        data.hIcon = unsafe {
+            LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as *const u16, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0)
+        };
         if data.hIcon.is_null() {
             data.hIcon = unsafe { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) };
         }
