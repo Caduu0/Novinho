@@ -326,6 +326,7 @@ fn Overview(c: Ctx) -> impl IntoView {
                 {can_logs.then(|| view! {
                     <div class="bx">
                         <div class="bh"><span class="ic"><I n="bolt" class="sm" /></span>"Atividade recente"<button type="button" class="lk" on:click=move |_| nav.go.run(4)>"Ver logs"</button></div>
+                        {move || recent.with(|v| v.is_empty()).then(|| view! { <p class="hb">"Nada por aqui ainda."</p> })}
                         {move || recent.get().into_iter().map(|e| {
                             let (t, _) = crate::logtext::describe_log(&e.action, &e.target, &e.detail);
                             let when = ago(now() as i64 - e.ts).replace("há ", "").replace("agora pouco", "agora").replace("agora há pouco", "agora");
@@ -376,7 +377,7 @@ fn ServerTab(c: Ctx) -> impl IntoView {
 #[component]
 fn General(c: Ctx, children: Children) -> impl IntoView {
     let name = RwSignal::new(c.guild.get_untracked().map(|g| g.name).unwrap_or_default());
-    track_dirty(c, move || c.guild.get().is_some_and(|g| name.get().trim() != g.name));
+    track_dirty(c, move || c.guild.get().is_some_and(|g| name.get().trim() != g.name.trim()));
     let change = move |_| {
         let Some(g) = c.guild.get_untracked() else { return };
         spawn_local(async move {
@@ -832,7 +833,15 @@ fn MembersTab(c: Ctx) -> impl IntoView {
                         view! {
                             <button type="button" class="rw1" class:dim=off on:click=move |_| open.set(name.clone())>
                                 <span class="cl phw"><Av c=c id=id name=u.user.display_name.clone() size=40 status=true /><span class="who"><b><CName c=c id=id name=u.user.display_name.clone() /></b><small>{format!("@{}", u.user.username)}</small></span></span>
-                                <span class="pils pcx">{move || roles.get().into_iter().map(|(n, k)| view! { <span class="pil" style=format!("--c:{k}")>{n}</span> }).collect_view()}</span>
+                                <span class="pils pcx">{move || {
+                                    // quem tem muitos cargos não estica a linha: mostra os primeiros e quantos faltam
+                                    let all = roles.get();
+                                    let more = all.len().saturating_sub(5);
+                                    view! {
+                                        {all.into_iter().take(5).map(|(n, k)| view! { <span class="pil" style=format!("--c:{k}")>{n}</span> }).collect_view()}
+                                        {(more > 0).then(|| view! { <span class="pil">{format!("+{more}")}</span> })}
+                                    }
+                                }}</span>
                                 <span class="pcx">{st}</span>
                                 <span class="pcx">{last}</span>
                                 <span class="phx rgt">{st}<small>{move || roles.get().into_iter().map(|r| r.0).collect::<Vec<_>>().join(", ")}</small></span>
@@ -901,8 +910,8 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     // fechar a janela com nome, e-mail ou descrição alterados pergunta antes
     track_dirty(c, move || {
         let o = cur.get();
-        f_user.get().trim() != o.user.username || f_nick.get().trim() != o.user.display_name
-            || f_email.get().trim() != o.email.clone().unwrap_or_default() || f_bio.get().trim() != o.bio
+        f_user.get().trim() != o.user.username || f_nick.get().trim() != o.user.display_name.trim()
+            || f_email.get().trim() != o.email.clone().unwrap_or_default() || f_bio.get().trim() != o.bio.trim()
     });
     let close = move || guard(c, move || open.set(String::new()));
     let now = now() as i64;
@@ -1365,7 +1374,7 @@ fn LogsTab(c: Ctx) -> impl IntoView {
             <Seg opts=opts(["Todos", "Administrativos", "Atividade"]) v=cat on=Callback::new(move |i| { cat.set(i); load(true) }) />
             <div class="row">{field("users", "Pessoa", who)}{field("search", "Ação", what)}<button type="button" class="sbt" on:click=move |_| load(true)><I n="sliders" class="xs" />"Filtrar"</button></div>
             {move || list.with(|l| l.as_ref().is_some_and(|l| l.is_empty())).then(|| view! { <p class="hb">"Nada encontrado."</p> })}
-            <div class="tb lg1">
+            <div class="tb lg1" class:vz=move || list.with(|l| l.as_ref().is_none_or(|l| l.is_empty()))>
                 <div class="hd"><span>"Quando"</span><span>"Quem"</span><span>"O que fez"</span><span>"Detalhe"</span></div>
                 <For each=move || list.get().unwrap_or_default() key=|e| e.id children=move |e| {
                     let (t, d) = crate::logtext::describe_log(&e.action, &e.target, &e.detail);

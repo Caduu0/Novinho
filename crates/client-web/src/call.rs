@@ -38,6 +38,8 @@ extern "C" {
     fn resume();
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
     fn speaking() -> String;
+    #[wasm_bindgen(js_namespace = NovinhoVoice)]
+    fn state(mute: bool, deaf: bool);
     #[wasm_bindgen(js_namespace = NovinhoVoice, js_name = micCut)]
     fn mic_cut() -> bool;
     #[wasm_bindgen(js_namespace = NovinhoVoice)]
@@ -225,6 +227,7 @@ fn send_status(c: Ctx) {
     let Some(id) = c.voice.get_untracked() else { return };
     let watching = c.watch.get_untracked().map(|w| name_in_call(c, w)).unwrap_or_default();
     let st = VoiceStatus { self_mute: c.mic_off.get_untracked() || c.mic_cut.get_untracked(), self_deaf: c.deaf.get_untracked(), sharing: c.scr.get_untracked(), watching, platform: platform(), ..Default::default() };
+    state(st.self_mute, st.self_deaf);
     spawn_local(async move {
         let _ = c.api().voice_status(id, st).await;
     });

@@ -80,7 +80,7 @@ pub fn EditProfile(c: Ctx) -> impl IntoView {
         });
     }
     let saved_name = move || c.user.get().map(|u| u.display_name).unwrap_or_default();
-    track_dirty(c, move || name.get().trim() != saved_name() || bio.get().trim() != bio_saved.get());
+    track_dirty(c, move || name.get().trim() != saved_name().trim() || bio.get().trim() != bio_saved.get().trim());
     let undo = Callback::new(move |_| { name.set(saved_name()); bio.set(bio_saved.get_untracked()) });
     let save = Callback::new(move |_| {
         if busy.get_untracked() { return }

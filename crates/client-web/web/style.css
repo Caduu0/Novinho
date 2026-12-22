@@ -485,3 +485,40 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;heigh
 @media(pointer:coarse){input,textarea{font-size:max(16px,calc(16px*var(--fs)))!important}}
 @media(hover:hover){.ib:hover{background:var(--hover);color:var(--head)}.shead .ib:hover{background:#ffffff33;color:#fff}.ib.hang:hover{background:var(--red);filter:brightness(1.1)}.ch:hover:not(.sel),.vp:hover,.mm:hover,button.li:hover,.cg:hover:not(.on){background:var(--hover);color:var(--head)}.sbt:hover:not(:disabled),.btn:hover:not(:disabled){filter:brightness(1.08)}.lk:hover{text-decoration:underline}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ===== nomes longos, listas cheias e telas pequenas ===== */
+input{text-overflow:ellipsis}
+.rail{overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:none;padding-bottom:calc(8px + var(--sab))}.rail::-webkit-scrollbar{display:none}.rail>*{flex:none}
+.rail .add{position:sticky;bottom:0;z-index:2;background:var(--bg)}
+.cover .ct b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}.cover .ct small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mm .mn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.m .hd b{min-width:0;overflow-wrap:anywhere}.m .hd small{flex:none}
+.quote b{flex:0 1 auto;min-width:3em;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quote span{min-width:0;flex:0 1 auto}.quote .i{flex:none}
+.pils{min-width:0}.pil{display:inline-block;max-width:100%;min-width:0;line-height:26px;overflow:hidden;text-overflow:ellipsis}.pil:before{display:inline-block;margin-right:7px;vertical-align:1px}.tb .pil{line-height:22px}
+.sheet>*{flex:none}.sheet>.scr{flex:0 1 auto}.li .n{white-space:nowrap}.li .n small{overflow:hidden;text-overflow:ellipsis}
+.wnav>*{flex:none}
+.tabs{grid-auto-columns:minmax(max-content,1fr);overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.cg i{flex:none}.f1{min-width:0}.f1 b,.f1 small{overflow:hidden;text-overflow:ellipsis}
+.who small{overflow-wrap:anywhere}
+@media(max-width:899px){.tabs>button{padding-left:5px;padding-right:5px}.wh h2,.wh h2 small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+@media(min-width:900px){.home .rail,.home.in-chat .rail,.home.incall .rail{width:72px;margin-left:-8px;padding-left:8px}}
+.tb .who b{display:block;overflow-wrap:anywhere}.tb.mb .who b,.tb.mb .who small,.cnl .who b{white-space:nowrap}
+.phx.rgt{flex:0 1 auto;max-width:42%;min-width:0}.phx.rgt small{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+@media(min-width:900px){.win.idx .wbody{display:flex}}
+@media(min-width:900px) and (max-width:1160px){.wnav,.win.idx .wnav{width:214px}.wbody{width:calc(100vw - 246px)}.wh{padding:0 14px 0 18px}.wc{padding-left:18px;padding-right:18px}.dlg .mbox{max-width:calc(100% - 40px)}}
+@media(min-width:900px) and (max-width:1010px){.pc2,.wper{grid-template-columns:minmax(0,1fr)}.pvw{display:none!important}.k4{grid-template-columns:1fr 1fr}.k4.b{grid-template-columns:1fr 1fr}.home .mem{width:200px}.home .chans,.home.in-chat .chans,.home.incall .chans{width:240px}}
+@media(min-width:900px) and (max-width:1160px){.wnav,.win.idx .wnav{width:234px}.wbody{width:calc(100vw - 266px)}.tabs{padding-left:12px;padding-right:12px}}
+@media(min-width:900px) and (max-width:1010px){.tabs>button{padding-left:8px;padding-right:8px;gap:5px}}
+.f1 b,.f1 small{display:block}.f1{overflow:hidden}.pcard .at{overflow-wrap:anywhere;white-space:normal}
+.wi{height:auto;min-height:48px;line-height:1.25;text-align:left}@media(min-width:900px){.wi{min-height:37px;padding-top:4px;padding-bottom:4px}}
+.seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}.seg button{flex-shrink:0}
+.sbt{max-width:100%}.kc .l{min-width:0}.kc .l>:last-child{min-width:0;overflow-wrap:anywhere}
+@media(max-width:360px){.kc{padding:12px 10px}.kc .l{gap:7px;font-size:calc(12.5px*var(--fs))}.ic{width:28px;height:28px}.kc .n{font-size:min(calc(27px*var(--fs)),28px)}}
+@media(min-width:900px) and (max-width:1010px){.mlg{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:899px){.mlg .row{flex-wrap:wrap}}
+.seg{flex-wrap:wrap;overflow:visible}.seg button{flex:1 0 auto}.sbt{white-space:normal}
+@media(min-width:900px){.seg button{flex:none}}
+@media(max-width:360px){.phx.rgt small{display:none}}
+
+/* listas vazias */
+.vz{display:none!important}
+.nada{text-align:center;padding:18px 14px}

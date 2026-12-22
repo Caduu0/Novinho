@@ -205,6 +205,7 @@ fn Channels(c: Ctx) -> impl IntoView {
                 <button class="ib csr" on:click=move |_| c.quick.set(true) aria-label="Buscar pessoas e canais"><I n="search" /></button></div>
         </div>
         <div class="list">
+            <Show when=move || c.guild.with(|g| g.is_some()) && c.chans_ok.get() && c.cats.with(|v| v.is_empty()) && loose().is_empty()><p class="hb nada">"Nenhum canal ainda."</p></Show>
             <For each=loose key=|ch| (ch.id, ch.name.clone(), ch.restricted) children=move |ch| chan_row(c, ch) />
             <For each=cats key=|(k, l)| (k.id, k.name.clone(), l.iter().map(|x| (x.id, x.name.clone(), x.restricted)).collect::<Vec<_>>()) children=move |(k, l)| {
                 let kid = k.id;
@@ -664,6 +665,7 @@ pub fn Chat(c: Ctx) -> impl IntoView {
         })}
         <div id="msgs" class="msgs">
             <div class="msgs-top"></div>
+            <Show when=move || c.msgs_ok.get() && c.msgs.with(|v| v.is_empty())><p class="hb nada">"Nenhuma mensagem por aqui ainda. Mande a primeira!"</p></Show>
             {move || { style.get(); view! {
                 <For each=grouped key=|(m, at)| (m.id, at.clone(), m.edited, m.content.clone(), m.pinned, m.reactions.iter().map(|r| format!("{}{:?}", r.emoji, r.users)).collect::<String>()) children=move |(m, at)| view! { <Msg c=c m=m at=at /> } />
             } }}
@@ -761,7 +763,7 @@ fn NewChat(c: Ctx) -> impl IntoView {
                 <div class="sh"><h2>"Nova conversa"</h2><button class="ib" on:click=move |_| c.sheet.set(false) aria-label="Fechar"><I n="close" class="sm" /></button></div>
                 <label class="srch"><I n="search" class="sm" /><input placeholder="Buscar pessoa" on:input=move |e| set_q.set(event_target_value(&e)) /></label>
                 <div class="mg">{move || format!("Pessoas com chat liberado · {}", c.people.get().len())}</div>
-                <div class="scr"><div class="card">
+                <div class="scr"><Show when=move || list().is_empty()><p class="hb nada">{move || if q.with(|q| q.is_empty()) { "Ninguém disponível ainda." } else { "Ninguém encontrado." }}</p></Show><div class="card" class:vz=move || list().is_empty()>
                     <For each=list key=|p| p.user.id children=move |p| {
                         let u = p.user.clone();
                         let id = u.id;

@@ -102,6 +102,15 @@
     visible() { return document.visibilityState !== 'hidden'; },
     async mute(m) { this._mic = !m; if (room) await room.localParticipant.setMicrophoneEnabled(!m, m ? undefined : this.micOpts()); },
     deaf(d) { this._deaf = d; this._sounds(); },
+    // recado na sala de voz que o app de PC lê para mostrar quem está mudo ("m") ou sem som ("d").
+    // Um envio por vez, sempre com o valor mais novo; se falhar, o aviso de 8 em 8 s tenta de novo.
+    async state(m, d) {
+      this._meta = (m ? 'm' : '') + (d ? 'd' : '');
+      if (this._metaBusy) return;
+      this._metaBusy = true;
+      try { while (room && (room.localParticipant.metadata || '') !== this._meta) await room.localParticipant.setMetadata(this._meta); } catch (e) {}
+      this._metaBusy = false;
+    },
     // volume e mudo de cada som: o da transmissão tem um mudo só dele
     _sound(a) { a.muted = !!this._deaf || (!!a.dataset.tela && !!this._quiet); a.volume = this._vol ?? Number(window.NovinhoUI.pref('outvol', '100')) / 100; },
     _sounds() { sink().querySelectorAll('audio').forEach((a) => this._sound(a)); },
