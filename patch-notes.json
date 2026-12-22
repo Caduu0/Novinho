@@ -63,6 +63,11 @@
       "icon": 10,
       "title": "Transmissão no app",
       "text": "Quem entra na call depois, ou assiste de novo, não fica mais preso em Carregando."
+    },
+    {
+      "icon": 6,
+      "title": "Lista da call",
+      "text": "Quem recarrega o site no meio da call não fica mais preso na lista."
     }
   ]
 }
