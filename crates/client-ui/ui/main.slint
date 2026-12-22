@@ -996,8 +996,9 @@ export component MainWindow inherits Window {
                                             text: root.username; color: Theme.text-header; font-size: (13px * Theme.ui-scale) * Theme.font-scale; font-weight: 700; wrap: word-wrap;
                                         }
                                         Text {
-                                            text: root.deafened ? "Fone desligado" : root.muted ? "Microfone mudo" : "Disponível";
-                                            color: root.muted || root.deafened ? Theme.text-muted : Theme.green; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; wrap: word-wrap;
+                                            // letra grande: texto curto, senão quebra em duas linhas e some por baixo do cartão
+                                            text: root.deafened ? (Theme.font-scale > 1.05 ? "Sem som" : "Fone desligado") : root.muted ? (Theme.font-scale > 1.05 ? "Mudo" : "Microfone mudo") : "Disponível";
+                                            color: root.muted || root.deafened ? Theme.text-muted : Theme.green; font-size: (12px * Theme.ui-scale) * Theme.font-scale; font-weight: 600; overflow: elide;
                                         }
                                     }
                                     HorizontalLayout {
@@ -1047,7 +1048,8 @@ export component MainWindow inherits Window {
                             col-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Theme.chan-hidden = !Theme.chan-hidden; Settings.appearance-changed(); } }
                         }
                         if root.current-guild != "" && root.current-channel != "" : Rectangle {
-                            x: parent.width - (96px * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
+                            // na conversa direta não há o botão de membros: o alfinete vai para o canto
+                            x: parent.width - ((Dm.tab-open ? 52px : 96px) * Theme.ui-scale); y: (9px * Theme.ui-scale); width: (40px * Theme.ui-scale); height: (30px * Theme.ui-scale);
                             border-radius: (14px * Theme.ui-scale * Theme.corner);
                             background: MsgUi.pins-open ? Theme.bg-active : (pin-ta.has-hover ? Theme.bg-hover : transparent);
                             Icon { kind: 31; filled: MsgUi.pins-open; x: (parent.width - (18px * Theme.ui-scale)) / 2; y: (parent.height - (18px * Theme.ui-scale)) / 2; tint: Theme.text-normal; }
