@@ -296,6 +296,22 @@ fn is_share(s: TrackSource) -> bool {
     s == TrackSource::Screenshare || s == TrackSource::ScreenshareAudio
 }
 
+/// Liga ou desliga o recebimento de uma faixa que já existe na sala.
+/// Cancelar a assinatura e assinar de novo não funciona: a biblioteca de voz não entrega a faixa pela segunda vez
+/// (a transmissão ficava em "Carregando" e o volume pessoal parava de valer). Por isso a faixa que já chegou
+/// só é pausada, e o servidor de voz para de enviar enquanto isso.
+fn receive(publ: &RemoteTrackPublication, on: bool) {
+    if on {
+        if !publ.is_desired() {
+            publ.set_subscribed(true);
+        }
+        publ.set_enabled(true);
+    } else if publ.is_subscribed() {
+        publ.set_enabled(false);
+    }
+    // ainda não chegou e não é para receber: `TrackSubscribed` pausa quando chegar
+}
+
 /// Publica na sala o áudio do programa `pid` (ou, na tela inteira, de tudo menos o Novinho).
 pub(crate) async fn share_audio(room: &Room, pid: Option<u32>, monitor: bool) -> Option<ShareAudio> {
     // As opções de uma fonte de áudio valem para o processador de voz INTEIRO do WebRTC. Com o
@@ -753,12 +769,22 @@ impl Engine {
         });
         match found {
             Some(publ) => {
-                publ.set_subscribed(true);
+                // a faixa pode já ter chegado (entrei com a transmissão no ar, ou estou voltando a assistir)
+                let here = publ.track();
+                receive(&publ, true);
                 if let (Some(a), false) = (audio_pub, self.deaf()) {
-                    a.set_subscribed(true);
+                    receive(&a, true);
                 }
                 self.tell_watching(&id, true);
-                self.watch = Some((id, None));
+                self.apply_volume(&id);
+                let task = match here {
+                    Some(RemoteTrack::Video(v)) => {
+                        let _ = self.events.send(VoiceEvent::Watching { peer: id.clone(), ok: true });
+                        Some(viewer::spawn_reader(v, self.events.clone()))
+                    }
+                    _ => None,
+                };
+                self.watch = Some((id, task));
             }
             None => self.emit(VoiceEvent::Watching { peer: id, ok: false }),
         }
@@ -776,7 +802,7 @@ impl Engine {
                 if p.identity().to_string() == id {
                     for t in p.track_publications().values() {
                         if is_share(t.source()) {
-                            t.set_subscribed(false);
+                            receive(t, false);
                         }
                     }
                 }
@@ -979,11 +1005,11 @@ impl Engine {
                 for publ in p.track_publications().values() {
                     // Vídeo de tela só é assinado ao clicar em Assistir.
                     if !is_share(publ.source()) {
-                        publ.set_subscribed(!self.deaf());
+                        receive(publ, !self.deaf());
                     } else if publ.source() == TrackSource::ScreenshareAudio {
                         // Som da transmissão: só de quem estamos assistindo, e mudo se ensurdecido.
                         let watched = self.watch.as_ref().is_some_and(|(id, _)| *id == p.identity().to_string());
-                        publ.set_subscribed(watched && !self.deaf());
+                        receive(publ, watched && !self.deaf());
                     }
                 }
             }
@@ -1132,6 +1158,13 @@ impl Engine {
                     self.emit_peers();
                 }
             }
+            // Transmissão que chegou sem eu estar assistindo (já estava no ar quando entrei): fica pausada.
+            RoomEvent::TrackSubscribed { publication, participant, .. }
+                if is_share(publication.source())
+                    && !self.watch.as_ref().is_some_and(|(id, _)| *id == participant.identity().to_string()) =>
+            {
+                receive(&publication, false);
+            }
             RoomEvent::TrackSubscribed { track, publication, participant } => match track {
                 RemoteTrack::Video(v) if publication.source() == TrackSource::Camera => {
                     let id = participant.identity().to_string();
@@ -1152,6 +1185,9 @@ impl Engine {
                 }
                 // Áudio remoto chegando = reprodução ligada = podemos capturar.
                 _ => {
+                    if self.deaf() && publication.kind() == TrackKind::Audio {
+                        receive(&publication, false);
+                    }
                     self.apply_volume(&participant.identity().to_string());
                     ducking::opt_out_async();
                     self.try_start_recording()
