@@ -22,6 +22,8 @@ SetupIconFile=..\assets\logo.ico
 ; a logo no lugar da caixinha padrão do Inno (vários tamanhos: ele escolhe pela escala da tela)
 WizardSmallImageFile=canto-55.bmp,canto-83.bmp,canto-110.bmp,canto-138.bmp
 WizardImageFile=lateral-164.bmp,lateral-328.bmp
+; na lista de programas do Windows, só o nome: a versão já tem coluna própria
+UninstallDisplayName=Novinho
 UninstallDisplayIcon={app}\novinho-2.ico
 Compression=lzma2
 SolidCompression=yes
