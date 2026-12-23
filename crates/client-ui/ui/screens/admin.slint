@@ -113,6 +113,12 @@ component InfoCard inherits Rectangle {
     }
 }
 
+// os blocos do fim da Visão geral
+component StorageCard inherits InfoCard { icon: 51; label: "Armazenamento"; value: Admin.health-db; sub: "no banco, " + Admin.health-tables-count + " tabelas"; }
+component ServerCard inherits InfoCard { icon: 13; label: "Servidor"; value: "No ar"; sub: (Admin.ov-health ? "há " + Admin.health-uptime + " · " : "") + Admin.ping; sub-color: Theme.green; }
+component BackupCard inherits InfoCard { icon: 35; label: "Último backup"; value: Admin.health-backup-ok ? "Em dia" : "Atrasado"; sub: Admin.health-backup-short; sub-color: Admin.health-backup-ok ? Theme.text-muted : Theme.red; }
+component VersionCard inherits InfoCard { icon: 2; label: "Versão"; value: Admin.health-version; sub: "do sistema"; }
+
 export component AdminPanel inherits Rectangle {
     // abrir o painel de novo começa limpo: nenhum cargo aberto
     init => { Admin.role-edit = ""; Admin.role-dirty = false; }
@@ -131,6 +137,9 @@ export component AdminPanel inherits Rectangle {
     property <bool> narrow: root.body-w < 860px * Theme.ui-scale * max(1, Theme.font-scale);
     // sem largura para blocos lado a lado
     property <bool> tiny: root.body-w < 640px * Theme.ui-scale * max(1, Theme.font-scale);
+    // blocos do fim da Visão geral: 4 lado a lado, ou 2 + 2 quando não cabe; e a largura de cada um
+    property <bool> info-pairs: root.body-w < 790px * Theme.ui-scale * max(1, Theme.font-scale);
+    property <length> info-w: root.info-pairs ? (root.body-w - 16px * Theme.ui-scale) / 2 : (root.body-w - 48px * Theme.ui-scale) / 4;
     // janela estreita: abas só com o nome, para caberem todas (Lixeira e Saúde não somem)
     property <bool> compact-tabs: root.body-w < (1060px * Theme.ui-scale);
     // posição do seletor "Válido por" e do menu ⋯ de cargo (coordenadas da janela)
@@ -369,17 +378,33 @@ export component AdminPanel inherits Rectangle {
                 }
             }
             if Admin.tab == 0 : Rectangle { height: (16px * Theme.ui-scale); }
-            // armazenamento, servidor e último backup
-            if Admin.tab == 0 && root.tiny && Admin.ov-health : VerticalLayout {
-                padding-bottom: (16px * Theme.ui-scale);
-                InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
-            }
-            if Admin.tab == 0 : HorizontalLayout {
+            // armazenamento, servidor, último backup e versão: blocos iguais (janela estreita: 2 + 2)
+            if Admin.tab == 0 && Admin.ov-health && !root.info-pairs : HorizontalLayout {
                 min-height: (128px * Theme.ui-scale);
                 spacing: (16px * Theme.ui-scale);
-                if Admin.ov-health && !root.tiny : InfoCard { horizontal-stretch: 2; icon: 51; label: "Armazenamento"; value: Admin.health-db; unit: "no banco de dados"; sub: Admin.health-tables-count + " tabelas"; }
-                InfoCard { horizontal-stretch: 1; preferred-width: 0px; icon: 13; label: "Servidor"; value: "No ar"; sub: (Admin.ov-health ? "há " + Admin.health-uptime + " · " : "") + Admin.ping; sub-color: Theme.green; }
-                if Admin.ov-health : InfoCard { horizontal-stretch: 1; preferred-width: 0px; icon: 35; label: "Último backup"; value: Admin.health-backup-ok ? "Em dia" : "Atrasado"; sub: Admin.health-backup; sub-color: Admin.health-backup-ok ? Theme.text-muted : Theme.red; }
+                StorageCard { width: root.info-w; }
+                ServerCard { width: root.info-w; }
+                BackupCard { width: root.info-w; }
+                VersionCard { width: root.info-w; }
+            }
+            if Admin.tab == 0 && Admin.ov-health && root.info-pairs : VerticalLayout {
+                spacing: (16px * Theme.ui-scale);
+                HorizontalLayout {
+                    min-height: (128px * Theme.ui-scale);
+                    spacing: (16px * Theme.ui-scale);
+                    StorageCard { width: root.info-w; }
+                    ServerCard { width: root.info-w; }
+                }
+                HorizontalLayout {
+                    min-height: (128px * Theme.ui-scale);
+                    spacing: (16px * Theme.ui-scale);
+                    BackupCard { width: root.info-w; }
+                    VersionCard { width: root.info-w; }
+                }
+            }
+            if Admin.tab == 0 && !Admin.ov-health : HorizontalLayout {
+                min-height: (128px * Theme.ui-scale);
+                ServerCard { }
             }
 
             // ----- membros -----

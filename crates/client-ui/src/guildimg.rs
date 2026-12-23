@@ -168,7 +168,7 @@ pub(crate) fn pick_and_upload(c: &Ctx, banner: bool) {
             Err(e) => return c.server_msg(false, e),
         };
         let what = if banner { "guild-banner" } else { "guild-icon" };
-        extras::set_crop_src(path, what);
+        extras::set_crop_src(path, what, "");
         let _ = c.ui.upgrade_in_event_loop(move |w| {
             let s = w.global::<Settings>();
             s.set_crop_img(slint::Image::from_rgba8(buf));

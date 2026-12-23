@@ -1046,6 +1046,19 @@ pub struct SystemHealth {
     pub smtp: bool,
 }
 
+impl SystemHealth {
+    /// O aviso do backup em poucas palavras, para o bloco da Visão geral ("baixado hoje", "baixado há 3 dias").
+    pub fn backup_short(&self) -> String {
+        let first = self.backup.split(['.', ':']).next().unwrap_or_default();
+        if first.starts_with("Nenhum backup") {
+            return "nenhum baixado ainda".into();
+        }
+        let short = first.strip_prefix("Último backup ").unwrap_or(first);
+        let one = short.contains(" 1 dia(s)");
+        short.replace("dia(s)", if one { "dia" } else { "dias" })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Overview {
     pub users: i64,
@@ -1458,6 +1471,28 @@ pub struct ImprovementUpdateReq {
 pub struct CloseBatchResp {
     pub batch: i32,
     pub count: i64,
+}
+
+#[cfg(test)]
+mod backup_short_tests {
+    use super::*;
+
+    fn short(backup: &str) -> String {
+        let h: SystemHealth = serde_json::from_value(serde_json::json!({
+            "version": "0.9.6", "uptime_s": 0, "routines": [], "backup": backup, "backup_ok": true,
+            "db_bytes": 0, "db_tables": 0, "tables": [], "notify_me": false, "smtp": false
+        }))
+        .unwrap();
+        h.backup_short()
+    }
+
+    #[test]
+    fn backup_text_gets_short() {
+        assert_eq!(short("Último backup baixado hoje. Guarde o arquivo fora da hospedagem."), "baixado hoje");
+        assert_eq!(short("Último backup baixado há 1 dia(s). Não há cópia automática: baixe um novo de vez em quando."), "baixado há 1 dia");
+        assert_eq!(short("Último backup baixado há 21 dia(s). Não há cópia automática."), "baixado há 21 dias");
+        assert_eq!(short("Nenhum backup baixado ainda e não há cópia automática. Se a hospedagem perder o disco…"), "nenhum baixado ainda");
+    }
 }
 
 #[cfg(test)]

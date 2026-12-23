@@ -103,6 +103,14 @@ pub(super) fn role_rows(roles: &[RoleDef], q: &str) -> Vec<RoleRow> {
 
 /// Conta aberta na janela de perfil e os valores originais dos campos (para saber o que mudou ao salvar).
 static CARD_USER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// Id da conta `user`, se for a da janela de perfil.
+pub(super) fn card_id_of(user: &str) -> Option<Id> {
+    let id = CARD_ID.load(std::sync::atomic::Ordering::Relaxed);
+    (id != 0 && CARD_USER.lock().unwrap().as_str() == user).then_some(id)
+}
+
+/// Id da última conta mostrada na janela de perfil (para atualizar a foto e o banner dela).
+static CARD_ID: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static CARD_ORIG: std::sync::Mutex<(String, String, String, String)> = std::sync::Mutex::new((String::new(), String::new(), String::new(), String::new()));
 
 /// Em que aba do editor de cargo a permissão aparece: 1 gerais, 2 administrativas, 3 VIP.
@@ -222,6 +230,7 @@ impl Ctx {
             if k.get_username().as_str() != u.username.as_str() {
                 return;
             }
+            CARD_ID.store(u.id, std::sync::atomic::Ordering::Relaxed);
             let (ph, has_ph) = extras::photo_of(u.id);
             k.set_name(u.display_name.clone().into());
             k.set_initials(initials(&u.display_name).into());
@@ -453,6 +462,8 @@ impl Ctx {
                                 a.set_health_db(human_bytes(h.db_bytes).into());
                                 a.set_health_tables_count(h.db_tables.to_string().into());
                                 a.set_health_uptime(uptime_text(h.uptime_s).into());
+                                a.set_health_version(h.version.clone().into());
+                                a.set_health_backup_short(h.backup_short().into());
                                 a.set_health_backup(h.backup.into());
                                 a.set_health_backup_ok(h.backup_ok);
                             }
@@ -1516,9 +1527,12 @@ fn wire_user_card(window: &MainWindow, ctx: &Ctx) {
         k.on_open_card(move |username| {
             let username = username.to_string();
             *CARD_USER.lock().unwrap() = username.clone();
+            CARD_ID.store(0, std::sync::atomic::Ordering::Relaxed);
             if let Some(w) = c.ui.upgrade() {
                 let k = w.global::<UserCard>();
                 k.set_tab(0);
+                k.set_window(0);
+                k.set_can_edit(false);
                 w.global::<Dm>().set_admin_rows(Default::default());
                 w.global::<Dm>().set_admin_mode(-1);
                 k.set_msg("".into());
@@ -1611,6 +1625,30 @@ fn wire_user_card(window: &MainWindow, ctx: &Ctx) {
 }
 
 impl Ctx {
+    /// A foto ou o banner da pessoa mudou: atualiza a janela de perfil, se for a dela que está aberta.
+    pub(super) fn refresh_card_images(&self, api: &Api, id: Id) {
+        if CARD_ID.load(std::sync::atomic::Ordering::Relaxed) != id {
+            return;
+        }
+        if extras::image_of('b', id).is_none() {
+            extras::fetch_into_cache(api, 'b', id);
+        }
+        let _ = self.ui.upgrade_in_event_loop(move |w| {
+            let k = w.global::<UserCard>();
+            if k.get_username().is_empty() || CARD_ID.load(std::sync::atomic::Ordering::Relaxed) != id {
+                return;
+            }
+            let (photo, has_photo) = extras::photo_of(id);
+            k.set_photo(photo);
+            k.set_has_photo(has_photo);
+            let banner = extras::image_of('b', id);
+            k.set_has_banner(banner.is_some());
+            k.set_banner(banner.unwrap_or_default());
+        });
+        // a lista de Membros atrás da janela também mostra a foto
+        self.admin_load(api, 1);
+    }
+
     fn card_error(&self, msg: impl Into<String>) {
         let msg = msg.into();
         let _ = self.ui.upgrade_in_event_loop(move |w| {

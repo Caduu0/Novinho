@@ -200,6 +200,8 @@ impl Api {
     pub async fn assign_role(&self, u: &str, role: Id, add: bool) -> R<AdminUser> { self.send::<_, ()>(if add { "PUT" } else { "DELETE" }, &format!("/admin/users/{u}/roles/{role}"), None).await }
     pub async fn reset_password(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/users/{u}/reset-password"), None).await }
     pub async fn reset_2fa(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("POST", &format!("/admin/users/{u}/reset-2fa"), None).await }
+    /// Tira a foto ("avatar") ou o banner ("banner") de outra pessoa.
+    pub async fn delete_user_image(&self, u: &str, what: &str) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/users/{u}/{what}"), None).await }
     pub async fn delete_user(&self, u: &str) -> R<serde_json::Value> { self.send::<_, ()>("DELETE", &format!("/admin/users/{u}"), None).await }
     pub async fn invites(&self, closed: bool) -> R<Vec<AdminInvite>> { self.get(if closed { "/admin/invites?closed=true" } else { "/admin/invites" }).await }
     pub async fn create_invite(&self, req: &CreateInviteReq) -> R<InviteResp> { self.send("POST", "/admin/invites", Some(req)).await }
