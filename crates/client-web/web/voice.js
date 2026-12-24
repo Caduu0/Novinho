@@ -511,7 +511,9 @@
       if (P('n_mentions', '0') === '1' && !mention) return;
       if (P('n_sound', '1') === '1') {
         try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(), g = a.createGain();
-          o.frequency.value = mention ? 880 : 660; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15); } catch (e) {}
+          o.frequency.value = mention ? 880 : 660; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.15);
+          // fecha sempre: som aberto que sobra segue ligado durante a call
+          setTimeout(() => a.close().catch(() => {}), 600); } catch (e) {}
       }
       if (P('n_popup', '1') === '1' && window.Notification && Notification.permission === 'granted') {
         try { new Notification(title, { body: P('n_preview', '1') === '1' ? body : 'Nova mensagem', tag: 'novinho' }); } catch (e) {}
