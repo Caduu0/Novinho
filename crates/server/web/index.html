@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Novinho: voz, chat e transmissão para a sua turma</title>
-<meta name="description" content="Call de voz, chat e transmissão de tela para o seu grupo de amigos, no app para Windows ou direto no navegador, até no celular.">
+<meta name="description" content="Call de voz, chat e transmissão de tela para o seu grupo de amigos, no app para Windows e Android ou direto no navegador.">
 <meta name="theme-color" content="#120e07">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Novinho">
-<meta property="og:description" content="Voz, chat e transmissão de tela para a sua turma. No app para Windows ou no navegador, até no celular.">
+<meta property="og:description" content="Voz, chat e transmissão de tela para a sua turma. No app para Windows e Android ou no navegador.">
 <meta property="og:url" content="https://novinho.caduu.com.br/">
 <meta property="og:image" content="https://novinho.caduu.com.br/lp/capa.png">
 <meta property="og:image:width" content="1200">
@@ -16,6 +16,10 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preload" as="font" type="font/woff2" href="/lp/figtree-500.woff2" crossorigin>
+<script>
+// O aparelho de quem abriu a página, antes de desenhar, para o topo não piscar. iPad se apresenta como Mac.
+(function(){var u=navigator.userAgent,c=/Android/.test(u)?"and":/iPhone|iPad|iPod/.test(u)||/Macintosh/.test(u)&&navigator.maxTouchPoints>1?"ios":"";if(c)document.documentElement.className=c})()
+</script>
 <style>
 @font-face{font-family:Figtree;src:url("/lp/figtree-500.woff2") format("woff2");font-weight:400 600;font-display:swap}
 @font-face{font-family:Figtree;src:url("/lp/figtree-700.woff2") format("woff2");font-weight:700;font-display:swap}
@@ -55,6 +59,33 @@ a:focus-visible{outline:3px solid var(--y);outline-offset:3px;border-radius:8px}
 .top nav{display:flex;gap:28px;margin-left:auto}
 .top nav a:hover{color:#fff}
 .top .bt{min-height:44px;padding:0 18px;font-size:15px;border-radius:11px}
+
+/* o que cada aparelho vê: html.and = Android, html.ios = iPhone e iPad, sem classe = PC */
+.tg{font-style:normal;font-size:12.5px;font-weight:700;line-height:1;padding:5px 8px;border-radius:7px;background:#ffc0212e;color:#ffd24d;letter-spacing:0;vertical-align:middle}
+.also{margin-top:14px;font-size:16px}
+.also a{color:#fff;text-decoration:underline;text-underline-offset:4px}
+.so-and,.so-ios,.and .b-win,.ios .b-win,.ios .b-and,.ios .nao-ios{display:none}
+.and p.so-and,.ios p.so-ios{display:block}
+.ios a.so-ios{display:inline-flex}
+.and .b-and{order:-1}
+.and .b-and,.ios .b-web{background:var(--gold);color:var(--ink);border:0}
+.and .b-and .tg{background:var(--ink)}
+
+/* janelas do Android: código para a câmera (PC) e como instalar (celular) */
+.dlg{width:min(760px,calc(100% - 40px));padding:36px;border:0;border-radius:22px;background:#1c160c;color:var(--text);box-shadow:0 0 0 1px #ffffff24,0 40px 90px #000c;text-align:left}
+.dlg::backdrop{background:#080602b8}
+.dlg h3{font-size:30px;padding-right:50px}
+.dlg .x{position:absolute;right:16px;top:16px;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none;color:var(--soft);cursor:pointer}
+.dlg .x:hover{color:#fff}
+.dlg button:focus-visible{outline:3px solid var(--y);outline-offset:3px}
+.dlg button.bt{font-family:inherit;cursor:pointer;width:100%;margin-top:22px}
+.qr{display:grid;grid-template-columns:210px 1fr;gap:34px;align-items:center;margin-top:24px}
+.qr img{width:210px;border-radius:14px}
+.qr .bt{margin-top:20px}
+.sp{counter-reset:s;display:grid;gap:16px;margin-top:22px}
+.sp li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;font-size:17px;line-height:1.42}
+.sp li::before{content:counter(s);font-weight:800;font-size:23px;line-height:1.05;color:var(--y)}
+.nt{font-size:15.5px;line-height:1.45;color:var(--soft);margin-top:20px}
 
 /* o palco: a transmissão no centro e a turma assistindo */
 .hero{position:relative;padding-top:112px;overflow:hidden;background:radial-gradient(70% 60% at 50% 62%,#8a5c06,#3a2706 48%,transparent 78%)}
@@ -172,6 +203,9 @@ footer a:hover{color:#fff}
   .end{margin-top:76px}
   .end .crowd{height:170px;margin-top:30px}
   footer p{width:100%}
+  .dlg{width:100%;max-width:none;margin:auto 0 0;padding:28px 22px 26px;border-radius:24px 24px 0 0}
+  .dlg h3{font-size:25px;line-height:1.15}
+  .qr{grid-template-columns:minmax(0,1fr)}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.bt{transition:none}}
 </style>
@@ -188,7 +222,8 @@ footer a:hover{color:#fff}
       <a href="#novidades">Novidades</a>
       <a href="#entrar">Como entrar</a>
     </nav>
-    <a class="bt go" href="#baixar">Baixar</a>
+    <a class="bt go nao-ios" href="#baixar">Baixar</a>
+    <a class="bt go so-ios" href="/app/">Abrir</a>
   </div>
 </header>
 
@@ -198,10 +233,13 @@ footer a:hover{color:#fff}
     <div class="w">
       <h1><img src="/lp/nome.svg" width="1171" height="263" alt="Novinho"></h1>
       <p class="sub">Voz, chat e transmissão de tela para a sua turma, num servidor que é só de vocês.</p>
-      <div class="acts">
-        <a class="bt go" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
-        <a class="bt line" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Abrir no navegador</a>
+      <div class="acts pick">
+        <a class="bt go b-win" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
+        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android<i class="tg">teste</i></a>
+        <a class="bt line b-web" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9.8"/><path d="M2.6 12h18.8M12 2.4c-5.4 5.6-5.4 13.6 0 19.2M12 2.4c5.4 5.6 5.4 13.6 0 19.2"/></svg>Abrir no navegador</a>
       </div>
+      <p class="also so-and">Também tem <a href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">para Windows</a></p>
+      <p class="also so-ios">No iPhone, o Novinho roda direto no navegador, sem instalar.</p>
       <p class="inv">Para criar a conta, você precisa de um convite de quem já está dentro.</p>
       <div class="stage"><picture class="tela"><source media="(max-width:700px)" srcset="/lp/cel-transmissao.webp" width="600" height="1298"><img src="/lp/transmissao.webp" width="2160" height="1350" fetchpriority="high" alt="Quatro amigos numa call do Novinho, assistindo à transmissão de tela de Lia"></picture></div>
     </div>
@@ -249,7 +287,7 @@ footer a:hover{color:#fff}
           <li><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M5.4 12.2Q6.81 12.2 7.8 13.2Q8.8 14.19 8.8 15.6L8.8 18.6Q8.8 20.01 7.8 21Q6.81 22 5.4 22Q3.99 22 3 21Q2 20.01 2 18.6L2 12Q2 7.86 4.93 4.93Q7.86 2 12 2Q16.14 2 19.07 4.93Q22 7.86 22 12L22 18.6Q22 20.01 21 21Q20.01 22 18.6 22Q17.19 22 16.2 21Q15.2 20.01 15.2 18.6L15.2 15.6Q15.2 14.19 16.2 13.2Q17.19 12.2 18.6 12.2Q19.13 12.2 19.6 12.34L19.6 12Q19.6 8.85 17.37 6.63Q15.15 4.4 12 4.4Q8.85 4.4 6.63 6.63Q4.4 8.85 4.4 12L4.4 12.34Q4.87 12.2 5.4 12.2ZM5.4 14.6Q4.99 14.6 4.69 14.89Q4.4 15.19 4.4 15.6L4.4 18.6Q4.4 19.01 4.69 19.31Q4.99 19.6 5.4 19.6Q5.81 19.6 6.11 19.31Q6.4 19.01 6.4 18.6L6.4 15.6Q6.4 15.19 6.11 14.89Q5.81 14.6 5.4 14.6ZM18.6 14.6Q18.19 14.6 17.89 14.89Q17.6 15.19 17.6 15.6L17.6 18.6Q17.6 19.01 17.89 19.31Q18.19 19.6 18.6 19.6Q19.01 19.6 19.31 19.31Q19.6 19.01 19.6 18.6L19.6 15.6Q19.6 15.19 19.31 14.89Q19.01 14.6 18.6 14.6Z"/></svg><span>Call com câmera e transmissão para assistir</span></li>
           <li><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M1.2 16.3Q1.2 13.61 3.1 11.7Q5.01 9.8 7.7 9.8Q9.77 9.8 11.38 10.93L15.45 6.85L19.95 2.35Q20.04 2.27 20.13 2.2Q20.23 2.14 20.34 2.09Q20.45 2.05 20.57 2.02Q20.68 2 20.8 2Q20.92 2 21.03 2.02Q21.15 2.05 21.26 2.09Q21.37 2.14 21.47 2.2Q21.56 2.27 21.65 2.35Q21.73 2.44 21.8 2.53Q21.86 2.63 21.91 2.74Q21.95 2.85 21.98 2.97Q22 3.08 22 3.2Q22 3.32 21.98 3.43Q21.95 3.55 21.91 3.66Q21.86 3.77 21.8 3.87Q21.73 3.96 21.65 4.05L18 7.7L20.65 10.35Q20.73 10.44 20.8 10.53Q20.86 10.63 20.91 10.74Q20.95 10.85 20.98 10.97Q21 11.08 21 11.2Q21 11.32 20.98 11.43Q20.95 11.55 20.91 11.66Q20.86 11.77 20.8 11.87Q20.73 11.96 20.65 12.05Q20.56 12.13 20.47 12.2Q20.37 12.26 20.26 12.31Q20.15 12.35 20.03 12.38Q19.92 12.4 19.8 12.4Q19.68 12.4 19.57 12.38Q19.45 12.35 19.34 12.31Q19.23 12.26 19.13 12.2Q19.04 12.13 18.95 12.05L16.3 9.4L13.07 12.62Q14.2 14.23 14.2 16.3Q14.2 18.99 12.3 20.9Q10.39 22.8 7.7 22.8Q5.01 22.8 3.1 20.9Q1.2 18.99 1.2 16.3ZM3.6 16.3Q3.6 18 4.8 19.2Q6 20.4 7.7 20.4Q9.4 20.4 10.6 19.2Q11.8 18 11.8 16.3Q11.8 14.6 10.6 13.4Q9.4 12.2 7.7 12.2Q6 12.2 4.8 13.4Q3.6 14.6 3.6 16.3Z"/></svg><span>Entrada com digital, Face ID ou PIN</span></li>
         </ul>
-        <div class="acts"><a class="bt dark" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Abrir no navegador</a></div>
+        <div class="acts"><a class="bt dark" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9.8"/><path d="M2.6 12h18.8M12 2.4c-5.4 5.6-5.4 13.6 0 19.2M12 2.4c5.4 5.6 5.4 13.6 0 19.2"/></svg>Abrir no navegador</a></div>
       </div>
       <div class="phs">
         <div class="ph"><img src="/lp/cel-inicio.webp" width="600" height="1298" loading="lazy" alt="Canais e pessoas na call, no celular"></div>
@@ -301,7 +339,7 @@ footer a:hover{color:#fff}
       <h2>Como entrar</h2>
       <ol class="st">
         <li><b>Peça um convite</b><p>Quem já está na turma manda um link ou um código.</p></li>
-        <li><b>Escolha por onde</b><p>Baixe o app para Windows 10 ou 11, ou abra no navegador.</p></li>
+        <li><b>Escolha por onde</b><p>Baixe o app para Windows 10 ou 11 ou para Android, ou abra no navegador.</p></li>
         <li><b>Crie sua conta</b><p>Abra o link, ou toque em "Tenho um convite" e cole o código.</p></li>
       </ol>
       <p class="small">Se o Windows mostrar o aviso do SmartScreen, clique em "Mais informações" e em "Executar assim mesmo". O app ainda não tem assinatura digital.</p>
@@ -311,10 +349,13 @@ footer a:hover{color:#fff}
   <section class="end" id="baixar">
     <div class="w">
       <h2>A turma está te esperando</h2>
-      <div class="acts">
-        <a class="bt go" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
-        <a class="bt line" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Abrir no navegador</a>
+      <div class="acts pick">
+        <a class="bt go b-win" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
+        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android<i class="tg">teste</i></a>
+        <a class="bt line b-web" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9.8"/><path d="M2.6 12h18.8M12 2.4c-5.4 5.6-5.4 13.6 0 19.2M12 2.4c5.4 5.6 5.4 13.6 0 19.2"/></svg>Abrir no navegador</a>
       </div>
+      <p class="also so-and">Também tem <a href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">para Windows</a></p>
+      <p class="also so-ios">No iPhone, o Novinho roda direto no navegador, sem instalar.</p>
     </div>
     <div class="crowd"></div>
   </section>
@@ -327,5 +368,39 @@ footer a:hover{color:#fff}
     <a href="#entrar">Como entrar</a>
   </div>
 </footer>
+
+<dialog class="dlg" id="and-pc" aria-labelledby="and-pc-t">
+  <form method="dialog"><button class="x" aria-label="Fechar"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></form>
+  <h3 id="and-pc-t">Novinho no Android <i class="tg">teste</i></h3>
+  <div class="qr">
+    <img src="/lp/qr.svg" width="210" height="210" alt="Código para abrir novinho.caduu.com.br no celular">
+    <div>
+      <p>Aponte a câmera do celular para o código. A página abre no aparelho com o botão de baixar.</p>
+      <p class="nt">Android 8 ou mais novo, 92&nbsp;MB. É uma versão de teste.</p>
+      <a class="bt line" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk">Baixar o arquivo neste PC</a>
+    </div>
+  </div>
+</dialog>
+<dialog class="dlg" id="and-cel" aria-labelledby="and-cel-t">
+  <form method="dialog"><button class="x" aria-label="Fechar"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <h3 id="and-cel-t">O download começou. Agora é instalar</h3>
+  <ol class="sp">
+    <li><span><b>Abra o arquivo baixado</b><br>Toque no aviso de download, ou procure em Downloads.</span></li>
+    <li><span><b>Permita a instalação</b><br>O Android pergunta porque o app não vem da Play Store. Toque em Configurações e ligue "Permitir desta fonte".</span></li>
+    <li><span><b>Volte e toque em Instalar</b><br>Depois é só entrar com a sua conta.</span></li>
+  </ol>
+  <p class="nt">Versão de teste, para Android 8 ou mais novo. Baixe só por aqui.</p>
+  <button class="bt line">Entendi</button></form>
+</dialog>
+<script>
+// No Android o toque baixa e abre a ajuda; no PC abre o código para a câmera. Sem script, o botão só baixa.
+document.querySelectorAll(".b-and").forEach(function(b){b.addEventListener("click",function(e){
+  var cel=document.documentElement.classList.contains("and"),d=document.getElementById(cel?"and-cel":"and-pc");
+  if(!d.showModal)return;
+  if(!cel)e.preventDefault();
+  d.showModal();
+})});
+document.querySelectorAll(".dlg").forEach(function(d){d.addEventListener("click",function(e){if(e.target===d&&(e.clientY<d.getBoundingClientRect().top||e.clientY>d.getBoundingClientRect().bottom||e.clientX<d.getBoundingClientRect().left||e.clientX>d.getBoundingClientRect().right))d.close()})});
+</script>
 </body>
 </html>

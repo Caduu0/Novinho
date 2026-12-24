@@ -17,6 +17,7 @@ fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
     let bytes: &'static [u8] = match name {
         "plateia.svg" => include_bytes!("../web/plateia.svg"),
         "nome.svg" => include_bytes!("../web/nome.svg"),
+        "qr.svg" => include_bytes!("../web/qr.svg"),
         "capa.png" => include_bytes!("../web/capa.png"),
         "transmissao.webp" => include_bytes!("../web/transmissao.webp"),
         "call.webp" => include_bytes!("../web/call.webp"),
@@ -87,6 +88,9 @@ mod tests {
     #[test]
     fn page_downloads_the_installer_and_says_an_invite_is_needed() {
         assert!(PAGE.contains("https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"));
+        // endereço fixo: a release "android" é separada e nunca pode ser a "latest" (é dela que o app de Windows se atualiza)
+        assert!(PAGE.contains("https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"));
+        assert!(!PAGE.contains("releases/latest/download/Novinho.apk"));
         assert!(PAGE.contains("precisa de um convite"));
         assert!(PAGE.contains("Windows"));
     }
