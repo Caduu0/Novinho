@@ -77,9 +77,19 @@ pub fn spawn_reader(track: RemoteVideoTrack, events: Sender<VoiceEvent>) -> Join
 static CAMS: Mutex<Option<HashMap<String, VideoFrameRgba>>> = Mutex::new(None);
 static CAM_PENDING: AtomicBool = AtomicBool::new(false);
 
-/// Guarda o quadro da câmera de `id` (reduzido a no máximo 480 de largura) e avisa a UI.
+/// Câmera aberta em tela cheia (id no LiveKit; "" = nenhuma): só ela vem sem reduzir.
+static WIDE_CAM: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_wide_cam(id: &str) {
+    if let Ok(mut w) = WIDE_CAM.lock() {
+        *w = id.to_string();
+    }
+}
+
+/// Guarda o quadro da câmera de `id` (reduzido a no máximo 480 de largura, ou 1280 em tela cheia) e avisa a UI.
 pub fn store_cam(id: &str, buf: &mut I420Buffer, events: &Sender<VoiceEvent>) {
-    store_scaled(id, buf, events, 480);
+    let wide = WIDE_CAM.lock().is_ok_and(|w| *w == id);
+    store_scaled(id, buf, events, if wide { 1280 } else { 480 });
 }
 
 /// Como `store_cam`, mas com largura máxima própria (a prévia da minha tela usa mais, para eu ver a qualidade).

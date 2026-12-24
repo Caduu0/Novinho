@@ -11,7 +11,7 @@ use std::{
 use novinho_client_core::prefs::save_prefs;
 use novinho_client_voice::keys;
 use novinho_proto::{Id, Message};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use super::*;
 
@@ -177,12 +177,12 @@ fn watch_escape(w: &MainWindow, on: bool) {
     });
 }
 
-pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
-    let s = w.global::<Share>();
-    if s.get_fullscreen() == on {
+/// Põe a janela no monitor inteiro, ou devolve ao que era. Vale para o F11, a call e o acesso remoto:
+/// a memória de "estava maximizada" é uma só, e quem já estava em tela cheia não a perde.
+pub(crate) fn window_fullscreen(window: &slint::Window, on: bool) {
+    if window.is_fullscreen() == on {
         return;
     }
-    let window = w.window();
     if on {
         let maximized = window.is_maximized();
         WAS_MAXIMIZED.store(maximized, Ordering::SeqCst);
@@ -190,11 +190,65 @@ pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
             win::unmaximize_now(window);
         }
     }
-    s.set_fullscreen(on);
     window.set_fullscreen(on);
-
     if !on && WAS_MAXIMIZED.load(Ordering::SeqCst) {
         window.set_maximized(true);
+    }
+}
+
+/// Tela cheia da call: só o vídeo (a transmissão ou uma câmera) ou a call inteira, sem os painéis do app.
+pub(crate) fn set_fullscreen(w: &MainWindow, on: bool) {
+    let s = w.global::<Share>();
+    if s.get_fullscreen() == on {
+        return;
+    }
+    let call = w.global::<Call>();
+    if on {
+        let users: Vec<CallUser> = call.get_users().iter().collect();
+        call.set_full(cam_target(&call.get_focus(), &w.get_username(), &users));
+    }
+    s.set_fullscreen(on);
+    window_fullscreen(w.window(), on);
+}
+
+/// De quem é a câmera que a tela cheia mostra: a pessoa em destaque; sem destaque, a única câmera
+/// ligada além da minha (`me` = meu nome de exibição); com várias, ninguém (vai a call inteira).
+fn cam_target(focus: &str, me: &str, users: &[CallUser]) -> SharedString {
+    let mut on = users.iter().filter(|u| u.has_cam && !u.has_screen);
+    let one = if focus.is_empty() {
+        let mut others = on.filter(|u| u.name != me);
+        others.next().filter(|_| others.next().is_none())
+    } else {
+        on.find(|u| u.username == focus)
+    };
+    one.map(|u| u.username.clone()).unwrap_or_default()
+}
+
+/// A câmera em tela cheia desligou ou a pessoa saiu: volta para a call inteira.
+pub(crate) fn check_cam_full(w: &MainWindow) {
+    let call = w.global::<Call>();
+    let full = call.get_full();
+    if !full.is_empty() && !call.get_users().iter().any(|u| u.username == full && u.has_cam) {
+        call.set_full(SharedString::new());
+    }
+}
+
+#[cfg(test)]
+mod fullscreen_tests {
+    use super::*;
+
+    #[test]
+    fn a_tela_cheia_escolhe_a_camera_certa() {
+        let u = |n: &str, cam: bool| CallUser { username: n.into(), name: n.into(), has_cam: cam, ..Default::default() };
+        let one = [u("eu", true), u("bia", true), u("dani", false)];
+        assert_eq!(cam_target("", "eu", &one), "bia"); // a única câmera além da minha
+        assert_eq!(cam_target("eu", "eu", &one), "eu"); // a minha, só se eu a destacar
+        assert_eq!(cam_target("dani", "eu", &one), ""); // destaque sem câmera: a call inteira
+        let two = [u("bia", true), u("caio", true)];
+        assert_eq!(cam_target("", "eu", &two), ""); // várias: a call inteira
+        assert_eq!(cam_target("caio", "eu", &two), "caio");
+        let sharing = [CallUser { has_screen: true, ..u("eu", true) }];
+        assert_eq!(cam_target("eu", "eu", &sharing), ""); // a prévia da minha tela não é câmera
     }
 }
 
@@ -435,6 +489,15 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
             if let Some(w) = w.upgrade() {
                 set_fullscreen(&w, on);
             }
+        });
+    }
+    {
+        // a câmera que cobre o monitor vem na resolução cheia; as outras seguem reduzidas
+        let c = ctx.clone();
+        window.global::<Call>().on_full_changed(move |username| {
+            let st = c.st.lock().unwrap();
+            let id = st.voice_states.iter().find(|v| v.user.username == username.as_str()).and_then(|v| st.peer_ids.get(&v.user.display_name));
+            novinho_client_voice::viewer::set_wide_cam(id.map(String::as_str).unwrap_or_default());
         });
     }
 }

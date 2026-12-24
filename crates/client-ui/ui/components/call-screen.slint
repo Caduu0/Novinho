@@ -236,8 +236,14 @@ export component CallScreen inherits Rectangle {
     // ainda conectando à sala de voz
     in property <bool> connecting;
     background: Theme.bg-primary;
-    border-radius: (16px * Theme.ui-scale * Theme.corner);
+    border-radius: Share.fullscreen ? 0px : (16px * Theme.ui-scale * Theme.corner);
     clip: true;
+
+    // em tela cheia, clicar em quem está com a câmera ligada mostra só essa câmera
+    function pick(u: CallUser, focus: string) {
+        if Share.fullscreen && u.has-cam && !u.has-screen { Call.full = u.username; }
+        else { Call.focus = focus; }
+    }
 
     property <int> n: Call.users.length;
     property <length> gap: (16px * Theme.ui-scale);
@@ -267,7 +273,7 @@ export component CallScreen inherits Rectangle {
             width: (40px * Theme.ui-scale); height: self.width;
             border-radius: (10px * Theme.ui-scale * Theme.corner);
             background: fs-ta.has-hover ? Theme.bg-active : Theme.bg-hover;
-            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: 25; tint: Theme.text-header; width: (18px * Theme.ui-scale); height: self.width; }
+            Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; kind: Share.fullscreen ? 26 : 25; tint: Theme.text-header; width: (18px * Theme.ui-scale); height: self.width; }
             fs-ta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { Shortcuts.toggle-fullscreen(); } }
         }
         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
@@ -292,7 +298,7 @@ export component CallScreen inherits Rectangle {
             width: root.tw;
             height: root.th;
             u: cu;
-            clicked => { Call.focus = cu.username; }
+            clicked => { root.pick(cu, cu.username); }
             right(x, y) => { Call.menu(cu.username, x, y); }
             watch => { Share.watch(cu.name); }
         }
@@ -310,7 +316,7 @@ export component CallScreen inherits Rectangle {
                 width: root.area-w;
                 height: root.n > 1 ? root.area-h - root.strip-h - root.gap : root.area-h;
                 u: cu;
-                clicked => { Call.focus = ""; }
+                clicked => { root.pick(cu, ""); }
                 right(x, y) => { Call.menu(cu.username, x, y); }
                 watch => { Share.watch(cu.name); }
             }
@@ -332,7 +338,7 @@ export component CallScreen inherits Rectangle {
                 width: strip.tile-w;
                 small: true;
                 u: cu;
-                clicked => { Call.focus = cu.username; }
+                clicked => { root.pick(cu, cu.username); }
                 right(x, y) => { Call.menu(cu.username, x, y); }
                 watch => { Share.watch(cu.name); }
             }

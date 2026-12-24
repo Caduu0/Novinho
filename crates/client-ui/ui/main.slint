@@ -29,6 +29,7 @@ import { DmList, DmTabs } from "components/dm-list.slint";
 import { AttachmentView, PhotoAlbum, AttItem } from "components/attachment.slint";
 import { CallScreen } from "components/call-screen.slint";
 import { StreamView } from "components/stream-view.slint";
+import { CamView } from "components/cam-view.slint";
 import { TypingNote } from "components/typing.slint";
 import { StreamMini } from "components/stream-mini.slint";
 import { QuickSwitcher, ShortcutHelp } from "components/shortcuts-ui.slint";
@@ -524,6 +525,11 @@ export component MainWindow inherits Window {
     property <string> watching-now: Share.watching;
     changed watching-now => { if root.watching-now != "" && root.in-voice { Call.open = true; } }
     property <bool> stream-big: Share.watching != "" && Call.open && root.in-voice;
+    // a call está na tela: é ela que a tela cheia mostra
+    out property <bool> call-view: Call.open && root.in-voice;
+    changed call-view => { if !root.call-view && Share.fullscreen { Share.set-fullscreen(false); } }
+    property <string> cam-full: Share.fullscreen && !root.stream-big ? Call.full : "";
+    changed cam-full => { Call.full-changed(root.cam-full); }
     changed stream-big => { if !root.stream-big && Share.fullscreen { Share.set-fullscreen(false); } }
     // topo da caixa de texto, medido dentro da coluna do chat
     property <length> compose-top;
@@ -1577,6 +1583,17 @@ export component MainWindow inherits Window {
                     camera => { Call.toggle-camera(); }
                     leave => { root.leave-voice(); }
                 }
+                // a câmera de uma pessoa em tela cheia
+                if root.cam-full != "" && root.call-view : CamView {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    muted: root.muted;
+                    deafened: root.deafened;
+                    toggle-mic => { root.toggle-mic(); }
+                    toggle-deaf => { root.toggle-deaf(); }
+                    share => { Share.msg = ""; Share.refresh(); Share.open = true; }
+                    camera => { Call.toggle-camera(); }
+                    leave => { root.leave-voice(); }
+                }
                 // transmissão que estou assistindo (cobre o chat)
                 if root.stream-big : StreamView {
                     x: 0px; y: 0px; width: parent.width; height: parent.height;
@@ -1601,7 +1618,7 @@ export component MainWindow inherits Window {
                         Call.open = true;
                     }
                 }
-                if Share.sharing && Call.open && root.in-voice : ShareBar {
+                if Share.sharing && Call.open && root.in-voice && !Share.fullscreen : ShareBar {
                     x: 0px; y: 0px; width: parent.width; height: parent.height;
                 }
             }

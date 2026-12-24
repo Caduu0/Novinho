@@ -1,0 +1,88 @@
+import { Theme } from "../theme.slint";
+import { Call, Share } from "../state.slint";
+import { Icon } from "icon.slint";
+import { CallBar } from "call-screen.slint";
+
+// A câmera de uma pessoa cobrindo o monitor inteiro. Mesmo jeito da transmissão em tela cheia:
+// os controles somem depois de alguns segundos sem mexer o mouse; Esc ou duplo clique sai.
+export component CamView inherits Rectangle {
+    in property <bool> muted;
+    in property <bool> deafened;
+    callback camera();
+    callback toggle-mic();
+    callback toggle-deaf();
+    callback share();
+    callback leave();
+    background: #000000;
+    clip: true;
+    property <bool> awake: true;
+
+    idle := Timer {
+        interval: 3s;
+        running: root.awake;
+        triggered => { root.awake = false; }
+    }
+    function wake() { root.awake = true; idle.restart(); }
+
+    TouchArea {
+        changed mouse-x => { root.wake(); }
+        changed mouse-y => { root.wake(); }
+        mouse-cursor: root.awake ? MouseCursor.default : MouseCursor.none;
+        double-clicked => { Share.set-fullscreen(false); }
+    }
+
+    for cu in Call.users : Rectangle {
+        if cu.username == Call.full && cu.has-cam : Image {
+            width: root.width; height: root.height;
+            source: cu.cam;
+            image-fit: contain;
+        }
+        if cu.username == Call.full && root.awake : Rectangle {
+            x: 0px; y: 0px; width: root.width; height: (48px * Theme.ui-scale);
+            background: #000000b0;
+            Text {
+                x: (16px * Theme.ui-scale); width: parent.width - (32px * Theme.ui-scale); height: parent.height;
+                text: "Câmera de " + cu.name; color: #ffffff; font-size: ((16px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; vertical-alignment: center; overflow: elide;
+            }
+        }
+    }
+
+    // controles da call
+    Rectangle {
+        visible: root.awake;
+        width: bar.preferred-width + (24px * Theme.ui-scale);
+        height: (80px * Theme.ui-scale);
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - (16px * Theme.ui-scale);
+        border-radius: (20px * Theme.ui-scale * Theme.corner);
+        background: #000000b8;
+        border-width: (1px * Theme.ui-scale);
+        border-color: #ffffff1a;
+        TouchArea { changed mouse-x => { root.wake(); } }
+        bar := CallBar {
+            x: 0px; y: (12px * Theme.ui-scale); width: parent.width; height: (56px * Theme.ui-scale);
+            room: root.width - (144px * Theme.ui-scale);
+            muted: root.muted;
+            deafened: root.deafened;
+            sharing: Share.sharing;
+            toggle-mic => { root.toggle-mic(); }
+            toggle-deaf => { root.toggle-deaf(); }
+            camera => { root.camera(); }
+            share => { Share.set-fullscreen(false); root.share(); }
+            leave => { root.leave(); }
+        }
+    }
+
+    // sair da tela cheia (Esc também)
+    Rectangle {
+        visible: root.awake;
+        width: (48px * Theme.ui-scale);
+        height: (48px * Theme.ui-scale);
+        x: parent.width - self.width - (16px * Theme.ui-scale);
+        y: parent.height - self.height - (22px * Theme.ui-scale);
+        border-radius: (12px * Theme.ui-scale * Theme.corner);
+        background: fs-ta.has-hover ? #000000e0 : #000000a8;
+        Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (30px * Theme.ui-scale); height: self.width; kind: 26; tint: #ffffff; }
+        fs-ta := TouchArea { mouse-cursor: pointer; clicked => { Share.set-fullscreen(false); } }
+    }
+}
