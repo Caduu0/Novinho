@@ -910,14 +910,14 @@ dependencies = [
 
 [[package]]
 name = "novinho-proto"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "novinho-web"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "console_error_panic_hook",
  "futures-util",

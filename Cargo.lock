@@ -3817,7 +3817,7 @@ dependencies = [
 
 [[package]]
 name = "novinho-client-core"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "novinho-proto",
  "rmp-serde",
@@ -3832,7 +3832,7 @@ dependencies = [
 
 [[package]]
 name = "novinho-client-ui"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "novinho-client-voice"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "futures-util",
  "livekit",
@@ -3874,7 +3874,7 @@ dependencies = [
 
 [[package]]
 name = "novinho-proto"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3882,7 +3882,7 @@ dependencies = [
 
 [[package]]
 name = "novinho-server"
-version = "0.9.5"
+version = "0.9.6"
 dependencies = [
  "argon2",
  "axum",

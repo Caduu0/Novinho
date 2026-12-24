@@ -1,83 +1,28 @@
 {
-  "version": "0.9.5",
-  "intro": "O site ficou igual ao app, com marca nova e ícones próprios.",
+  "version": "0.9.6",
+  "intro": "O Novinho chegou ao Android, e a tela cheia da call agora é de verdade.",
   "news": [
     {
-      "icon": 47,
-      "title": "Site com visual novo",
-      "text": "O Novinho no navegador agora tem a mesma cara do app, no celular e no computador."
-    },
-    {
-      "icon": 41,
-      "title": "Marca nova",
-      "text": "Símbolo novo no app, no site e nos e-mails."
-    },
-    {
-      "icon": 16,
-      "title": "Ícones do Novinho",
-      "text": "Desenhos próprios, iguais no app e no site. O que está ligado aparece preenchido."
-    },
-    {
-      "icon": 46,
-      "title": "Linhas ou balões no site",
-      "text": "Quem é VIP escolhe como ver as mensagens em Configurações > Aparência."
-    },
-    {
-      "icon": 22,
-      "title": "Busca e fixadas no site",
-      "text": "Ache pessoas e canais com Ctrl+K e veja as mensagens fixadas no topo da conversa."
-    },
-    {
-      "icon": 10,
-      "title": "Página inicial nova",
-      "text": "Com as telas de hoje, no computador e no celular."
+      "icon": 48,
+      "title": "Novinho no Android",
+      "text": "Tem app para Android, ainda em versão de teste. Baixe pelo celular na página inicial do Novinho."
     }
   ],
   "fixes": [
     {
-      "icon": 48,
-      "title": "Teclado do iPhone",
-      "text": "As últimas mensagens ficam à vista enquanto você digita."
+      "icon": 25,
+      "title": "Tela cheia na call",
+      "text": "No app de Windows, a transmissão ou a câmera ocupa o monitor inteiro, pelo botão ou com F11."
     },
     {
-      "icon": 0,
-      "title": "Microfone no iPhone",
-      "text": "Se o iPhone pausar o microfone fora do Novinho, os outros veem você mudo. Na volta ele religa e avisa."
+      "icon": 5,
+      "title": "Som de mensagem no site",
+      "text": "O som de mensagem nova não fica mais ligado por trás durante a call."
     },
     {
-      "icon": 0,
-      "title": "Mudo de quem está no site",
-      "text": "Quem se muta pelo navegador agora aparece mudo para quem está no app."
-    },
-    {
-      "icon": 1,
-      "title": "Entrar sem microfone",
-      "text": "Sem permissão de microfone no navegador, você entra na call só para ouvir."
-    },
-    {
-      "icon": 26,
-      "title": "Telas pequenas",
-      "text": "Call, nomes longos e letra grande cabem na tela do celular, inclusive deitado."
-    },
-    {
-      "icon": 9,
-      "title": "Tema claro no site",
-      "text": "Nomes e links ficaram mais fáceis de ler."
-    },
-    {
-      "icon": 10,
-      "title": "Transmissão no app",
-      "text": "Quem entra na call depois, ou assiste de novo, não fica mais preso em Carregando."
-    },
-    {
-      "icon": 6,
-      "title": "Lista da call",
-      "text": "Quem recarrega o site no meio da call não fica mais preso na lista."
-    },
-    {
-      "icon": 0,
-      "title": "Mute continua na volta",
-      "text": "Saiu da call e voltou em até 5 minutos? O mute do servidor e o \"só para mim\" continuam valendo."
+      "icon": 37,
+      "title": "Lista de programas do Windows",
+      "text": "O Novinho aparece só com o nome, sem a versão junto."
     }
   ]
 }

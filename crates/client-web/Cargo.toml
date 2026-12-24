@@ -1,6 +1,6 @@
 [package]
 name = "novinho-web"
-version = "0.9.5"
+version = "0.9.6"
 edition = "2021"
 publish = false
 description = "Novinho no navegador (Rust -> WebAssembly). Fica fora do workspace do app de PC de propósito."
