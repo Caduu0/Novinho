@@ -799,6 +799,9 @@ export global Call {
     // minha câmera está ligada?
     in-out property <bool> camera-on: false;
     callback toggle-camera();
+    // de quem é a câmera que cobre o monitor em tela cheia ("" = a call inteira)
+    in-out property <string> full;
+    callback full-changed(string);
 }
 
 // Teste de microfone (botão no painel "Voz conectada"): ouço a mim mesmo, ninguém na call me ouve.

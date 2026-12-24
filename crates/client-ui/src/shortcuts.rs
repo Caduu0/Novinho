@@ -2,10 +2,7 @@
 //! trocar de canal (Alt+setas), editar a última mensagem (↑), tela cheia (F11).
 //! As teclas em si são tratadas em `main.slint` (`handle-key`); aqui ficam as ações que precisam
 //! da lista de canais e de pessoas.
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    thread,
-};
+use std::thread;
 
 use slint::{
     winit_030::winit::{
@@ -17,8 +14,6 @@ use slint::{
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
 
 use super::*;
-
-static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
 const MAX_CHANNELS: usize = 6;
 const MAX_PEOPLE: usize = 4;
@@ -145,28 +140,18 @@ pub fn wire(window: &MainWindow, ctx: &Ctx) {
         });
     }
 
-    // F11: tela cheia da janela inteira (a tela cheia da transmissão continua como era)
+    // F11: na call, só o vídeo ou a call no monitor inteiro; no resto do app, a janela inteira
     {
         let weak = window.as_weak();
         sc.on_toggle_fullscreen(move || {
             let Some(w) = weak.upgrade() else { return };
             if w.global::<Share>().get_fullscreen() {
                 desktop::set_fullscreen(&w, false);
-                return;
-            }
-            let window = w.window();
-            if window.is_fullscreen() {
-                window.set_fullscreen(false);
-                if WAS_MAXIMIZED.load(Ordering::SeqCst) {
-                    window.set_maximized(true);
-                }
+            } else if w.get_call_view() {
+                desktop::set_fullscreen(&w, true);
             } else {
-                let maximized = window.is_maximized();
-                WAS_MAXIMIZED.store(maximized, Ordering::SeqCst);
-                if maximized {
-                    win::unmaximize_now(window);
-                }
-                window.set_fullscreen(true);
+                let window = w.window();
+                desktop::window_fullscreen(window, !window.is_fullscreen());
             }
         });
     }

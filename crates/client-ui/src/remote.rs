@@ -50,7 +50,6 @@ const PIN_WAIT: Duration = Duration::from_secs(120);
 const SCAN_J: u32 = 0x24;
 /// Quadros desenhados desde o último segundo.
 static FRAMES: AtomicU32 = AtomicU32::new(0);
-static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 /// Para soltar o mouse do modo jogo.
 static GRAB: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
@@ -735,25 +734,13 @@ pub(crate) fn window_event(w: &MainWindow, event: &WindowEvent) -> bool {
     }
 }
 
-/// Tela cheia de verdade: maximizada, a janela sem moldura não cobre a barra de tarefas; solta antes.
 fn set_fullscreen(w: &MainWindow, on: bool) {
     let r = w.global::<Remote>();
     if r.get_fullscreen() == on {
         return;
     }
-    let window = w.window();
-    if on {
-        let maximized = window.is_maximized();
-        WAS_MAXIMIZED.store(maximized, Ordering::SeqCst);
-        if maximized {
-            win::unmaximize_now(window);
-        }
-    }
     r.set_fullscreen(on);
-    window.set_fullscreen(on);
-    if !on && WAS_MAXIMIZED.load(Ordering::SeqCst) {
-        window.set_maximized(true);
-    }
+    crate::desktop::window_fullscreen(w.window(), on);
 }
 
 /// Modo jogo: o meu ponteiro fica preso no meio da janela e só o movimento vai para o outro PC.

@@ -1570,6 +1570,7 @@ impl Ctx {
                     users.set_row_data(i, row);
                 }
             }
+            crate::desktop::check_cam_full(&w);
         });
     }
 }

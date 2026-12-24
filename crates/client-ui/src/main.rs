@@ -1156,6 +1156,7 @@ impl Ctx {
                 .collect();
             share.set_viewers(model(viewers));
             w.global::<Call>().set_users(model(call_users));
+            desktop::check_cam_full(&w);
         });
     }
 
