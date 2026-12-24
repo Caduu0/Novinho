@@ -404,18 +404,74 @@ mod picture_tests {
     }
 }
 
-/// Imagem escolhida e ainda não enviada (caminho, "avatar" | "banner").
-static CROP_SRC: OnceLock<Mutex<Option<(std::path::PathBuf, String)>>> = OnceLock::new();
-fn crop_src() -> &'static Mutex<Option<(std::path::PathBuf, String)>> {
+/// Imagem escolhida e ainda não enviada: caminho, tipo ("avatar", "banner", "user-avatar", "user-banner",
+/// "guild-…") e o nome único da pessoa (só nos tipos "user-…").
+type CropSrc = (std::path::PathBuf, String, String);
+static CROP_SRC: OnceLock<Mutex<Option<CropSrc>>> = OnceLock::new();
+fn crop_src() -> &'static Mutex<Option<CropSrc>> {
     CROP_SRC.get_or_init(Default::default)
 }
 
-pub(crate) fn set_crop_src(path: std::path::PathBuf, what: &str) {
-    *crop_src().lock().unwrap() = Some((path, what.to_string()));
+pub(crate) fn set_crop_src(path: std::path::PathBuf, what: &str, user: &str) {
+    *crop_src().lock().unwrap() = Some((path, what.to_string(), user.to_string()));
+}
+
+/// Escolhe um arquivo e abre a janela de ajuste. `user` = nome único de outra pessoa (tipos "user-…").
+fn pick_to_crop(c: &Ctx, what: String, user: String) {
+    let c = c.clone();
+    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
+    thread::spawn(move || {
+        let done = |c: &Ctx| {
+            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
+        };
+        let Some(path) = pick_file() else { return done(&c) };
+        let raw = std::fs::read(&path).unwrap_or_default();
+        if raw.starts_with(b"GIF8") && !gif_rules(&c).0 {
+            c.toast(false, NO_GIF);
+            return done(&c);
+        }
+        let buf = match crop_preview(&raw) {
+            Ok(b) => b,
+            Err(e) => {
+                c.toast(false, e);
+                return done(&c);
+            }
+        };
+        set_crop_src(path, &what, &user);
+        let _ = c.ui.upgrade_in_event_loop(move |w| {
+            let s = w.global::<Settings>();
+            s.set_crop_img(slint::Image::from_rgba8(buf));
+            s.set_crop_what(what.into());
+            s.set_msg("".into());
+            s.set_crop_open(true);
+            s.set_busy(false);
+        });
+    });
+}
+
+/// Administração: troca (Some) ou remove (None) a foto ou o banner de outra pessoa.
+fn send_user_image(c: &Ctx, user: &str, what: &str, bytes: Option<&[u8]>) -> Result<(), String> {
+    let api = c.api().ok_or("Sem conexão com o servidor.")?;
+    api.set_user_image(user, what, bytes)?;
+    let id = c.st.lock().unwrap().members.iter().find(|m| m.user.username.eq_ignore_ascii_case(user)).map(|m| m.user.id);
+    if let Some(id) = id.or_else(|| admin_ui::card_id_of(user)) {
+        c.profile_changed(id);
+    }
+    Ok(())
 }
 
 /// Envia a imagem. A janela de ajuste só fecha se o servidor aceitar.
-fn upload_image(c: &Ctx, what: &str, bytes: &[u8]) {
+fn upload_image(c: &Ctx, what: &str, user: &str, bytes: &[u8]) {
+    if let Some(what) = what.strip_prefix("user-") {
+        return match send_user_image(c, user, what, Some(bytes)) {
+            Ok(()) => {
+                *crop_src().lock().unwrap() = None;
+                c.settings_result(true, if what == "avatar" { "Foto atualizada." } else { "Banner atualizado." });
+                let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_crop_open(false));
+            }
+            Err(e) => c.settings_result(false, e),
+        };
+    }
     let Some(api) = c.api() else { return };
     match api.set_image(what, Some(bytes)) {
         Ok(()) => {
@@ -618,6 +674,7 @@ impl Ctx {
                 fetch_into_cache(&api, 'b', id);
             }
             me.load_colors();
+            me.refresh_card_images(&api, id);
             if *PROFILE_ID.lock().unwrap() == id {
                 let bio = api.get_bio(id).unwrap_or_default();
                 let _ = me.ui.upgrade_in_event_loop(move |w| {
@@ -766,39 +823,28 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
     {
         let c = ctx.clone();
         window.global::<Settings>().on_pick_image(move |what| {
-            let what = what.to_string();
-            let c = c.clone();
-            let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
-            thread::spawn(move || {
-                let done = |c: &Ctx| {
-                    let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));
-                };
-                let Some(path) = pick_file() else { return done(&c) };
-                let raw = std::fs::read(&path).unwrap_or_default();
-                if raw.starts_with(b"GIF8") && !gif_rules(&c).0 {
-                    c.toast(false, NO_GIF);
-                    return done(&c);
-                }
-                let buf = match crop_preview(&raw) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        c.toast(false, e);
-                        return done(&c);
-                    }
-                };
-                *crop_src().lock().unwrap() = Some((path, what.clone()));
-                let _ = c.ui.upgrade_in_event_loop(move |w| {
-                    let s = w.global::<Settings>();
-                    s.set_crop_img(slint::Image::from_rgba8(buf));
-                    s.set_crop_what(what.into());
-                    s.set_crop_open(true);
-                    s.set_busy(false);
-                });
+            pick_to_crop(&c, what.to_string(), String::new());
+        });
+        // Administração > Membros: a foto e o banner de outra pessoa
+        let c = ctx.clone();
+        window.global::<UserCard>().on_pick_image(move |what| {
+            let Some(w) = c.ui.upgrade() else { return };
+            let user = w.global::<UserCard>().get_username().to_string();
+            pick_to_crop(&c, format!("user-{what}"), user);
+        });
+        let c = ctx.clone();
+        window.global::<UserCard>().on_remove_image(move |what| {
+            let Some(w) = c.ui.upgrade() else { return };
+            let user = w.global::<UserCard>().get_username().to_string();
+            let (what, c) = (what.to_string(), c.clone());
+            thread::spawn(move || match send_user_image(&c, &user, &what, None) {
+                Ok(()) => c.toast(true, if what == "avatar" { "Foto removida." } else { "Banner removido." }),
+                Err(e) => c.toast(false, e),
             });
         });
         let c = ctx.clone();
         window.global::<Settings>().on_crop_apply(move |zoom, cx, cy| {
-            let Some((path, what)) = crop_src().lock().unwrap().clone() else { return };
+            let Some((path, what, user)) = crop_src().lock().unwrap().clone() else { return };
             if what.starts_with("guild-") {
                 let c = c.clone();
                 let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
@@ -812,8 +858,8 @@ pub fn wire_profile(window: &MainWindow, ctx: &Ctx) {
             let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(true));
             thread::spawn(move || {
                 let (can_gif, gif_max) = gif_rules(&c);
-                match prepare(&path, what == "avatar", can_gif, gif_max, Some((zoom, cx, cy))) {
-                    Ok(bytes) => upload_image(&c, &what, &bytes),
+                match prepare(&path, what.ends_with("avatar"), can_gif, gif_max, Some((zoom, cx, cy))) {
+                    Ok(bytes) => upload_image(&c, &what, &user, &bytes),
                     Err(e) => c.settings_result(false, e),
                 }
                 let _ = c.ui.upgrade_in_event_loop(|w| w.global::<Settings>().set_busy(false));

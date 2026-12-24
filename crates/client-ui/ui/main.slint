@@ -40,7 +40,7 @@ import { PatchNotes } from "components/patch-notes.slint";
 import { RichArea } from "components/rich-area.slint";
 import { TabBar } from "components/tab-bar.slint";
 import { VolumeSlider } from "components/volume-slider.slint";
-import { SettingsPage } from "screens/settings.slint";
+import { SettingsPage, CropWindow } from "screens/settings.slint";
 import { LoginCodeScreen, SetupWizard, ForcePasswordWindow } from "screens/security.slint";
 import { OverlayWindow } from "overlay.slint";
 import { BarBtn } from "components/msg-bar.slint";
@@ -262,7 +262,7 @@ export component MainWindow inherits Window {
         || Update.popup || Profile.open || Menus.kind != 0 || MsgUi.picker-open || MsgUi.pins-open
         || Access.open || Dm.picker-open || Gallery.empty-open || Admin.confirm != 0 || Admin.log-open
         || Admin.role-members-id != "" || Admin.role-edit != "" || Admin.edit-user != ""
-        || UserCard.username != "" || root.modal != 0 || Files.view-open || Settings.open
+        || UserCard.username != "" || (Settings.crop-open && Settings.crop-user) || root.modal != 0 || Files.view-open || Settings.open
         || Share.open || Share.fullscreen || Compose.suggestions.length > 0
         || root.editing-id != "" || MsgUi.replying-id != "" || Call.focus != ""
         || Shortcuts.quick-open || Shortcuts.help-open || Toasts.items.length > 0 || Remote.modal-open;
@@ -307,6 +307,8 @@ export component MainWindow inherits Window {
         }
         if Admin.role-edit != "" { Admin.role-edit = ""; return true; }
         if Admin.edit-user != "" { Admin.edit-user = ""; return true; }
+        if Settings.crop-open && Settings.crop-user { Settings.crop-open = false; return true; }
+        if UserCard.username != "" && UserCard.window != 0 { UserCard.window = 0; return true; }
         if UserCard.username != "" { UserCard.username = ""; return true; }
         if root.modal != 0 { root.modal = 0; return true; }
         if Files.view-open { Files.view-open = false; return true; }
@@ -1894,6 +1896,9 @@ export component MainWindow inherits Window {
 
     // ---------- editar conta / cargo / confirmação (usados pelo painel e pelo menu de contexto) ----------
     if UserCard.username != "" : UserCardWindow {
+        x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
+    }
+    if Settings.crop-open && Settings.crop-user : CropWindow {
         x: 0; y: root.title-h; width: parent.width; height: parent.height - root.title-h;
     }
 

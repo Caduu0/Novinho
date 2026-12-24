@@ -9,7 +9,7 @@ use crate::state::{close_win, Ctx, Screen};
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = NovinhoUI, js_name = blobUrl, catch)]
-    async fn blob_url(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
+    pub(crate) async fn blob_url(url: &str, token: &str, ver: u32) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_namespace = NovinhoUI)]
     pub fn hm(ms: f64, h24: bool) -> String;
     /// "Hoje", "Ontem" ou "12 de dezembro" (para separar os dias da conversa).

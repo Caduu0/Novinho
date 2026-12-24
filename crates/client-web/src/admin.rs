@@ -336,12 +336,13 @@ fn Overview(c: Ctx) -> impl IntoView {
                 })}
             </div>
             {move || health.get().map(|h| {
-                let (d, t) = (h.backup.clone(), h.backup_ok);
+                let (d, t) = (h.backup_short(), h.backup_ok);
                 view! {
                     <div class="k4 b">
-                        <Kc icon="folder" l="Armazenamento" n=bytes(h.db_bytes) s=format!("banco de dados, {} tabelas", h.db_tables) wide=true />
+                        <Kc icon="folder" l="Armazenamento" n=bytes(h.db_bytes) s=format!("no banco, {} tabelas", h.db_tables) />
                         <Kc icon="signal" l="Servidor" n="No ar" s=uptime(h.uptime_s) green=true />
                         <Kc icon="shield" l="Último backup" n=if t { "Em dia" } else { "Atenção" } s=d green=t />
+                        <Kc icon="gear" l="Versão" n=h.version.clone() s="do sistema" />
                     </div>
                 }
             })}
@@ -360,8 +361,8 @@ fn Who(c: Ctx, name: String, size: u32) -> impl IntoView {
 
 /// Quadrinho de número da Visão geral.
 #[component]
-fn Kc(icon: &'static str, l: &'static str, #[prop(into)] n: Signal<String>, #[prop(into)] s: Signal<String>, #[prop(optional)] green: bool, #[prop(optional)] wide: bool) -> impl IntoView {
-    view! { <div class="kc" class:w=wide><div class="l"><span class="ic"><I n=icon class="sm" /></span>{l}</div><div class="n">{move || n.get()}</div><div class="s" class:green=green>{move || s.get()}</div></div> }
+fn Kc(icon: &'static str, l: &'static str, #[prop(into)] n: Signal<String>, #[prop(into)] s: Signal<String>, #[prop(optional)] green: bool) -> impl IntoView {
+    view! { <div class="kc"><div class="l"><span class="ic"><I n=icon class="sm" /></span>{l}</div><div class="n">{move || n.get()}</div><div class="s" class:green=green>{move || s.get()}</div></div> }
 }
 
 /// Servidor: Geral (nome, foto e capa) e Canais.
@@ -880,13 +881,16 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let me_owner = me.as_ref().is_some_and(|m| m.role == Role::Owner);
     let is_self = me.as_ref().is_some_and(|m| m.id == u.user.id);
     let target_owner = u.user.role == Role::Owner;
-    let manageable = me_owner || !target_owner;
+    // mesma regra do servidor: o Dono supremo mexe em todos, ninguém mexe nele, e os demais só em quem está abaixo
+    let supreme = c.crown.get_untracked().map(|k| k.user_id).unwrap_or(0);
+    let me_id = me.as_ref().map(|m| m.id).unwrap_or(0);
+    let manageable = if u.user.id == supreme { me_id == supreme } else {
+        me_id == supreme || rank(c, &my_roles_of(c, me_id), me.as_ref().map(|m| m.role).unwrap_or(Role::Member)) < rank(c, &u.roles, u.user.role)
+    };
     let can_edit = c.perm("edit_users") && (is_self || manageable);
     let can_disable = c.perm("disable_users") && !is_self && manageable;
     let can_delete = c.perm("delete_users") && !is_self && manageable;
-    let me_id = me.as_ref().map(|m| m.id).unwrap_or(0);
     // mesma regra do servidor: ninguém mexe nos próprios cargos, só o Dono supremo; e ninguém mexe nos dele
-    let supreme = c.crown.get_untracked().map(|k| k.user_id).unwrap_or(0);
     let can_roles = c.perm("manage_roles") && if is_self { me_id == supreme } else { manageable && (u.user.id != supreme || me_id == supreme) };
     let can_reset = me_owner && !is_self && !target_owner;
     let can_crown = move || is_self && crown.get().is_some_and(|k| k.user_id == me_id);
@@ -974,8 +978,19 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
     let (at1, at2, at3, at4) = (at.clone(), at.clone(), u.user.display_name.clone(), at);
     let rn = uname.clone();
     let (dm_u, dm_n) = (uname.clone(), u.user.display_name.clone());
-    let img = { let n = uname.clone(); move |what: &'static str| { let n = n.clone(); spawn_local(admin_img(c, n, what)) } };
-    let (img1, img2) = (img.clone(), img);
+    // foto e banner: o que a pessoa já tem e a janelinha aberta ("" = nenhuma)
+    let (has_ph, has_bn, imgw) = (RwSignal::new(false), RwSignal::new(false), RwSignal::new(""));
+    Effect::new(move |_| {
+        let ver = c.av_ver.get();
+        spawn_local(async move {
+            for (what, has) in [("avatar", has_ph), ("banner", has_bn)] {
+                if let Ok(v) = crate::ui::blob_url(&format!("{}/users/{uid}/{what}", c.base_url()), &c.tok(), ver).await {
+                    let _ = has.try_set(v.as_string().is_some_and(|x| !x.is_empty()));
+                }
+            }
+        });
+    });
+    let img_n = uname.clone();
     let created = u.created_at;
     let field = move |l: &'static str, id: &'static str, v: RwSignal<String>, max: &'static str| view! {
         <div><label class="lbx" for=id>{l}</label><div class="fld"><input id=id maxlength=max prop:disabled=!can_edit prop:value=move || v.get() on:input=move |e| v.set(event_target_value(&e)) /></div></div>
@@ -994,10 +1009,11 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                 <div class="ptabs">{move || tabs().into_iter().map(|(i, t)| view! { <button type="button" class:on=move || tab.get() == i on:click=move |_| tab.set(i)>{t}</button> }).collect_view()}</div>
                 <Show when=move || tab.get() == 0>
                     <div class="bx">
-                        {can_edit.then(|| { let (a, b) = (img1.clone(), img2.clone()); view! {
-                            <button type="button" class="pcap" on:click=move |_| a("banner")><crate::profile::Banner c=c id=uid /><span><I n="image-add" />"Trocar capa"</span></button>
-                            <button type="button" class="pav" on:click=move |_| b("avatar") aria-label="Trocar foto" title="Trocar foto"><Av c=c id=uid name=dm_n_name(c, uid) size=88 /><span class="cam"><I n="photo-camera" class="sm" /></span></button>
-                        } })}
+                        // computador: a câmera só aparece com o mouse em cima; celular: selo pequeno sempre à vista (web/style.css, .adm)
+                        {can_edit.then(|| view! {
+                            <button type="button" class="pcap adm" on:click=move |_| imgw.set("banner") aria-label="Banner"><crate::profile::Banner c=c id=uid /><span class="tx"><I n="photo-camera" />{move || if has_bn.get() { "Trocar banner" } else { "Adicionar banner" }}</span><em class="selo"><I n="photo-camera" class="sm" /></em></button>
+                            <button type="button" class="pav adm" on:click=move |_| imgw.set("avatar") aria-label="Foto de perfil"><Av c=c id=uid name=u.user.display_name.clone() size=88 /><span class="cam"><I n="photo-camera" class="sm" /></span><em class="ov"><I n="photo-camera" /></em></button>
+                        })}
                         <div class="pc2 mt1">
                             {field("Nome único (usado para entrar)", "uw-user", f_user, "32")}
                             {field("Apelido (nome mostrado)", "uw-nick", f_nick, "32")}
@@ -1090,13 +1106,53 @@ fn UserWin(c: Ctx, u: AdminUser, put: Callback<AdminUser>, reload: Callback<()>,
                 </Show>
             </div>
             <SaveBar c=c on_undo=undo on_save=save />
+            {move || Some(imgw.get()).filter(|w| !w.is_empty()).map(|w| view! { <ImgWin c=c user=img_n.clone() name=cur.get_untracked().user.display_name what=w has=if w == "banner" { has_bn } else { has_ph } close=Callback::new(move |_| imgw.set("")) /> })}
             {move || ask.get().map(|(t, txt, b, a)| { let run = run.clone(); view! { <Ask title=t text=txt yes=b red=b != "Reativar" on=Callback::new(move |y: bool| if y { run(a) } else { ask.set(None) }) /> } })}
         </Dlg>
     }
 }
 
-fn dm_n_name(c: Ctx, id: Id) -> String {
-    c.members.with_untracked(|m| m.iter().find(|m| m.user.id == id).map(|m| m.user.display_name.clone())).unwrap_or_default()
+/// Posição do cargo mais alto (0 = Dono; menor = mais poder), como o servidor calcula.
+fn rank(c: Ctx, ids: &[Id], base: Role) -> i32 {
+    c.roles.with_untracked(|v| v.iter().filter(|r| ids.contains(&r.id)).map(|r| r.position).min())
+        .unwrap_or(match base { Role::Owner => 0, Role::Admin => 1, Role::Member => 1_000_000 })
+}
+
+/// Todos os cargos de uma pessoa (o base entra com o id 1, 2 ou 3).
+fn my_roles_of(c: Ctx, id: Id) -> Vec<Id> {
+    c.members.with_untracked(|m| m.iter().find(|m| m.user.id == id).map(|m| m.roles.clone())).unwrap_or_default()
+}
+
+/// Janelinha da foto ou do banner de outra pessoa: trocar, remover ou fechar (a mesma do app de PC).
+#[component]
+fn ImgWin(c: Ctx, user: String, name: String, what: &'static str, has: RwSignal<bool>, close: Callback<()>) -> impl IntoView {
+    let banner = what == "banner";
+    let (t, noun) = if banner { ("Banner", "o banner") } else { ("Foto", "a foto") };
+    let low = if banner { "banner" } else { "foto" };
+    let u2 = user.clone();
+    let pick = move |_| { let u = user.clone(); close.run(()); spawn_local(admin_img(c, u, what)) };
+    let remove = move |_| {
+        let u = u2.clone();
+        close.run(());
+        spawn_local(async move {
+            match c.api().delete_user_image(&u, what).await {
+                Ok(_) => { c.av_ver.update(|v| *v += 1); c.ok(if banner { "Banner removido." } else { "Foto removida." }) }
+                Err(e) => c.fail(e),
+            }
+        });
+    };
+    view! {
+        <div class="mshade top9" on:click=move |e| { e.stop_propagation(); close.run(()) }>
+            <div class="modal confirm" on:click=|e| e.stop_propagation()>
+                <h3>{format!("{t} de {name}")}</h3><p>{format!("Escolha uma imagem para {noun} desta pessoa.")}</p>
+                <div class="imgw">
+                    <button type="button" class="btn" on:click=pick>{move || format!("{} {low}", if has.get() { "Trocar" } else { "Adicionar" })}</button>
+                    <button type="button" class="btn red" class:hid=move || !has.get() on:click=remove>{format!("Remover {low}")}</button>
+                    <button type="button" class="btn ghost" on:click=move |_| close.run(())>"Fechar"</button>
+                </div>
+            </div>
+        </div>
+    }
 }
 
 /// Coroa do Dono supremo: onde aparece e qual ícone (igual ao app de PC).

@@ -1,7 +1,7 @@
 import { WindowCard } from "window-card.slint";
 import { Switch } from "switch.slint";
 import { Theme } from "../theme.slint";
-import { UserCard, Admin, Crown, Dm , Remote } from "../state.slint";
+import { UserCard, Admin, Crown, Dm , Remote, Settings } from "../state.slint";
 import { Avatar } from "avatar.slint";
 import { Icon } from "icon.slint";
 import { CrownName, CrownGlyph } from "crown-mark.slint";
@@ -9,6 +9,7 @@ import { Button } from "button.slint";
 import { TextField } from "text-field.slint";
 import { CheckBox } from "checkbox.slint";
 import { TabBar } from "tab-bar.slint";
+import { Modal } from "modal.slint";
 
 // Campo com título em cima (usado na aba Perfil).
 component Field inherits VerticalLayout {
@@ -87,6 +88,19 @@ component Title inherits Text {
 // Abas: Perfil (editar), Cargos e ações, Atividade. Cresce e encolhe com a janela: o conteúdo
 // rola por dentro e os campos empilham quando a janela é estreita.
 export component UserCardWindow inherits Rectangle {
+    // trocar foto e banner: só na aba Perfil e só para quem pode editar a conta
+    property <bool> can-image: UserCard.can-edit && UserCard.tab == 0;
+    property <bool> photo-hover: false;
+    property <bool> has-image: UserCard.window == 1 ? UserCard.has-banner : UserCard.has-photo;
+    function image-action(remove: bool) {
+        if UserCard.window == 1 {
+            UserCard.window = 0;
+            if remove { UserCard.remove-image("banner"); } else { UserCard.pick-image("banner"); }
+        } else {
+            UserCard.window = 0;
+            if remove { UserCard.remove-image("avatar"); } else { UserCard.pick-image("avatar"); }
+        }
+    }
     property <bool> narrow: card.width < (560px * Theme.ui-scale);
     property <bool> short: card.height < (560px * Theme.ui-scale);
     property <length> banner-h: root.short ? (84px * Theme.ui-scale) : (130px * Theme.ui-scale);
@@ -113,6 +127,16 @@ export component UserCardWindow inherits Rectangle {
             x: 0px; y: 0px; width: parent.width; height: root.banner-h;
             background: @linear-gradient(110deg, Theme.accent 0%, Theme.accent-2 100%);
             if UserCard.has-banner : Image { width: 100%; height: 100%; source: UserCard.banner; image-fit: cover; }
+            // com o mouse em cima: escurece e mostra a câmera
+            if banner-ta.has-hover : Rectangle {
+                background: #00000066;
+                VerticalLayout {
+                    alignment: center; spacing: (6px * Theme.ui-scale);
+                    HorizontalLayout { alignment: center; Icon { width: (30px * Theme.ui-scale); height: self.width; kind: 50; tint: #ffffff; } }
+                    Text { text: UserCard.has-banner ? "Trocar banner" : "Adicionar banner"; color: #ffffff; font-size: ((15px * Theme.ui-scale)) * Theme.font-scale; font-weight: 700; horizontal-alignment: center; }
+                }
+            }
+            banner-ta := TouchArea { enabled: root.can-image; mouse-cursor: MouseCursor.pointer; clicked => { UserCard.window = 1; } }
         }
         // fechar
         Rectangle {
@@ -130,7 +154,20 @@ export component UserCardWindow inherits Rectangle {
             width: root.av; height: root.av;
             ring: Theme.bg-primary;
             username: UserCard.username; initials: UserCard.initials; tint: UserCard.tint; photo: UserCard.photo; has-photo: UserCard.has-photo;
-            show-status: true; online: UserCard.online;
+            show-status: !root.photo-hover; online: UserCard.online;
+        }
+        Rectangle {
+            x: (24px * Theme.ui-scale); y: root.banner-h - (root.av / 2);
+            width: root.av; height: root.av;
+            if photo-ta.has-hover : Rectangle {
+                border-radius: self.width / 2; background: #00000080;
+                Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: (28px * Theme.ui-scale); height: self.width; kind: 50; tint: #ffffff; }
+            }
+            photo-ta := TouchArea {
+                enabled: root.can-image; mouse-cursor: MouseCursor.pointer;
+                changed has-hover => { root.photo-hover = self.has-hover; }
+                clicked => { UserCard.window = 2; }
+            }
         }
         // nome ao lado da foto
         Rectangle {
@@ -195,8 +232,6 @@ export component UserCardWindow inherits Rectangle {
                         Field { label: "E-MAIL"; placeholder: "pessoa@exemplo.com"; text <=> UserCard.f-email; enabled: UserCard.can-edit; }
                         Field { label: "DESCRIÇÃO (até 190 letras)"; placeholder: "Sem descrição"; text <=> UserCard.f-bio; enabled: UserCard.can-edit; }
                         if !UserCard.can-edit : Text { text: "Você não pode editar esta conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-                        Text { text: "A foto e o banner só a própria pessoa troca, em Minha conta."; color: Theme.text-muted; font-size: ((12px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
-
                     }
 
                     // ---------- Cargos ----------
@@ -461,5 +496,17 @@ export component UserCardWindow inherits Rectangle {
                 if UserCard.can-edit : Button { text: UserCard.busy ? "Salvando…" : "Salvar"; width: (130px * Theme.ui-scale); enabled: !UserCard.busy; clicked => { UserCard.save(); } }
             }
         }
+    }
+
+    // trocar ou remover o banner (1) e a foto (2) desta pessoa
+    if UserCard.window != 0 : Modal {
+        x: 0px; y: 0px; width: parent.width; height: parent.height;
+        title: (UserCard.window == 1 ? "Banner de " : "Foto de ") + UserCard.name;
+        size-key: "imagem-usuario"; card-max: (420px * Theme.ui-scale);
+        dismiss => { UserCard.window = 0; }
+        Text { text: UserCard.window == 1 ? "Escolha uma imagem do seu computador para o banner desta pessoa." : "Escolha uma imagem do seu computador para a foto desta pessoa."; color: Theme.text-muted; font-size: ((13px * Theme.ui-scale)) * Theme.font-scale; wrap: word-wrap; }
+        Button { text: (root.has-image ? "Trocar " : "Adicionar ") + (UserCard.window == 1 ? "banner" : "foto"); enabled: !Settings.busy; clicked => { root.image-action(false); } }
+        if root.has-image : Button { text: UserCard.window == 1 ? "Remover banner" : "Remover foto"; kind: 2; enabled: !Settings.busy; clicked => { root.image-action(true); } }
+        Button { text: "Fechar"; kind: 1; clicked => { UserCard.window = 0; } }
     }
 }

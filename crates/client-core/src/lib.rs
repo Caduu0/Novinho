@@ -457,6 +457,15 @@ impl Api {
         };
         Ok(())
     }
+    /// Troca (Some) ou remove (None) a foto ("avatar") ou o banner de outra pessoa. O servidor confere cargo e hierarquia.
+    pub fn set_user_image(&self, username: &str, what: &str, data: Option<&[u8]>) -> Result<(), String> {
+        let path = format!("/admin/users/{username}/{what}");
+        match data {
+            Some(b) => self.req("PUT", &path).set("Content-Type", "application/octet-stream").send_bytes(b).map_err(err_text)?,
+            None => self.req("DELETE", &path).call().map_err(err_text)?,
+        };
+        Ok(())
+    }
     /// Foto (`banner` = false) ou capa (`banner` = true) do servidor. `Ok(None)` = não tem.
     pub fn guild_image(&self, guild: Id, banner: bool) -> Result<Option<Vec<u8>>, String> {
         use std::io::Read;

@@ -62,6 +62,11 @@ export global UserCard {
     in property <bool> two-factor: false;
     in property <bool> disabled: false;
     in property <bool> can-edit: false;
+    // janelinha de trocar/remover: 0 fechada, 1 banner, 2 foto
+    in-out property <int> window: 0;
+    // "avatar" ou "banner" da conta aberta
+    callback pick-image(string);
+    callback remove-image(string);
     in property <bool> can-disable: false;
     in property <bool> can-delete: false;
     in property <bool> can-reset: false;
@@ -379,6 +384,9 @@ export global Admin {
     in-out property <string> health-db;
     in-out property <string> health-tables-count;
     in-out property <string> health-uptime;
+    in-out property <string> health-version;
+    // o mesmo aviso do backup em poucas palavras (Visão geral)
+    in-out property <string> health-backup-short;
     in-out property <string> health-backup;
     in-out property <bool> health-backup-ok: false;
     in-out property <bool> health-notify: false;
@@ -655,6 +663,8 @@ export global Settings {
     in-out property <bool> crop-open: false;
     in property <image> crop-img;
     in property <string> crop-what;
+    // imagem de outra pessoa (Administração): o ajuste abre por cima da janela do membro
+    out property <bool> crop-user: root.crop-what == "user-avatar" || root.crop-what == "user-banner";
     callback crop-apply(float, float, float);
     in-out property <string> bio;
     callback save-bio(string);
