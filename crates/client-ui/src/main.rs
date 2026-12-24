@@ -51,6 +51,7 @@ mod richtext;
 mod security;
 mod style;
 mod typing;
+mod uninstall_entry;
 mod sync;
 mod unread;
 mod win;
@@ -2074,6 +2075,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     let Some(ipc_rx) = ipc::claim(&arg) else { return Ok(()) };
     win::refresh_shortcuts();
+    uninstall_entry::refresh();
     ipc::register_protocol();
 
     // Renderer por software: desenha na CPU, sem disputar a GPU com o jogo.
