@@ -61,7 +61,6 @@ a:focus-visible{outline:3px solid var(--y);outline-offset:3px;border-radius:8px}
 .top .bt{min-height:44px;padding:0 18px;font-size:15px;border-radius:11px}
 
 /* o que cada aparelho vê: html.and = Android, html.ios = iPhone e iPad, sem classe = PC */
-.tg{font-style:normal;font-size:12.5px;font-weight:700;line-height:1;padding:5px 8px;border-radius:7px;background:#ffc0212e;color:#ffd24d;letter-spacing:0;vertical-align:middle}
 .also{margin-top:14px;font-size:16px}
 .also a{color:#fff;text-decoration:underline;text-underline-offset:4px}
 .so-and,.so-ios,.and .b-win,.ios .b-win,.ios .b-and,.ios .nao-ios{display:none}
@@ -69,8 +68,7 @@ a:focus-visible{outline:3px solid var(--y);outline-offset:3px;border-radius:8px}
 .ios a.so-ios{display:inline-flex}
 .and .b-and{order:-1}
 .and .b-and,.ios .b-web{background:var(--gold);color:var(--ink);border:0}
-.and .b-and .tg{background:var(--ink)}
-
+.and .b-and 
 /* janelas do Android: código para a câmera (PC) e como instalar (celular) */
 .dlg{width:min(760px,calc(100% - 40px));padding:36px;border:0;border-radius:22px;background:#1c160c;color:var(--text);box-shadow:0 0 0 1px #ffffff24,0 40px 90px #000c;text-align:left}
 .dlg::backdrop{background:#080602b8}
@@ -235,7 +233,7 @@ footer a:hover{color:#fff}
       <p class="sub">Voz, chat e transmissão de tela para a sua turma, num servidor que é só de vocês.</p>
       <div class="acts pick">
         <a class="bt go b-win" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
-        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android<i class="tg">teste</i></a>
+        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android</a>
         <a class="bt line b-web" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9.8"/><path d="M2.6 12h18.8M12 2.4c-5.4 5.6-5.4 13.6 0 19.2M12 2.4c5.4 5.6 5.4 13.6 0 19.2"/></svg>Abrir no navegador</a>
       </div>
       <p class="also so-and">Também tem <a href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">para Windows</a></p>
@@ -330,7 +328,7 @@ footer a:hover{color:#fff}
     <img src="/logo.svg" width="132" height="132" alt="" loading="lazy">
     <div>
       <h2>Novidade da versão 0.9.6</h2>
-      <p>O Novinho chegou ao Android, ainda em versão de teste. E no app de Windows, a transmissão e a câmera da call agora ocupam o monitor inteiro.</p>
+      <p>O Novinho chegou ao Android, ainda em beta. E no app de Windows, a transmissão e a câmera da call agora ocupam o monitor inteiro.</p>
     </div>
   </section>
 
@@ -351,7 +349,7 @@ footer a:hover{color:#fff}
       <h2>A turma está te esperando</h2>
       <div class="acts pick">
         <a class="bt go b-win" href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M7 3.5L17 3.5Q18.66 3.5 19.83 4.67Q21 5.84 21 7.5L21 12.5Q21 14.16 19.83 15.33Q18.66 16.5 17 16.5L7 16.5Q5.34 16.5 4.17 15.33Q3 14.16 3 12.5L3 7.5Q3 5.84 4.17 4.67Q5.34 3.5 7 3.5ZM7 5.9Q6.34 5.9 5.87 6.37Q5.4 6.84 5.4 7.5L5.4 12.5Q5.4 13.16 5.87 13.63Q6.34 14.1 7 14.1L17 14.1Q17.66 14.1 18.13 13.63Q18.6 13.16 18.6 12.5L18.6 7.5Q18.6 6.84 18.13 6.37Q17.66 5.9 17 5.9ZM2.2 18.1L21.8 18.1Q21.92 18.1 22.03 18.12Q22.15 18.15 22.26 18.19Q22.37 18.24 22.47 18.3Q22.56 18.37 22.65 18.45Q22.73 18.54 22.8 18.63Q22.86 18.73 22.91 18.84Q22.95 18.95 22.98 19.07Q23 19.18 23 19.3Q23 19.42 22.98 19.53Q22.95 19.65 22.91 19.76Q22.86 19.87 22.8 19.97Q22.73 20.06 22.65 20.15Q22.56 20.23 22.47 20.3Q22.37 20.36 22.26 20.41Q22.15 20.45 22.03 20.48Q21.92 20.5 21.8 20.5L2.2 20.5Q2.08 20.5 1.97 20.48Q1.85 20.45 1.74 20.41Q1.63 20.36 1.53 20.3Q1.44 20.23 1.35 20.15Q1.27 20.06 1.2 19.97Q1.14 19.87 1.09 19.76Q1.05 19.65 1.02 19.53Q1 19.42 1 19.3Q1 19.18 1.02 19.07Q1.05 18.95 1.09 18.84Q1.14 18.73 1.2 18.63Q1.27 18.54 1.35 18.45Q1.44 18.37 1.53 18.3Q1.63 18.24 1.74 18.19Q1.85 18.15 1.97 18.12Q2.08 18.1 2.2 18.1Z"/></svg>Baixar para Windows</a>
-        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android<i class="tg">teste</i></a>
+        <a class="bt line b-and" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M9.6 1L14.4 1Q16.31 1 17.65 2.35Q19 3.69 19 5.6L19 18.4Q19 20.31 17.65 21.65Q16.31 23 14.4 23L9.6 23Q7.69 23 6.35 21.65Q5 20.31 5 18.4L5 5.6Q5 3.69 6.35 2.35Q7.69 1 9.6 1ZM9.6 3.4Q8.69 3.4 8.04 4.04Q7.4 4.69 7.4 5.6L7.4 18.4Q7.4 19.31 8.04 19.96Q8.69 20.6 9.6 20.6L14.4 20.6Q15.31 20.6 15.96 19.96Q16.6 19.31 16.6 18.4L16.6 5.6Q16.6 4.69 15.96 4.04Q15.31 3.4 14.4 3.4ZM11.3 16.3L12.7 16.3Q12.82 16.3 12.93 16.32Q13.05 16.35 13.16 16.39Q13.27 16.44 13.37 16.5Q13.46 16.57 13.55 16.65Q13.63 16.74 13.7 16.83Q13.76 16.93 13.81 17.04Q13.85 17.15 13.88 17.27Q13.9 17.38 13.9 17.5Q13.9 17.62 13.88 17.73Q13.85 17.85 13.81 17.96Q13.76 18.07 13.7 18.17Q13.63 18.26 13.55 18.35Q13.46 18.43 13.37 18.5Q13.27 18.56 13.16 18.61Q13.05 18.65 12.93 18.68Q12.82 18.7 12.7 18.7L11.3 18.7Q11.18 18.7 11.07 18.68Q10.95 18.65 10.84 18.61Q10.73 18.56 10.63 18.5Q10.54 18.43 10.45 18.35Q10.37 18.26 10.3 18.17Q10.24 18.07 10.19 17.96Q10.15 17.85 10.12 17.73Q10.1 17.62 10.1 17.5Q10.1 17.38 10.12 17.27Q10.15 17.15 10.19 17.04Q10.24 16.93 10.3 16.83Q10.37 16.74 10.45 16.65Q10.54 16.57 10.63 16.5Q10.73 16.44 10.84 16.39Q10.95 16.35 11.07 16.32Q11.18 16.3 11.3 16.3Z"/></svg>Baixar para Android</a>
         <a class="bt line b-web" href="/app/"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9.8"/><path d="M2.6 12h18.8M12 2.4c-5.4 5.6-5.4 13.6 0 19.2M12 2.4c5.4 5.6 5.4 13.6 0 19.2"/></svg>Abrir no navegador</a>
       </div>
       <p class="also so-and">Também tem <a href="https://github.com/Caduu0/Novinho-Releases/releases/latest/download/Novinho-Setup.exe">para Windows</a></p>
@@ -371,12 +369,12 @@ footer a:hover{color:#fff}
 
 <dialog class="dlg" id="and-pc" aria-labelledby="and-pc-t">
   <form method="dialog"><button class="x" aria-label="Fechar"><svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg></button></form>
-  <h3 id="and-pc-t">Novinho no Android <i class="tg">teste</i></h3>
+  <h3 id="and-pc-t">Novinho no Android</h3>
   <div class="qr">
     <img src="/lp/qr.svg" width="210" height="210" alt="Código para abrir novinho.caduu.com.br no celular">
     <div>
       <p>Aponte a câmera do celular para o código. A página abre no aparelho com o botão de baixar.</p>
-      <p class="nt">Android 8 ou mais novo, 92&nbsp;MB. É uma versão de teste.</p>
+      <p class="nt">Android 8 ou mais novo, 92&nbsp;MB.</p>
       <a class="bt line" href="https://github.com/Caduu0/Novinho-Releases/releases/download/android/Novinho.apk">Baixar o arquivo neste PC</a>
     </div>
   </div>
@@ -389,7 +387,7 @@ footer a:hover{color:#fff}
     <li><span><b>Permita a instalação</b><br>O Android pergunta porque o app não vem da Play Store. Toque em Configurações e ligue "Permitir desta fonte".</span></li>
     <li><span><b>Volte e toque em Instalar</b><br>Depois é só entrar com a sua conta.</span></li>
   </ol>
-  <p class="nt">Versão de teste, para Android 8 ou mais novo. Baixe só por aqui.</p>
+  <p class="nt">Para Android 8 ou mais novo. Baixe só por aqui.</p>
   <button class="bt line">Entendi</button></form>
 </dialog>
 <script>
